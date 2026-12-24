@@ -101,6 +101,7 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
+#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
@@ -184,6 +185,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       gameMutex()
 {
     registerTurnHooks();
+    draftSecret = QRandomGenerator::system()->generate64();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(
@@ -1109,6 +1111,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
     clearResolveHistory();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
     combat::discard(this);
@@ -1305,6 +1308,7 @@ void Server_Game::stopGameIfFinished()
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
+    rules->notedPlayers.clear();
     clearResolveHistory();
     combat::discard(this);
 
@@ -2833,6 +2837,9 @@ void Server_Game::pruneEffectStatics()
                     }
                 }
                 continue;
+            }
+            if (entry.forgetOnMoved && serverrules::rememberedObjectCast(this, entry.remembered[r])) {
+                continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
             }
             if (entry.exileOnMoved) {
                 rules->effectStatics.removeAt(i);
@@ -5361,6 +5368,24 @@ void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
     }
 }
 
+QSet<int> Server_Game::notedPlayers(const QString &name) const
+{
+    QMutexLocker locker(&gameMutex);
+    return rules->notedPlayers.value(name);
+}
+
+void Server_Game::notePlayer(const QString &name, int playerId)
+{
+    QMutexLocker locker(&gameMutex);
+    rules->notedPlayers[name].insert(playerId);
+}
+
+void Server_Game::clearNotedPlayers(const QString &name)
+{
+    QMutexLocker locker(&gameMutex);
+    rules->notedPlayers.remove(name);
+}
+
 void Server_Game::runEndStepHooks()
 {
     rules->endStepHandled = true;
@@ -5938,7 +5963,7 @@ void Server_Game::nextTurn(bool force)
                 auto *player = qobject_cast<Server_Player *>(outgoing);
                 const int limit = player ? handSizeLimit(player) : -1;
                 const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
-                held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
+                held = commanderRules && !force && limit >= 0 && hand && hand->getCards().size() > limit;
                 if (held) {
                     announceHandSize(player, ges);
                     rules->handSizeHold = activePlayer;
@@ -7803,6 +7828,7 @@ void Server_Game::markCommandStart()
 
 QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules::SpellFacts &spell)
 {
+    ++rules->spellsCastThisGame[playerId];
     QList<rules::SpellFacts> &history = rules->spellsCastThisTurn[playerId];
     if (history.size() < MAX_TURN_CAST_HISTORY) {
         history.append(spell);
@@ -7822,11 +7848,18 @@ bool Server_Game::forgetLastCast(int playerId)
         rules->turnHistory->casts.last().casterId != playerId) {
         return false;
     }
+    int &castsThisGame = rules->spellsCastThisGame[playerId];
+    castsThisGame = std::max(0, castsThisGame - 1);
     editTurnHistory().forgetLastCast(playerId);
     if (!mine.isEmpty()) {
         mine.removeLast();
     }
     return true;
+}
+
+int Server_Game::spellsCastThisGame(int playerId) const
+{
+    return rules->spellsCastThisGame.value(playerId, 0);
 }
 
 bool Server_Game::noSpellsCastLastTurn() const

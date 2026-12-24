@@ -1,6 +1,6 @@
 /** @file t8_198_statics_look_at_hands_haste_for_abilities_test.cpp
- *  @brief A printed `S:Mode$ IgnoreHexproof` line on a permanent (Glaring Spotlight, Kaya, Bane of the Dead, Nowhere
- *         to Run) is read; the hand-reveal and as-if-haste statics stay manual.
+ *  @brief Printed `Mode$ IgnoreHexproof`, and shared hand-reveal statics are read;
+ *         unreadable forms stay manual.
  *  @ingroup Tests
  */
 
@@ -37,9 +37,23 @@ TEST(T8StaticsIgnoreHexproof, UnreadableFormsStayManual)
     EXPECT_TRUE(supportOf("Mode$ IgnoreHexproof | Activator$ You").vetoedByStatic);
 }
 
-TEST(T8StaticsIgnoreHexproof, HandRevealAndAsIfHasteStayManual)
+TEST(T8StaticsLookAtHands, SharedHandRevealIsSupported)
 {
-    EXPECT_TRUE(supportOf("Mode$ Continuous | AffectedZone$ Hand | MayLookAt$ Player").vetoedByStatic);
+    EXPECT_FALSE(supportOf("Mode$ Continuous | AffectedZone$ Hand | MayLookAt$ Player").vetoedByStatic);
+    EXPECT_FALSE(
+        supportOf("Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.OppOwn | MayLookAt$ Player").vetoedByStatic);
+}
+
+TEST(T8StaticsLookAtHands, UnreadableHandFormsStayManual)
+{
+    EXPECT_TRUE(supportOf("Mode$ Continuous | AffectedZone$ Hand | MayLookAt$ You").vetoedByStatic);
+    EXPECT_TRUE(supportOf("Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.Creature | MayLookAt$ Player")
+                    .vetoedByStatic);
+    EXPECT_TRUE(supportOf("Mode$ Continuous | AffectedZone$ Hand | MayLookAt$ Player | Bogus$ X").vetoedByStatic);
+}
+
+TEST(T8StaticsAsIfHaste, StaysManualForNow)
+{
     EXPECT_TRUE(
         supportOf("Mode$ ActivateAbilityAsIfHaste | ValidCard$ Creature.YouCtrl+inZoneBattlefield").vetoedByStatic);
 }
