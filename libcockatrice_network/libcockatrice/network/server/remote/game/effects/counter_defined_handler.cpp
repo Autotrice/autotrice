@@ -13,6 +13,7 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
@@ -239,15 +240,15 @@ public:
         Server_Player *controller;
     };
 
-    RemoveCounterAllEffect(QList<Entry> _entries, QString _kind, int _number)
-        : entries(std::move(_entries)), kind(std::move(_kind)), number(_number)
+    RemoveCounterAllEffect(QList<Entry> _entries, QString _kind, int _number, QString _zone = ZoneNames::TABLE)
+        : entries(std::move(_entries)), kind(std::move(_kind)), number(_number), zone(std::move(_zone))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Entry &entry : entries) {
-            Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = entry.controller->getZones().value(zone);
             if (!table || table->getCard(entry.card->getId()) != entry.card) {
                 continue;
             }
@@ -263,16 +264,22 @@ public:
                     continue;
                 }
                 const QString type = entry.card->getCounterType(counterId);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(entry.card->getId());
-                if (!type.isEmpty()) {
-                    cmd.set_counter_type(type.toStdString());
+                if (zone != QLatin1String(ZoneNames::TABLE)) {
+                    // ZONE-FILTER: a card in exile has no coordinates, so no client command: set the counter directly.
+                    (void)mutators::setCardCounterByType(ges, entry.controller->getPlayerId(), table, entry.card, type,
+                                                         number < 0 ? 0 : qMax(0, before - number));
+                } else {
+                    Command_SetCardCounter cmd;
+                    cmd.set_zone(ZoneNames::TABLE);
+                    cmd.set_card_id(entry.card->getId());
+                    if (!type.isEmpty()) {
+                        cmd.set_counter_type(type.toStdString());
+                    }
+                    cmd.set_counter_id(counterId);
+                    cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
+                    ResponseContainer rc(0);
+                    entry.controller->cmdSetCardCounter(cmd, rc, ges);
                 }
-                cmd.set_counter_id(counterId);
-                cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
-                ResponseContainer rc(0);
-                entry.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = entry.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -281,6 +288,9 @@ public:
                     undoStep.cardId = entry.card->getId();
                     undoStep.counterId = counterId;
                     undoStep.counterType = Server_Card::normalizeCounterType(type);
+                    if (zone != QLatin1String(ZoneNames::TABLE)) {
+                        undoStep.counterZone = zone;
+                    }
                     undoStep.delta = delta;
                     undoSteps.append(undoStep);
                 }
@@ -292,6 +302,7 @@ private:
     QList<Entry> entries;
     QString kind;
     int number;
+    QString zone;
 };
 
 /// A PutCounter of a player counter kind whose Defined$ is a player form rather than a card form.
@@ -619,8 +630,12 @@ public:
             return QStringLiteral("ValidCards$ %1 is not resolved by the server yet").arg(valid);
         }
         QList<RemoveCounterAllEffect::Entry> entries;
+        // ZONE-FILTER: `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
+        const QString scanZone = link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile")
+                                     ? QString::fromLatin1(ZoneNames::EXILE)
+                                     : QString::fromLatin1(ZoneNames::TABLE);
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = p->getZones().value(scanZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 if (!serverrules::exists(permanent)) {
                     continue; // phased out
@@ -661,7 +676,7 @@ public:
             }
         }
         if (!entries.isEmpty()) {
-            out.effects.append(std::make_shared<RemoveCounterAllEffect>(entries, kind, number));
+            out.effects.append(std::make_shared<RemoveCounterAllEffect>(entries, kind, number, scanZone));
         }
         return {};
     }
