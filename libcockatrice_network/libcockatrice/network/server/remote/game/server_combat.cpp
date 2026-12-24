@@ -2859,7 +2859,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         if (redirect.applies()) {
             // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
-            // creature, poison from toxic on a player) need the same check; damage sent by hand is the players'.
+            // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
+            // players'.
             if (cmd.assignments_size() == 0) {
                 const QStringList keywords = combatKeywordsOf(library, source);
                 bool putsCounters = false;
@@ -2869,8 +2870,12 @@ QString CombatResolver::deal(Server_Player *dealer,
                     putsCounters = !loses && (keywords.contains(QStringLiteral("Infect")) ||
                                               keywords.contains(QStringLiteral("Wither")));
                 } else {
+                    const bool infect = a.poison() || keywords.contains(QStringLiteral("Infect"));
+                    if (infect && redirect.player->getPoisonCounterId() == -1) {
+                        return QStringLiteral("%1 has no poison counter").arg(redirect.player->getPlayerName());
+                    }
                     int toxic = 0;
-                    putsCounters = a.poison() || !toxicOf(keywords, toxic) || toxic > 0;
+                    putsCounters = infect || !toxicOf(keywords, toxic) || toxic > 0;
                 }
                 const Server_Card *replacer =
                     putsCounters
@@ -3487,13 +3492,20 @@ QString CombatResolver::deal(Server_Player *dealer,
                     library, serverrules::livePlayers(game), victim, QStringLiteral("poison"), count, controller);
                 return effectsupport::putPoisonCounters(ges, victim, landing, record.steps);
             };
-            if (a.poison()) {
-                if (const int landed = givePoison(dealtAmount); landed != dealtAmount) {
+            // #3019: plan() only decides poison for damage aimed at a player; when a redirect sends damage from a
+            // creature or planeswalker to a player, read Infect from the source. Hand-sent damage keeps its choice.
+            const bool redirectedToPlayer = redirect != redirects.cend() && !toCard;
+            const bool poison = (redirectedToPlayer && cmd.assignments_size() == 0)
+                                    ? combatKeywordsOf(library, source).contains(QStringLiteral("Infect"))
+                                    : a.poison();
+            if (poison) {
+                if (const int landed = givePoison(dealtAmount);
+                    landed != dealtAmount || (redirectedToPlayer && !a.poison())) {
                     summary +=
                         QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
                 }
             }
-            if (a.poison() && a.commander()) {
+            if (poison && a.commander()) {
                 // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId = victim->getCommanderDamageCounterId(source);
@@ -3512,7 +3524,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                     continue;
                 }
                 record.steps.append(undoStep);
-            } else if (!a.poison()) {
+            } else if (!poison) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
                 mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
                 record.steps.append(undoStep);
