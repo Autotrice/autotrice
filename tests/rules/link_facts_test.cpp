@@ -200,7 +200,8 @@ TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
 
 // P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
 // run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
-// is. A later ungated link keeps the step from being guarded, so the count has to stand on its own. Made-up scripts.
+// is. The ungated draw behind it touches the library the Dig writes, which keeps the step from being guarded (a tail
+// that reads nothing of it would not, #3210), so the count has to stand on its own. Made-up scripts.
 namespace
 {
 QStringList svarGateReasons(const QString &first, const QString &count, const QString &gated = QString())
@@ -210,7 +211,7 @@ QStringList svarGateReasons(const QString &first, const QString &count, const QS
     return reasonsOf(
         first + QStringLiteral(" | SubAbility$ B"),
         {{"B", link + QStringLiteral(" | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2 | SubAbility$ C")},
-         {"C", QStringLiteral("DB$ GainLife | LifeAmount$ 2")},
+         {"C", QStringLiteral("DB$ Draw | NumCards$ 1")},
          {"X", count}});
 }
 const QString kPut = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1");

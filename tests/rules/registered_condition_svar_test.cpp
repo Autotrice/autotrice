@@ -27,13 +27,14 @@ const char *kApis[][2] = {
 };
 
 /// The reasons of the chain `AB$ <first> -> Gate`, where Gate is @p link with a condition on SVar X = @p count.
-/// @p extra may continue the chain with `SubAbility$ Later`, an ungated draw.
+/// @p extra may continue the chain with `SubAbility$ Later`, an ungated draw of X cards: its amount is not a literal,
+/// so it is never taken as independent of the gated link (#3210).
 QStringList chain(const QString &first, const QString &link, const QString &count, const QString &extra = QString())
 {
     CardFace face;
     face.svars.insert("Gate", link + " | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3" + extra);
     face.svars.insert("X", count);
-    face.svars.insert("Later", "DB$ Draw | NumCards$ 1");
+    face.svars.insert("Later", "DB$ Draw | NumCards$ X");
     return checkAbilityChain(face, ScriptAbility::parse(first));
 }
 
