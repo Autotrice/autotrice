@@ -2897,6 +2897,7 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
 
 /// Whether a type line that works in several zones (`AffectedZone$ All`: Conspiracy, Maskwood Nexus) could apply to the
 /// entering permanent. evaluateEnterLookahead leaves those lines out, so its creature types can't be relied on then.
+/// Only for a @p lookahead whose types are otherwise certain: a line for lands doesn't count for a creature.
 bool typeLineInSeveralZonesMayApply(Server_Game *game,
                                     const rules::CardScriptLibrary &library,
                                     const EnterLookahead &lookahead,
@@ -2914,9 +2915,8 @@ bool typeLineInSeveralZonesMayApply(Server_Game *game,
                     !rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
                     continue;
                 }
-                rules::CardFacts facts =
+                const rules::CardFacts facts =
                     holderFactsForLookahead(lookahead, library, controller, player, entering, holder);
-                facts.typesMutable = true;
                 QStringList why;
                 const rules::ValidSelector affected =
                     rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));

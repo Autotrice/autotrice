@@ -131,6 +131,8 @@ const char *kScripts[][2] = {
                   "SVarCompare$ GE1\nSVar:Bogus:Count$BogusUnsupported\n"},
     {"maskwood", "Name:Maskwood Nexus\nManaCost:4\nTypes:Artifact\n"
                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddAllCreatureTypes$ True\n"},
+    {"chanter", "Name:Dune Chanter\nManaCost:2 G\nTypes:Creature Plant Druid\nPT:2/3\n"
+                "S:Mode$ Continuous | Affected$ Land.YouCtrl | AffectedZone$ All | AddType$ Desert\n"},
     {"urborg", "Name:Urborg, Tomb of Yawgmoth\nManaCost:no cost\nTypes:Legendary Land\n"
                "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
     {"authority", "Name:Authority of the Consuls\nManaCost:W\nTypes:Enchantment\n"
@@ -147,7 +149,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Canopy Crawler", "Canopy Crawler", "Kilnmouth Dragon", "Thunder-Thrash Elder", "Clone", "Test Nail",
-          "Arcane Adaptation", "Conspiracy", "Hardened Scales", "Test Uncertain Type", "Maskwood Nexus",
+          "Arcane Adaptation", "Conspiracy", "Hardened Scales", "Test Uncertain Type", "Dune Chanter", "Maskwood Nexus",
           "Urborg, Tomb of Yawgmoth", "Authority of the Consuls", "Test Beast", "Test Beast", "Test Shifter"}) {
         deck.addCard(name, "main");
     }
@@ -577,6 +579,16 @@ TEST_F(AmplifyStackTest, AnotherPlayersTypeLineDoesNotMatter)
     Server_Card *holder = move(players[1], toHand(players[1], "Conspiracy"), ZoneNames::TABLE);
     ASSERT_NE(holder, nullptr);
     holder->setChosenType("Zombie");
+    Server_Card *spell = move(players[0], toHand(players[0], "Canopy Crawler"), ZoneNames::STACK);
+    toHand(players[0], "Test Beast");
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    expectRevealOffer(players[0], {"Test Beast"});
+}
+
+/// A line that works in every zone but only for lands (Dune Chanter) can't change the creature's types.
+TEST_F(AmplifyStackTest, ATypeLineForLandsDoesNotMatter)
+{
+    ASSERT_NE(move(players[0], toHand(players[0], "Dune Chanter"), ZoneNames::TABLE), nullptr);
     Server_Card *spell = move(players[0], toHand(players[0], "Canopy Crawler"), ZoneNames::STACK);
     toHand(players[0], "Test Beast");
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
