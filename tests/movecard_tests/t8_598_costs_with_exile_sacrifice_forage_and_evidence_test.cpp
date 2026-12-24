@@ -24,6 +24,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -112,6 +113,9 @@ const char *kScripts[][2] = {
                 "A:AB$ Mana | Cost$ T Sac<X/Goat> | Produced$ Any | Amount$ X | Defined$ You | SubAbility$ DBGainLife\n"
                 "SVar:DBGainLife:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
                 "SVar:X:Count$xPaid\n"},
+    {"goatland", "Name:Test Goatland\nTypes:Land Creature Goat\nPT:0/1\n"
+                 "A:AB$ Mana | Cost$ T Sac<X/Goat> | Produced$ Any | Amount$ X | Defined$ You\n"
+                 "SVar:X:Count$xPaid\n"},
     {"chain", "Name:Test Chain\nManaCost:2 G\nTypes:Enchantment\n"
               "A:AB$ Mana | Cost$ Exile<1/Creature> | Produced$ Any | Amount$ X | RestrictValid$ Spell.Creature\n"
               "SVar:X:Exiled$CardManaCost/Plus.1\n"},
@@ -148,10 +152,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Chain", "Test Brute", "Test Goat", "Test Goat", "Test Goat", "Test Pasture", "Test Bolt",
-          "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto", "Test Urza", "Test Relic",
-          "Test Architect", "Test Pair", "Test Watcher", "Test Cub"}) {
+    for (const char *name : {"Test Bear",       "Test Chain",     "Test Brute",    "Test Goat",    "Test Goat",
+                             "Test Goat",       "Test Pasture",   "Test Goatland", "Test Bolt",    "Test Drum",
+                             "Test Settlement", "Test Sentinel",  "Test Hasty",    "Test Proto",   "Test Urza",
+                             "Test Relic",      "Test Architect", "Test Pair",     "Test Watcher", "Test Cub"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -358,6 +362,20 @@ protected:
         return tap(players[0], card, ges, ability, {QStringLiteral("G")}).code;
     }
 
+    static void attachTo(Server_Card *attachment, Server_Card *host)
+    {
+        Command_AttachCard attach;
+        attach.set_start_zone(ZoneNames::TABLE);
+        attach.set_card_id(attachment->getId());
+        attach.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        attach.set_target_zone(ZoneNames::TABLE);
+        attach.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(attachment->getZone()->getPlayer()->cmdAttachCard(attach, rc, ges), Response::RespOk);
+        ASSERT_EQ(attachment->getParentCard(), host);
+    }
+
     static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoMana cmd;
@@ -491,6 +509,59 @@ TEST_F(TapCostTest, SacrificingXGoatsAddsXManaGainsXLifeAndUndoRestoresAll)
         goats += c->getName() == QLatin1String("Test Goat") ? 1 : 0;
     }
     EXPECT_EQ(goats, 2);
+}
+
+TEST_F(TapCostTest, SacrificingXGoatsUndoReattachesWhatWasOnEverySacrificedGoat)
+{
+    startGame();
+    Server_Card *pasture = put(players[0], QStringLiteral("Test Pasture"));
+    Server_Card *goatA = put(players[0], QStringLiteral("Test Goat"));
+    Server_Card *goatB = put(players[0], QStringLiteral("Test Goat"));
+    Server_Card *bearA = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bearB = put(players[0], QStringLiteral("Test Hasty"));
+    attachTo(bearA, goatA);
+    attachTo(bearB, goatB);
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pasture, ges, 0,
+                  {QString::number(goatA->getId()), QString::number(goatB->getId()), QStringLiteral("R")})
+                  .code,
+              Response::RespOk);
+    EXPECT_EQ(bearA->getParentCard(), nullptr);
+    EXPECT_EQ(bearB->getParentCard(), nullptr);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_NE(table->getCard(goatA->getId()), nullptr);
+    ASSERT_NE(table->getCard(goatB->getId()), nullptr);
+    EXPECT_EQ(table->getCard(bearA->getId())->getParentCard(), table->getCard(goatA->getId()));
+    EXPECT_EQ(table->getCard(bearB->getId())->getParentCard(), table->getCard(goatB->getId()))
+        << "the second sacrificed goat's attachment comes back too";
+}
+
+TEST_F(TapCostTest, SacrificingTheSourceAsALaterPickUndoesCleanly)
+{
+    startGame();
+    Server_Card *goatland = put(players[0], QStringLiteral("Test Goatland"));
+    Server_Card *goat = put(players[0], QStringLiteral("Test Goat"));
+
+    GameEventStorage ges;
+    const Tapped paid = tap(players[0], goatland, ges, 0,
+                            {QString::number(goat->getId()), QString::number(goatland->getId()), QStringLiteral("R")});
+    ASSERT_EQ(paid.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(totalPool(players[0]), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    int onTable = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        onTable += c->getName().startsWith(QLatin1String("Test Goat")) ? 1 : 0;
+    }
+    EXPECT_EQ(onTable, 2);
 }
 
 TEST_F(TapCostTest, SacrificingXGoatsRefusesAPickThatIsNotAGoat)

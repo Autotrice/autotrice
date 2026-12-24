@@ -1396,10 +1396,12 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     checked.record.turnHistoryBefore = game->getTurnHistory();
     checked.record.turnHistoryEpoch = game->getTurnHistoryEpoch();
-    for (Server_Card *attached : card->getAttachedCards()) {
-        if (attached->getZone() && attached->getZone()->getPlayer()) {
-            step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                             player->getPlayerId(), card->getId()});
+    for (Server_Card *sacCard : std::as_const(allSacrificed)) {
+        for (Server_Card *attached : sacCard->getAttachedCards()) {
+            if (attached->getZone() && attached->getZone()->getPlayer()) {
+                step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
+                                                 player->getPlayerId(), sacCard->getId()});
+            }
         }
     }
     if (!leavesElsewhere) {
@@ -2488,7 +2490,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.leftTo = QStringLiteral("Exile");
     }
     // Sacrificing the source itself is the self-sacrifice path (nothing is left to untap on undo).
-    record.sacrificedCardId = sacrificedId == card->getId() ? -1 : sacrificedId;
+    // (also when it is a later pick of several: the source is then among the sacrificed, whichever came first)
+    const bool sourceAmongVictims =
+        std::any_of(victims.cbegin(), victims.cend(), [card](const Server_Card *v) { return v == card; });
+    record.sacrificedCardId = sacrificedId == card->getId() || sourceAmongVictims ? -1 : sacrificedId;
     for (Server_Card *extraVictim : std::as_const(victims)) {
         record.sacrificedCardIds.append(extraVictim->getId());
     }
@@ -6490,8 +6495,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             const rules::CardFacts sourceFacts = serverrules::factsOf(*library, source, true, false, false, nullptr);
             for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
                 if (rule.allows(sourceFacts) != rules::Match::Yes) {
-                    return refusedPayment(result, QStringLiteral("%1: this spell can't be paid with mana from that source")
-                                                      .arg(source->getName()));
+                    return refusedPayment(result,
+                                          QStringLiteral("%1: this spell can't be paid with mana from that source")
+                                              .arg(source->getName()));
                 }
             }
         }
