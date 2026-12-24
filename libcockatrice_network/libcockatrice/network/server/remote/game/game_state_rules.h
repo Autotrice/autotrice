@@ -557,8 +557,8 @@ struct RuleFields
         return std::tie(r.effectStatics, r.nextEffectId, r.nextTimestamp, r.eotBuffs, r.departedTriggerBuffs,
                         r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
                         r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
-                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.monarchId,
-                        r.initiativeId, r.pendingDesignations);
+                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
+                        r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {

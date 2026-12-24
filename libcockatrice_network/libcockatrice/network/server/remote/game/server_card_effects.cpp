@@ -9899,6 +9899,41 @@ QString runResolveSegment(SegmentContext &seg,
             const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
             const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
             const QString forget = link.param(QStringLiteral("ForgetObjects")).trimmed();
+            // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
+            // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
+            if (link.has(QStringLiteral("NoteCardsFor")) && handlerContext.game) {
+                QList<Server_Player *> noting;
+                const rules::PlayerSpec noteWho =
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+                if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
+                QSet<int> now = remembered.notedPlanned.contains(noteName)
+                                    ? remembered.notedPlanned.value(noteName)
+                                    : handlerContext.game->notedPlayers(noteName);
+                QList<int> ids;
+                for (const Server_Player *each : noting) {
+                    ids.append(each->getPlayerId());
+                    now.insert(each->getPlayerId());
+                }
+                remembered.notedPlanned.insert(noteName, now);
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, noteName, ids, false);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            if (link.has(QStringLiteral("ClearNotedCardsFor")) && handlerContext.game) {
+                for (const QString &name :
+                     link.param(QStringLiteral("ClearNotedCardsFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    remembered.notedPlanned.insert(name.trimmed(), {});
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name.trimmed(), {}, true);
+                    steps.append(step);
+                    ++supportedEffects;
+                }
+            }
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
             if (!remember.isEmpty()) {
