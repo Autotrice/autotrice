@@ -950,6 +950,10 @@ public:
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             facts.offBattlefield = !fromBattlefield;
+            // `TargetedPlayerCtrl`: the holder is the controller of a card in a hand or graveyard, as it is on the
+            // battlefield; known whenever the resolve has a targeted player.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer && ctx.targetPlayer == holder;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;

@@ -606,6 +606,7 @@ set(MOVECARD_GROUPED_TESTS
     w23_8_storesvar_test
     zone_all_exile_test
     zone_all_hand_test
+    zone_all_multi_origin_test
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test
