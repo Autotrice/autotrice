@@ -498,6 +498,26 @@ void offerTriggers(Server_Game *game,
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, *library);
 
+    // KW-HAUNT: pruneEffectStatics keeps a haunt link past the death of its haunted creature so the offers below can
+    // still see it (a state-based death prunes before it offers). Once they have judged this batch, drop the links
+    // whose haunted creature is gone.
+    struct HauntLinkSweep
+    {
+        Server_Game *game;
+        ~HauntLinkSweep()
+        {
+            QList<int> dead;
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.hauntLink && !serverrules::effectSourceCard(game, entry)) {
+                    dead.append(entry.id);
+                }
+            }
+            for (int id : dead) {
+                game->removeEffectStaticById(id);
+            }
+        }
+    } hauntLinkSweep{game};
+
     QList<TriggerEvent> expandedEvents;
     const QList<TriggerEvent> *eventsPtr = &rawEvents;
     const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {

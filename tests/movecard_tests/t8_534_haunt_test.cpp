@@ -24,6 +24,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -459,4 +461,52 @@ TEST_F(HauntTest, WithNoCreatureToHauntTheCardStaysInTheGraveyard)
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
     EXPECT_TRUE(hauntLinks(game).isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(haunter->getId()), haunter);
+}
+
+TEST_F(HauntTest, TheHauntedCreatureDyingToLethalDamageStillTriggersTheHauntingCard)
+{
+    startGame();
+    Server_Card *haunter = enter(players[0], QStringLiteral("Test Haunter"));
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(haunter && bear);
+    Server_Card *entered = offerOn(players[0]);
+    ASSERT_NE(entered, nullptr);
+    GameEventStorage entryGes;
+    ASSERT_EQ(resolve(players[0], entered, entryGes), Response::RespOk);
+
+    die(players[0], haunter);
+    Server_Card *exileOffer = offerOn(players[0]);
+    ASSERT_NE(exileOffer, nullptr);
+    ASSERT_EQ(arrow(players[0], exileOffer, bear), Response::RespOk);
+    GameEventStorage exileGes;
+    ASSERT_EQ(resolve(players[0], exileOffer, exileGes), Response::RespOk);
+    ASSERT_EQ(hauntLinks(game).size(), 1);
+
+    // Lethal damage (1 marked, then a -1/-1 counter): the state-based action moves the bear after the command, then recomputes statics before it
+    // offers the dies triggers. The haunt link must survive that and fire the exiled card.
+    const int before = players[0]->getLifeTotal();
+    GameCommand damage;
+    auto *attr = damage.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(bear->getId());
+    attr->set_attribute(AttrDamage);
+    attr->set_attr_value("1");
+    ResponseContainer damageRc(0);
+    GameEventStorage damageGes;
+    ASSERT_EQ(players[1]->processGameCommand(damage, damageRc, damageGes), Response::RespOk);
+    GameCommand shrink;
+    auto *counter = shrink.MutableExtension(Command_SetCardCounter::ext);
+    counter->set_zone(ZoneNames::TABLE);
+    counter->set_card_id(bear->getId());
+    counter->set_counter_type("-1/-1");
+    counter->set_counter_value(1);
+    GameEventStorage shrinkGes;
+    ASSERT_EQ(players[1]->processGameCommand(shrink, damageRc, shrinkGes), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0) << "the bear died to damage";
+    Server_Card *hauntOffer = offerOn(players[0]);
+    ASSERT_NE(hauntOffer, nullptr) << "the haunted creature's death must trigger the exiled card";
+    GameEventStorage hauntGes;
+    ASSERT_EQ(resolve(players[0], hauntOffer, hauntGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+    EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
