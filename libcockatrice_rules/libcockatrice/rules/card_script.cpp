@@ -1476,17 +1476,18 @@ CardScript CardScript::parse(const QString &text)
             } else if (family == QLatin1String("Sunburst") && !sunburst && parts.size() == 1 && free("SunburstCount")) {
                 sunburst = true;
                 const bool creature = face.types.contains(QLatin1String("Creature"));
-                added.append(QStringLiteral("etbCounter:%1:SunburstCount:Sunburst - enters with a counter for each color spent")
-                                 .arg(creature ? QLatin1String("P1P1") : QLatin1String("CHARGE")));
+                added.append(
+                    QStringLiteral("etbCounter:%1:SunburstCount:Sunburst - enters with a counter for each color spent")
+                        .arg(creature ? QLatin1String("P1P1") : QLatin1String("CHARGE")));
                 addedSvars.insert(QStringLiteral("SunburstCount"), QStringLiteral("Count$Converge"));
             } else if (family == QLatin1String("Ravenous") && !ravenous && parts.size() == 1 && free("RavenousDraw") &&
                        face.svars.value(QStringLiteral("X")) == QLatin1String("Count$xPaid")) {
                 ravenous = true;
                 added.append(QStringLiteral("etbCounter:P1P1:X:Ravenous - enters with X +1/+1 counters"));
-                addedTriggers.append(ScriptAbility::parse(
-                    QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                                   "CheckSVar$ X | SVarCompare$ GE5 | Execute$ RavenousDraw | TriggerDescription$ "
-                                   "Ravenous (When this creature enters, if X is 5 or more, draw a card.)")));
+                addedTriggers.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "CheckSVar$ X | SVarCompare$ GE5 | Execute$ RavenousDraw | TriggerDescription$ "
+                    "Ravenous (When this creature enters, if X is 5 or more, draw a card.)")));
                 addedSvars.insert(QStringLiteral("RavenousDraw"),
                                   QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
             }

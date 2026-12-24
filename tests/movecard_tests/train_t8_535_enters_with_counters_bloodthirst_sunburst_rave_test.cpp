@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -42,7 +43,6 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -461,7 +461,6 @@ protected:
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, local, ges), Response::RespOk);
     }
 
-
     /// Sets @p player's mana pool to @p wubrgc (the w, u, b, r, g, c counters).
     void setPool(Server_Player *player, std::initializer_list<int> wubrgc)
     {
@@ -579,7 +578,9 @@ TEST_F(EnterCountersKeywordsTest, SunburstCreatureGetsPlusOneCountersPerColourSp
     EXPECT_EQ(p1p1(direct), 0);
     Server_Card *cast = castPaid(players[0], direct, {1, 1, 0, 0, 0, 1}); // white and blue
     ASSERT_NE(cast, nullptr);
-    EXPECT_EQ(p1p1(cast), 2) << "spent " << cast->getManaSpent().size() << " first " << (cast->getManaSpent().isEmpty() ? -1 : cast->getManaSpent()[0]) << " from " << cast->getEnteredCastFrom().toStdString();
+    EXPECT_EQ(p1p1(cast), 2) << "spent " << cast->getManaSpent().size() << " first "
+                             << (cast->getManaSpent().isEmpty() ? -1 : cast->getManaSpent()[0]) << " from "
+                             << cast->getEnteredCastFrom().toStdString();
 }
 
 TEST_F(EnterCountersKeywordsTest, SunburstNoncreatureGetsChargeCounters)
@@ -603,12 +604,14 @@ TEST_F(EnterCountersKeywordsTest, SunburstManualCastPutsNoCountersAndExpansionIs
     const rules::CardScript myrScript = rules::CardScript::parse(QString::fromUtf8(kScripts[1][1]));
     const rules::CardFace *face = &myrScript.faces[0];
     ASSERT_NE(face, nullptr);
-    EXPECT_TRUE(face->keywords.contains(QStringLiteral("etbCounter:P1P1:SunburstCount:Sunburst - enters with a counter for each color spent")));
+    EXPECT_TRUE(face->keywords.contains(
+        QStringLiteral("etbCounter:P1P1:SunburstCount:Sunburst - enters with a counter for each color spent")));
     EXPECT_EQ(face->svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Converge"));
     const rules::CardScript gobletScript = rules::CardScript::parse(QString::fromUtf8(kScripts[2][1]));
     const rules::CardFace *goblet = &gobletScript.faces[0];
     ASSERT_NE(goblet, nullptr);
-    EXPECT_TRUE(goblet->keywords.contains(QStringLiteral("etbCounter:CHARGE:SunburstCount:Sunburst - enters with a counter for each color spent")));
+    EXPECT_TRUE(goblet->keywords.contains(
+        QStringLiteral("etbCounter:CHARGE:SunburstCount:Sunburst - enters with a counter for each color spent")));
 }
 
 TEST_F(EnterCountersKeywordsTest, BloodthirstNeedsDamageToAnOpponentThisTurn)
