@@ -3530,21 +3530,32 @@ QString CombatResolver::deal(Server_Player *dealer,
                 Server_CardZone *heroTable = controller->getZones().value(ZoneNames::TABLE);
                 if (renown > 0 && heroTable) {
                     const QString kind = QStringLiteral("P1P1");
-                    // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR 614.5).
+                    // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR
+                    // 614.5).
                     QList<Server_Player *> livePlayers;
                     for (Server_AbstractPlayer *each : game->getPlayers()) {
                         if (auto *p = qobject_cast<Server_Player *>(each)) {
                             livePlayers.append(p);
                         }
                     }
-                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller, kind, renown, controller);
+                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
+                                                                            kind, renown, controller);
                     const int before = hero->getCounter(hero->counterIdForType(kind));
                     ResolveUndoStep counterStep;
                     counterStep.kind = ResolveUndoStep::CardCounter;
                     counterStep.playerId = controller->getPlayerId();
-                    if (landing > 0 && mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                       before + landing, &counterStep)) {
-                        record.steps.append(counterStep);
+                    // CR 702.112a / CR 609.3: "put N counters and it becomes renowned" is not "if you do", so a
+                    // replacement that cuts the counters to 0 (Solemnity, Vorinclex) still makes it renowned.
+                    bool becomesRenowned = true;
+                    if (landing > 0) {
+                        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
+                                                           before + landing, &counterStep)) {
+                            record.steps.append(counterStep);
+                        } else {
+                            becomesRenowned = false;
+                        }
+                    }
+                    if (becomesRenowned) {
                         hero->setRenowned(true);
                         ResolveUndoStep renownStep;
                         renownStep.kind = ResolveUndoStep::Renowned;
