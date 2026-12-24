@@ -101,6 +101,16 @@ const char *kScripts[][2] = {
     {"bless", "Name:Test Bless\nManaCost:1 W\nTypes:Instant\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ TargetedController | CounterType$ P1P1 | "
               "CounterNum$ 1\n"},
+    // Vorinclex-style: doubles the counters its controller puts.
+    {"vorin", "Name:Test Vorin\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+              "ValidSource$ You | ValidCounterType$ P1P1 | ReplaceWith$ Dbl | Description$ twice\n"
+              "SVar:Dbl:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+              "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    // The same put through the counter-defined handler (RememberPut$).
+    {"blessr", "Name:Test Bless Remember\nManaCost:1 W\nTypes:Instant\n"
+               "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ TargetedController | CounterType$ P1P1 | "
+               "CounterNum$ 1 | RememberPut$ True\n"},
     // Several players is not one placer: stays manual.
     {"blessall", "Name:Test Bless All\nManaCost:1 W\nTypes:Instant\n"
                  "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ Player | CounterType$ P1P1 | CounterNum$ 1\n"},
@@ -117,6 +127,8 @@ std::string makeDeck()
         deck.addCard("Test Watch", "main");
         deck.addCard("Test Bless", "main");
         deck.addCard("Test Bless All", "main");
+        deck.addCard("Test Vorin", "main");
+        deck.addCard("Test Bless Remember", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -332,9 +344,64 @@ TEST(T8_133PlacerParser, TriggeredPlayerOnASpellStaysManual)
 TEST(T8_133PlacerParser, ManyPlayerFormsStayManual)
 {
     for (const char *word : {"Player", "Opponent", "Player.Opponent", "TargetedAndYou", "NonTargeted",
-                             "NonTargetedController", "Remembered"}) {
+                             "NonTargetedController", "Remembered", "Player.OpponentOf You", "You & Opponent",
+                             "TriggeredTargets", "RememberedController", "ImprintedController",
+                             "ChosenCardController"}) {
         EXPECT_FALSE(placerSupported(QString::fromLatin1(word))) << word;
     }
+}
+
+// A targeted-player placer needs a player target: a creature-only ValidTgts$ names no player.
+TEST(T8_133PlacerParser, TargetedPlayerNeedsAPlayerTarget)
+{
+    EXPECT_FALSE(placerSupported(QStringLiteral("TargetedPlayer")));
+    EXPECT_TRUE(placerSupported(
+        QStringLiteral("TargetedPlayer"), {},
+        QStringLiteral("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | ")));
+}
+
+// Counter replacements read `ValidSource$ You` against the placer, not the caster (CR 122.6).
+TEST_F(T8_133ActingPlayerReaderPlacerTest, ReplacementSourceIsThePlacer)
+{
+    for (const char *spellName : {"Test Bless", "Test Bless Remember"}) {
+        SCOPED_TRACE(spellName);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *theirs = put(players[1], "Test Bear");
+        put(players[1], "Test Vorin");
+        Server_Card *spell = put(players[0], QString::fromLatin1(spellName), ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        ASSERT_EQ(aim(players[0], spell, theirs), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        // Player 1 is the placer, so their "counters you put" doubler applies: 1 doubled.
+        EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 2);
+        // Undo puts it back.
+        Command_UndoResolve undo;
+        ResponseContainer rc(0);
+        GameEventStorage undoGes;
+        EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+        EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    }
+}
+
+// The counter-defined handler attributes the placement too: the placer's watcher triggers, the caster's does not.
+TEST_F(T8_133ActingPlayerReaderPlacerTest, HandlerPathIsAttributedToThePlacer)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[0], "Test Watch");
+    put(players[1], "Test Watch");
+    Server_Card *spell = put(players[0], "Test Bless Remember", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(aim(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
 TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)

@@ -75,9 +75,14 @@ struct Subject
 class CounterDefinedEffect : public PlannedEffect
 {
 public:
-    CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity, int _number)
+    CounterDefinedEffect(QList<Subject> _subjects,
+                         QString _type,
+                         bool _adapt,
+                         bool _monstrosity,
+                         int _number,
+                         int _placerId = -1)
         : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity),
-          number(_number)
+          number(_number), placerId(_placerId)
     {
     }
 
@@ -103,7 +108,13 @@ public:
             cmd.set_counter_type(type.toStdString());
             cmd.set_counter_value(before + subject.count);
             ResponseContainer rc(0);
+            // PLACER: the counters are put by the player `Placer$` names, not the link's controller.
+            Server_Game *placerGame = subject.controller->getGame();
+            const int placerBefore = placerId >= 0 && placerGame ? placerGame->setCounterActor(placerId) : -1;
             subject.controller->cmdSetCardCounter(cmd, rc, ges);
+            if (placerId >= 0 && placerGame) {
+                placerGame->setCounterActor(placerBefore);
+            }
             const int delta = subject.card->getCounter(counterId) - before;
             if (delta != 0) {
                 ResolveUndoStep undoStep;
@@ -152,6 +163,7 @@ private:
     bool adapt;
     bool monstrosity;
     int number; ///< the link's amount before counter replacements
+    int placerId; ///< PLACER: the player the counters are put by, or -1 for the link's controller
 };
 
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
@@ -686,6 +698,29 @@ public:
         if (link.api == QLatin1String("RemoveCounterAll")) {
             return planRemoveAll(link, ctx, out);
         }
+        // PLACER: `Placer$` names the one player the counters are put by (CR 122.6); the counters still land where the
+        // link says. A player's counters have no placer attribution, so those stay by hand.
+        int placerId = -1;
+        Server_Player *placerPlayer = ctx.caster;
+        const QString placerWord = link.param(QStringLiteral("Placer")).trimmed();
+        if (!placerWord.isEmpty() && placerWord != QLatin1String("You") && placerWord != QLatin1String("Controller")) {
+            if (putsOnPlayers(link)) {
+                return QStringLiteral("a player's counters have no placer (%1); resolve it by hand").arg(placerWord);
+            }
+            QList<Server_Player *> placers;
+            if (const QString why =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(placerWord), ctx, placers);
+                !why.isEmpty()) {
+                return why;
+            }
+            placers.removeAll(nullptr);
+            if (placers.size() != 1) {
+                return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand")
+                    .arg(placerWord);
+            }
+            placerId = placers.first()->getPlayerId();
+            placerPlayer = placers.first();
+        }
         if (putsOnPlayers(link)) {
             return planPlayers(link, ctx, out);
         }
@@ -1051,11 +1086,11 @@ public:
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
                 subject.count =
                     ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
-                                                                      subject.controller, it.key(), base, ctx.caster)
+                                                                      subject.controller, it.key(), base, placerPlayer)
                                 : base;
                 totalAdded += subject.count;
             }
-            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count, placerId));
             // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
             // prevention can cut it to none). Planning-time bookkeeping, undone with the resolve's plan.
             if (ctx.remembered && (rememberAll || rememberPut)) {

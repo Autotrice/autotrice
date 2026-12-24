@@ -11674,6 +11674,7 @@ QString runResolveSegment(SegmentContext &seg,
             // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
             // says, but the placement is attributed to that one player.
             int placerId = -1;
+            Server_Player *placerPlayer = caster; // who the counters are put by, for a ValidSource$ replacement
             if (api != QLatin1String("RemoveCounter")) {
                 const QString placerWord = link.param(QStringLiteral("Placer")).trimmed();
                 if (!placerWord.isEmpty() && placerWord != QLatin1String("You") &&
@@ -11690,6 +11691,7 @@ QString runResolveSegment(SegmentContext &seg,
                             .arg(placerWord);
                     }
                     placerId = placers.first()->getPlayerId();
+                    placerPlayer = placers.first();
                 }
             }
             int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
@@ -11707,7 +11709,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
                 const int landing = shareSigned > 0
                                         ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
-                                                                              type, shareSigned, caster)
+                                                                              type, shareSigned, placerPlayer)
                                         : shareSigned;
                 Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
@@ -12908,8 +12910,12 @@ QString runResolveSegment(SegmentContext &seg,
                     if (cardZone->getPlayer() != step.controller) {
                         break; // the card moved since the plan; nothing to change
                     }
+                    const int exilePlacerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
                     (void)mutators::setCardCounterByType(ges, step.controller->getPlayerId(), cardZone, step.card,
                                                          step.counterType, qMax(0, before + step.amount));
+                    if (step.placerId >= 0) {
+                        game->setCounterActor(exilePlacerBefore);
+                    }
                     const int exileDelta = step.card->getCounter(counterId) - before;
                     if (exileDelta != 0) {
                         ResolveUndoStep undoStep;
