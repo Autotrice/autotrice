@@ -249,7 +249,9 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
 ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
 {
     QString line = QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ %2 | SorcerySpeed$ True")
-                       .arg(equip.costText, equip.valid.isEmpty() ? QStringLiteral("%1.YouCtrl").arg(equip.fortify ? "Land" : "Creature") : equip.valid);
+                       .arg(equip.costText, equip.valid.isEmpty()
+                                                ? QStringLiteral("%1.YouCtrl").arg(equip.fortify ? "Land" : "Creature")
+                                                : equip.valid);
     if (equip.activationLimit > 0) {
         line += QStringLiteral(" | ActivationLimit$ %1").arg(equip.activationLimit);
     }
