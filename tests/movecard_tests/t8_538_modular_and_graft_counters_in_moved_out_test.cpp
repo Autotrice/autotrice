@@ -634,6 +634,32 @@ TEST_F(ModularGraftTest, ModularMovesItsCountersToATargetArtifactCreatureAndUndo
     EXPECT_EQ(p1p1(golem), 0);
 }
 
+TEST_F(ModularGraftTest, ModularDyingWithNoCountersResolvesAsZero)
+{
+    Server_Card *golem = put(players[0], "Test Golem");
+    Server_Card *recomb = put(players[0], "Test Recombiner");
+    ASSERT_NE(golem, nullptr);
+    ASSERT_NE(recomb, nullptr);
+    ASSERT_TRUE(recomb->setCounterByType(QStringLiteral("P1P1"), 0));
+    move(players[0], recomb, ZoneNames::GRAVE);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(offer->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(golem->getId());
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(p1p1(golem), 0);
+}
+
 TEST_F(ModularGraftTest, GraftMovesOneCounterOntoAnyOtherEnteringCreatureWhenAccepted)
 {
     Server_Card *spider = put(players[0], "Test Spider");
