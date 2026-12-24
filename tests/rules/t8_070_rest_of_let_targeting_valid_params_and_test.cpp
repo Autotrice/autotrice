@@ -60,7 +60,8 @@ TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
     const TriggerSpec enlisted = specOf("Mode$ Attacks | ValidCard$ Creature.enlistedThisCombat | Execute$ X");
     EXPECT_EQ(enlisted.attacks.unsupported, QStringList{QStringLiteral("valid:enlistedThisCombat")});
 
-    const TriggerSpec declared = specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.hadToAttackThisCombat | Execute$ X");
+    const TriggerSpec declared =
+        specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.hadToAttackThisCombat | Execute$ X");
     EXPECT_EQ(declared.attacks.unsupported, QStringList{QStringLiteral("valid:hadToAttackThisCombat")});
     EXPECT_EQ(declared.unsupported, QStringList{QStringLiteral("valid:hadToAttackThisCombat")});
 

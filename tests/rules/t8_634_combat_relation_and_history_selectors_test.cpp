@@ -35,14 +35,16 @@ TEST(T8_634Selectors, DealtDamageToYouIsSupportedAndAnswersFromTheFact)
 
 TEST(T8_634Selectors, RetaliateHasNoSelectorReason)
 {
-    const QStringList reasons = checkAbilityLink(
-        ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.dealtDamageToYouThisTurn"), false);
+    const QStringList reasons =
+        checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.dealtDamageToYouThisTurn"), false);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 TEST(T8_634Selectors, GoadedAttackerTriggersAreReadable)
 {
-    const auto spec = [](const char *params) { return TriggerSpec::parse(ScriptAbility::parse(QLatin1String(params))); };
+    const auto spec = [](const char *params) {
+        return TriggerSpec::parse(ScriptAbility::parse(QLatin1String(params)));
+    };
     EXPECT_TRUE(spec("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
     EXPECT_TRUE(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
     // A trigger on an object that may have left the battlefield keeps the reason: no fact reads a departed card.
