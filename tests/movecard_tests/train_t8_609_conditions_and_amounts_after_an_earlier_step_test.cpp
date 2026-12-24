@@ -32,8 +32,9 @@ QString reasonsOf(const QString &abilities, const QString &extra = QString())
 const QString damage = QStringLiteral("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6 | SubAbility$ DBNext\n");
 } // namespace
 
-// Impossible Inferno's shape: a named graveyard condition (Delirium) on a link after damage. Damage marks creatures
-// and moves no card, so the graveyard it reads is the one the spell was cast with.
+// A named graveyard condition (Delirium) on a link after damage, without a Remember. Damage marks creatures and moves
+// no card, so the graveyard it reads is the one the spell was cast with. (Impossible Inferno's own Dig remembers its
+// card, so it stays manual, see the last test.)
 TEST(T8609, DeliriumGateAfterDamageIsSupported)
 {
     const QString dig = QStringLiteral("SVar:DBNext:DB$ Dig | Condition$ Delirium | Defined$ You | DigNum$ 1 | "
