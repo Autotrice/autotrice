@@ -146,6 +146,11 @@ struct CombatRestriction
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
             ToughnessAbovePower, ///< `powerLTtoughness`
             ManaValueEven,       ///< `cmcEven`: the creature's mana value is even (and known)
+            IsGoaded,            ///< `IsGoaded`: the creature is goaded now (a goad buff or a live `Goad$ True` static)
+            /// `ControlledBy Opponent.castSpellThisTurn` / `ControlledBy You.castSpellThisTurn` (value "Opponent" or
+            /// "You"): the creature's controller is an opponent of the static's controller (or the controller) and
+            /// has cast a spell this turn.
+            ControllerCastSpell,
             // ValidBlocker$ only:
             NoName,                     ///< `noName`
             ControllerIsMonarch,        ///< `ControlledBy Player.isMonarch`

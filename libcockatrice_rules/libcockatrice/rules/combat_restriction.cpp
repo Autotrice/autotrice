@@ -66,6 +66,12 @@ void extractCardTests(ScriptAbility &ability,
                 test.test = Test::ToughnessAbovePower;
             } else if (prop == QLatin1String("cmcEven")) {
                 test.test = Test::ManaValueEven;
+            } else if (prop == QLatin1String("IsGoaded")) {
+                test.test = Test::IsGoaded;
+            } else if (prop == QLatin1String("ControlledBy Opponent.castSpellThisTurn") ||
+                       prop == QLatin1String("ControlledBy You.castSpellThisTurn")) {
+                test.test = Test::ControllerCastSpell;
+                test.value = prop.mid(13, prop.indexOf(QLatin1Char('.')) - 13);
             } else if (forBlocker && prop == QLatin1String("noName")) {
                 test.test = Test::NoName;
             } else if (forBlocker && prop == QLatin1String("ControlledBy Player.isMonarch")) {
