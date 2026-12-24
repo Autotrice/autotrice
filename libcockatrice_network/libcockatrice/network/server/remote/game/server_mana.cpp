@@ -5254,7 +5254,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // guessed.
                 for (const QString &keyword : spellFace->keywords) {
                     if (keyword.trimmed() == QLatin1String("Bargain")) {
-                        castFacts.unclear.insert(QStringLiteral("Bargain"));
+                        if (spell->getBargained() < 0) {
+                            castFacts.unclear.insert(QStringLiteral("Bargain"));
+                        } else if (spell->getBargained() > 0) {
+                            castFacts.modes.insert(QStringLiteral("Bargain")); // recorded when it was cast
+                        }
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,

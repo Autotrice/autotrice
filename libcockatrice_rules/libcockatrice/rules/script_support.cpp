@@ -153,7 +153,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
           "ThisDefinedAndTgts",
           // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
-          "CanBlockAny"}},
+          "CanBlockAny", "CanBlockAmount"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -3061,6 +3061,16 @@ void checkParams(const ScriptAbility &ability,
             // when blockers are declared. Any other value is not a form it reads.
             if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.CanBlockAny").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("CanBlockAmount") && allowed.contains(key)) {
+            // "can block an additional creature this turn": a fixed count of extra blockers, kept on the buff
+            // (blockCapacity adds it). A count of the board is only read on the static form.
+            bool ok = false;
+            const int extra = value.trimmed().toInt(&ok);
+            if (!ok || extra <= 0) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAmount").arg(ability.api));
             }
             continue;
         }
