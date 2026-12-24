@@ -1611,11 +1611,12 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
 {
     unsure = false;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
-    const rules::CardFace *face = library && card ? serverrules::faceOf(*library, card) : nullptr;
-    if (!face) {
+    if (!library || !card) {
         return {};
     }
-    for (const QString &line : face->keywords) {
+    // A split card in hand has no single face (CR 709.4), but a static can still give it miracle.
+    const rules::CardFace *face = serverrules::faceOf(*library, card);
+    for (const QString &line : face ? face->keywords : QStringList()) {
         if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Miracle) {
             if (rules::AltCastSpec::parse(line).isSupported()) {
                 return line;
@@ -1713,6 +1714,36 @@ void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
     openMiraclePrompt(card, next.keyword, ges);
 }
 
+namespace
+{
+/// The faces a card in hand can be cast as: either half of a split card (an Aftermath half is cast only from the
+/// graveyard, CR 702.127a), the faces of a modal card that aren't lands (a land is played, never cast), else the front
+/// face. Empty for a card with one face, which needs none named.
+QStringList castableFacesFromHand(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const auto lookup = library.find(card->getName());
+    if (!lookup || lookup.script->faces.size() < 2) {
+        return {};
+    }
+    const bool split = lookup.script->isSplit();
+    if (!split && lookup.script->alternateMode != QLatin1String("Modal")) {
+        return {lookup.script->faces.at(qMax(0, lookup.face)).name};
+    }
+    QStringList names;
+    for (const rules::CardFace &face : lookup.script->faces) {
+        const bool castable = split ? rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind ==
+                                          rules::AltCastSpec::None
+                                    : !face.types.split(QLatin1Char(' ')).contains(QLatin1String("Land"));
+        if (castable) {
+            names.append(face.name);
+        }
+    }
+    return names;
+}
+
+const QString kPayAsFace = QStringLiteral("pay:"); ///< miracle option key: cast it as the face named after it
+} // namespace
+
 bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges)
 {
     if (conceded || game->getPendingResolve()) {
@@ -1742,8 +1773,18 @@ bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword,
     // A card in hand is hidden: the others are told neither which card was drawn nor its cost (the options name it).
     pending.spec.hidesSource = true;
     pending.spec.text = QStringLiteral("Reveal the card you drew and cast it for its miracle cost?");
-    pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
-                            {QStringLiteral("decline"), QStringLiteral("Keep it in hand")}};
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    const QStringList faces = library ? castableFacesFromHand(*library, card) : QStringList();
+    if (faces.size() > 1) {
+        // The caster picks the half; "pay or decline" has room for one way to pay only.
+        pending.spec.kind = PromptSpec::PickMode;
+        for (const QString &face : faces) {
+            pending.spec.options.append({kPayAsFace + face, QStringLiteral("Cast %1 for %2").arg(face, cost)});
+        }
+    } else {
+        pending.spec.options.append({QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)});
+    }
+    pending.spec.options.append({QStringLiteral("decline"), QStringLiteral("Keep it in hand")});
     pending.deadline = game->promptDeadline();
     game->openPrompt(pending, ges);
     return true;
@@ -1760,14 +1801,24 @@ Server_Player::answerMiracle(const PendingResolve &pending, const QStringList &k
         return Response::RespContextError;
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-    if (keys.isEmpty() || keys.first() != QLatin1String("pay")) {
+    const QString key = keys.value(0);
+    if (key != QLatin1String("pay") && !key.startsWith(kPayAsFace)) {
         return Response::RespOk; // it stays in hand
     }
+    // The spell names the face it is cast as, like any cast from hand. Without it a client only sees the whole card
+    // ("Sorcery // Land") and may play a modal card as its land.
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    const QString face = key.startsWith(kPayAsFace) ? key.mid(kPayAsFace.size())
+                         : library                  ? castableFacesFromHand(*library, card).value(0)
+                                                    : QString();
     // Cast it: the move onto the stack is the cast (castFromZone is the hand); the caster then pays with
     // Command_PayCost, which prices the spell at its miracle cost (miracleKeywordOf).
     const QList<Server_Card *> before = stack->getCards();
     CardToMove move;
     move.set_card_id(pending.cardId);
+    if (!face.isEmpty()) {
+        move.set_active_face(face.toStdString());
+    }
     if (mutators::moveCard(this, ges, hand, {&move}, stack, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
     }

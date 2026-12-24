@@ -627,8 +627,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                             : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
             false);
     }
-    if (const QString forbidden =
-            serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(), source, &ability);
+    if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(),
+                                                                 source, &ability, false, &face);
         !forbidden.isEmpty()) {
         // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
         return refused(result, forbidden, false);
@@ -822,7 +822,8 @@ QString grantedAbilityRefusal(Server_Game *game,
                               const Server_Card *source,
                               const GrantedActivatedAbility &granted)
 {
-    if (const QString forbidden = serverrules::activationRefusal(game, library, activatorId, source, &granted.line);
+    if (const QString forbidden =
+            serverrules::activationRefusal(game, library, activatorId, source, &granted.line, false, granted.face);
         !forbidden.isEmpty()) {
         return forbidden;
     }
