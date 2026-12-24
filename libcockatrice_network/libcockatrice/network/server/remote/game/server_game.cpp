@@ -4136,6 +4136,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
+    rules->turnHistory->monarchAtTurnStart = getDesignationHolder(Command_SetDesignation::MONARCH);
     rules->turnHistory->combatLog = rules->lastTurnHistory->combatLog;
     // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
     // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or

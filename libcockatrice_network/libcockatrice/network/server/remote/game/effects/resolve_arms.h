@@ -121,6 +121,10 @@ struct Step
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    /// CreateTokens: TOKEN-BLOCKING: the tokens join the combat blocking this attacker (`TokenBlocking$`)
+    bool blockIn = false;
+    int blockAttackerPlayerId = -1;
+    int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
     /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)

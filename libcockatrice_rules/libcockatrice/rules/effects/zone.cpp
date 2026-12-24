@@ -307,6 +307,29 @@ bool gainControlForm(const QString &who)
            PlayerSpec::parse(who).usesTriggered();
 }
 
+/// CARD-HOST: `AttachedTo$ Creature.YouCtrl`: a plain card selector (no reference to another card of the chain) names
+/// the permanents the returned Aura may enter attached to; the caster picks one when the move resolves.
+bool isChosenHostSelector(const QString &host, bool allowTriggeredRef = false)
+{
+    static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z]*(\\.[A-Za-z!]+)*$"));
+    static const QRegularExpression sharesTrigger(
+        QStringLiteral("^[A-Z][A-Za-z]*(\\.[A-Za-z!]+)*\\.sharesCreatureTypeWith TriggeredCardLKICopy$"));
+    if (allowTriggeredRef && sharesTrigger.match(host).hasMatch()) {
+        // Reins of the Vinesteed: a creature that shares a type with the one that died (the trigger's card).
+        return ValidSelector::parse(host).isSupported();
+    }
+    if (!word.match(host).hasMatch()) {
+        return false;
+    }
+    for (const char *bad : {"Triggered", "Remembered", "Targeted", "Chosen", "Imprinted", "Parent", "Self", "Defined",
+                            "Valid", "Enchanted", "Equipped", "Delay"}) {
+        if (host.contains(QLatin1String(bad))) {
+            return false;
+        }
+    }
+    return ValidSelector::parse(host).isSupported();
+}
+
 /// CHANGEZONE-ATTACHED: `Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ <host>`: the Aura
 /// or Equipment returns attached to the parent link's target (`ParentTarget`), the permanent that set the trigger off
 /// (`TriggeredCardLKICopy`), a card chosen earlier (`ChosenCard`) or the card a delayed trigger remembers
@@ -322,6 +345,11 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
     bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy") ||
                host == QLatin1String("ChosenCard") || host == QLatin1String("DelayTriggerRememberedLKI")) &&
               self && origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+    // CARD-HOST: the caster picks the host among the permanents a plain selector names (Reins of the Vinesteed).
+    if (!ok && isChosenHostSelector(host, true) && self && origin == QLatin1String("Graveyard") &&
+        destination == QLatin1String("Battlefield") && !ability.has(QStringLiteral("GainControl"))) {
+        ok = true;
+    }
     // B3: counters may ride along (the server puts them on as the card enters, before it is attached);
     // counterShapeReasons judges them.
     for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle"}) {
@@ -333,23 +361,6 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("You"));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
-}
-
-/// CARD-HOST: `AttachedTo$ Creature.YouCtrl`: a plain card selector (no reference to another card of the chain) names
-/// the permanents the returned Aura may enter attached to; the caster picks one when the move resolves.
-bool isChosenHostSelector(const QString &host)
-{
-    static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z]*(\\.[A-Za-z!]+)*$"));
-    if (!word.match(host).hasMatch()) {
-        return false;
-    }
-    for (const char *bad : {"Triggered", "Remembered", "Targeted", "Chosen", "Imprinted", "Parent", "Self", "Defined",
-                            "Valid", "Enchanted", "Equipped", "Delay"}) {
-        if (host.contains(QLatin1String(bad))) {
-            return false;
-        }
-    }
-    return ValidSelector::parse(host).isSupported();
 }
 
 /// Q2d: `ValidTgts$ ... | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Self | ParentTarget`: a targeted

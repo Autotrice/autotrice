@@ -12156,6 +12156,33 @@ QString runResolveSegment(SegmentContext &seg,
                         step.attackCardId = defCard;
                     }
                 }
+                if (perOwnerPlan.blockingTriggeredAttacker && perOwnerPlan.total > 0) {
+                    // TOKEN-BLOCKING (Brimaz): made during combat, the tokens block the attacker the trigger named.
+                    const Server_Card *attacker = card->getOfferedEvent().attackerPtr();
+                    auto *attackerZone = attacker ? attacker->getZone() : nullptr;
+                    auto *attackerCtrl =
+                        attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;
+                    const CombatAttack *blocked =
+                        attackerCtrl && game->getCombat().isActive()
+                            ? game->getCombat().findAttack(attackerCtrl->getPlayerId(), attacker->getId())
+                            : nullptr;
+                    if (!blocked || attackerCtrl == tokenOwner) {
+                        return QStringLiteral("the attacker these tokens block is no longer attacking; put them "
+                                              "into the block by hand");
+                    }
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        const auto tokScript = library.findToken(made.first);
+                        if (made.second > 0 &&
+                            (!tokScript || tokScript->faces.isEmpty() ||
+                             !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
+                            return QStringLiteral("only a creature token can enter blocking; put it into the "
+                                                  "block by hand");
+                        }
+                    }
+                    step.blockIn = true;
+                    step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
+                    step.blockAttackerCardId = attacker->getId();
+                }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
                 step.tokenCounterType = perOwnerPlan.counterType;
@@ -13174,6 +13201,9 @@ QString runResolveSegment(SegmentContext &seg,
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CreateTokens;
                 undoStep.playerId = owner->getPlayerId();
+                if (step.blockIn) {
+                    undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat()); // undo puts it back
+                }
                 for (const auto &[name, amount] : step.tokens) {
                     const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
                     for (int i = 0; i < amount; ++i) {
@@ -13222,6 +13252,26 @@ QString runResolveSegment(SegmentContext &seg,
                                 notices.append(notice);
                             }
                         }
+                    }
+                }
+                if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
+                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block triggers are offered after.
+                    CombatState &combatState = game->getCombat();
+                    const CombatAttack *attack =
+                        combatState.findAttack(step.blockAttackerPlayerId, step.blockAttackerCardId);
+                    bool becomesBlocked = attack && !attack->blocked;
+                    QList<combat::BlockChange> changes;
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        if (combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
+                                                   owner->getPlayerId(), tokenId, true)) {
+                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId, owner->getPlayerId(),
+                                            tokenId, becomesBlocked});
+                            becomesBlocked = false;
+                        }
+                    }
+                    if (!changes.isEmpty()) {
+                        combat::sendChanged(game, ges);
+                        combat::offerBlockTriggers(game, library, ges, changes);
                     }
                 }
                 if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
@@ -15488,6 +15538,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!tokensToRemove.isEmpty()) {
                     // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
                     moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
+                }
+                if (step.combatBefore) {
+                    game->getCombat() = *step.combatBefore; // TOKEN-BLOCKING: the blocks the tokens made
+                    combat::sendChanged(game, ges);
                 }
                 break;
             }
