@@ -3198,7 +3198,14 @@ Server_Card *findCardByRef(Server_Game *game, const resolvepause::SavedCardRef &
     }
     Server_Player *owner = qobject_cast<Server_Player *>(game->getPlayers().value(ref.playerId, nullptr));
     Server_CardZone *zone = owner && !owner->getConceded() ? owner->getZones().value(ref.zone, nullptr) : nullptr;
-    return zone ? zone->getCard(ref.cardId) : nullptr;
+    if (!zone) {
+        return nullptr;
+    }
+    // By id in every zone: Server_CardZone::getCard reads the number as a position in a library.
+    const QList<Server_Card *> &cards = zone->getCards();
+    const auto found = std::find_if(cards.cbegin(), cards.cend(),
+                                    [&ref](const Server_Card *each) { return each->getId() == ref.cardId; });
+    return found == cards.cend() ? nullptr : *found;
 }
 
 resolvepause::SavedCardRef cardRefOf(const Server_Card *card)
@@ -3231,6 +3238,21 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                                             const QList<ResolveUndoStep> &newSteps,
                                             const QHash<const Server_Card *, resolvepause::SavedCardRef> &stepRemaps)
 {
+    // The object itself, wherever the steps left it (drawn and then discarded, say). Only one that is gone is looked
+    // for by the moves the steps recorded.
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        if (!pre.ptr || !player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_CardZone *zone : player->getZones()) {
+            for (const Server_Card *card : zone->getCards()) {
+                if (card == pre.ptr) {
+                    return cardRefOf(card);
+                }
+            }
+        }
+    }
     resolvepause::SavedCardRef cur{pre.playerId, pre.zone, pre.cardId};
     bool moved = false;
     if (const auto it = stepRemaps.constFind(pre.ptr); it != stepRemaps.constEnd()) {
@@ -3287,30 +3309,11 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
             }
         }
     }
-    // A step not followed above may have moved it on (a card drawn and then discarded): look for the object then.
-    if (moved && (!pre.ptr || findCardByRef(game, cur))) {
+    if (moved) {
         return cur;
     }
-    if (pre.playerId >= 0 && pre.cardId >= 0) {
-        Server_Card *still = moved ? nullptr : findCardByRef(game, {pre.playerId, pre.zone, pre.cardId});
-        if (still) {
-            return cardRefOf(still);
-        }
-        if (pre.ptr) {
-            for (Server_AbstractPlayer *p : game->getPlayers()) {
-                auto *player = qobject_cast<Server_Player *>(p);
-                if (!player || player->getConceded()) {
-                    continue;
-                }
-                for (const Server_CardZone *zone : player->getZones()) {
-                    for (const Server_Card *card : zone->getCards()) {
-                        if (card == pre.ptr) {
-                            return cardRefOf(card);
-                        }
-                    }
-                }
-            }
-        }
+    if (Server_Card *still = findCardByRef(game, cur)) {
+        return cardRefOf(still);
     }
     return {};
 }
