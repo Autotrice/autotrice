@@ -60,6 +60,11 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
+    /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
+    QHash<const Server_Card *, int> voteCounts;
+    /// True when such a card vote ran, even if nobody cast a vote (then `voteCounts` is empty).
+    bool votedAll = false;
     /// DRAFT-REMEMBER: the effect that conjures the card a `RememberDrafted$ True` Draft remembers. The card does not
     /// exist while the chain is planned, so the next ChangeZone of Remembered folds into this effect instead.
     /// Planning-time only, like the cards; null when no such Draft ran or its card was already moved.
@@ -232,8 +237,8 @@ struct EffectPlanContext
         markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
-    /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of dying
-    /// this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
+    /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
+    /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
     std::function<void(Server_Card *)> markDyingExile;
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
