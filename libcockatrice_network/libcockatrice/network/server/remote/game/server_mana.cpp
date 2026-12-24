@@ -6963,6 +6963,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     rules::SpentProvenance spentFrom;
     record.provSpent =
         player->restrictedMana().takeProvenance(result.spend.spend, poolBeforeSpend, record.provAdded, spentFrom);
+    {
+        // Compleated: the life beyond the cost's own PayLife parts paid Phyrexian symbols, 2 life each.
+        int costLife = 0;
+        for (const rules::CostPart &part : result.plan.effectiveCost.parts) {
+            if (part.kind == QLatin1String("PayLife") && !part.amountIsX) {
+                costLife += part.amount;
+            }
+        }
+        spentFrom.phyrexianLife = qMax(0, result.spend.life - costLife) / 2;
+    }
     grantSpentManaKeywords(game, player, library, spell, record);
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int amount = result.spend.spend.at(i);

@@ -546,6 +546,11 @@ void recomputePtStatics(Server_Game *game,
                         serverrules::markRemembered(facts, *source.effect, card);
                     }
                     facts.typesMutable = typesMutable;
+                    // The player the static's source card kept (ChoosePlayer on the permanent): `attacking
+                    // ChosenPlayer`.
+                    if (source.card->getChosenPlayerId() >= 0) {
+                        facts.ownedBy.chosen = source.card->getChosenPlayerId();
+                    }
                     return facts;
                 };
                 // The base before layer 7b: characteristic-defining, the face-down 2/2 (KW-MORPH, CR 708.2a) or

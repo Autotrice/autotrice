@@ -1518,9 +1518,9 @@ const QSet<QString> &computedAmountParams()
 /// resolver does not read those as amounts.
 const QSet<QString> &registeredAmountParams()
 {
-    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",       "NumCopies",    "NumTurns",
-                                         "PeekAmount", "ScryNum",   "SetPower",  "SetToughness", "LibraryPosition",
-                                         "ChangeNum",  "NumPhases", "Multiplier"};
+    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",        "NumCopies",    "NumTurns",
+                                         "PeekAmount", "ScryNum",   "SetPower",   "SetToughness", "LibraryPosition",
+                                         "ChangeNum",  "NumPhases", "Multiplier", "ConniveNum"};
     return params;
 }
 
@@ -1566,6 +1566,7 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     static const QSet<QString> registeredAmounts = {"AddPhase.NumPhases",
                                                     "AddTurn.NumTurns",
                                                     "Amass.Num",
+                                                    "Connive.ConniveNum",
                                                     "ChangeZone.ChangeNum",
                                                     "CopyPermanent.NumCopies",
                                                     "CopySpellAbility.Amount",
@@ -7867,7 +7868,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                    line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
                    line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
                    line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
-                   line.trimmed() == QLatin1String("CARDNAME can only attack alone.")) {
+                   line.trimmed() == QLatin1String("CARDNAME can only attack alone.") ||
+                   CombatRestriction::isCompanionOrFilteredKeyword(line)) {
             // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
             // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
             // `S:` and `T:` checks judge.
