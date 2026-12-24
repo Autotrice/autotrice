@@ -363,6 +363,20 @@ inline QString playerCounterName(const QString &forgeType)
     return {};
 }
 
+/// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.
+inline int topNOfLibraryCount(const QString &word)
+{
+    const QString w = word.trimmed();
+    const QString head = QStringLiteral("Top_");
+    const QString tail = QStringLiteral("_OfLibrary");
+    if (!w.startsWith(head) || !w.endsWith(tail) || w.size() <= head.size() + tail.size()) {
+        return 0;
+    }
+    bool ok = false;
+    const int n = w.mid(head.size(), w.size() - head.size() - tail.size()).toInt(&ok);
+    return ok && n >= 1 && n <= 100 ? n : 0;
+}
+
 } // namespace rules
 
 #endif
