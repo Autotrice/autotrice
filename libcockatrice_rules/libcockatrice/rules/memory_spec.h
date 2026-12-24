@@ -50,6 +50,10 @@ bool memoryProbeActive();
 /// link that remembers. Follows SubAbility$, Execute$ and the other keys that name an SVar of @p face.
 bool chainRemembers(const CardFace &face, const ScriptAbility &root);
 
+/// Whether @p ability remembers cards the plan keeps (the planned `Remember*` keys, not Token's pending groups), so a
+/// gate read when a later step is reached sees the set. The Branch gate on the server asks the same as the parser.
+bool linkPlansRememberedCards(const ScriptAbility &ability);
+
 } // namespace rules
 
 #endif

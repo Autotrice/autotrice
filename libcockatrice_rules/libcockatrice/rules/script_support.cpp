@@ -1408,12 +1408,20 @@ static bool armGuardableForm(const ScriptAbility &link)
 /// earlier link may have changed what it counts: the count is one the planner can re-read (no remembered, chosen or
 /// targeted cards, which an earlier link may have moved), every link of both arms is a guardable built-in form, and
 /// nothing after the Branch (along its SubAbility$) changes anything. Mirrors the server's guardedBranch.
-static bool branchGuardable(const CardFace &face, const ScriptAbility &branch, const QMap<QString, QString> &svars)
+static bool branchGuardable(const CardFace &face,
+                            const ScriptAbility &branch,
+                            const QMap<QString, QString> &svars,
+                            bool memoryReadable = false)
 {
     const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    // T8-384: a Remembered read is handed the planned cards when the first step is reached (memoryReadable), so only
+    // the other chain state keeps the Branch manual.
     static const QRegularExpression chainState(
         QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
-    if (chainState.match(svars.value(name, name)).hasMatch()) {
+    static const QRegularExpression chainStateKeepingMemory(
+        QStringLiteral("[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    const QString text = svars.value(name, name);
+    if ((memoryReadable ? chainStateKeepingMemory : chainState).match(text).hasMatch()) {
         return false;
     }
     const BranchPlan plan = BranchPlan::parse(branch, svars);
@@ -1421,7 +1429,14 @@ static bool branchGuardable(const CardFace &face, const ScriptAbility &branch, c
         return false;
     }
     for (const ScriptAbility &link : plan.links) {
-        if (!builtInGuardable(link, svars) && !armGuardableForm(link)) {
+        // T8-384: a neutral link (Cleanup) plans nothing; a registered family's link is wrapped by the guard like the
+        // built-in forms (the server's canGuardArm), unless it asks or takes a target of its own.
+        const bool handlerArm = EffectRegistry::instance().find(link.api) && !link.has(QStringLiteral("ValidTgts")) &&
+                                !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
+                                link.api != QLatin1String("PutCounter") && link.api != QLatin1String("RemoveCounter") &&
+                                link.api != QLatin1String("Token") && link.api != QLatin1String("Draw");
+        if (!builtInGuardable(link, svars, false, false, false, memoryReadable) && !armGuardableForm(link) &&
+            !handlerArm && link.api != QLatin1String("Cleanup")) {
             return false;
         }
     }
@@ -4475,7 +4490,7 @@ void checkChain(const CardFace &face,
     // F1-5: unless both arms can be guarded and the condition measured when the first of them is reached.
     if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
         linkfacts::conflicts(linkfacts::branchReads(ability, chainSvars), flow.writes) &&
-        !branchGuardable(face, ability, chainSvars)) {
+        !branchGuardable(face, ability, chainSvars, flow.rememberedPlanned && !flow.rememberedPending)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
@@ -5957,6 +5972,11 @@ void checkTrigger(const CardFace &face,
 }
 
 } // namespace
+
+bool linkPlansRememberedCards(const ScriptAbility &ability)
+{
+    return plansRememberedCards(ability);
+}
 
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName)
 {

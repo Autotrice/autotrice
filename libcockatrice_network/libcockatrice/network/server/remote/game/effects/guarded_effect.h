@@ -74,7 +74,8 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
-                            bool rememberedGate = false)
+                            bool rememberedGate = false,
+                            bool memoryReadable = false)
 {
     static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
                                        "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
@@ -93,7 +94,7 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
         const QString value =
             pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
-        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
+        if (asking.contains(pair.first) || (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
             return false;
         }
@@ -167,9 +168,22 @@ inline bool canGuardArmForm(const rules::ScriptAbility &link)
 }
 
 /// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
-inline bool canGuardArm(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+/// T8-384: a Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
+/// unless it asks or takes a target of its own. @p memoryReadable: the plan hands the guard the cards an earlier link
+/// remembered, so an arm may read them. Mirrors branchGuardable in script_support.cpp.
+inline bool canGuardArm(const rules::ScriptAbility &link,
+                        const QMap<QString, QString> *svars = nullptr,
+                        bool memoryReadable = false)
 {
-    return canGuardBuiltIn(link, svars) || canGuardArmForm(link);
+    if (link.api == QLatin1String("Cleanup")) {
+        return true;
+    }
+    const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
+                                         link.api == QLatin1String("RemoveCounter") ||
+                                         link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
+    return canGuardBuiltIn(link, svars, false, memoryReadable) || canGuardArmForm(link) ||
+           (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")));
 }
 
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
@@ -279,9 +293,10 @@ using Reader = std::function<Verdict(GameEventStorage &ges)>;
 /// the board can never flip the answer for the other (CR 608.2c reads the condition once).
 struct BranchGate
 {
-    QString check;   ///< BranchConditionSVar$
-    QString compare; ///< BranchConditionSVarCompare$ as written (the true arm's)
-    Reader reader;   ///< set when the first linked step is planned
+    QString check;               ///< BranchConditionSVar$
+    QString compare;             ///< BranchConditionSVarCompare$ as written (the true arm's)
+    bool memoryReadable = false; ///< the plan hands the guard the cards an earlier link remembered
+    Reader reader;               ///< set when the first linked step is planned
     std::optional<Verdict> cached;
     bool partialReported = false;
 

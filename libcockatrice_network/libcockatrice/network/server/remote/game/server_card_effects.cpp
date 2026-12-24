@@ -4874,6 +4874,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
             // neutral (so a skipped arm leaves nothing built on it).
             bool guardedBranch = false;
+            bool memoryReadable = false;
             QString earlierApi;
             for (const rules::ScriptAbility &earlier : chain) {
                 if (disturbed && !rules::linkfacts::Writes::isNeutral(earlier.api)) {
@@ -4882,13 +4883,32 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (!earlierApi.isEmpty()) {
+                // T8-384: the cards an earlier link remembers are handed to the gate when its first step is planned,
+                // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
+                bool rememberedPlanned = false;
+                bool rememberedPending = false;
+                for (const rules::ScriptAbility &earlier : chain) {
+                    bool remembers = false;
+                    for (const auto &pair : earlier.params) {
+                        remembers = remembers || (pair.first.startsWith(QLatin1String("Remember")) &&
+                                                  pair.second.trimmed() != QLatin1String("False"));
+                    }
+                    if (remembers) {
+                        (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
+                    }
+                }
+                memoryReadable = rememberedPlanned && !rememberedPending;
                 static const QRegularExpression chainState(
                     QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+                static const QRegularExpression chainStateKeepingMemory(
+                    QStringLiteral("[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
                 const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                                !chainState.match(linkSvars.value(checkName, checkName)).hasMatch();
+                                !(memoryReadable ? chainStateKeepingMemory : chainState)
+                                     .match(linkSvars.value(checkName, checkName))
+                                     .hasMatch();
                 for (const rules::ScriptAbility &sideLink : branch.links) {
-                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars);
+                    guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
                 }
                 QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
                 for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
@@ -4912,6 +4932,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 gate = std::make_shared<guardedeffect::BranchGate>();
                 gate->check = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
                 gate->compare = trueCompare;
+                gate->memoryReadable = memoryReadable;
                 branchGates.append(gate);
             }
             for (const rules::ScriptAbility &sideLink : branch.links) {
@@ -9554,6 +9575,9 @@ QString runResolveSegment(SegmentContext &seg,
             continue; // DAMAGE-MAP: damage was already dealt link by link inside this resolve
         }
         if (api == QLatin1String("Cleanup")) {
+            if (branchTags.contains(linkIndex)) {
+                continue; // T8-384: the other arm of a gated Branch still reads the cards this one would forget
+            }
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cleared = true;
                 remembered.cards.clear();
@@ -9785,7 +9809,7 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader armGuard;
         if (const auto tagIt = branchTags.constFind(linkIndex); tagIt != branchTags.constEnd()) {
             const std::shared_ptr<guardedeffect::BranchGate> &gate = branchGates.at(tagIt->group);
-            if (!guardedeffect::canGuardArm(link, &face.svars)) {
+            if (!guardedeffect::canGuardArm(link, &face.svars, gate->memoryReadable)) {
                 return QStringLiteral(
                            "this condition depends on what the spell did first (branch:after-%1); resolve it "
                            "by hand")
