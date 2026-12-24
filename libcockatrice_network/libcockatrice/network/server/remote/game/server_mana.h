@@ -301,7 +301,7 @@ struct ManaTapResult
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
-    QString produced;  ///< letters added, in order (Done)
+    QString produced; ///< letters added, in order (Done)
     ManaRecord record;
 };
 

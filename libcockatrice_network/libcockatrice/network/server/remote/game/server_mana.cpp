@@ -1529,9 +1529,9 @@ void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) co
             CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
         if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
             effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
-            noteRiderNotRun(
-                game, ges, player, record.cardName,
-                reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason);
+            noteRiderNotRun(game, ges, player, record.cardName,
+                            reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand")
+                                             : reason);
             continue;
         }
         if (!warning.isEmpty()) {

@@ -3899,8 +3899,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (card->getOfferedEventCard()) {
-                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its chain
-                // reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
+                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
+                // chain reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
                 triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::TapsForMana);
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
