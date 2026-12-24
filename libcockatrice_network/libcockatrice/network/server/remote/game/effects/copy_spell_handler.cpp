@@ -15,6 +15,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
+#include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -23,6 +24,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QSet>
 #include <QVariantList>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
@@ -261,19 +263,31 @@ public:
                 copy->setCopyMods(mods);
             }
             // COPY-FOR-EACH: a copy made for one object is aimed at that object alone, in the original's arrow colour.
-            QList<Server_Arrow *> arrowsToDraw = originalArrows;
-            if (fixedTarget && !originalArrows.isEmpty()) {
-                arrowsToDraw = {originalArrows.first()};
+            // The target is the one the copy was planned for, so the arrow is drawn even when the original's own
+            // arrows are gone (its target left the battlefield before this resolved).
+            QList<const Server_Arrow *> arrowsToDraw;
+            for (const Server_Arrow *arrow : std::as_const(originalArrows)) {
+                arrowsToDraw.append(arrow);
+            }
+            color defaultColor;
+            defaultColor.set_r(255);
+            defaultColor.set_g(0);
+            defaultColor.set_b(0);
+            if (fixedTarget) {
+                arrowsToDraw.clear();
+                arrowsToDraw.append(nullptr);
             }
             for (const Server_Arrow *arrow : std::as_const(arrowsToDraw)) {
+                const color &arrowColor = !originalArrows.isEmpty() ? originalArrows.first()->getColor() : defaultColor;
+                const color &drawColor = arrow ? arrow->getColor() : arrowColor;
                 Server_ArrowTarget *target =
                     fixedTarget ? static_cast<Server_ArrowTarget *>(fixedTarget) : arrow->getTargetItem();
                 auto *targetCard = qobject_cast<Server_Card *>(target);
                 if (targetCard == original || (targetCard && !targetCard->getZone())) {
                     continue;
                 }
-                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, arrow->getColor(),
-                                              game->getActivePhase(), game->getActivePhase());
+                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
+                                              game->getActivePhase());
                 caster->addArrow(made);
                 Event_CreateArrow event;
                 ServerInfo_Arrow *info = event.mutable_arrow_info();
@@ -288,7 +302,7 @@ public:
                 } else if (const auto *targetPlayer = qobject_cast<const Server_AbstractPlayer *>(target)) {
                     info->set_target_player_id(targetPlayer->getPlayerId());
                 }
-                info->mutable_arrow_color()->CopyFrom(arrow->getColor());
+                info->mutable_arrow_color()->CopyFrom(drawColor);
                 ges.enqueueGameEvent(event, caster->getPlayerId());
             }
             ids.append(copy->getId());
@@ -336,7 +350,7 @@ private:
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
     CardRulesState::CopyMods exceptions; ///< SetPower$ / SetToughness$ / AddTypes$ / SetColor$ of the link
-    bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
+    bool nonLegendary;           ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
     Server_Card *fixedTarget;    ///< COPY-FOR-EACH: the one object this copy is aimed at, or null for the original's
     QList<Server_Card *> copies; ///< the copies execute() made
 };
@@ -357,10 +371,29 @@ QString forEachTargets(const rules::CopySpec &spec,
         return QStringLiteral("a copy per target of an ability is made by hand");
     }
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, spell);
+    // The spell's own `SP$` line, then its SubAbility$ chain: the first link that names ValidTgts$.
+    rules::ScriptAbility targetingStore;
     const rules::ScriptAbility *targeting = nullptr;
     for (const rules::ScriptAbility &ability : face ? face->abilities : QList<rules::ScriptAbility>()) {
-        if (ability.has(QStringLiteral("ValidTgts"))) {
-            targeting = &ability;
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        rules::ScriptAbility step = ability;
+        QSet<QString> seen;
+        while (true) {
+            if (step.has(QStringLiteral("ValidTgts"))) {
+                targetingStore = step;
+                targeting = &targetingStore;
+                break;
+            }
+            const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+            if (next.isEmpty() || seen.contains(next) || !face->svars.contains(next)) {
+                break;
+            }
+            seen.insert(next);
+            step = rules::ScriptAbility::parse(face->svars.value(next));
+        }
+        if (targeting) {
             break;
         }
     }
@@ -386,9 +419,10 @@ QString forEachTargets(const rules::CopySpec &spec,
         spellController = ctx.caster;
     }
     for (Server_Player *owner : ctx.players) {
-        Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (already.contains(card) || card->getFaceDown()) {
+        // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
+        // creature stays: factsOf reads it as the 2/2 colorless creature it is (CR 708.2).
+        for (Server_Card *card : serverrules::permanentsOf(owner)) {
+            if (already.contains(card)) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, owner == ctx.caster);
@@ -409,6 +443,9 @@ QString forEachTargets(const rules::CopySpec &spec,
                 targetKeywordVerdict(*ctx.library, card, owner, spellController, spell, why);
             if (verdict == TargetKeywordVerdict::Blocked) {
                 continue;
+            }
+            if (!serverrules::cantTargetCardRefusal(ctx.game, *ctx.library, spellController, spell, card).isEmpty()) {
+                continue; // a Mode$ CantTarget static forbids it (CR 115.1)
             }
             const rules::Match prot = protectedFrom(*ctx.library, card, spell);
             if (verdict == TargetKeywordVerdict::Unknown || prot == rules::Match::Unknown) {
