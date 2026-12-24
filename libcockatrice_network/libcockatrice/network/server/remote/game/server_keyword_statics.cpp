@@ -544,10 +544,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     if (loss.kind == AbilityLossKind::None) {
-        result.keywords = card->getCopyMods().addKeywords; // ETB-CLONE-MODS: a copy's "except it has haste"
-        for (const QString &kw : result.keywords) {
-            noteGrant(kw, card->getTimestamp());
-        }
+        // ETB-CLONE-MODS: a copy's "except it has haste" applies in Layer 1 (CR 707.9b, 613.1a), so it carries no
+        // Layer 6 timestamp: any RemoveKeyword$ static takes it (CR 613.1f), as an ability loss strips it.
+        result.keywords = card->getCopyMods().addKeywords;
     }
     // KW-SUSPEND (CR 702.62e): a creature cast with suspend has haste while the player who cast it controls it.
     if (card->getSuspendCastBy() >= 0) {
@@ -927,7 +926,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     grantedSurvives(loss, entry.timestamp) == GrantedSurvival::Survives) {
                     bool allPresent = true;
                     for (const QString &kw : entry.grant.keywords) {
-                        if (!result.keywords.contains(kw)) {
+                        // A newer grant of a keyword already present still moves its Layer 6 timestamp (CR 613.7).
+                        if (!result.keywords.contains(kw) || entry.timestamp > result.keywordTimestamps.value(kw, 0)) {
                             allPresent = false;
                             break;
                         }

@@ -234,7 +234,11 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 if (!keywords.contains(keyword)) {
                     keywords.append(keyword);
                 }
-                noteGrant(keyword, granted.keywordTimestamps.value(keyword, 0));
+                // A keyword with no Layer 6 timestamp (a copy's Layer 1 exception) acts like a printed one.
+                if (const auto ts = granted.keywordTimestamps.constFind(keyword);
+                    ts != granted.keywordTimestamps.cend()) {
+                    noteGrant(keyword, ts.value());
+                }
             }
             if (granted.unknown) {
                 isUnknown = true;

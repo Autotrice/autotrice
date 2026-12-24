@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -97,6 +98,10 @@ const char *kScripts[][2] = {
      "Name:Test Granter\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Trample | Description$ Opponents' creatures "
      "have trample.\n"},
+    {"granter2",
+     "Name:Test Granter Two\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Trample | Description$ Opponents' creatures "
+     "have trample.\n"},
 };
 
 std::string makeDeck()
@@ -107,6 +112,7 @@ std::string makeDeck()
         deck.addCard("Test Trampler", "main");
         deck.addCard("Test Suppressor", "main");
         deck.addCard("Test Granter", "main");
+        deck.addCard("Test Granter Two", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -280,6 +286,36 @@ TEST_F(RemovekeywordTest, OlderContinuousGrantIsRemovedByANewerRemoval)
     ASSERT_NE(theirs, nullptr);
     ASSERT_NE(put(players[0], "Test Granter"), nullptr);
     ASSERT_NE(put(players[0], "Test Suppressor"), nullptr);
+    bool unknown = false;
+    EXPECT_FALSE(combatKeywordsOf(server.library, theirs, &unknown).contains("Trample"));
+    EXPECT_FALSE(unknown);
+}
+
+// CR 613.7 under a BoardEvalScope: a newer grant of a keyword an older grant already gave still keeps its timestamp.
+TEST_F(RemovekeywordTest, NewerGrantOfAnAlreadyGrantedKeywordSurvivesAMiddleRemovalInABoardScope)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    ASSERT_NE(put(players[0], "Test Granter"), nullptr);
+    ASSERT_NE(put(players[0], "Test Suppressor"), nullptr);
+    ASSERT_NE(put(players[0], "Test Granter Two"), nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    bool unknown = false;
+    EXPECT_TRUE(combatKeywordsOf(server.library, theirs, &unknown).contains("Trample"));
+    EXPECT_FALSE(unknown);
+}
+
+// CR 707.9b, 613.1a: a copy's "except it has trample" is Layer 1, so a Layer 6 removal takes it whatever its age.
+TEST_F(RemovekeywordTest, CopyExceptionKeywordIsTakenByAnOlderRemoval)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Suppressor"), nullptr);
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    CardRulesState::CopyMods mods = theirs->getCopyMods();
+    mods.addKeywords = QStringList{QStringLiteral("Trample")};
+    theirs->setCopyMods(mods);
     bool unknown = false;
     EXPECT_FALSE(combatKeywordsOf(server.library, theirs, &unknown).contains("Trample"));
     EXPECT_FALSE(unknown);
