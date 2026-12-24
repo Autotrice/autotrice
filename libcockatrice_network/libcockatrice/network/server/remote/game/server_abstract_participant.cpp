@@ -1223,6 +1223,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
+    effectsupport::refreshOfferNames(g, ges);
     g->syncSpliceOffers(ges);
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana

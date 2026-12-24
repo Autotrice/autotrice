@@ -1042,6 +1042,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_test
   trigger_group_merge_test
   trigger_group_test
+  trigger_offer_per_creature_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
   trigger_modes_4_test

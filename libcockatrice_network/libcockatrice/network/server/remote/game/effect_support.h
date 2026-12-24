@@ -758,6 +758,16 @@ void withdrawOffers(Server_Game *game,
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
 
+/// #3103: whether the trigger @p line of @p face is one its controller decides on creature by creature: an optional
+/// trigger on something entering the battlefield whose effect reads what entered ("you may discover X, where X is that
+/// creature's toughness"). Such triggers get an offer each, named after what entered.
+bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face);
+
+/// #3103: starts the text of every offer of a triggerNamesEntered() trigger with what entered and the number the
+/// effect reads from it ("Trigger: [Big Lizard, toughness 7] ..."), as they are now. Nothing for a token that stands
+/// for several. Run at the end of each command, so the number follows the board.
+void refreshOfferNames(Server_Game *game, GameEventStorage &ges);
+
 /// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
 /// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers
 /// beside @p survivor in the game-wide stack order (Server_Game::getStackOrder) merges; any other object, from any
