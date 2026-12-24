@@ -3259,7 +3259,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     if (link.api == QLatin1String("Dig")) {
         static const QSet<QString> digKeys = {
             "DigNum",          "ChangeNum",        "ChangeValid",      "Reveal",           "NoReveal",        "Defined",
-            "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription"};
+            "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription",
+            "SubAbility"};
         const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
         const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
         return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer", "ReplacedTarget"}) &&
@@ -3270,7 +3271,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                 damageBodyAmountOk(face, link.param(QStringLiteral("ChangeNum")), true)) &&
                (zone2.isEmpty() || zone2 == QLatin1String("Graveyard") || zone2 == QLatin1String("Library")) &&
                (pos2.isEmpty() || (pos2 == QLatin1String("-1") && zone2 != QLatin1String("Graveyard"))) &&
-               !link.has(QStringLiteral("SubAbility"));
+               // t8-613: only the Effect's self-exile tail may follow a dig (Bone Mask exiles what it digs).
+               (!link.has(QStringLiteral("SubAbility")) ||
+                isSelfExileTailLink(ScriptAbility::parse(
+                    face.svars.value(link.param(QStringLiteral("SubAbility")).trimmed()))));
     }
     return false;
 }
