@@ -1441,6 +1441,66 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS (CR 702.54 / 702.44 / 702.156): enters-with-counters keywords written
+    // as the `etbCounter` line the server already applies as the permanent enters, with its own SVars. Each is written
+    // only when its whole shape parses and none of its SVar names is already taken by the face (otherwise the keyword
+    // stays manual). The lines are collected first and appended after the loop over the keywords.
+    for (CardFace &face : script.faces) {
+        QStringList added;
+        QList<ScriptAbility> addedTriggers;
+        QMap<QString, QString> addedSvars;
+        bool bloodthirst = false;
+        bool sunburst = false;
+        bool ravenous = false;
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            const QString family = parts.value(0).trimmed();
+            if (family == QLatin1String("Bloodthirst") && !bloodthirst && parts.size() == 2 && free("BloodthirstDmg")) {
+                const QString amount = parts.value(1).trimmed();
+                bool isInt = false;
+                const int n = amount.toInt(&isInt);
+                if (amount == QLatin1String("X")) {
+                    // Never the face's own X (Indoraptor's X is its power): the damage SVar is the count.
+                    added.append(QStringLiteral("etbCounter:P1P1:BloodthirstDmg:Bloodthirst X"));
+                } else if (isInt && n >= 1) {
+                    added.append(QStringLiteral("etbCounter:P1P1:%1:CheckSVar$ BloodthirstDmg | SVarCompare$ GE1:"
+                                                "Bloodthirst %1")
+                                     .arg(n));
+                } else {
+                    continue;
+                }
+                bloodthirst = true;
+                addedSvars.insert(QStringLiteral("BloodthirstDmg"),
+                                  QStringLiteral("PlayerCountPropertyYou$DamageToOppsThisTurn"));
+            } else if (family == QLatin1String("Sunburst") && !sunburst && parts.size() == 1 && free("SunburstCount")) {
+                sunburst = true;
+                const bool creature = face.types.contains(QLatin1String("Creature"));
+                added.append(QStringLiteral("etbCounter:%1:SunburstCount:Sunburst - enters with a counter for each color spent")
+                                 .arg(creature ? QLatin1String("P1P1") : QLatin1String("CHARGE")));
+                addedSvars.insert(QStringLiteral("SunburstCount"), QStringLiteral("Count$Converge"));
+            } else if (family == QLatin1String("Ravenous") && !ravenous && parts.size() == 1 && free("RavenousDraw") &&
+                       face.svars.value(QStringLiteral("X")) == QLatin1String("Count$xPaid")) {
+                ravenous = true;
+                added.append(QStringLiteral("etbCounter:P1P1:X:Ravenous - enters with X +1/+1 counters"));
+                addedTriggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                   "CheckSVar$ X | SVarCompare$ GE5 | Execute$ RavenousDraw | TriggerDescription$ "
+                                   "Ravenous (When this creature enters, if X is 5 or more, draw a card.)")));
+                addedSvars.insert(QStringLiteral("RavenousDraw"),
+                                  QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
+            }
+        }
+        for (const QString &line : std::as_const(added)) {
+            face.keywords.append(line);
+        }
+        for (const ScriptAbility &trigger : std::as_const(addedTriggers)) {
+            face.triggers.append(trigger);
+        }
+        for (auto it = addedSvars.cbegin(); it != addedSvars.cend(); ++it) {
+            face.svars.insert(it.key(), it.value());
+        }
+    }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
     // (Alone$) and Pump paths run it. Several instances are separate triggers, each with its own SVar.

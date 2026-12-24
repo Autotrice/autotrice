@@ -5147,6 +5147,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        source->getXPaid() >= 0) {
+        board.xPaid = source->getXPaid();
+    }
     if (source) {
         board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
     }

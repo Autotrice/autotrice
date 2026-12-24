@@ -7459,7 +7459,7 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
 {
     const QString text = line.trimmed();
     const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
-    static const QSet<QString> numbered = {"Bloodthirst", "Firebending", "Toxic"};
+    static const QSet<QString> numbered = {"Firebending", "Toxic"};
     if (numbered.contains(family)) {
         const QStringList parts = text.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -8121,6 +8121,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // Only the bare keyword is a shape.
             entry.recognised = true;
             if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
+        } else if (entry.family == QLatin1String("Bloodthirst") || entry.family == QLatin1String("Sunburst") ||
+                   entry.family == QLatin1String("Ravenous")) {
+            // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS: CardScript::parse expands the keyword into an `etbCounter`
+            // line (and for Ravenous a draw trigger) with its own SVar, judged by the checks of those lines. A shape it
+            // did not expand has no such SVar and stays manual.
+            entry.recognised = true;
+            const char *marker = entry.family == QLatin1String("Bloodthirst") ? "BloodthirstDmg"
+                                 : entry.family == QLatin1String("Sunburst")  ? "SunburstCount"
+                                                                              : "RavenousDraw";
+            if (!face.svars.contains(QLatin1String(marker))) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (combatTextKeyword(face, line, reason)) {
