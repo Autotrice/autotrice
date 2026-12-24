@@ -5917,11 +5917,30 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
                   link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
+                const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
                     targetControllerDecides ||
                     link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
                     link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
+                if (link.api == QLatin1String("CopySpellAbility") && !controllerParam.isEmpty() &&
+                    controllerParam != QLatin1String("You")) {
+                    const QList<Server_Player *> copyControllers = definedPlayers(controllerParam);
+                    QString why = definedRefusal;
+                    definedRefusal.clear();
+                    if (why.isEmpty()) {
+                        if (copyControllers.size() == 1) {
+                            spec.responderId = copyControllers.first()->getPlayerId();
+                        } else {
+                            why = QStringLiteral("this effect needs one player to decide whether to copy");
+                        }
+                    }
+                    if (!why.isEmpty()) {
+                        halted = true;
+                        prompts.refusal = why;
+                        return;
+                    }
+                }
                 if (forTargetCtrl) {
                     Server_Player *responder = nullptr;
                     for (const rules::ScriptAbility &prev : chain) {
