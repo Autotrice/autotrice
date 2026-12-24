@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
+#include <algorithm>
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
@@ -311,6 +312,22 @@ ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wan
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;
+    // KW-BARGAIN (CR 702.166): "as you cast this spell, you may sacrifice an artifact, enchantment, or token". An
+    // optional additional cost: the sacrifice, or "Don't pay" (an empty cost). The answer records the bargained state.
+    if (face.keywords.contains(QStringLiteral("Bargain")) &&
+        !std::any_of(face.keywords.begin(), face.keywords.end(),
+                     [](const QString &line) { return line.startsWith(QLatin1String("AlternateAdditionalCost")); })) {
+        const QString text = QStringLiteral("Sac<1/Artifact;Enchantment;Card.token/artifact, enchantment, or token>");
+        const Cost cost = Cost::parse(text);
+        out.has = true;
+        out.optional = true;
+        out.options.append(cost);
+        out.texts.append(text);
+        out.reasons.append(extraCostOptionProblems(cost));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+        return out;
+    }
     for (const QString &line : face.keywords) {
         const QStringList fields = line.split(QLatin1Char(':'));
         if (fields.first().trimmed() != QLatin1String("AlternateAdditionalCost")) {
@@ -537,6 +554,16 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
+    }
+    // `A;B;Card.token` (Bargain's "artifact, enchantment, or token"): Forge's ';' is the selector's OR, handed to it whole.
+    if (selector.contains(QLatin1Char(';'))) {
+        QString joined = selector;
+        joined.replace(QLatin1Char(';'), QLatin1Char(','));
+        pick.selector = ValidSelector::parse(joined);
+        for (const QString &bad : pick.selector.unsupported) {
+            reasons.append(QStringLiteral("valid:") + bad);
+        }
+        return pick.selector.isSupported();
     }
     // Colour words are answered here (the selector code has no colours): "Card.Blue+Other".
     QString base = selector;

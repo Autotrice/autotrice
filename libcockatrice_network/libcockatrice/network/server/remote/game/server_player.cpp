@@ -2755,6 +2755,13 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         }
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         spell->setExtraCostChoice(index);
+        if (const serverrules::FaceChoice chosenFace = serverrules::chooseFace(
+                *game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
+            // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
+            if (rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]).optional) {
+                spell->setBargained(index == 0 ? 1 : 0);
+            }
+        }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
         QStringList extraLines;
         for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {

@@ -6530,7 +6530,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // KW-BARGAIN: the bargain additional cost (sacrifice an artifact, enchantment or token) is paid by hand, so
         // the server asks whether it was as the spell resolves; the links read the answer (Condition$ Bargain,
         // Count$Bargained).
-        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe && card->getBargained() < 0 &&
             rules::readsBargainedState(face)) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
