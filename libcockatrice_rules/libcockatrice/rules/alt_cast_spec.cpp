@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-#include <algorithm>
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
+
+#include <algorithm>
 
 namespace rules
 {
@@ -555,7 +556,8 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
     }
-    // `A;B;Card.token` (Bargain's "artifact, enchantment, or token"): Forge's ';' is the selector's OR, handed to it whole.
+    // `A;B;Card.token` (Bargain's "artifact, enchantment, or token"): Forge's ';' is the selector's OR, handed to it
+    // whole.
     if (selector.contains(QLatin1Char(';'))) {
         QString joined = selector;
         joined.replace(QLatin1Char(';'), QLatin1Char(','));

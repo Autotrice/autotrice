@@ -430,7 +430,6 @@ protected:
     }
 };
 
-
 // Bargain asks "sacrifice or don't pay" at cast; sacrificing pays with the spell, records it, and resolve asks nothing.
 TEST_F(T8562BargainTest, BargainSacrificeIsChargedRecordedAndResolveDoesNotAskAgain)
 {
