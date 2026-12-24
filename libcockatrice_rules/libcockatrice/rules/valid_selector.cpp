@@ -205,11 +205,11 @@ const QSet<QString> &creatureTypeWords()
 const QSet<QString> &nonCreatureSubtypeWords()
 {
     static const QSet<QString> words = {
-        "Attraction", "Blood", "Bobblehead", "Clue", "Contraption", "Equipment", "Food", "Fortification", "Gold", "Incubator", "Junk",
-        "Lander", "Map", "Powerstone", "Spacecraft", "Treasure", "Vehicle", "Siege", "Aura", "Background", "Cartouche",
-        "Case", "Class", "Curse", "Role", "Room", "Rune", "Saga", "Shrine", "Cave", "Desert", "Forest", "Gate",
-        "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Power-Plant", "Sphere", "Swamp", "Tower", "Town",
-        "Urza's", "Adventure", "Arcane", "Lesson", "Trap",
+        "Attraction", "Blood", "Bobblehead", "Clue", "Contraption", "Equipment", "Food", "Fortification", "Gold",
+        "Incubator", "Junk", "Lander", "Map", "Powerstone", "Spacecraft", "Treasure", "Vehicle", "Siege", "Aura",
+        "Background", "Cartouche", "Case", "Class", "Curse", "Role", "Room", "Rune", "Saga", "Shrine", "Cave", "Desert",
+        "Forest", "Gate", "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Power-Plant", "Sphere", "Swamp",
+        "Tower", "Town", "Urza's", "Adventure", "Arcane", "Lesson", "Trap",
         // Planeswalker types (CR 205.3j), the same list count_expr.cpp reads.
         "Ajani", "Aminatou", "Angrath", "Arlinn", "Ashiok", "Bahamut", "Basri", "Bolas", "Calix", "Chandra", "Comet",
         "Dack", "Dakkon", "Daretti", "Davriel", "Dellian", "Dihada", "Domri", "Dovin", "Ellywick", "Elminster",

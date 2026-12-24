@@ -3765,7 +3765,8 @@ int replacedDamageAmount(Server_Game *game,
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
-            board.chosenNumber = chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
+            board.chosenNumber =
+                chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
             if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
                 return;
