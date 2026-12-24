@@ -141,6 +141,10 @@ const char *kScripts[][2] = {
                    "Loyalty:7\nSVar:EntersTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                    "ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Ping\n"
                    "SVar:Ping:DB$ GainLife | LifeAmount$ 1\n"},
+    // an MDFC whose face resolves an emblem: the entry records the face (faceScript / faceName)
+    {"charttermdfc", "Name:Test Charter Mdfc\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | "
+                     "Duration$ Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                     "AddToughness$ 1\n\nALTERNATE\n\nName:Test Charter Mdfc Back\nTypes:Land\n"},
 };
 
 std::string makeDeck()
@@ -148,7 +152,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol",
                              "Test Shrine", "Test Relay", "Test Dawn", "Test Skirmish", "Test Tether", "Test Relay Fx",
-                             "Test Dawn Fx", "Test Tether Fx", "Test Emblem Front"}) {
+                             "Test Dawn Fx", "Test Tether Fx", "Test Emblem Front", "Test Charter Mdfc"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -532,6 +536,17 @@ TEST_F(DurationEffectsTest, AnEmblemKeepsTheBackFaceOfAnMdfcSourceThatLeftTheBat
     const auto sources = serverrules::effectTriggerSources(game, library);
     ASSERT_EQ(sources.size(), 1);
     EXPECT_EQ(sources.first().face->name, QString("Test Emblem Back"));
+}
+
+TEST_F(DurationEffectsTest, UndoOfAnMdfcEmblemTakesTheRecordedFaceEntryBack)
+{
+    startGame();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Charter Mdfc", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(staticCount(), 1);
+    ASSERT_EQ(game->getEffectStatics().first().faceScript, QString("Test Charter Mdfc"));
+    ASSERT_FALSE(game->getEffectStatics().first().faceName.isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(staticCount(), 0) << "entryOf must restore faceScript/faceName so the entry compares equal";
 }
 
 TEST_F(DurationEffectsTest, UndoOfAnEffectTakesBackEntriesOfEveryLifetime)
