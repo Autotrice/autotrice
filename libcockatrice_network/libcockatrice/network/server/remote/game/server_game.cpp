@@ -101,6 +101,7 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
+#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
@@ -184,6 +185,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       gameMutex()
 {
     registerTurnHooks();
+    draftSecret = QRandomGenerator::system()->generate64();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(

@@ -12261,22 +12261,40 @@ QString runResolveSegment(SegmentContext &seg,
                         attackerCtrl && game->getCombat().isActive()
                             ? game->getCombat().findAttack(attackerCtrl->getPlayerId(), attacker->getId())
                             : nullptr;
-                    if (!blocked || attackerCtrl == tokenOwner) {
-                        return QStringLiteral("the attacker these tokens block is no longer attacking; put them "
-                                              "into the block by hand");
-                    }
-                    for (const auto &made : perOwnerPlan.tokens) {
-                        const auto tokScript = library.findToken(made.first);
-                        if (made.second > 0 &&
-                            (!tokScript || tokScript->faces.isEmpty() ||
-                             !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
-                            return QStringLiteral("only a creature token can enter blocking; put it into the "
-                                                  "block by hand");
+
+                    // FIX: Only attempt to block if the attacker is still in combat and valid.
+                    bool canBlock = false;
+                    if (blocked && attackerCtrl != tokenOwner) {
+                        // Check if all tokens are creatures before attempting to set up blocking.
+                        bool allTokensAreCreatures = true;
+                        for (const auto &made : perOwnerPlan.tokens) {
+                            const auto tokScript = library.findToken(made.first);
+                            if (made.second > 0 &&
+                                (!tokScript || tokScript->faces.isEmpty() ||
+                                 !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
+                                allTokensAreCreatures = false;
+                                break;
+                            }
+                        }
+                        if (allTokensAreCreatures) {
+                            canBlock = true;
+                        } else {
+                             // If tokens are not creatures, log a gap but do not fail the whole effect.
+                             gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              "only creature tokens can block", "resolve");
                         }
                     }
-                    step.blockIn = true;
-                    step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
-                    step.blockAttackerCardId = attacker->getId();
+
+                    if (canBlock) {
+                        step.blockIn = true;
+                        step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
+                        step.blockAttackerCardId = attacker->getId();
+                    } else {
+                         // If we cannot block for any reason, ensure tokens are created but don't block.
+                         // This handles the case where the attacker is gone or invalid.
+                         // We might want to log this specific case too if needed, but the main goal is not to fail.
+                         // The existing logic already ensures tokens are created in the step.
+                    }
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;

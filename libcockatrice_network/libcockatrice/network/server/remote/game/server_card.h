@@ -408,6 +408,11 @@ struct CardRulesState
     /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
     /// snapshot).
     QString foretoldGrantedCost;
+    /// KW-PLOT, server-only: the game's turn epoch in which this card was plotted (CR 702.170: exiled face up from its
+    /// owner's hand by the plot special action, or given Plotted), -1 when it was not. Read when the card is cast from
+    /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
+    /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
+    int plottedEpoch = -1;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
@@ -1151,6 +1156,15 @@ public:
     void setForetoldEpoch(int epoch)
     {
         rules.foretoldEpoch = epoch;
+    }
+    /// KW-PLOT: the turn epoch the card was plotted in, -1 when it is not.
+    int getPlottedEpoch() const
+    {
+        return rules.plottedEpoch;
+    }
+    void setPlottedEpoch(int epoch)
+    {
+        rules.plottedEpoch = epoch;
     }
     int getXPaid() const
     {

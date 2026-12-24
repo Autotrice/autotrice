@@ -2100,7 +2100,8 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
             if (ability.api == QLatin1String("PumpAll") && !ability.has(QStringLiteral("PumpZone")) &&
-                (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
+                (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                 who == QLatin1String("TargetedOrController")) &&
                 chainTargetPlayerSupported(ability, who, hasTarget)) {
                 continue;
             }
