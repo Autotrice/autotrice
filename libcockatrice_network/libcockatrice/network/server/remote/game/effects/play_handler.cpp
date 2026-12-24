@@ -871,21 +871,24 @@ public:
         // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
         const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
         QList<Candidate> chosen;
+        bool pickedWithMinZero = false;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = otherController ? player->getPlayerId() : -1;
+            const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
                         : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
                                               : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
-            spec.max = amount;
+            spec.max = castAll ? int(candidates.size()) : shownMax;
+            pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
@@ -911,7 +914,7 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController || computedAmount) &&
+             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;

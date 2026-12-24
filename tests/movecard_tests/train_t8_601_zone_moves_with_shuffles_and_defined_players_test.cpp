@@ -386,3 +386,27 @@ TEST_F(T8601ZoneMovesTest, AcceptingTheOfferCastsAnImprintedInstant)
     }
     EXPECT_TRUE(boltOnStack);
 }
+
+// The pick prompt never offers a larger limit than there are cards, and a pick that allows none is not followed by a
+// second "Cast it?" confirm, whatever the roll was.
+TEST_F(T8601ZoneMovesTest, PickPromptLimitIsCappedAndIsNotFollowedByAConfirm)
+{
+    startGame();
+    Server_Card *wand = put(players[0], "Test Wand");
+    ASSERT_NE(wand, nullptr);
+    Server_Card *spell = activateWand(wand);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec first = game->getPendingResolve()->spec;
+    if (first.kind == PromptSpec::PickCards) {
+        EXPECT_LE(first.max, int(first.options.size()));
+        EXPECT_EQ(first.min, 0);
+    }
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
+    if (first.kind == PromptSpec::PickCards) {
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << "no extra confirm after a pick that allowed none";
+    }
+}
