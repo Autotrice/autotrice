@@ -924,6 +924,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
            (!expr.usesPlainTriggerAmount() || scope.hasTriggerAmount) &&
            (!expr.usesTriggerRollResult() || scope.hasRollResult) && (!expr.usesTriggerScryNum() || scope.hasScryNum) &&
+           (!expr.usesTriggerScryBottom() || scope.hasScryBottom) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
            (!expr.usesTriggeredCard() || abilityCost || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
@@ -1206,6 +1207,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         event == TriggerSpec::Event::RolledDie ||
         event == TriggerSpec::Event::RolledDieOnce; // the event's number is the die, or the total of the roll
     scope.hasScryNum = event == TriggerSpec::Event::Scry;
+    scope.hasScryBottom = event == TriggerSpec::Event::Scry;
     scope.hasTriggerAmount =
         event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
         event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::Adapt ||
@@ -5784,6 +5786,15 @@ void checkTrigger(const CardFace &face,
     if (spec.spellFilter.usesX() && (effectHosted || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
         const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
+    // The same binding for a `ValidSA$` X compare (`Spell.ManaSpent LTX/GTX`): the watcher's SVar is read at the
+    // cast; a missing or unreadable one, or an Effect-hosted trigger with no watcher card, keeps its ValidSA reason.
+    if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.usesX() &&
+        (effectHosted || !spec.spellAbilityFilter.unreadableX(face.svars).isEmpty())) {
+        const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidSA");
         if (!reasons.contains(reason)) {
             reasons.append(reason);
         }

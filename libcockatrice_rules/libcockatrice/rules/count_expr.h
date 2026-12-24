@@ -167,6 +167,8 @@ struct BoardView
     /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library; unset outside those.
+    std::optional<int> triggerScryBottom;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.
@@ -469,6 +471,8 @@ public:
     [[nodiscard]] bool usesTriggerRollResult() const;
     /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
     [[nodiscard]] bool usesTriggerScryNum() const;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library.
+    [[nodiscard]] bool usesTriggerScryBottom() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`) or

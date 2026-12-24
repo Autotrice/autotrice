@@ -108,6 +108,7 @@ struct TriggerScope
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasOpponentsAttackedCount =

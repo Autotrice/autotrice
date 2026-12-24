@@ -804,7 +804,11 @@ public:
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
-    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    void notePlayerEvent(rules::TriggerSpec::Event kind,
+                         int playerId,
+                         int amount = -1,
+                         int firstCardInDrawStep = -1,
+                         int scryBottom = -1);
     /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
     /// for a player. Nothing when automation is off or @p amount is not positive.
     void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);

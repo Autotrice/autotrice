@@ -886,6 +886,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         // TriggerObjectsAttackers$Valid: the declaration's attackers, as the watcher's counts see them.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
+        if (ctx.spell->getOfferedEventScryBottom() >= 0) {
+            board.triggerScryBottom = ctx.spell->getOfferedEventScryBottom();
+        }
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();

@@ -30,6 +30,7 @@ struct PlayerFacts
     bool isRemembered = false;           ///< `Player.IsRemembered`
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
     bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
+    bool isChosenPlayer = false;         ///< `Player.Chosen`: the player the watcher chose (ChoosePlayer)
 };
 
 /// Which player words a caller's matcher can judge. Base: You / Opponent / any player (and the Active forms when the
@@ -74,6 +75,9 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Opponent.Active")) {
         base = QStringLiteral("Opponent");
         activeValue = 1;
+    } else if (base == QLatin1String("Opponent.!Active")) {
+        base = QStringLiteral("Opponent");
+        activeValue = -1;
     }
     for (const QString &raw : parts) {
         const QString qualifier = raw.trimmed();
@@ -111,6 +115,10 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Player.CardOwner") && words == PlayerWords::Phase) {
         // Only the phase's matcher fills the card-owner fact (a delayed trigger's carried card).
         out = TriggerSpec::PlayerFilter::CardOwner;
+    } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
+               words != PlayerWords::Base) {
+        // The player the watcher chose (ChoosePlayer); modes that cannot say who that is never match it.
+        out = TriggerSpec::PlayerFilter::Chosen;
     } else if (words == PlayerWords::Base ||
                (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
@@ -166,6 +174,8 @@ playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &f
             return facts.controlsRememberedCard;
         case TriggerSpec::PlayerFilter::CardOwner:
             return facts.isCardOwner;
+        case TriggerSpec::PlayerFilter::Chosen:
+            return facts.isChosenPlayer;
     }
     return false;
 }
