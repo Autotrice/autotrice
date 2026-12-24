@@ -3482,7 +3482,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.kickRecorded ||
+         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.kickRecorded ||
          record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
@@ -3515,6 +3516,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.impendRecorded) {
                     spell->setImpended(false);
+                }
+                if (record.mutateRecorded) {
+                    spell->setMutateCast(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -5642,6 +5646,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
+            if (alt.mutate && !serverrules::mutateLeavingSupported()) {
+                // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
+                // later slice), so a mutate cast would lose it for the game: pay by hand until then.
+                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                  QStringLiteral("mana"));
+                unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
+                continue;
+            }
             if (!alt.isSupported()) {
                 unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand")
                                    .arg(alt.reasons.join(QStringLiteral(", ")));
@@ -5741,6 +5754,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
         result.overloadCharged = chosen->overload;
+        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
 
         if (chosen->surge) {
@@ -6004,10 +6018,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
+            // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
-                costProblems << QStringLiteral("cost:extra-choice");
-                result.issues << QStringLiteral("choose the additional cost first");
+                if (isOptional && chosen < 0) {
+                    // Optional cost unanswered: treat as "don't pay" and leave choice unset for resolve to ask again.
+                } else {
+                    costProblems << QStringLiteral("cost:extra-choice");
+                    result.issues << QStringLiteral("choose the additional cost first");
+                }
             } else {
                 cost = cost.plus(extra.options.at(chosen));
                 // The cost text stays readable: one generic shard ("2 G", not "1 G 1").
@@ -7343,6 +7364,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.impendCharged) {
         spell->setImpended(true);
         record.impendRecorded = true;
+    }
+    if (result.mutateCharged) {
+        spell->setMutateCast(true);
+        record.mutateRecorded = true;
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);

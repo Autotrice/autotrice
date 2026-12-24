@@ -769,6 +769,21 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-MUTATE: `K:Mutate:<cost>` (CR 702.140) is a way to cast a creature spell for <cost>, targeting a non-Human
+    // creature its caster owns; as it resolves it merges with that creature instead of entering. The alternative cost
+    // is the generic AlternativeCost static (Mutate$ marks it); the target is the spell's arrow, read on resolution.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Mutate:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Mutate$ True")
+                    .arg(keyword.mid(7).trimmed())));
+            break;
+        }
+    }
     // KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
     // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
     // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),

@@ -3294,6 +3294,11 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
+            // A chain whose body is only a self-exile tail is not a real damage replacement — it's a prevention
+            // shield. Refuse when the entire chain is just the tail (no other step).
+            if (isSelfExileTailLink(link)) {
+                return count > 0;
+            }
             return true;
         }
         if (seen.contains(next)) {

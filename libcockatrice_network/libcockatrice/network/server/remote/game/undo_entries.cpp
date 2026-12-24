@@ -356,6 +356,12 @@ void noteJoinedRecord(Server_Game *game)
     }
 }
 
+bool commandMadeResolve(Server_Game *game)
+{
+    const State &state = game->undoState();
+    return state.scopeDepth > 0 && game->getResolvesRecorded() != state.chainResolves;
+}
+
 // ---- keyframes ---------------------------------------------------------------------------------------------------
 
 void captureKeyframe(Server_Game *game)

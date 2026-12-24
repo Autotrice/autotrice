@@ -338,6 +338,9 @@ struct AlternativeCostStatic
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
     /// one sacrifice pick, and the payment takes the sacrificed permanent's mana value off the generic mana of it
     bool emerge = false;
+    /// `Mutate$ True`: made by CardScript::parse from `K:Mutate:<cost>` (CR 702.140); paying it marks the spell as a
+    /// mutating cast, which merges it with its target as it resolves
+    bool mutate = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
     /// cast
     bool awaken = false;
