@@ -1467,34 +1467,6 @@ bool amountOf(const rules::ScriptAbility &link,
     return evalAmount(link.param(key, fallback), ctx, out);
 }
 
-bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
-{
-    *present = link.has(QStringLiteral("WithTotalCMC"));
-    *limit = 0;
-    if (!*present) {
-        return true;
-    }
-    return evalAmount(link.param(QStringLiteral("WithTotalCMC")), ctx, limit) && *limit >= 0;
-}
-
-int pickManaValue(const EffectPlanContext &ctx, const Server_Card *card)
-{
-    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
-    return facts.cmcKnown ? facts.cmc : 0;
-}
-
-void budgetPromptByManaValue(PromptSpec &prompt,
-                             int limit,
-                             const EffectPlanContext &ctx,
-                             const QList<Server_Card *> &cards)
-{
-    prompt.budget = limit;
-    prompt.budgeted = true;
-    for (int i = 0; i < prompt.options.size() && i < cards.size(); ++i) {
-        prompt.options[i].weight = pickManaValue(ctx, cards[i]);
-    }
-}
-
 /// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
 /// annotation (see Server_AbstractPlayer::onCardBeingMoved); otherwise the battlefield's player owns it.
 /// Returns nullptr when the annotation names nobody in the game.
