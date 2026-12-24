@@ -2888,6 +2888,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
+                // `dealtDamageToYouThisTurn`: the players this card's damage events hit.
+                facts.dealtDamageToPlayersKnown = true;
+                for (const rules::TurnDamageEvent &damageEvent : history->damageEvents) {
+                    if (damageEvent.recipientPlayerId >= 0 && damageEvent.amount > 0 &&
+                        damageEvent.source == damageKey &&
+                        !facts.dealtDamageToPlayers.contains(damageEvent.recipientPlayerId)) {
+                        facts.dealtDamageToPlayers.append(damageEvent.recipientPlayerId);
+                    }
+                }
                 // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
                 facts.dealtCombatDamageByKnown = true;
                 facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;

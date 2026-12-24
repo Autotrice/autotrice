@@ -44,15 +44,6 @@ QStringList presenceReasons(const QString &present, bool withX)
 
 } // namespace
 
-// History this turn: a card that dealt damage to you. The turn history tallies damage per source but keeps no
-// recipient, so the selector can only answer the any-target form.
-TEST(T8_066Filters, DealtDamageToYouThisTurnStaysManual)
-{
-    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Creature.dealtDamageToYouThisTurn"));
-    EXPECT_TRUE(sel.unsupported.contains(QStringLiteral("dealtDamageToYouThisTurn")))
-        << sel.unsupported.join(",").toStdString();
-}
-
 // Compare with X: `counters_GEX_CHARGE` reads the face's SVar X on a trigger gate (Darksteel Reactor).
 TEST(T8_066Filters, CounterTestAgainstXOnATriggerGateIsRead)
 {
