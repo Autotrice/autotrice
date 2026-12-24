@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -407,4 +408,82 @@ TEST_F(RiotTest, TheCounterCountsHardenedScales)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
     EXPECT_EQ(p1p1(goblin), 2);
+}
+
+namespace
+{
+Server_Card *tableNamed(Server_Player *player, const QString &name)
+{
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == name) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+/// Moves the first card called @p name from hand or library onto the stack.
+Server_Card *toStack(Server_Player *player, const QString &name)
+{
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+    for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+        Server_CardZone *source = player->getZones().value(from);
+        const QList<Server_Card *> cards = source->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove cardMove;
+            cardMove.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+            GameEventStorage ges;
+            const QList<Server_Card *> before = stack->getCards();
+            EXPECT_EQ(player->moveCard(ges, source, {&cardMove}, stack, 0, 0), Response::RespOk);
+            for (Server_Card *moved : stack->getCards()) {
+                if (!before.contains(moved)) {
+                    return moved;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+Response::ResponseCode resolveSpell(Server_Player *player, Server_Card *card)
+{
+    Command_ResolveCard cmd;
+    cmd.set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdResolveCard(cmd, rc, ges);
+}
+} // namespace
+
+// The spell-resolve path (EnterBatch::planPreMove / commitPreMove) asks and applies the Riot choice too.
+TEST_F(RiotTest, ResolvingTheCreatureSpellAsksAndAppliesTheCounter)
+{
+    Server_Card *spell = toStack(players[0], "Test Riot Goblin");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveSpell(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    Server_Card *goblin = tableNamed(players[0], "Test Riot Goblin");
+    ASSERT_NE(goblin, nullptr);
+    EXPECT_EQ(p1p1(goblin), 1);
+    EXPECT_FALSE(goblin->hasEnterHaste());
+}
+
+TEST_F(RiotTest, ResolvingTheCreatureSpellAsksAndAppliesHaste)
+{
+    Server_Card *spell = toStack(players[0], "Test Riot Goblin");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveSpell(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
+    Server_Card *goblin = tableNamed(players[0], "Test Riot Goblin");
+    ASSERT_NE(goblin, nullptr);
+    EXPECT_EQ(p1p1(goblin), 0);
+    EXPECT_TRUE(goblin->hasEnterHaste());
 }

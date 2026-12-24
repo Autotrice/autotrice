@@ -82,7 +82,8 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
-    QString chosenName; ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;
