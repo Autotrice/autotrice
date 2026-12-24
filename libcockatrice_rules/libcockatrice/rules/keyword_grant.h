@@ -22,9 +22,9 @@ namespace rules
 struct SharedKeywordSpec
 {
     bool present = false;
-    QStringList zones;           ///< the zones named (All expanded), canonical capitalisation
-    ValidSelector restrictions;  ///< which cards in those zones share their keywords
-    QStringList unsupported;     ///< `param:<Api>.SharedKeywordsZone` / `param:<Api>.SharedRestrictions`
+    QStringList zones;          ///< the zones named (All expanded), canonical capitalisation
+    ValidSelector restrictions; ///< which cards in those zones share their keywords
+    QStringList unsupported;    ///< `param:<Api>.SharedKeywordsZone` / `param:<Api>.SharedRestrictions`
 
     static SharedKeywordSpec parse(const ScriptAbility &ability);
 };

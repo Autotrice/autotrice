@@ -86,8 +86,8 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
-    // SHARED-KEYWORDS: `SharedKeywordsZone$ | SharedRestrictions$` ("creatures you control gain flying if a creature you
-    // control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
+    // SHARED-KEYWORDS: `SharedKeywordsZone$ | SharedRestrictions$` ("creatures you control gain flying if a creature
+    // you control has flying"): only the KW$ names some card in those zones matching the restriction has are given. The
     // same helper reads it as the Continuous grants do.
     bool sharedFiltered = false;
     if (link.has(QStringLiteral("SharedKeywordsZone"))) {
@@ -98,8 +98,8 @@ QString planPumpArm(PlanArmContext &arm,
         QStringList kept;
         for (const QString &part : link.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             const QString name = part.trimmed();
-            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones,
-                                                        shared.restrictions, caster, sourcePermanent, name);
+            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones, shared.restrictions,
+                                                        caster, sourcePermanent, name);
             if (has == rules::Match::Unknown) {
                 return QStringLiteral("can't tell which keywords are shared; resolve it by hand");
             }
