@@ -92,6 +92,10 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
 GrantedKeywords
 grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// KW-BLITZ: whether an effect gives (or may give: an undecided grant counts) the spell @p card on the stack blitz
+/// (`AddKeyword$ Blitz:<cost>:<spells>`). The server doesn't run a granted blitz, so the player is told.
+bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /**
  * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
  * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
