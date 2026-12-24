@@ -150,6 +150,8 @@ struct BoardView
     /// How often the controller has cast their commanders from the command zone this game
     /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
     std::optional<int> commanderCasts;
+    /// `Count$YouCastThisGame`: the spells the viewer has cast this game, this one excluded; unset when unknown.
+    std::optional<int> spellsCastThisGame;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).
@@ -270,6 +272,7 @@ struct BoardView
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
+    bool chosenPlayerLeft = false; ///< that player is no longer in the game, so they have no cards to count
     std::optional<QList<int>> registeredPlayerIds;   ///< `Registered{Players,Opponents}`, `DefinedRegistered`
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
@@ -520,6 +523,9 @@ public:
     /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
     /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
     [[nodiscard]] bool usesRevealedHand() const;
+    /// The expression looks at the cards of the caster's hand, not only at how many there are
+    /// (`Count$ValidHand Land.YouOwn`).
+    [[nodiscard]] bool usesOwnHandCards() const;
     /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
     [[nodiscard]] bool usesExiledWith() const;
 

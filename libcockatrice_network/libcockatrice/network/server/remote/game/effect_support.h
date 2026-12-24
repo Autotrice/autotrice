@@ -521,6 +521,10 @@ int usePreventShields(Server_Game *game,
                       const Server_Card *damageSource = nullptr,
                       const rules::CardScriptLibrary *library = nullptr);
 
+/// A once-only shield with no victim filter that stopped damage stays on (spent) for the rest of that damage event.
+/// Called when the event is over: removes every spent shield and records one undo step each in @p record.
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
+
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
@@ -599,6 +603,10 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 /// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
 /// takes that much from the shields (usePreventShields) or plans a Prevent step, and the return value already has it
 /// off. With card effects off nothing else applies and only the shield comes off.
+/// t8-588: @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
+/// that source would deal damage, it deals double instead") that applies is added to it, and one already listed is
+/// skipped; the caller retires the added Effects (retireEffectStatic) as part of the same undo unit. Without it the
+/// line applies and nothing retires (a preview).
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -614,7 +622,8 @@ int replacedDamageAmount(Server_Game *game,
                          int shield = 0,
                          int *shieldUsed = nullptr,
                          bool forceUnpreventable = false,
-                         QString *refusal = nullptr);
+                         QString *refusal = nullptr,
+                         QList<int> *retire = nullptr);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you

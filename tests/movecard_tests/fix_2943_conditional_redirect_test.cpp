@@ -102,6 +102,20 @@ const char *kScripts[][2] = {
     {"smallsweep", "Name:Test Small Sweep\nManaCost:4\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | SubAbility$ DBAll\n"
                    "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ "
                    "LE2\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+    {"early",
+     "Name:Test Early Kes\nManaCost:4 U\nTypes:Creature Advisor\nPT:2/6\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCount\n"
+     "SVar:TrigCount:DB$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Self | ConditionPresent$ "
+     "Card.counters_GE2_TIME\nSVar:X:Count$CardCounters.TIME\n"},
+    {"ready",
+     "Name:Test Ready Kes\nManaCost:4 U\nTypes:Creature Advisor\nPT:2/6\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCount\n"
+     "SVar:TrigCount:DB$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Self | ConditionPresent$ "
+     "Card.counters_GE1_TIME\nSVar:X:Count$CardCounters.TIME\n"},
     {"martyr", "Name:Test Martyr\nManaCost:1 B\nTypes:Creature Human\nPT:1/1\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
                "TrigMill\nSVar:TrigMill:DB$ Mill | NumCards$ 2 | SubAbility$ DBSac\n"
@@ -305,6 +319,32 @@ protected:
         return code;
     }
 
+    /// Player 0 plays @p name from their hand onto the battlefield; returns the enters trigger offered on their stack.
+    Server_Card *enterAndOffer(const QString &name)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(players[0]->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        move->set_target_player_id(players[0]->getPlayerId());
+        move->set_target_zone(ZoneNames::TABLE);
+        move->set_x(0);
+        move->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        Server_Card *offer = nullptr;
+        for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            offer = each->isOfferedTrigger() ? each : offer;
+        }
+        return offer;
+    }
+
     static int size(Server_Player *player, const char *zone)
     {
         return int(player->getZones().value(zone)->getCards().size());
@@ -388,24 +428,7 @@ TEST_F(ConditionalRedirectTest, ASacrificeOfItself)
         for (int i = 0; holds && i < 3; ++i) { // Test Void exiles the milled cards too, so these alone count
             ASSERT_NE(put(players[0], "Test Rock", ZoneNames::GRAVE), nullptr);
         }
-        Server_Card *martyr = put(players[0], "Test Martyr", ZoneNames::HAND);
-        ASSERT_NE(martyr, nullptr);
-        GameCommand command;
-        auto *move = command.MutableExtension(Command_MoveCard::ext);
-        move->set_start_player_id(players[0]->getPlayerId());
-        move->set_start_zone(ZoneNames::HAND);
-        move->mutable_cards_to_move()->add_card()->set_card_id(martyr->getId());
-        move->set_target_player_id(players[0]->getPlayerId());
-        move->set_target_zone(ZoneNames::TABLE);
-        move->set_x(0);
-        move->set_y(0);
-        ResponseContainer rc(0);
-        GameEventStorage moveEvents;
-        ASSERT_EQ(players[0]->processGameCommand(command, rc, moveEvents), Response::RespOk);
-        Server_Card *offer = nullptr;
-        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
-            offer = card->isOfferedTrigger() ? card : offer;
-        }
+        Server_Card *offer = enterAndOffer("Test Martyr");
         ASSERT_NE(offer, nullptr);
         const QStringList before = snapshot();
         GameEventStorage ges;
@@ -413,6 +436,28 @@ TEST_F(ConditionalRedirectTest, ASacrificeOfItself)
         EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Martyr"), holds ? 1 : 0);
         ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
         EXPECT_EQ(snapshot(), before);
+    }
+}
+
+/// The shape of Kes, Evolving Telepath, whose counter the condition reads was put on by the same trigger: with one
+/// counter, the one that needs two stays and the one that needs one is sacrificed, into exile.
+TEST_F(ConditionalRedirectTest, ASacrificeOfItselfThatReadsItsCounters)
+{
+    ASSERT_NO_FATAL_FAILURE(board(1, 0));
+    for (const bool holds : {false, true}) {
+        const QString name = holds ? "Test Ready Kes" : "Test Early Kes";
+        Server_Card *offer = enterAndOffer(name);
+        ASSERT_NE(offer, nullptr);
+        const QStringList before = snapshot();
+        const int hand = size(players[0], ZoneNames::HAND);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_EQ(count(players[0], ZoneNames::TABLE, name), holds ? 0 : 1);
+        EXPECT_EQ(count(players[0], ZoneNames::EXILE, name), holds ? 1 : 0);
+        EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1) << "one counter, one card";
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(snapshot(), before);
+        EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
     }
 }
 

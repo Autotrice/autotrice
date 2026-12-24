@@ -1210,8 +1210,9 @@ TEST_F(CostChangeTest, AMorphCostStaticLeavesAbilitiesAndSpellsAlone)
     EXPECT_EQ(spell.response.adjustments_size(), 0);
 }
 
-/// #2564: the server never offers a dash or blitz cast, so a discount for one is not applied but the payer is told.
-TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
+/// #2564: a dash or blitz discount is read from how the spell is cast, so an ordinary cast neither gets it nor is
+/// left to the payer.
+TEST_F(CostChangeTest, ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast)
 {
     for (const char *source : {"Test Dasher", "Test Blitzer"}) {
         delete game;
@@ -1223,7 +1224,7 @@ TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
         GameEventStorage preview;
         const Paid planned = pay(p, charm, preview, Pay{.preview = true});
         ASSERT_EQ(planned.code, Response::RespOk);
-        EXPECT_TRUE(planned.hasIssueContaining(source)) << source;
+        EXPECT_FALSE(planned.hasIssueContaining("may be changed")) << source;
         EXPECT_EQ(planned.response.adjustments_size(), 0) << source;
     }
 }

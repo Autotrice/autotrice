@@ -61,6 +61,8 @@ struct EtbDevour
 {
     int perCreature = 0; ///< N, the counters per sacrificed permanent
     QString selector;    ///< ValidSelector text for what may be sacrificed, e.g. `Creature.YouCtrl+Other`
+    /// Amplify (CR 702.38): the question is a reveal from hand, not a sacrifice; @ref selector names the hand cards.
+    bool reveal = false;
     QStringList unsupported;
 
     bool isValid() const

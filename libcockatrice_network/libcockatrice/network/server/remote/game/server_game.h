@@ -278,6 +278,7 @@ private:
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
+    quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
     QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
@@ -460,6 +461,11 @@ public:
     int getGameId() const
     {
         return gameId;
+    }
+    /// #3187: a secret per-game seed mixed into draft offers so they cannot be predicted in advance.
+    quint64 getDraftSecret() const
+    {
+        return draftSecret;
     }
     QString getDescription() const
     {
@@ -715,6 +721,8 @@ public:
     /// CAST-OTHERS: removes the newest cast from this turn's history when it is @p playerId's; false when it is not
     /// (a later cast came after it, or the history dropped entries), changing nothing.
     bool forgetLastCast(int playerId);
+    /// How many spells @p playerId has cast this game (`Count$YouCastThisGame`).
+    int spellsCastThisGame(int playerId) const;
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
@@ -1072,6 +1080,8 @@ public:
     {
         return turnsTaken.value(playerId);
     }
+    /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
+    QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
     DayTime getDayTime() const
     {
         return dayTime;
@@ -1196,8 +1206,9 @@ public:
         return secondsElapsed;
     }
     /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first;
-    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`).
-    void addExtraTurns(int playerId, int count, bool skipUntap = false);
+    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`), and @p delayedTrigger is
+    /// registered as an EndOfTurn delayed trigger when each extra turn begins (`AddTurn | ExtraTurnDelayedTrigger$`).
+    void addExtraTurns(int playerId, int count, bool skipUntap = false, const EffectStatic *delayedTrigger = nullptr);
     /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
     /// fewer are still queued (one of them already started).
     bool removeExtraTurns(int playerId, int count);

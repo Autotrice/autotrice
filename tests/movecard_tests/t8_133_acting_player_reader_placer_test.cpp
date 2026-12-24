@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -102,6 +103,29 @@ const char *kScripts[][2] = {
     // Several players is not one placer: stays manual.
     {"blessall", "Name:Test Bless All\nManaCost:1 W\nTypes:Instant\n"
                  "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ Player | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Vorinclex, Monstrous Raider: doubles the counters its controller puts, halves the ones an opponent puts.
+    {"vorinclex", "Name:Test Vorinclex\nManaCost:4\nTypes:Artifact\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | "
+                  "ValidObject$ Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+                  "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+                  "SVar:X:ReplaceCount$CounterNum/Twice\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+                  "ValidObject$ Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+                  "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+                  "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
+    // The placer beside a Choices$ pick, and beside a player's counters.
+    {"nightmare", "Name:Test Nightmare\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBCounter\n"
+                  "SVar:DBCounter:DB$ PutCounter | Choices$ Creature.OppCtrl | Chooser$ TargetedPlayer | "
+                  "Placer$ TargetedPlayer | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"battery", "Name:Test Battery\nManaCost:1 B\nTypes:Sorcery\n"
+                "A:SP$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBCounter\n"
+                "SVar:DBCounter:DB$ PutCounter | Defined$ You | Placer$ TargetedPlayer | CounterType$ ENERGY | "
+                "CounterNum$ 2\n"},
+    {"meter", "Name:Test Meter\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ CounterAddedOnce | ValidSource$ You | ValidPlayer$ Opponent | CounterType$ ENERGY | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -115,6 +139,10 @@ std::string makeDeck()
         deck.addCard("Test Watch", "main");
         deck.addCard("Test Bless", "main");
         deck.addCard("Test Bless All", "main");
+        deck.addCard("Test Vorinclex", "main");
+        deck.addCard("Test Nightmare", "main");
+        deck.addCard("Test Battery", "main");
+        deck.addCard("Test Meter", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -241,6 +269,39 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// Casts @p spell from player 0, pointed at player 1, and resolves it.
+    Response::ResponseCode resolveAtOpponent(const QString &name, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        if (!spell) {
+            return Response::RespNameNotFound;
+        }
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(players[1]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        EXPECT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+        return resolve(players[0], spell, ges);
+    }
+
+    static int plusCounters(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    }
+
+    static int energy(Server_Player *player)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+                return counter->getCount();
+            }
+        }
+        return 0;
+    }
+
     static int count(Server_Player *player, const char *zoneName, const char *name)
     {
         int n = 0;
@@ -311,6 +372,55 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 0);
+}
+
+// #3071: counter replacements read who puts the counters. The caster's Vorinclex sees an opponent put them.
+TEST_F(T8_133ActingPlayerReaderPlacerTest, TheCastersReplacementSeesAnOpponentPutTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[0], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Shadrix", ges), Response::RespOk);
+    EXPECT_EQ(plusCounters(theirs), 0); // half of 1, rounded down
+}
+
+TEST_F(T8_133ActingPlayerReaderPlacerTest, ThePlacersReplacementSeesItsControllerPutTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[1], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Shadrix", ges), Response::RespOk);
+    EXPECT_EQ(plusCounters(theirs), 2);
+}
+
+// A pick of the permanent (Choices$) goes through another handler, which has to read the placer too.
+TEST_F(T8_133ActingPlayerReaderPlacerTest, WithAChoiceThePlacerPutsTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[0], "Test Watch");
+    put(players[1], "Test Watch");
+    put(players[0], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Nightmare", ges), Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(plusCounters(theirs), 1); // half of 2
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(T8_133ActingPlayerReaderPlacerTest, ThePlacerPutsAPlayersCounters)
+{
+    startGame();
+    put(players[0], "Test Vorinclex");
+    put(players[1], "Test Meter");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Battery", ges), Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(energy(players[0]), 1);                                    // half of 2
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1); // "whenever you put {E} on an opponent"
 }
 
 } // namespace

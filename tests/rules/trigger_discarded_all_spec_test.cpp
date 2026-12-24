@@ -67,10 +67,45 @@ TEST(DiscardedAllSpec, UntrackedFormsStayManual)
     EXPECT_TRUE(
         specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | FirstTime$ True | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | Random$ True | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidCard$ Card.YouCtrl | ValidCause$ SpellAbility.OppCtrl | Execute$ X")).supported());
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Mode$ DiscardedAll | ValidCard$ Card.YouCtrl | ValidCause$ Card.YouCtrl | Execute$ X"))
+            .supported());
 }
 
 TEST(DiscardedAllSpec, ActivationLimitIsTheGenericGate)
 {
     EXPECT_TRUE(specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | ActivationLimit$ 1 | Execute$ X")).supported());
+}
+
+TEST(DiscardedAllSpec, ValidCauseJudgesTheCommandsController)
+{
+    const TriggerSpec opp =
+        specOf(QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | Execute$ X"));
+    ASSERT_TRUE(opp.supported());
+    EXPECT_TRUE(opp.validCauseSpellAbility);
+    EXPECT_EQ(opp.validCausePlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(opp.event);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.batch = {card(true, false)};
+    context.sourceKnown = true;
+    context.sourceIsController = false;
+    EXPECT_TRUE(rule->matches(opp, context));
+    context.sourceIsController = true; // my own spell made me discard
+    EXPECT_FALSE(rule->matches(opp, context));
+    context.sourceKnown = false; // a hand-made discard has no cause: never matches
+    context.sourceIsController = false;
+    EXPECT_FALSE(rule->matches(opp, context));
+
+    const TriggerSpec mine = specOf(
+        QStringLiteral("Mode$ DiscardedAll | ValidPlayer$ Player | ValidCause$ SpellAbility.YouCtrl | Execute$ X"));
+    ASSERT_TRUE(mine.supported());
+    context.sourceKnown = true;
+    context.sourceIsController = true;
+    EXPECT_TRUE(rule->matches(mine, context));
+
+    // Other cause words stay manual, with the shared reader's reason.
+    const TriggerSpec land = specOf(QStringLiteral("Mode$ DiscardedAll | ValidCause$ Spell.Foo | Execute$ X"));
+    EXPECT_FALSE(land.supported());
+    EXPECT_TRUE(land.unsupported.contains(QStringLiteral("trigger-param:DiscardedAll.ValidCause")));
 }

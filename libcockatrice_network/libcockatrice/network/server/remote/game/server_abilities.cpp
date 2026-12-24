@@ -234,7 +234,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
             r.reason = QStringLiteral("this Equip is not automated yet; attach it by hand");
         } else if (const QStringList reasons = rules::checkAbilityLink(ability); !reasons.isEmpty()) {
             r.unsupported = true;
-            r.reason = QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+            r.reason = reasons.isEmpty() ? QStringLiteral("this Equip is not automated yet") : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
         }
         return r;
     }
@@ -257,7 +257,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     for (const rules::AbilitySupport &a : support.abilities) {
         if (a.source == tag && !a.supported) {
             r.unsupported = true;
-            r.reason = QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            r.reason = a.reasons.isEmpty() ? QStringLiteral("this ability is not automated yet") : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             return r;
         }
     }
@@ -567,8 +567,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // I6: `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
         // without it only the controller does. Effects read "you" as the activator.
         const auto *controller = source->getZone() ? source->getZone()->getPlayer() : player;
-        if (!restriction.activatorAllows(controller == player,
-                                         player->getGame()->getActivePlayer() == player->getPlayerId())) {
+        // `Player.EnchantedController`: the controller of the permanent this one is attached to.
+        const Server_Card *host = source->getParentCard();
+        const bool hostControlled = host && host->getZone() && host->getZone()->getPlayer() == player;
+        if (!restriction.activatorAllows(
+                controller == player, player->getGame()->getActivePlayer() == player->getPlayerId(), hostControlled)) {
             return refused(result,
                            controller == player
                                ? QStringLiteral("%1 can't be activated by its controller now").arg(source->getName())

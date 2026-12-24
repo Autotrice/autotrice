@@ -31,6 +31,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -799,6 +800,23 @@ public:
             }
             if (chooserPending) {
                 return {};
+            }
+            // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
+            // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
+            if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = p->getPlayerId();
+                may.text = QStringLiteral("Do you want to %1?").arg(api.toLower());
+                may.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
+                may.options.append({QStringLiteral("no"), QStringLiteral("No")});
+                QStringList mayReply;
+                if (!ctx.ask(may, mayReply)) {
+                    return {};
+                }
+                if (mayReply.value(0) != QLatin1String("yes")) {
+                    continue;
+                }
             }
             // A targeted Dig whose caster picks for the target may not put the target's cards into a hand or onto
             // the battlefield; a Choser$ naming a third player is the script's own intent, and the cards still go to

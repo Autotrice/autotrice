@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -354,7 +353,7 @@ TEST_F(LibraryCountTest, SearchAmountIsTheCountOfMatchingLibraryCards)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 3);
 }
 
-TEST_F(LibraryCountTest, SearchForAPrintedNumberStillShowsItToTheTable)
+TEST_F(LibraryCountTest, SearchForAPrintedNumberIsHiddenFromTheTableLikeAnyLibraryChoice)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Plain Search");
@@ -362,6 +361,9 @@ TEST_F(LibraryCountTest, SearchForAPrintedNumberStillShowsItToTheTable)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest others = requestOf(ges, true);
-    EXPECT_EQ(others.prompt().max(), 2u);
-    EXPECT_EQ(others.prompt().text(), requestOf(ges).prompt().text());
+    // #3131: a library choice shows the table neither the amounts nor the text that may name them.
+    EXPECT_FALSE(others.prompt().has_max());
+    EXPECT_FALSE(others.prompt().has_total());
+    EXPECT_FALSE(others.prompt().text().empty());
+    EXPECT_NE(others.prompt().text(), requestOf(ges).prompt().text());
 }

@@ -53,7 +53,11 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             for (const QString &why : card.unsupported) {
                 result.reasons.append(QStringLiteral("selector:") + why);
             }
-            if (card.isSupported()) {
+            if (card.isSupported() && value.trimmed() == QLatin1String("Card.NamedCard")) {
+                result.namedCardOnly = true;
+                result.namedCard = card;
+                result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+            } else if (card.isSupported()) {
                 CardFacts land;
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
@@ -120,6 +124,10 @@ LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
     LandPlayStatic out = parse(ability);
     if (out.rememberedPlayer) {
         out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+    }
+    if (out.namedCardOnly) {
+        // The Effect holds the name its spell chose; the server matches the played land against it.
+        out.reasons.removeAll(QStringLiteral("valid:Card.NamedCard"));
     }
     return out;
 }
