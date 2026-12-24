@@ -934,8 +934,15 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "AtRandom",
                                           "ChooseFromDefined",
                                           "DifferentNames",
-                                          "ForgetChanged"};
+                                          "ForgetChanged",
+                                          "AnyNumber"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
+    // it is given); read by planChosen. Another value stays manual.
+    if (ability.has(QStringLiteral("AnyNumber")) &&
+        ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.AnyNumber"));
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
