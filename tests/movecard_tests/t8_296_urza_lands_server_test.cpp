@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_gap_recorder.h"
 #include "game/server_player.h"
@@ -28,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
@@ -101,6 +103,8 @@ const char *kScripts[][2] = {
     {"tower", "Name:Urza's Tower\nTypes:Land Urza's Tower\n"},
     {"plant", "Name:Urza's Power Plant\nTypes:Land Urza's Power-Plant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"sprite", "Name:Test Urza Tap\nTypes:Land\n"
+               "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$UrzaLands.5.1\n"},
 };
 
 std::string makeDeck()
@@ -111,7 +115,10 @@ std::string makeDeck()
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Urza Tap", "main");
+    }
+    for (int i = 0; i < 36; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -253,6 +260,28 @@ protected:
         return board.youControlUrzaSet.value_or(false);
     }
 
+    /// Taps @p land for its first mana ability and returns the colorless in @p players[0]'s pool afterwards.
+    int tapAndPool(Server_Card *land)
+    {
+        for (Server_Counter *c : players[0]->getCounters()) {
+            if (c->getName() == QLatin1String("x")) {
+                c->setCount(0);
+            }
+        }
+        Command_TapForMana cmd;
+        cmd.set_card_id(land->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer tapRc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdTapForMana(cmd, tapRc, ges), Response::RespOk);
+        for (Server_Counter *c : players[0]->getCounters()) {
+            if (c->getName() == QLatin1String("x")) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
     void putSet()
     {
         for (const char *name : {"Urza's Mine", "Urza's Tower", "Urza's Power Plant"}) {
@@ -300,6 +329,14 @@ TEST_F(T8296UrzaLandsServerTest, AnOpponentsLandDoesNotCount)
     EXPECT_TRUE(urza());
     zone(players[0], ZoneNames::TABLE)->getCards().first()->setPhasedOut(true);
     EXPECT_FALSE(urza());
+}
+
+TEST_F(T8296UrzaLandsServerTest, TappingForManaAddsTheBiggerAmountWithTheFullSet)
+{
+    startGame();
+    EXPECT_EQ(tapAndPool(put(players[0], "Test Urza Tap", ZoneNames::TABLE)), 1);
+    putSet();
+    EXPECT_EQ(tapAndPool(put(players[0], "Test Urza Tap", ZoneNames::TABLE)), 5);
 }
 
 } // namespace
