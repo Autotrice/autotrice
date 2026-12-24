@@ -307,19 +307,30 @@ TEST_F(TapsManaBonusTest, ComboAnyBonusAsksColourAndUndoes)
     checkAnyBonus("Test ComboEnh");
 }
 
-TEST_F(TapsManaBonusTest, BonusWithSubAbilityStaysManual)
+TEST_F(TapsManaBonusTest, BonusWithSubAbilityRuns)
 {
+    // `DB$ Mana | Produced$ Any | SubAbility$ D` with `D:DB$ Draw`: the bonus adds the chosen mana and its rider draws
+    // a card, as one unit; undo takes back the mana and the draw.
     startGame();
     put(players[0], "Test SubEnh");
     Server_Card *rock = put(players[0], "Test Rock");
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    const Tapped t = tap(players[0], rock, ges, {"R"});
+    const Tapped asked = tap(players[0], rock, ges);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
     EXPECT_FALSE(rock->getTapped());
+    ASSERT_EQ(tap(players[0], rock, ges, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(rock->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(pool(players[0], "r"), 0);
-    // The unsupported bonus is refused whole: the tap is not accepted and nothing changes.
-    EXPECT_EQ(t.code, Response::RespFunctionNotAllowed);
-    EXPECT_NE(QString::fromStdString(t.response.reason()).indexOf("tap it by hand"), -1);
+    EXPECT_FALSE(rock->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 } // namespace

@@ -736,7 +736,8 @@ QString bonusLetters(Server_Game *game,
                      const QString &baseProduced,
                      bool baseExact,
                      QString &unreadable,
-                     QList<int> &reflectedKinds)
+                     QList<int> &reflectedKinds,
+                     QList<QPair<int, QString>> &bonusRiders)
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -830,6 +831,11 @@ QString bonusLetters(Server_Game *game,
                 if (!adds) {
                     continue;
                 }
+            }
+            if (!bonus.riderSvar.isEmpty()) {
+                // T8-445: the bonus's `SubAbility$` rider (Barbflare Gremlin's damage) runs with the mana. The source
+                // is the enchantment holding the trigger; the tapped permanent is `TriggeredCard`.
+                bonusRiders.append({source->getId(), bonus.riderSvar});
             }
             if (bonus.reflectProduced) {
                 reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
@@ -1350,6 +1356,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         applyKeepingLifeLost(checked, ges);
         payMillCost(game, player, library, checked, ges);
         runRider(checked, ges);
+        runBonusRider(checked, ges);
         return;
     }
     // A sacrifice cost (MANA-S9): remember the permanent as it is now, pay the rest, then move it. The undo is the
@@ -1363,6 +1370,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         applyKeepingLifeLost(checked, ges);
         checked.record.sacrificed = false;
         runRider(checked, ges);
+        runBonusRider(checked, ges);
         return;
     }
     ResolveUndoStep step;
@@ -1393,6 +1401,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     applyKeepingLifeLost(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
+    runBonusRider(checked, ges);
     if (!leavesElsewhere) {
         game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     }
@@ -1448,6 +1457,57 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         checked.riderNote = warning;
     }
     record.riderRecord = resolved;
+}
+
+void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) const
+{
+    ManaRecord &record = checked.record;
+    if (record.bonusRiders.isEmpty()) {
+        return;
+    }
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+    Server_Card *tapped = table ? table->getCard(record.cardId) : nullptr;
+    if (!tapped || !stack) {
+        checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+        return;
+    }
+    // T8-445: a TapsForMana bonus's rider runs with the mana, on a throwaway trigger token whose source is the
+    // enchantment and whose `TriggeredCard` is the tapped permanent (Barbflare Gremlin's damage).
+    for (ManaRecord::BonusRider &rider : record.bonusRiders) {
+        Server_Card *source = table ? table->getCard(rider.sourceId) : nullptr;
+        if (!source) {
+            checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+            continue;
+        }
+        Server_Card *token = player->createTokenCard(
+            stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0, QString(), true, ges,
+            false, QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+        token->setActiveFace(source->getActiveFace());
+        token->setOfferedTriggerSvar(rider.svar);
+        TriggerEventRecord riderEvent;
+        riderEvent.player = player->getPlayerId();
+        riderEvent.activator = player->getPlayerId();      // TriggeredActivator: who tapped the land
+        riderEvent.cardController = player->getPlayerId(); // TriggeredCardController
+        riderEvent.card = tapped;                          // TriggeredCard: the tapped permanent
+        riderEvent.cardZoneChanges = tapped->getZoneChanges();
+        token->setOfferedEvent(riderEvent);
+        const int tokenId = token->getId();
+        auto resolved = std::make_shared<ResolveRecord>();
+        QString warning;
+        const QString reason =
+            CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
+        if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
+            effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
+            checked.riderNote =
+                reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason;
+            continue;
+        }
+        if (!warning.isEmpty()) {
+            checked.riderNote = warning;
+        }
+        rider.record = resolved;
+    }
 }
 
 void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const
@@ -2083,10 +2143,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     QString unreadable;
     QList<int> reflectedKinds;
+    QList<QPair<int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = ability.taps
-                        ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds)
-                        : QString();
+    QString bonus = ability.taps ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable,
+                                                reflectedKinds, bonusRiders)
+                                 : QString();
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -2444,6 +2505,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
     }
     record.riderSvar = ability.riderSvar;
+    for (const auto &[sourceId, svar] : bonusRiders) {
+        // T8-445: each TapsForMana bonus that fired carries its rider; run it with the mana (applyRecording).
+        ManaRecord::BonusRider rider;
+        rider.svar = svar;
+        rider.sourceId = sourceId;
+        record.bonusRiders.append(rider);
+    }
     record.xCounter = ability.counterCostType.isEmpty() ? ability.xCounter : ability.counterCostType;
     record.xRemoved = xRemoved;
     record.xBefore = xHeld;
@@ -3135,6 +3203,28 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             return problem;
         }
         // The resolver puts the spent token back on the stack; a mana ability never left anything there.
+        QList<QPair<int, int>> restored;
+        for (const Server_Card *c : stack->getCards()) {
+            if (!before.contains(c->getId())) {
+                restored.append({player->getPlayerId(), c->getId()});
+            }
+        }
+        effectsupport::withdrawOffers(game, restored, ges);
+    }
+    for (auto it = record.bonusRiders.crbegin(); it != record.bonusRiders.crend(); ++it) {
+        // T8-445: a bonus rider came last of all, so its undo goes before the ability's own rider.
+        if (!it->record) {
+            continue;
+        }
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        QSet<int> before;
+        for (const Server_Card *c : stack->getCards()) {
+            before.insert(c->getId());
+        }
+        const QString problem = CardEffectResolver::undo(game, *it->record, ges);
+        if (!problem.isEmpty()) {
+            return problem;
+        }
         QList<QPair<int, int>> restored;
         for (const Server_Card *c : stack->getCards()) {
             if (!before.contains(c->getId())) {

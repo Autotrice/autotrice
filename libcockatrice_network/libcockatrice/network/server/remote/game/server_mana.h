@@ -208,6 +208,17 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// TapForMana (T8-445): one entry per `T:Mode$ TapsForMana` bonus whose `SubAbility$` rider fired (Barbflare
+    /// Gremlin's damage). @c svar is the rider to run, @c sourceId the enchantment holding the trigger, and @c record
+    /// the resolver's record, so undoing the mana undoes the rider too. Kept apart from @c riderSvar: a bonus's source
+    /// is the enchantment, not the tapped permanent.
+    struct BonusRider
+    {
+        QString svar;
+        int sourceId = -1;
+        std::shared_ptr<ResolveRecord> record;
+    };
+    QList<BonusRider> bonusRiders;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
@@ -375,6 +386,11 @@ private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
     /// record.riderRecord.
     void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
+
+    /// T8-445: resolves a TapsForMana bonus's `SubAbility$` rider through the generic resolver on a throwaway trigger
+    /// token whose source is the enchantment and whose `TriggeredCard` is the tapped permanent, filling
+    /// record.bonusRiderRecord.
+    void runBonusRider(ManaTapResult &checked, GameEventStorage &ges) const;
 
     /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
