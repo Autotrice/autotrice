@@ -781,6 +781,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
+        !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
+        // CR 113.7a / 608.2h: a source its own cost sacrificed (`Sac<1/CARDNAME>`) has left the battlefield and lost
+        // its counters, so its last known information (recorded when the cost was paid) answers `Count$CardCounters`.
+        const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
+        const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
+        for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
+            if (objects.at(i).card == source && facts.at(i).countersKnown) {
+                board.sourceCounters = facts.at(i).counters;
+                break;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
