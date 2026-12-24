@@ -8170,6 +8170,25 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
                 entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
             }
+        } else if (entry.family == QLatin1String("Unleash")) {
+            // KW-UNLEASH: CardScript::parse expands a plain `Unleash` into an enters replacement asking a
+            // counter-or-nothing choice and a CantBlock static gated on the +1/+1 counter. A shape it did not expand
+            // has no such SVar and stays manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                        spec.enterPrompt.svar == QLatin1String("UnleashChoice") &&
+                                        spec.enterPrompt.reasons.isEmpty());
+            }
+            int unleashLines = 0;
+            for (const QString &k : face.keywords) {
+                unleashLines += k.trimmed() == QLatin1String("Unleash") ? 1 : 0;
+            }
+            if (line.trimmed() != QLatin1String("Unleash") || unleashLines != 1 || !expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Unleash.shape"));
+            }
         } else if (entry.family == QLatin1String("Hideaway")) {
             // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
             // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
