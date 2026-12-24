@@ -518,6 +518,26 @@ TEST_F(GraveCostTest, ScavengeExilesItselfAndPutsItsPowerInCounters)
     EXPECT_EQ(countersOf(bear, "+1/+1"), 2);
 }
 
+TEST_F(GraveCostTest, ScavengeIsRefusedAtInstantSpeedAndPaysNothing)
+{
+    startGame();
+    Server_Card *slither = take(players[0], QStringLiteral("Test Slither"), ZoneNames::GRAVE);
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(slither, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const int id = slither->getId();
+    // CR 702.97a: only as a sorcery. Not in a main phase: refused, and the card stays in the graveyard.
+    ASSERT_EQ(phaseCmd(players[0], 4), Response::RespOk);
+    EXPECT_NE(activate(slither, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Slither")), nullptr);
+    EXPECT_EQ(stackTop(), nullptr);
+    // In the main phase it works,.
+    mainPhase();
+    ASSERT_EQ(activate(slither, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_NE(stackTop(), nullptr);
+}
+
 TEST(GraveCostParse, ScavengeIsSorcerySpeedFromTheGraveyard)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[0][1]));
