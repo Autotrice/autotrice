@@ -93,6 +93,10 @@ const char *kScripts[][2] = {
      "Name:Test Suppressor\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | Description$ Opponents' creatures "
      "lose trample.\n"},
+    {"granter",
+     "Name:Test Granter\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Trample | Description$ Opponents' creatures "
+     "have trample.\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +106,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Trampler", "main");
         deck.addCard("Test Suppressor", "main");
+        deck.addCard("Test Granter", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -253,6 +258,31 @@ TEST_F(RemovekeywordTest, KeywordReturnsWhenTheStaticLeaves)
                                    0, 0),
               Response::RespOk);
     EXPECT_TRUE(combatKeywordsOf(server.library, theirs).contains("Trample"));
+}
+
+// CR 613.7: an AddKeyword$ static newer than a RemoveKeyword$ static survives it; an older one is removed.
+TEST_F(RemovekeywordTest, NewerContinuousGrantSurvivesAnOlderRemoval)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    ASSERT_NE(put(players[0], "Test Suppressor"), nullptr);
+    ASSERT_NE(put(players[0], "Test Granter"), nullptr);
+    bool unknown = false;
+    EXPECT_TRUE(combatKeywordsOf(server.library, theirs, &unknown).contains("Trample"));
+    EXPECT_FALSE(unknown);
+}
+
+TEST_F(RemovekeywordTest, OlderContinuousGrantIsRemovedByANewerRemoval)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    ASSERT_NE(put(players[0], "Test Granter"), nullptr);
+    ASSERT_NE(put(players[0], "Test Suppressor"), nullptr);
+    bool unknown = false;
+    EXPECT_FALSE(combatKeywordsOf(server.library, theirs, &unknown).contains("Trample"));
+    EXPECT_FALSE(unknown);
 }
 
 TEST_F(RemovekeywordTest, AutomationOffLeavesKeywordsAlone)
