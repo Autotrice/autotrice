@@ -27,6 +27,15 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         }
         return true;
     }
+    // IGNORE-PROTECTION: only an Effect hosts these (the server reads them from the Effect's entry), so a printed line
+    // stays manual.
+    if (const IgnoreProtectionStatic ignore = IgnoreProtectionStatic::parse(ability); ignore.present) {
+        reasons.append(QStringLiteral("static:mode.") + ability.api);
+        for (const QString &reason : ignore.reasons) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
+        return true;
+    }
     const CantTargetStatic spec = CantTargetStatic::parse(ability);
     if (!spec.present) {
         return false;
