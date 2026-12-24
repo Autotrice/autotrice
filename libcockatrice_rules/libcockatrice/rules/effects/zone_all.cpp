@@ -181,7 +181,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     // (Teferi's Puzzle Box); a different or lone DefinedPlayer$ stays refused.
     QSet<QString> allowedHere = allowed;
     if (ability.has(QStringLiteral("DefinedPlayer")) && ability.has(QStringLiteral("Defined")) &&
-        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == ability.param(QStringLiteral("Defined")).trimmed()) {
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+            ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
     }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
