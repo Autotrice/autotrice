@@ -94,6 +94,8 @@ public:
 const char *kScripts[][2] = {
     {"holodeck", "Name:Test Holodeck\nManaCost:1\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Permanent.YouOwn | "
                  "MayPlay$ True | MayPlayLimit$ 1 | EffectZone$ Battlefield | AffectedZone$ Sideboard,Graveyard\n"},
+    {"frontier", "Name:Test Frontier\nManaCost:1\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Card | "
+                 "MayPlay$ True | EffectZone$ Battlefield | AffectedZone$ Sideboard\n"},
     {"evelyn", "Name:Test Evelyn\nManaCost:1\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Card.ExiledByYou | "
                "AffectedZone$ Exile | MayPlay$ True\n"},
     {"eye", "Name:Test Eye\nManaCost:1\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Card.surveilledThisTurn | "
@@ -105,7 +107,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Holodeck", "Test Evelyn", "Test Eye"}) {
+    for (const char *name : {"Test Holodeck", "Test Evelyn", "Test Eye", "Test Frontier"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -218,10 +220,14 @@ protected:
     }
 };
 
-static bool permits(Server_Game *game, const rules::CardScriptLibrary &library, int playerId, const Server_Card *card)
+static bool permits(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    int playerId,
+                    const Server_Card *card,
+                    int ownerId = -1)
 {
     for (const serverrules::PlayPermission &p : serverrules::playPermissionsOf(game, library, playerId)) {
-        if (p.cardId == card->getId() && p.cardPlayerId == playerId) {
+        if (p.cardId == card->getId() && p.cardPlayerId == (ownerId < 0 ? playerId : ownerId)) {
             return true;
         }
     }
@@ -244,6 +250,33 @@ TEST_F(MayplayP1Test, SideboardZoneIsListed)
     EXPECT_TRUE(permits(game, server.library, p->getPlayerId(), inGrave));
     EXPECT_FALSE(permits(game, server.library, p->getPlayerId(), inHand));
     EXPECT_FALSE(permits(game, server.library, players[1]->getPlayerId(), outside));
+}
+
+// A sideboard script that omits YouOwn must still not list an opponent's hidden sideboard.
+TEST_F(MayplayP1Test, OpponentSideboardIsNotLeaked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePhase(3);
+    put(p, "Test Frontier");
+    Server_Card *theirs = put(players[1], "Test Giant", ZoneNames::SIDEBOARD);
+    Server_Card *mine = put(p, "Test Giant", ZoneNames::SIDEBOARD);
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_FALSE(permits(game, server.library, p->getPlayerId(), theirs, players[1]->getPlayerId()));
+    EXPECT_TRUE(permits(game, server.library, p->getPlayerId(), mine));
+}
+
+// Eye of Duskmantle omits YouOwn: an opponent's surveilled graveyard card is still not listed.
+TEST_F(MayplayP1Test, OpponentSurveilledCardIsNotLeaked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePhase(3);
+    put(p, "Test Eye");
+    Server_Card *theirs = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    ASSERT_NE(theirs, nullptr);
+    theirs->setSurveilledEpoch(game->getTurnHistoryEpoch());
+    EXPECT_FALSE(permits(game, server.library, p->getPlayerId(), theirs, players[1]->getPlayerId()));
 }
 
 // Card.ExiledByYou: only a card exiled while an effect of the host's controller resolved is listed.

@@ -131,7 +131,16 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
 {
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *z = player ? player->getZones().value(zone, nullptr) : nullptr;
-    return z ? z->getCard(cardId) : nullptr;
+    if (!z) {
+        return nullptr;
+    }
+    // A hidden zone (library, sideboard) addresses getCard() by position, not id: look the id up by hand.
+    for (Server_Card *card : z->getCards()) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
@@ -234,6 +243,9 @@ void collectCandidates(Server_Game *game,
             if (!z) {
                 continue;
             }
+            if (zone == ZoneNames::SIDEBOARD && owner != host) {
+                continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
+            }
             QList<Server_Card *> candidates = z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
@@ -262,12 +274,12 @@ void collectCandidates(Server_Game *game,
                 rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
-                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                facts.offBattlefield = true;   // Permanent must match permanent types, not instants/sorceries
                 facts.exiledByYouKnown = true; // `ExiledByYou`: exiled by an effect the host's controller controlled
                 facts.exiledByYou = zone == ZoneNames::EXILE && card->getExiledByPlayerId() == host->getPlayerId();
                 facts.surveilledKnown = true; // `surveilledThisTurn`
                 facts.surveilledThisTurn =
-                    zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
+                    yours && zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
                 if (effect) {
                     markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
                 }
