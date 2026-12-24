@@ -8644,11 +8644,6 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.chosenPlayer = chosenPlayer;
     // #3153: when a permanent's own ability chooses a player, store it on the permanent too so combat statics
     // (attacking ChosenPlayer) can see it. Undo will restore the previous choice.
-    if (chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
-        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        QList<ResolveUndoStep> undoSteps;
-        effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId())->execute(ges, undoSteps);
-    }
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
     handlerContext.tokensPlanned = &tokensPlanned;
@@ -8714,6 +8709,14 @@ QString runResolveSegment(SegmentContext &seg,
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
         step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+        steps.append(step);
+    }
+    // #3153: when a permanent's own ability chooses a player, store it on the permanent too so combat statics
+    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice.
+    if (chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
+        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        Step step{Step::Handler, {}, 0};
+        step.effect = effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId());
         steps.append(step);
     }
     // TARGET-DAMAGE-SOURCE: the targets of the latest targeted link, and of the one before it.
