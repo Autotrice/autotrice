@@ -156,6 +156,9 @@ const char *kScripts[][2] = {
     {"dispute", "Name:Test Dispute\nManaCost:4 U\nTypes:Instant\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | ValidTarget$Spell.Creature | "
                 "EffectZone$ All\n"},
+    // Trinisphere (SetCost RaiseTo$ True): each spell costs at least {3}.
+    {"sphere", "Name:Test Sphere\nManaCost:3\nTypes:Artifact\n"
+                "S:Mode$ SetCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -168,7 +171,7 @@ std::string makeDeck(bool withBanner)
     for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
                              "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax", "Test Sloth",
                              "Test Counter Font", "Test Dispute", "Test Opener", "Test Veteran", "Test Nocturne",
-                             "Test Zenith"}) {
+                             "Test Zenith", "Test Sphere"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -669,6 +672,27 @@ TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)
     EXPECT_EQ(priced(p, toSpell), "2 U");
 }
 
+
+TEST_F(ReduceCostAmountTest, TrinisphereRaisesMinimumTotalCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+
+    // Put Test Sphere (Trinisphere) onto the battlefield untapped
+    Server_Card *sphere = put(p, "Test Sphere");
+    ASSERT_NE(sphere, nullptr);
+    EXPECT_FALSE(sphere->getTapped());
+
+    // A 1-mana spell should be raised to 3 by the untapped Trinisphere
+    Server_Card *oneDrop = put(p, "Test Rock", ZoneNames::STACK);
+    ASSERT_NE(oneDrop, nullptr);
+    EXPECT_EQ(priced(p, oneDrop), "3");
+
+    // Tap the sphere and verify the spell stays at its original cost
+    sphere->setTapped(true);
+    EXPECT_TRUE(sphere->getTapped());
+    EXPECT_EQ(priced(p, oneDrop), "1");
+}
 TEST(ReduceCostAmountParse, RelativeBoardCountsAndManaPlusAmountReductions)
 {
     auto staticMod = [](const char *line, const QMap<QString, QString> &svars = {}) {

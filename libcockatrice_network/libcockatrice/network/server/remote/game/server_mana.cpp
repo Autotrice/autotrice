@@ -3922,7 +3922,40 @@ void considerCostStatic(CostChanges &out,
         }
     };
     if (s.api == QLatin1String("SetCost")) {
-        veto();
+        const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
+        if (!mod.isSupported()) {
+            veto();
+            return;
+        }
+        const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
+                                                                         : QStringLiteral("Battlefield");
+        if (forSpecialAction || !zoneListHas(effectZone, sourceZone)) {
+            return;
+        }
+        if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
+            veto();
+            return;
+        }
+        const QString validCard = s.param(QStringLiteral("ValidCard")).trimmed();
+        if (!validCard.isEmpty()) {
+            const rules::ValidSelector covered = rules::ValidSelector::parse(validCard);
+            const rules::CardFacts sourceFacts =
+                serverrules::factsOf(library, source, controller == caster, true, false, source);
+            switch (covered.matches(sourceFacts)) {
+                case rules::Match::No:
+                    return;
+                case rules::Match::Unknown:
+                    veto();
+                    return;
+                case rules::Match::Yes:
+                    break;
+            }
+        }
+        if (sourceZone == QLatin1String(ZoneNames::TABLE) && source->getTapped()) {
+            return;
+        }
+        out.modifiers.append(mod);
+        out.adjustments.append({source->getId(), source->getName(), true});
         return;
     }
     if (s.api == QLatin1String("OptionalCost")) {

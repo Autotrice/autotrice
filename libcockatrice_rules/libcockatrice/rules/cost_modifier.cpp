@@ -173,6 +173,35 @@ bool CostModifier::isCostModifier(const ScriptAbility &ability)
            (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
 }
 
+CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    Q_UNUSED(svars);
+    CostModifier mod;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("SetCost")) {
+        mod.reasons.append(QStringLiteral("not-set-cost"));
+        return mod;
+    }
+    if (ability.param(key("RaiseTo")).trimmed() != QLatin1String("True")) {
+        mod.reasons.append(QStringLiteral("set-cost:not-raise-to"));
+        return mod;
+    }
+    if (ability.param(key("Type")).trimmed() != QLatin1String("Spell")) {
+        mod.reasons.append(QStringLiteral("set-cost:type"));
+        return mod;
+    }
+    bool ok = false;
+    const int amount = ability.param(key("Amount")).trimmed().toInt(&ok);
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("set-cost:amount"));
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.amount = amount;
+    mod.minimumTotal = true;
+    return mod;
+}
+
 CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     CostModifier mod;
@@ -578,7 +607,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     int minMana = 0;
     bool changed = false;
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Raise) {
+        if (mod.kind != CostModifier::Kind::Raise || mod.minimumTotal) {
             continue;
         }
         changed = true;
@@ -602,7 +631,12 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         minMana = qMax(minMana, mod.minMana);
     }
     // MinMana$: a reduction may not take the total below this (never above what the cost started at).
-    const int floor = qMin(minMana, startValue);
+    int floor = qMin(minMana, startValue);
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            floor = qMax(floor, mod.amount);
+        }
+    }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
     }

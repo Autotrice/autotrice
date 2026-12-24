@@ -95,6 +95,8 @@ struct CostModifier
     QList<CostPart> extraParts;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
+    /// SetCost RaiseTo$ True | Amount$ N: every spell costs at least N, applied after all other cost changes.
+    bool minimumTotal = false;
     /// KW-HARMONIZE: this reduction is paid by tapping one creature the payer controls; `amount` is that creature's
     /// power, read from the board when the cost is paid. Made by fromHarmonizeTap, never parsed from a script.
     bool tapCreatureForPower = false;
@@ -135,6 +137,10 @@ struct CostModifier
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
     /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+
+    /// Parses the supported `SetCost RaiseTo$ True | Type$ Spell | Amount$ N` form (Trinisphere). Other forms get
+    /// reasons and remain manual.
+    static CostModifier parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
     static bool isCostModifier(const ScriptAbility &ability);
 
     /// Everything that keeps a ReduceCost/RaiseCost static manual: parse() reasons, an activator the server can't read
