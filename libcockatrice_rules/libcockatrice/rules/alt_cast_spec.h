@@ -322,6 +322,9 @@ struct AlternativeCostStatic
     /// `Blitz$ True`: made by CardScript::parse from `K:Blitz:<cost>` (CR 702.152); paying it marks the spell blitzed,
     /// which its haste, dies-draw and end-step sacrifice riders read
     bool blitz = false;
+    /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
+    /// which its haste and return-to-hand riders read
+    bool dash = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
