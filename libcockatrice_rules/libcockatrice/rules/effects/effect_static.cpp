@@ -2228,6 +2228,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                              value.contains(QLatin1String("ControlledBy Remembered"))));
             }
         }
+        // t8-231 p2: `Activator$ Player.IsRemembered` on a ReduceCost/RaiseCost reads the remembered players. A link
+        // with no ValidTgts of its own remembers its parent's target (Will Kenrith's Draw target); whether that is a
+        // player is only known at resolve, where the handler refuses a card target.
+        const QString staticMode = ability.param(QStringLiteral("Mode"));
+        if ((staticMode == QLatin1String("ReduceCost") || staticMode == QLatin1String("RaiseCost")) &&
+            ability.param(QStringLiteral("Activator")).trimmed() == QLatin1String("Player.IsRemembered") &&
+            staticSvar.count(QLatin1String("IsRemembered")) == 1 &&
+            (spec.remembersPlayer ||
+             (spec.remembersParentTarget && spec.rememberObjects == QLatin1String("Targeted")))) {
+            readsRememberedPlayer = true;
+        }
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
             !readsRememberedPlayer && !spec.remembersCards) {
