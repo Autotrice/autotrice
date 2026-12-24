@@ -582,17 +582,6 @@ bool grantedCostPayable(const QString &costText)
             ++picks;
             continue;
         }
-        // COUNTER-COST: a fixed counter cost on the receiving permanent is paid by the activation path without
-        // asking anybody (it reads the part from the granted line). `All` / X amounts and a cost naming another
-        // host stay manual.
-        if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
-            part.selector != QLatin1String("LOYALTY") && !part.amountIsX && part.amount >= 1 &&
-            part.amountText.trimmed() == QString::number(part.amount) &&
-            (part.description.isEmpty() || part.description == QLatin1String("CARDNAME") ||
-             part.description == QLatin1String("NICKNAME"))) {
-            ++picks;
-            continue;
-        }
         // A `;` in a pick selector is Forge's "or" (`Sac<1/Creature.Other;Artifact>`): each kind must be readable.
         const QStringList alternatives = part.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
         if (alternatives.size() > 1) {

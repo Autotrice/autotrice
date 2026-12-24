@@ -341,19 +341,23 @@ bool anyProtection(const QStringList &keywords)
     return false;
 }
 
+} // namespace
+
 /// SHARED-KEYWORDS: whether a card in one of the grant's SharedKeywordsZone$ zones matches its SharedRestrictions$ and
 /// has @p keyword (Cairn Wanderer: "as long as a creature card with flying is in a graveyard"). Unknown when a card
 /// that might match can't be judged (face down, an ability-loss effect that may remove its keywords).
-rules::Match sharedKeywordMatch(Server_Game *game,
+rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
-                                const ContinuousStatic &line,
-                                const rules::KeywordGrant &grant,
+                                const QStringList &sharedZones,
+                                const rules::ValidSelector &restrictions,
+                                const Server_Player *you,
+                                const Server_Card *source,
                                 const QString &keyword)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        for (const QString &zoneWord : grant.sharedZones) {
+        for (const QString &zoneWord : sharedZones) {
             const char *zoneName = zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
                                    : zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE
                                    : zoneWord == QLatin1String("Exile")     ? ZoneNames::EXILE
@@ -374,15 +378,15 @@ rules::Match sharedKeywordMatch(Server_Game *game,
                     unknown = true;
                     continue;
                 }
-                const bool mine = zone->getPlayer() == line.player;
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == line.source,
-                                                              line.source->getParentCard() == card, line.source);
+                const bool mine = zone->getPlayer() == you;
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card, source);
                 if (zoneName != ZoneNames::TABLE) {
                     facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
                 }
-                const rules::Match match = grant.sharedRestrictions.matches(facts);
+                const rules::Match match = restrictions.matches(facts);
                 if (match == rules::Match::No) {
                     continue;
                 }
@@ -414,6 +418,19 @@ rules::Match sharedKeywordMatch(Server_Game *game,
         }
     }
     return unknown ? rules::Match::Unknown : rules::Match::No;
+}
+
+namespace
+{
+
+rules::Match sharedKeywordMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const ContinuousStatic &line,
+                                const rules::KeywordGrant &grant,
+                                const QString &keyword)
+{
+    return sharedKeywordAmong(game, library, grant.sharedZones, grant.sharedRestrictions, line.player, line.source,
+                              keyword);
 }
 
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)

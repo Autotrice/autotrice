@@ -145,7 +145,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
          {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
-          "RememberAmount", "RememberPut"}},
+          "RememberAmount", "RememberPut", "ValidZone"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
@@ -3127,6 +3127,30 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if ((key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // SHARED-KEYWORDS: "creatures you control gain flying if a creature you control has flying". The pump arm
+            // keeps only the KW$ names some card in the zones matching the restriction has (shared helper
+            // sharedKeywordAmong). Judged once, on the zone key.
+            if (key == QLatin1String("SharedKeywordsZone") || !ability.has(QStringLiteral("SharedKeywordsZone"))) {
+                reasons.append(SharedKeywordSpec::parse(ability).unsupported);
+            }
+            continue;
+        }
+        if (key == QLatin1String("KW") && allowed.contains(key) && ability.has(QStringLiteral("SharedKeywordsZone")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
+            // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                QStringList unsupported;
+                if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
+                    pumpKeywords(name, &unsupported).isEmpty()) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                }
+            }
+            continue;
+        }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
             pumpKeywords(value, &unsupported);
@@ -3582,6 +3606,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+            if (ability.has(QStringLiteral("ValidZone")) &&
+                ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
+                reasons.append(QStringLiteral("param:PutCounterAll.ValidZone"));
             }
             // The second set needs its own kind; without one, its selector and amount would be ignored.
             if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
@@ -5799,6 +5828,18 @@ void checkTrigger(const CardFace &face,
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
         if (!reasons.contains(reason)) {
             reasons.append(reason);
+        }
+    }
+    // HOST-STAT-X: a moved-card selector's X (`powerGTX`) is the watcher's own power or toughness: the SVar must say
+    // so, and an Effect-hosted trigger has no watcher card to read it from.
+    if (spec.validCard.usesX()) {
+        const QString value = face.svars.value(spec.validCard.xVar).trimmed();
+        if (effectHosted ||
+            (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness"))) {
+            const QString reason = QStringLiteral("valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed();
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
         }
     }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).

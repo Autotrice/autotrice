@@ -11742,7 +11742,12 @@ QString runResolveSegment(SegmentContext &seg,
                         if (targeted && p != target.player) {
                             continue; // "each creature target player controls"
                         }
-                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                        // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
+                        // battlefield; the NamedCounter step already sets counters on a card outside the battlefield.
+                        Server_CardZone *table = p->getZones().value(
+                            link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile")
+                                ? ZoneNames::EXILE
+                                : ZoneNames::TABLE);
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
