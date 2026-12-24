@@ -110,6 +110,7 @@ jobs:
         id: build
         shell: bash
         run: |
+          mkdir -p ccache-libraries # the download makes no folder when there is nothing to download
           archives=$(find ccache-libraries -name ccache.tar)
           if [ -z "$archives" ]; then
             echo "::error::The library jobs' compiler caches are gone (they are kept for a day). Re-run all jobs."
@@ -226,6 +227,7 @@ jobs:
         id: merge
         shell: bash
         run: |
+          mkdir -p parts
           archives=$(find parts -name ccache.tar)
           found=$(wc -w <<< "$archives")
           if [ "$found" != "$SHARDS" ]; then
