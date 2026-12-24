@@ -52,6 +52,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -502,6 +503,14 @@ TEST_F(DashTest, DashedItHasHasteAndOneCastNormallyHasNone)
     ASSERT_NE(plain, nullptr);
     EXPECT_TRUE(combatKeywordsOf(server.library, dashed).contains(QStringLiteral("Haste")));
     EXPECT_FALSE(combatKeywordsOf(server.library, plain).contains(QStringLiteral("Haste")));
+}
+
+// The server never reports Dash as a cast mode a price can read (castFacts.modes), so `Spell.Dash` (Warbringer's
+// "Dash costs you pay cost {2} less") stays a reason and the card stays manual.
+TEST(DashSelectorTest, SpellDashStaysUnsupportedUntilTheServerReportsIt)
+{
+    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Dash")).isSupported());
+    EXPECT_FALSE(rules::castModeIsRun(QStringLiteral("Dash")));
 }
 
 } // namespace
