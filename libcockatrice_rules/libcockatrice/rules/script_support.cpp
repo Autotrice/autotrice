@@ -8292,6 +8292,38 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 !firstValid) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
+        } else if (entry.family == QLatin1String("Modular") || entry.family == QLatin1String("Graft")) {
+            // KW-MODULAR / KW-GRAFT: CardScript::parse expands the keyword into an `etbCounter` line, a trigger and
+            // its SVars (judged by the `T:` and effect checks). A shape it did not expand has no marker SVar and
+            // stays manual.
+            entry.recognised = true;
+            const bool modularFamily = entry.family == QLatin1String("Modular");
+            const QString marker = modularFamily ? QStringLiteral("ModularPut") : QStringLiteral("GraftMove");
+            const QStringList mine = line.trimmed().split(QLatin1Char(':'));
+            const QString amount = mine.value(1).trimmed();
+            bool isInt = false;
+            const int n = amount.toInt(&isInt);
+            const bool shape =
+                mine.size() == 2 && ((isInt && n >= 1) || (modularFamily && amount == QLatin1String("Sunburst")));
+            const QString etbPrefix = QStringLiteral("etbCounter:P1P1:");
+            const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
+                return k.startsWith(etbPrefix) && k.split(QLatin1Char(':')).value(3).startsWith(entry.family);
+            });
+            bool firstValid = false;
+            for (const QString &k : std::as_const(face.keywords)) {
+                const QStringList parts = k.trimmed().split(QLatin1Char(':'));
+                const QString a = parts.value(1).trimmed();
+                bool ok = false;
+                const int v = a.toInt(&ok);
+                if (parts.value(0).trimmed() == entry.family && parts.size() == 2 &&
+                    ((ok && v >= 1) || (modularFamily && a == QLatin1String("Sunburst")))) {
+                    firstValid = k == line;
+                    break;
+                }
+            }
+            if (!shape || !firstValid || !etbWritten || !face.svars.contains(marker)) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         } else if (combatTextKeyword(face, line, reason)) {
             // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
             // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
