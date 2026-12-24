@@ -1343,6 +1343,42 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
         }
     }
+    if (const Server_Card *chainCard =
+            ctx.targeted ? nullptr : (ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard);
+        chainCard && chainCard->getZone()) {
+        // A later link (Press the Enemy's Play) reads the earlier link's one card target: a spell on the stack feeds
+        // `SpellTargeted$`, a permanent feeds `Targeted$`, so a sum of the two counts the object once.
+        rules::CardFacts chain = serverrules::factsOf(
+            library, chainCard,
+            (chainCard == ctx.targetCard ? ctx.targetController : ctx.parentTargetController) == ctx.caster);
+        if (chainCard->getFaceDown()) {
+            chain.typesKnown = false;
+            chain.powerKnown = false;
+            chain.cmcKnown = false;
+        }
+        const QString zoneName = chainCard->getZone()->getName();
+        if (zoneName == QLatin1String(ZoneNames::STACK)) {
+            // CR 202.3e: an X spell on the stack counts X at the value chosen. ManaCost::manaValue() counts X as 0,
+            // so add it back from xPaid, or leave the mana value unknown (manual) when the server never charged X.
+            if (chain.cmcKnown) {
+                const rules::CardFace *face = serverrules::printedFaceOf(library, chainCard);
+                const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+                if (printed.valid && printed.xCount() > 0) {
+                    if (chainCard->getXPaid() >= 0) {
+                        chain.cmc += printed.xCount() * chainCard->getXPaid();
+                    } else {
+                        chain.cmcKnown = false;
+                    }
+                }
+            }
+            board.spellTargetedCard = chain;
+            board.targetedCard.reset();
+            board.chainTargetsKnown = true;
+        } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+            board.targetedCard = chain;
+            board.chainTargetsKnown = true;
+        }
+    }
     if (ctx.parentTargetCard) {
         rules::CardFacts parent =
             serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);

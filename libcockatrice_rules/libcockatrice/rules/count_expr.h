@@ -254,6 +254,11 @@ struct BoardView
     /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
     /// when no earlier link had a card target.
     std::optional<CardFacts> parentTargetedCard;
+    /// A link without a target of its own reads the chain's one earlier card target: `chainTargetsKnown` says the
+    /// server split it, `spellTargetedCard` is that target when it was a spell on the stack (`SpellTargeted$...`),
+    /// and `targetedCard` is it when it was a permanent (`Targeted$...`); the other list is empty.
+    bool chainTargetsKnown = false;
+    std::optional<CardFacts> spellTargetedCard;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
     /// The source card as facts (`Count$CardNumColors`, `Count$ChromaSource.<Color>`); unset when the source isn't
