@@ -4472,13 +4472,19 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
-    if (const Server_CardZone *table = controller->getZones().value("table")) {
+    {
+        // CR 205.3i: the Urza's land types, read from the battlefield facts so a copy (CR 707.2), a face-down permanent
+        // (CR 708.2, no types) and a type-changing effect are judged by what the permanent is now; phased-out
+        // permanents are not on the board (CR 702.26b).
         bool mine = false, tower = false, plant = false;
-        for (const Server_Card *card : table->getCards()) {
-            const QString name = card->getName();
-            mine = mine || name == QLatin1String("Urza's Mine");
-            tower = tower || name == QLatin1String("Urza's Tower");
-            plant = plant || name == QLatin1String("Urza's Power Plant");
+        for (const rules::CardFacts &facts : board.battlefield) {
+            if (!facts.youControl || !facts.typesKnown || !facts.types.contains(QStringLiteral("Land")) ||
+                !facts.types.contains(QStringLiteral("Urza's"))) {
+                continue;
+            }
+            mine = mine || facts.types.contains(QStringLiteral("Mine"));
+            tower = tower || facts.types.contains(QStringLiteral("Tower"));
+            plant = plant || facts.types.contains(QStringLiteral("Power-Plant"));
         }
         board.youControlUrzaSet = mine && tower && plant;
     }
