@@ -891,8 +891,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                                                                            : nullptr;
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
-            // Count$Devoured: what the permanent devoured as it entered; nothing recorded means nothing devoured.
-            board.devoured = imprintSource->getDevoured().value_or(QList<rules::CardFacts>{});
+            // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
+            // manual.
+            board.devoured = imprintSource->getDevoured();
         }
         // ExiledWith$: the cards the source's ability exiled with it, from the EXILED-WITH records. Only gathered for
         // an expression that reads them, since it scans every effect static.
@@ -911,6 +912,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (const Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
             QSet<QString> doorNames;
             for (const Server_Card *room : table->getCards()) {
+                // Phased-out (CR 702.26b) and face-down (CR 708.2) permanents are not Rooms you control with doors.
+                if (room->getPhasedOut() || room->getFaceDown()) {
+                    continue;
+                }
                 for (const QString &door : room->getUnlockedDoors()) {
                     doorNames.insert(door);
                 }

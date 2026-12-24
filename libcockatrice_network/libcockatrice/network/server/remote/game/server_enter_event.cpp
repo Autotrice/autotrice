@@ -4767,8 +4767,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     boardExcluded.insert(match);
                                 }
                             }
+                            // An empty answer is still recorded: the permanent devoured nothing.
+                            plan.devourChoices.append(choice);
                             if (!choice.targets.isEmpty()) {
-                                plan.devourChoices.append(choice);
                                 plan.effectCounters[QStringLiteral("+1/+1")] +=
                                     choice.targets.size() * choice.perCreature;
                             }
@@ -4978,6 +4979,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             if (leaving.isEmpty()) {
+                if (!card->getDevoured()) {
+                    card->setDevoured(QList<rules::CardFacts>{});
+                }
                 continue;
             }
             ResolveRecord devourRecord;

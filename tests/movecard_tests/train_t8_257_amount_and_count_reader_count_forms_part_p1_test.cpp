@@ -105,12 +105,17 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife | "
                "TriggerDescription$ When CARDNAME enters, you gain twice the number of Goblins devoured.\n"
                "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$Devoured Card.Goblin/Twice\n"},
+    {"stairs", "Name:Test Stairs\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife | "
+               "TriggerDescription$ When CARDNAME enters, you gain 1 life for each different unlocked door.\n"
+               "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$DistinctUnlockedDoors\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Goblin", "Test Goblin", "Test Skull", "Test Dragon"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Goblin", "Test Goblin", "Test Skull", "Test Dragon",
+                             "Test Stairs", "Test Stairs", "Test Stairs"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -436,6 +441,33 @@ TEST_F(T8257Test, DevouringNothingCountsZero)
         }
     }
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(T8257Test, AnsweringDevourWithNothingRecordsAnEmptyList)
+{
+    put(players[0], "Test Bear");
+    Server_Card *skull = put(players[0], "Test Skull");
+    ASSERT_NE(skull, nullptr);
+    ASSERT_EQ(answer(players[0], {}), Response::RespOk);
+    ASSERT_TRUE(skull->getDevoured().has_value()); // answered, so not left manual
+    EXPECT_TRUE(skull->getDevoured()->isEmpty());
+}
+
+TEST_F(T8257Test, DistinctUnlockedDoorsSkipsPhasedOutAndFaceDownRooms)
+{
+    Server_Card *phased = putQuiet(players[0], "Test Bear");
+    Server_Card *down = putQuiet(players[0], "Test Bear");
+    Server_Card *live = putQuiet(players[0], "Test Bear");
+    ASSERT_TRUE(phased && down && live);
+    phased->setUnlockedDoors({"Alpha"});
+    down->setUnlockedDoors({"Beta"});
+    live->setUnlockedDoors({"Gamma", "Alpha"});
+    phased->setPhasedOut(true);
+    down->setFaceDown(true);
+    const int lifeBefore = players[0]->getLifeTotal();
+    put(players[0], "Test Stairs");
+    resolveOffer(*this, players[0]);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 2); // Gamma and Alpha (from the live Room) only
 }
 
 TEST_F(T8257Test, DevouredSelectorAndTwiceCountOnlyTheGoblinsAndDoubleThem)

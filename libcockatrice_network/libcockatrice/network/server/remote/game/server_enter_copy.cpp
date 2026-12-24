@@ -597,6 +597,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     bool recorded = false;
+    if (!devour.reveal && chosen.isEmpty()) {
+        card->setDevoured(QList<rules::CardFacts>{}); // answered: it devoured nothing (not the same as unrecorded)
+    }
     if (devour.reveal && !chosen.isEmpty()) {
         // Amplify: the reveal changes no zone; everyone sees what was shown, then the counters go on as one record.
         // A public reveal (no zone change): every player sees the cards, the way an explore shows its card.
