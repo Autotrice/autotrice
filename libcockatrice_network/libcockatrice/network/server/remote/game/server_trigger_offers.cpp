@@ -63,8 +63,8 @@ struct Watcher
     // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
     int effectId = -1;
     bool extraTurnDelayed = false;
-    bool delayedEffect = false;           ///< a delayed trigger: its X reads the registering card (effectSource)
-    QPointer<Server_Card> effectSource;   ///< the card whose script holds the effect's trigger
+    bool delayedEffect = false;         ///< a delayed trigger: its X reads the registering card (effectSource)
+    QPointer<Server_Card> effectSource; ///< the card whose script holds the effect's trigger
     QString delayedExecute;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
     Prepared effectPrep;
