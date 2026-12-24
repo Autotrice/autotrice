@@ -697,6 +697,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
   t8_112_replacement_bodies_createtoken_test
+  t8_125_extra_turn_with_a_delayed_trigger_at_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
   t8_252_spell_and_ability_property_selector_selector_p2_test
   t8_253_spell_and_ability_property_selector_selector_p3_test
@@ -806,6 +807,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_568_splice_run_the_spliced_text_test
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_550_fortify_and_aura_swap_test
+  t8_555_aftermath_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test

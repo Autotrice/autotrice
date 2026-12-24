@@ -283,7 +283,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             // judged when the ability is activated (CastRestrictionStatic::saSelector). The other kinds keep
             // their own server check, which the enum above is, so a form it does not name stays a reason.
             SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
-            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost"};
+            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost", "PowerUp"};
             bool withinActivationKinds = true;
             for (const QString &kind : selector.namedActivatedKinds()) {
                 withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);

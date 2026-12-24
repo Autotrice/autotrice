@@ -67,8 +67,9 @@ struct AltCastSpec
         Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
-        Splice,      ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
-                     ///< hand and pay the cost to add its effect to that spell (CR 702.46)
+        Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
+                   ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
 
     Kind kind = None;
