@@ -12,6 +12,7 @@
 #include "guarded_effect.h"
 
 #include <QSet>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -645,7 +646,26 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             // includes the stack is left to the players.
             const QStringList zones = gate.zone.split(QLatin1Char(','));
             if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
-                return manual;
+                // KW-TEAMWORK: `ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork` asks the resolving spell
+                // about itself: its own cast flags. Any other Self test over the stack is left to the players.
+                const bool onStack = zones.size() == 1 && ctx.spell && !ctx.spell->isOfferedAbility() &&
+                                     !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
+                                     ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+                if (!onStack || !raw.trimmed().startsWith(QLatin1String("Card.Self"))) {
+                    return manual;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, ctx.spell, true, true);
+                const rules::CardFace *selfFace = serverrules::faceOf(*ctx.library, ctx.spell);
+                const std::optional<bool> teamwork =
+                    rules::teamworkPaid(selfFace ? selfFace->keywords : QStringList(), ctx.spell->getTeamwork());
+                facts.teamworkKnown = teamwork.has_value();
+                facts.teamwork = teamwork.value_or(false);
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                into = m == rules::Match::Yes ? 1 : 0;
+                return {};
             }
             for (const QString &rawZone : zones) {
                 const QString zoneName = rawZone.trimmed();

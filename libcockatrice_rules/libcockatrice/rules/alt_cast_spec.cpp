@@ -329,6 +329,37 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         out.texts.append(QStringLiteral("Don't pay"));
         return out;
     }
+    // CR 702.194 Teamwork N: "as an additional cost to cast this spell, you may tap any number of untapped creatures
+    // you control with total power N or more". Optional: the tap, or "Don't pay"; the answer records the teamwork
+    // state.
+    for (const QString &line : face.keywords) {
+        const QStringList fields = line.split(QLatin1Char(':'));
+        if (fields.first().trimmed() != QLatin1String("Teamwork")) {
+            continue;
+        }
+        if (out.has) {
+            continue; // one choice per face
+        }
+        out.has = true;
+        out.optional = true;
+        bool numeric = false;
+        const int power = fields.size() == 2 ? fields.at(1).trimmed().toInt(&numeric) : 0;
+        if (!numeric || power < 1 || power > 100) {
+            out.reasons.append(QStringLiteral("keyword:Teamwork.shape"));
+            continue;
+        }
+        out.teamworkPower = power;
+        const Cost tap = Cost::parse(QStringLiteral("tapXType<1/Creature/creatures you control>"));
+        out.options.append(tap);
+        out.texts.append(
+            QStringLiteral("Tap any number of creatures you control with total power %1 or more").arg(power));
+        out.reasons.append(extraCostOptionProblems(tap));
+        out.options.append(Cost());
+        out.texts.append(QStringLiteral("Don't pay"));
+    }
+    if (out.has) {
+        return out;
+    }
     for (const QString &line : face.keywords) {
         const QStringList fields = line.split(QLatin1Char(':'));
         if (fields.first().trimmed() != QLatin1String("AlternateAdditionalCost")) {
@@ -360,6 +391,19 @@ ScriptAbility AltCastSpec::typeCyclingLink() const
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ %1 | "
                        "ChangeNum$ 1 | Reveal$ True")
             .arg(type));
+}
+
+std::optional<bool> teamworkPaid(const QStringList &keywords, int recorded)
+{
+    if (recorded >= 0) {
+        return recorded > 0;
+    }
+    for (const QString &keyword : keywords) {
+        if (keyword.startsWith(QLatin1String("Teamwork"))) {
+            return std::nullopt;
+        }
+    }
+    return false;
 }
 
 bool hasKickedCondition(const ScriptAbility &link)
