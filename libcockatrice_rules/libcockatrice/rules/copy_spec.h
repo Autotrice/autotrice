@@ -128,6 +128,10 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
+    /// `CopyForEachCanTarget$ <selector>`: one copy of the spell per battlefield object the selector names that the
+    /// spell could target, each copy aimed at that one object. Empty when absent.
+    QString copyForEachCanTarget;
+    ValidSelector copyForEachSelector;
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
