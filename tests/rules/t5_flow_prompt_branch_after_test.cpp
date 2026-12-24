@@ -116,9 +116,9 @@ TEST(FlowPromptBranchAfter, PicksThatNeedAnAnswerStayManual)
     expectReason(
         afterEarlier(kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True")),
         QStringLiteral("prompt:after-changezone"));
-    expectReason(afterEarlier(kHandChange,
-                              QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True")),
-                 QStringLiteral("prompt:after-changezone"));
+    // Remembering what the pick took asks nothing more (#3294).
+    expectEmptyReasons(afterEarlier(
+        kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True")));
     // A count the pick can't read when it is asked.
     expectReason(afterEarlier(kHandChange, QStringLiteral("DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")),
                  QStringLiteral("prompt:after-changezone"));

@@ -1,3 +1,5 @@
+#pragma once
+
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 
