@@ -105,10 +105,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // RememberRedirectedExcess$ remembers it as a number.
         // XAnnounceTitle$ is the prompt title for the X the cost announces (like ImmediateTrigger's): display text,
         // read by the UI that asks for X, so the server ignores it.
+        // CounterNum$ is a vestigial Forge AI hint here (DealDamage puts no counters): ignored.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged", "ExcessSVar", "ExcessSVarCondition",
-          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle"}},
+          "ExcessDamage", "ExcessDamageCondition", "RememberRedirectedExcess", "XAnnounceTitle", "CounterNum"}},
         {"DamageAll",
          {"ValidCards", "ValidPlayers", "ValidTgts", "NumDmg", "NoPrevention", "DamageSource", "DamageMap",
           "ReplaceDyingDefined", "RememberDamaged"}},
@@ -145,7 +146,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
          {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
-          "RememberAmount", "RememberPut"}},
+          "RememberAmount", "RememberPut", "ValidZone"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
@@ -654,7 +655,9 @@ static bool actorIsAttributed(const QString &key)
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
 /// actor to attribute, so one other player the context already names (a trigger's player, an earlier target, a
-/// chosen player) is the same action; a counter's placer is attributed, so it takes only the controller.
+/// chosen player) is the same action; a counter's placer is attributed: the server notes the placement as that one
+/// player's (PLACER), so it reads the same single-player words, while a sacrifice, a decision and a delayed trigger
+/// take only the controller.
 static bool actorParamSupported(const ScriptAbility &ability,
                                 const QString &key,
                                 const QString &value,
@@ -666,7 +669,7 @@ static bool actorParamSupported(const ScriptAbility &ability,
     if (who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("Controller")) {
         return true;
     }
-    if (actorIsAttributed(key)) {
+    if (actorIsAttributed(key) && key != QLatin1String("Placer")) {
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
@@ -1135,6 +1138,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:
+        case TriggerSpec::Event::Devoured: // the devoured creature's facts ride on the event (noted with them)
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
@@ -2000,10 +2004,16 @@ void checkParams(const ScriptAbility &ability,
             }
             const CountExpr size = CountExpr::parseAmount(expr, *svars);
             // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
-            const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            // The link's own ValidTgts$ is that target too (Inscription of Insight: "target player creates an X/X
+            // token, where X is the cards in their hand"); tokenOwnerReadsTarget lets the server take it first.
+            const bool noTarget = size.usesTarget() && !hasTarget && !ability.has(QStringLiteral("ValidTgts"));
             if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
                 reasons.append(attributedParamReason(ability.api, QString::fromLatin1(reason)));
             }
+        }
+        // TOKEN-BLOCKING: `TokenBlocking$ TriggeredAttacker` reads the attacker the trigger's event names.
+        if (token.blockingTriggeredAttacker && !triggerScope.hasTriggeredAttacker) {
+            reasons.append(QStringLiteral("token-param:Token.TokenBlocking"));
         }
         // TOKEN-GENERIC-GATES: the token-specific keys are judged above; the shared gate, activation, target and
         // X-bound keys are judged below for every API (TokenEffect::parse leaves them to this reader).
@@ -3118,6 +3128,30 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if ((key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // SHARED-KEYWORDS: "creatures you control gain flying if a creature you control has flying". The pump arm
+            // keeps only the KW$ names some card in the zones matching the restriction has (shared helper
+            // sharedKeywordAmong). Judged once, on the zone key.
+            if (key == QLatin1String("SharedKeywordsZone") || !ability.has(QStringLiteral("SharedKeywordsZone"))) {
+                reasons.append(SharedKeywordSpec::parse(ability).unsupported);
+            }
+            continue;
+        }
+        if (key == QLatin1String("KW") && allowed.contains(key) && ability.has(QStringLiteral("SharedKeywordsZone")) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
+            // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                QStringList unsupported;
+                if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
+                    pumpKeywords(name, &unsupported).isEmpty()) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                }
+            }
+            continue;
+        }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
             pumpKeywords(value, &unsupported);
@@ -3573,6 +3607,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+            if (ability.has(QStringLiteral("ValidZone")) &&
+                ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
+                reasons.append(QStringLiteral("param:PutCounterAll.ValidZone"));
             }
             // The second set needs its own kind; without one, its selector and amount would be ignored.
             if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
@@ -4591,6 +4630,9 @@ void checkChain(const CardFace &face,
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
+        // T8-592: only one branch runs, so each is built from the flow before the link, not from what an earlier
+        // branch left behind (the Otherwise discard does not follow the Win discard).
+        const ChainFlow beforeBranches = flow;
         for (const QString &key : keys) {
             if (!ability.has(key)) {
                 continue;
@@ -4608,7 +4650,7 @@ void checkChain(const CardFace &face,
             // an earlier link of the chain drew (Fistful of Force).
             int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
-            ChainFlow subFlow = flowAfterLink(flow, ability);
+            ChainFlow subFlow = flowAfterLink(beforeBranches, ability);
             // #2443: a branch is spliced into the chain, and the server only pauses a chain it can follow link by link
             // from the first (pausableChain), so the branch keeps the choice's own non-plain flow.
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
@@ -5790,6 +5832,18 @@ void checkTrigger(const CardFace &face,
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
         if (!reasons.contains(reason)) {
             reasons.append(reason);
+        }
+    }
+    // HOST-STAT-X: a moved-card selector's X (`powerGTX`) is the watcher's own power or toughness: the SVar must say
+    // so, and an Effect-hosted trigger has no watcher card to read it from.
+    if (spec.validCard.usesX()) {
+        const QString value = face.svars.value(spec.validCard.xVar).trimmed();
+        if (effectHosted ||
+            (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness"))) {
+            const QString reason = QStringLiteral("valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed();
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
         }
     }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
@@ -6980,7 +7034,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm")) {
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
+        family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
     if (family == QLatin1String("Vanishing")) {
@@ -6990,8 +7045,8 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return numbered();
     }
     if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
-        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
-        family == QLatin1String("Warp")) {
+        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Fortify") ||
+        family == QLatin1String("Offspring") || family == QLatin1String("Warp")) {
         return costed();
     }
     if (family == QLatin1String("Blitz")) {
@@ -7724,9 +7779,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
             // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
-        } else if (line.trimmed() == QLatin1String("Storm")) {
-            // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and
-            // its SVars are checked as ordinary lines, so the keyword itself is recognised.
+        } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
+            // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
+            // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)

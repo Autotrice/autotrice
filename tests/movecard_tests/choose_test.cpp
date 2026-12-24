@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -199,6 +200,11 @@ const char *kScripts[][2] = {
      "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
      "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
      "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"handshower",
+     "Name:Test Handshower\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | Reveal$ True | "
+     "SubAbility$ DBLife\n"
+     "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"permpicker",
      "Name:Test Permpicker\nManaCost:2\nTypes:Artifact\n"
      "A:AB$ ChooseCard | Cost$ T | Choices$ Permanent | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
@@ -263,15 +269,15 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cave",       "Test Elf",        "Test Bear",         "Test Adaptive",
-                             "Test Hue",        "Test Solo",       "Test Culler",       "Test Fancy",
-                             "Test Player",     "Test Goblin",     "Test Mox",          "Test Picker",
-                             "Test Dicer",      "Test Handpicker", "Test Bouncer",      "Test Banner",
-                             "Test Permpicker", "Test Bolt",       "Test Pol",          "Test Handputter",
-                             "Test Graveback",  "Test Sweep",      "Test Purge",        "Test Tgtpurge",
-                             "Test Tgthand",    "Test Barepicker", "Test Digpicker",    "Test Landchooser",
-                             "Test Randomizer", "Test Repeater",   "Test Random Charm", "Test Random Target Charm",
-                             "Test Min Charm",  "Test Freechooser"}) {
+    for (const char *name : {"Test Cave",       "Test Elf",         "Test Bear",         "Test Adaptive",
+                             "Test Hue",        "Test Solo",        "Test Culler",       "Test Fancy",
+                             "Test Player",     "Test Goblin",      "Test Mox",          "Test Picker",
+                             "Test Dicer",      "Test Handpicker",  "Test Bouncer",      "Test Banner",
+                             "Test Permpicker", "Test Bolt",        "Test Pol",          "Test Handputter",
+                             "Test Graveback",  "Test Sweep",       "Test Purge",        "Test Tgtpurge",
+                             "Test Tgthand",    "Test Barepicker",  "Test Digpicker",    "Test Landchooser",
+                             "Test Randomizer", "Test Repeater",    "Test Random Charm", "Test Random Target Charm",
+                             "Test Min Charm",  "Test Freechooser", "Test Handshower"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1406,13 +1412,39 @@ TEST_F(ChosenStateTest, ChooseCardFromHandOffersOnlyTheChoosersHand)
     EXPECT_TRUE(handpicker->getChosenCards().isEmpty());
 }
 
-TEST_F(ChosenStateTest, HandChoiceRefusesReveal)
+// #2989: `Reveal$ True` shows the card picked from the hand to everyone, and only that card.
+TEST_F(ChosenStateTest, HandChoiceRevealsOnlyThePick)
 {
-    using rules::checkAbilityLink;
-    using rules::ScriptAbility;
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | Reveal$ True"))
-            .isEmpty());
+    startGame();
+    Server_Card *shower = put(players[0], QStringLiteral("Test Handshower"));
+    toHand(players[0], QStringLiteral("Test Elf"));
+    toHand(players[0], QStringLiteral("Test Bear"));
+    // toHand puts the card at the front of the hand and returns the last one, so the bear is looked up by name.
+    const Server_Card *bear = nullptr;
+    for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        bear = card->getName() == QStringLiteral("Test Bear") ? card : bear;
+    }
+    ASSERT_TRUE(shower && bear);
+    GameEventStorage ges;
+    ASSERT_EQ(run(shower, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(pick(bear, done), Response::RespOk) << reasonOf(done, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    int shownToOthers = 0;
+    for (const GameEventStorageItem *item : done.getGameEventList()) {
+        if (!item->getGameEvent().HasExtension(Event_RevealCards::ext) ||
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            continue;
+        }
+        const Event_RevealCards &reveal = item->getGameEvent().GetExtension(Event_RevealCards::ext);
+        ++shownToOthers;
+        EXPECT_EQ(reveal.other_player_id(), -1);
+        ASSERT_EQ(reveal.cards_size(), 1);
+        EXPECT_EQ(reveal.cards(0).id(), bear->getId());
+        EXPECT_EQ(QString::fromStdString(reveal.cards(0).name()), QStringLiteral("Test Bear"));
+    }
+    EXPECT_EQ(shownToOthers, 1);
 }
 
 TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)

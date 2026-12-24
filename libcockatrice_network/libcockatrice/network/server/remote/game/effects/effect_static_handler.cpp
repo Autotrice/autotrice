@@ -885,9 +885,11 @@ public:
         // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
         // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
         // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
-        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts")) &&
-                                        !ctx.targets.isEmpty() &&
-                                        std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
+        // A link with no ValidTgts of its own remembers its parent's targets (Will Kenrith: the Draw's player).
+        const QList<EffectTarget> &rememberedTargets =
+            link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && !rememberedTargets.isEmpty() &&
+                                        std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
         QStringList cardForms;
         QStringList playerForms;
@@ -906,7 +908,7 @@ public:
         for (const QString &who : playerForms) {
             if (who == QLatin1String("Targeted")) {
                 // F3-10: the players the link targets.
-                for (const EffectTarget &target : ctx.targets) {
+                for (const EffectTarget &target : rememberedTargets) {
                     if (target.player && !target.card && !playerIds.contains(target.player->getPlayerId())) {
                         playerIds.append(target.player->getPlayerId());
                     }

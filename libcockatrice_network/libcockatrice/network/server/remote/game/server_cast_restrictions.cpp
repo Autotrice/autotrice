@@ -225,7 +225,8 @@ bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
     return false;
 }
 
-bool cardMatches(const rules::CardScriptLibrary &library,
+bool cardMatches(Server_Game *game,
+                 const rules::CardScriptLibrary &library,
                  const Provider &p,
                  const Server_Card *card,
                  int cardControllerId)
@@ -239,6 +240,34 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     }
     rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
                                      p.card && card == p.card, p.card && p.card->getParentCard() == card, p.card);
+    // `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` / `ValidExile Card.ExiledWithSource`: the cards the
+    // hosting permanent exiled and still holds in exile; `sharesNameWith RememberedLKI`: the cards a hosting Effect
+    // remembered. A slot nobody fills stays Unknown, so the restriction is never judged against a guessed set.
+    if (!p.effect && game && p.card) {
+        facts.exiledRef.names.known = true;
+        for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
+            const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
+            if (cf.nameKnown) {
+                if (!facts.exiledRef.names.names.contains(cf.name)) {
+                    facts.exiledRef.names.names.append(cf.name);
+                }
+            } else if (!cf.nameless) {
+                facts.exiledRef.names.known = false;
+            }
+        }
+    } else if (p.effect && p.effect->remembers) {
+        facts.rememberedRef.names.known = true;
+        for (const Server_Card *remembered : p.effect->remembered) {
+            const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
+            if (cf.nameKnown) {
+                if (!facts.rememberedRef.names.names.contains(cf.name)) {
+                    facts.rememberedRef.names.names.append(cf.name);
+                }
+            } else if (!cf.nameless) {
+                facts.rememberedRef.names.known = false;
+            }
+        }
+    }
     if (p.effect) {
         markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
         // 504: `Card.NamedCard` / `Card.ChosenColor` read the choice the Effect's spell made; the source card that
@@ -404,7 +433,7 @@ QString activationRefusal(Server_Game *game,
         }
         if (!p.spec.affectedZones.contains(zone) ||
             !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) ||
-            !cardMatches(library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
+            !cardMatches(game, library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
             return false;
         }
         reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), providerName(p));
@@ -429,7 +458,7 @@ bool activationHasFlash(Server_Game *game,
         return kindMatches &&
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
-               cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+               cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
 
@@ -441,7 +470,7 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     bool twice = false;
     int additional = 0;
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
-        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
+        if (cardMatches(game, library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
             conditionHolds(game, library, p)) {
             // OnlySourceAbs$: the extra activations are the source card's alone.
             if (p.spec.onlySourceAbs && p.card != source) {
@@ -478,7 +507,7 @@ QString castRestriction(Server_Game *game,
         if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
-            !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
+            !cardMatches(game, library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
         if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None &&
@@ -615,7 +644,7 @@ bool flashPermission(Server_Game *game,
             return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
-                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   cardMatches(game, library, p, spell, casterId) && conditionHolds(game, library, p) &&
                    (p.spec.flashPhase < 0 || game->getActivePhase() == p.spec.flashPhase) &&
                    (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::Any ||
                     (game->getActivePlayer() == p.controller->getPlayerId()) ==

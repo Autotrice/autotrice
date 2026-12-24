@@ -124,6 +124,19 @@ QString resolveCopyControllers(const rules::CopySpec &spec, const EffectPlanCont
     return {};
 }
 
+CardRulesState::CopyMods exceptionsOf(const rules::CopySpec &spec)
+{
+    CardRulesState::CopyMods mods;
+    mods.addTypes = spec.addTypes;
+    mods.setsPower = spec.setsPower;
+    mods.power = spec.setPower;
+    mods.setsToughness = spec.setsToughness;
+    mods.toughness = spec.setToughness;
+    mods.setsColor = spec.setsColor;
+    mods.colors = spec.setColors;
+    return mods;
+}
+
 class CopySpellEffect : public PlannedEffect
 {
 public:
@@ -132,9 +145,10 @@ public:
                     Server_Card *_original,
                     const rules::CardScriptLibrary *_library,
                     int _amount,
-                    bool _nonLegendary)
+                    bool _nonLegendary,
+                    CardRulesState::CopyMods _exceptions = {})
         : game(_game), caster(_caster), original(_original), library(_library), amount(_amount),
-          nonLegendary(_nonLegendary)
+          nonLegendary(_nonLegendary), exceptions(std::move(_exceptions))
     {
     }
 
@@ -179,10 +193,12 @@ public:
             if (original->isOfferedAbility()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line
             }
-            // A copy copies the choices made for the original: X, kicker, gift and the foretell state, and the chosen
-            // modes (707.10).
+            // A copy copies the choices made for the original: X, kicker, blitz cost, gift and the foretell state, and
+            // the chosen modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
+            copy->setAltCostPaid(original->getAltCostPaid());
+            copy->setBlitzed(original->isBlitzed());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
             if (original->getCastModesChosen()) {
@@ -214,6 +230,31 @@ public:
                     // NonLegendary$ True: the copy isn't legendary, so the legend rule skips it (CR 707.9b).
                     mods.nonLegendary = true;
                 }
+                // "except the copy is a 1/1 Spirit in addition to its other types" (CR 707.9b): SetPower$,
+                // SetToughness$, AddTypes$ and SetColor$ ride the copy token's mods like CopyPermanent's.
+                for (const QString &type : exceptions.addTypes) {
+                    if (!mods.addTypes.contains(type)) {
+                        mods.addTypes.append(type);
+                    }
+                }
+                if (exceptions.setsPower) {
+                    mods.setsPower = true;
+                    mods.power = exceptions.power;
+                }
+                if (exceptions.setsToughness) {
+                    mods.setsToughness = true;
+                    mods.toughness = exceptions.toughness;
+                }
+                if (exceptions.setsColor) {
+                    mods.setsColor = true;
+                    mods.colors = exceptions.colors;
+                }
+                copy->setCopyMods(mods);
+            } else if (exceptions.setsColor && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
+                // A non-permanent spell copy (an instant) has no token mods to read; its colour is the exception.
+                CardRulesState::CopyMods mods = original->getCopyMods();
+                mods.setsColor = true;
+                mods.colors = exceptions.colors;
                 copy->setCopyMods(mods);
             }
             for (const Server_Arrow *arrow : originalArrows) {
@@ -285,6 +326,7 @@ private:
     Server_Card *original;
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
+    CardRulesState::CopyMods exceptions; ///< SetPower$ / SetToughness$ / AddTypes$ / SetColor$ of the link
     bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
     QList<Server_Card *> copies; ///< the copies execute() made
 };
@@ -478,7 +520,7 @@ public:
             for (Server_Player *owner : std::as_const(controllers)) {
                 for (Server_Card *original : originals) {
                     out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
-                                                                         spec.nonLegendary));
+                                                                         spec.nonLegendary, exceptionsOf(spec)));
                 }
             }
         }

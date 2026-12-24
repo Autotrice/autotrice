@@ -1489,6 +1489,10 @@ void offerTriggers(Server_Game *game,
                 context.subjectIsMonarch =
                     event.controllerId >= 0 &&
                     game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.controllerId;
+                // BecomeMonarch `BeginTurn$ You`: the watcher's controller held the monarchy as the turn began.
+                context.watcherWasMonarchAtTurnStart =
+                    game->getTurnHistory() &&
+                    game->getTurnHistory()->monarchAtTurnStart == watcher.controller->getPlayerId();
                 // `Player.IsRemembered` / `Player.controlsCard.IsRemembered`: the player an effect remembered, read
                 // only for an effect's own watcher (F3-10), the same set a Phase trigger judges.
                 context.subjectIsRemembered = false;
@@ -1942,11 +1946,26 @@ void offerTriggers(Server_Game *game,
                 context.explored.ownerKnown = true;
                 context.explored.youOwn = subjectController == watcherId;
             }
+            const std::optional<int> movedXValue = context.facts.xValue;
             for (int i = 0; i < prep.specs.size(); ++i) {
                 if (!watcher.granted && watcher.effectId < 0 && watcher.printedLost) {
                     continue; // printed triggers removed in layer 6
                 }
                 const rules::TriggerSpec &spec = prep.specs[i];
+                // HOST-STAT-X: `ValidCard$ Creature.powerGTX` with `X:Count$CardPower` compares the moved card with
+                // the watcher's own power (or toughness). An unreadable host leaves X unbound, so the test is Unknown.
+                context.facts.xValue = movedXValue;
+                if (spec.validCard.usesX() && prep.face && watcher.card) {
+                    const QString hostStat = prep.face->svars.value(spec.validCard.xVar).trimmed();
+                    const rules::CardFacts host = serverrules::factsOf(*library, watcher.card.data(), true, true);
+                    if (host.powerKnown && hostStat == QLatin1String("Count$CardPower")) {
+                        context.facts.xValue = host.power;
+                    } else if (host.powerKnown && hostStat == QLatin1String("Count$CardToughness")) {
+                        context.facts.xValue = host.toughness;
+                    } else {
+                        context.facts.xValue.reset();
+                    }
+                }
                 // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
                 // card that left it was a battlefield watcher); an effect's or a granted trigger has no zone of its
                 // own.

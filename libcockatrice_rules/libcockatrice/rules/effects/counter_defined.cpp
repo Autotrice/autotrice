@@ -236,11 +236,17 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
 
 /// RemoveCounterAll: removes counters from every battlefield permanent matching ValidCards$. Either one fixed kind
 /// (`CounterType$ K`) with `AllCounters$ True` or an integer `CounterNum$`, or every kind (`AllCounterTypes$ True`).
-/// Nothing is targeted; ValidZone$, Defined$ and the remember params keep the link manual.
+/// Nothing is targeted; ValidZone$ other than Exile, Defined$ and the remember params keep the link manual.
 QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "CounterType", "CounterNum", "AllCounters", "AllCounterTypes"};
+    static const QSet<QString> allowed = {"ValidCards",  "CounterType",     "CounterNum",
+                                          "AllCounters", "AllCounterTypes", "ValidZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+    if (ability.has(QStringLiteral("ValidZone")) &&
+        ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("param:RemoveCounterAll.ValidZone"));
+    }
     if (!ability.has(QStringLiteral("ValidCards"))) {
         reasons.append(QStringLiteral("valid:RemoveCounterAll.nothing-valid"));
     } else {

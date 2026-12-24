@@ -189,8 +189,8 @@ private:
         }
     }
 
-    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes back to its owner's
-    /// battlefield first, and the undo is the core LeaveBattlefield undo.
+    /// Same move as DestroyAll: one snapshot per card, a card controlled by someone else goes straight to its
+    /// owner's zone (see effectsupport::leaveBattlefield), and the undo is the core LeaveBattlefield undo.
     void leaveBattlefield(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         QList<Move> live;
@@ -244,11 +244,8 @@ private:
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
-            if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
-                                         owner->getZones().value(ZoneNames::TABLE), 0);
-            }
-            moveOneCard(ges, owner, owner->getZones().value(ZoneNames::TABLE), permanent,
+            const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+            moveOneCard(ges, owner, battlefield->getZones().value(ZoneNames::TABLE), permanent,
                         owner->getZones().value(destination),
                         destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1),
                         destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);

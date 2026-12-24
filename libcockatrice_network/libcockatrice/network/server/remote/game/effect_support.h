@@ -134,6 +134,7 @@ struct TokenPlan
     rules::PlayerSpec owner{rules::PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player spec
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None;    ///< TokenAttacking$
     int attackPlayerId = -1;
+    bool blockingTriggeredAttacker = false; ///< TokenBlocking$ TriggeredAttacker
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
@@ -238,6 +239,16 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
+/// Moves permanents of @p owner from @p holder's battlefield straight to @p owner's zone @p destination. They must not
+/// pass through their owner's battlefield: their leaves and dies triggers belong to @p holder, who last controlled them
+/// (CR 603.10a). The owner makes the move, so what only they may see is sent to them. Returns the move's answer.
+Response::ResponseCode leaveBattlefield(GameEventStorage &ges,
+                                        Server_Player *holder,
+                                        Server_Player *owner,
+                                        const QList<Server_Card *> &cards,
+                                        const QString &destination,
+                                        int x);
+
 /// The owner of @p card (the "Owner: name" annotation of a card that changed hands), else @p battlefield; null when the
 /// annotation names nobody in the game. Unlike findOwner it refuses nothing: "your" in a duration reads it.
 Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield);

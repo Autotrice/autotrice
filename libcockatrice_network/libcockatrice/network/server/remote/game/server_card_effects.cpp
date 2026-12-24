@@ -2714,17 +2714,10 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
         }
-        // A card can only move to another player's battlefield, so a card controlled by someone
-        // else first goes back to its owner's battlefield (as on concede), then to the owner's
-        // zone. Moving to another player gives the card a new id, so ids are read at each move.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
         {
             const Server_Game::DestroyScope destroying(game, step.destroyed);
-            if (moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(step.destination), step.x) != Response::RespOk) {
+            if (effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), step.destination, step.x) !=
+                Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
                 // Undo must not bring back what is still here.
@@ -8707,9 +8700,15 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader reader;
         QString label;
         guardedeffect::AmountReader late;
+        QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
+            // The link's redirected cards leave with the link, under its condition; those of other links stay last.
+            for (const Step &redirected : std::as_const(redirectedSteps)) {
+                steps.append(redirected);
+            }
+            redirectedSteps = pendingGuard.otherRedirects;
             for (int i = pendingGuard.from; i < int(steps.size()); ++i) {
                 steps[i].guard = pendingGuard.reader;
                 steps[i].guardLabel = pendingGuard.label;
@@ -8743,7 +8742,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
-                // A redirected card leaves in its own step, which doesn't carry this link's condition.
+                // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
                 return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
                     .arg(nameOf(aura));
             }
@@ -10078,6 +10077,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!handler && (guardCheckSvar || guardGate)) {
             // F1-5: a built-in step is planned as if it will run and carries the guard (checked when it is reached).
             pendingGuard.from = int(steps.size());
+            pendingGuard.otherRedirects = std::exchange(redirectedSteps, {});
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
             const guardedeffect::Reader checkReader = armGuard ? armGuard
                                                       : guardCheckSvar
@@ -10085,12 +10085,20 @@ QString runResolveSegment(SegmentContext &seg,
                                                           : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
                 guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
-            pendingGuard.reader = [checkReader, gateReaderNow](GameEventStorage &ges) {
+            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
+            // condition is reported by that step only.
+            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+                if (*measured) {
+                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
+                                                                     : guardedeffect::Verdict::Skip;
+                }
                 // the condition of the link itself first, then its gate (the gate reads the board as it is then)
                 guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
                 if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
                     verdict = gateReaderNow(ges);
                 }
+                *measured = verdict;
                 return verdict;
             };
             int sign = 1;
@@ -11672,6 +11680,27 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
+            // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
+            // says, but the placement is attributed to that one player.
+            int placerId = -1;
+            if (api != QLatin1String("RemoveCounter")) {
+                const QString placerWord = link.param(QStringLiteral("Placer")).trimmed();
+                if (!placerWord.isEmpty() && placerWord != QLatin1String("You") &&
+                    placerWord != QLatin1String("Controller")) {
+                    QList<Server_Player *> placers;
+                    if (const QString why = definedresolver::resolvePlayers(rules::PlayerSpec::parse(placerWord),
+                                                                            handlerContext, placers);
+                        !why.isEmpty()) {
+                        return why;
+                    }
+                    placers.removeAll(nullptr);
+                    if (placers.size() != 1) {
+                        return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand")
+                            .arg(placerWord);
+                    }
+                    placerId = placers.first()->getPlayerId();
+                }
+            }
             int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
             QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
@@ -11693,6 +11722,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.card = permanent;
                 step.controller = battlefield;
                 step.counterType = type;
+                step.placerId = placerId;
                 steps.append(step);
                 counterTotal += qMax(0, landing);
                 if (landing > 0 && !counteredCards.contains(permanent)) {
@@ -11703,7 +11733,13 @@ QString runResolveSegment(SegmentContext &seg,
             QString reason;
             if (api == QLatin1String("PutCounterAll")) {
                 // One pass of a counter set: every permanent matching @p valid gets @p amount counters of @p kind.
-                const auto putAllOfKind = [&](const QString &valid, const QString &kind, int amount) -> QString {
+                const auto putAllOfKind = [&](const QString &validWritten, const QString &kind, int amount) -> QString {
+                    // PLACER: "each creature target player controls" is `Creature.TargetedPlayerCtrl`; the loop below
+                    // already visits only that player's permanents, so the selector reads the rest.
+                    QString valid = validWritten;
+                    if (targeted) {
+                        valid.remove(QStringLiteral(".TargetedPlayerCtrl"));
+                    }
                     // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars.
                     rules::ValidSelector selector =
                         rules::ValidSelector::parseWithSVars(valid, handlerContext.svars, true);
@@ -11723,7 +11759,12 @@ QString runResolveSegment(SegmentContext &seg,
                         if (targeted && p != target.player) {
                             continue; // "each creature target player controls"
                         }
-                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                        // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
+                        // battlefield; the NamedCounter step already sets counters on a card outside the battlefield.
+                        Server_CardZone *table = p->getZones().value(
+                            link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile")
+                                ? ZoneNames::EXILE
+                                : ZoneNames::TABLE);
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
@@ -11894,6 +11935,7 @@ QString runResolveSegment(SegmentContext &seg,
                     for (int group : remembered.pendingTokenGroups) {
                         Step step{Step::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;
+                        step.placerId = placerId;
                         step.counterType = type;
                         steps.append(step);
                     }
@@ -12135,6 +12177,33 @@ QString runResolveSegment(SegmentContext &seg,
                         step.attackPlayerId = defPlayer;
                         step.attackCardId = defCard;
                     }
+                }
+                if (perOwnerPlan.blockingTriggeredAttacker && perOwnerPlan.total > 0) {
+                    // TOKEN-BLOCKING (Brimaz): made during combat, the tokens block the attacker the trigger named.
+                    const Server_Card *attacker = card->getOfferedEvent().attackerPtr();
+                    auto *attackerZone = attacker ? attacker->getZone() : nullptr;
+                    auto *attackerCtrl =
+                        attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;
+                    const CombatAttack *blocked =
+                        attackerCtrl && game->getCombat().isActive()
+                            ? game->getCombat().findAttack(attackerCtrl->getPlayerId(), attacker->getId())
+                            : nullptr;
+                    if (!blocked || attackerCtrl == tokenOwner) {
+                        return QStringLiteral("the attacker these tokens block is no longer attacking; put them "
+                                              "into the block by hand");
+                    }
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        const auto tokScript = library.findToken(made.first);
+                        if (made.second > 0 &&
+                            (!tokScript || tokScript->faces.isEmpty() ||
+                             !tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")))) {
+                            return QStringLiteral("only a creature token can enter blocking; put it into the "
+                                                  "block by hand");
+                        }
+                    }
+                    step.blockIn = true;
+                    step.blockAttackerPlayerId = attackerCtrl->getPlayerId();
+                    step.blockAttackerCardId = attacker->getId();
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
@@ -12820,7 +12889,11 @@ QString runResolveSegment(SegmentContext &seg,
                         tokenCmd.set_counter_type(step.counterType.toStdString());
                         tokenCmd.set_counter_value(qMax(0, tokenBefore + step.amount));
                         ResponseContainer tokenRc(0);
+                        const int tokenPlacerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
                         holder->cmdSetCardCounter(tokenCmd, tokenRc, ges);
+                        if (step.placerId >= 0) {
+                            game->setCounterActor(tokenPlacerBefore);
+                        }
                         const int tokenDelta = token->getCounter(tokenCounterId) - tokenBefore;
                         if (tokenDelta != 0) {
                             ResolveUndoStep tokenUndo;
@@ -12866,7 +12939,11 @@ QString runResolveSegment(SegmentContext &seg,
                 cmd.set_counter_type(step.counterType.toStdString());
                 cmd.set_counter_value(qMax(0, before + step.amount));
                 ResponseContainer rc(0);
+                const int placerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
+                if (step.placerId >= 0) {
+                    game->setCounterActor(placerBefore);
+                }
                 const int delta = step.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -13146,6 +13223,9 @@ QString runResolveSegment(SegmentContext &seg,
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CreateTokens;
                 undoStep.playerId = owner->getPlayerId();
+                if (step.blockIn) {
+                    undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat()); // undo puts it back
+                }
                 for (const auto &[name, amount] : step.tokens) {
                     const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
                     for (int i = 0; i < amount; ++i) {
@@ -13194,6 +13274,26 @@ QString runResolveSegment(SegmentContext &seg,
                                 notices.append(notice);
                             }
                         }
+                    }
+                }
+                if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
+                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block triggers are offered after.
+                    CombatState &combatState = game->getCombat();
+                    const CombatAttack *attack =
+                        combatState.findAttack(step.blockAttackerPlayerId, step.blockAttackerCardId);
+                    bool becomesBlocked = attack && !attack->blocked;
+                    QList<combat::BlockChange> changes;
+                    for (int tokenId : undoStep.createdTokenIds) {
+                        if (combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
+                                                   owner->getPlayerId(), tokenId, true)) {
+                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId, owner->getPlayerId(),
+                                            tokenId, becomesBlocked});
+                            becomesBlocked = false;
+                        }
+                    }
+                    if (!changes.isEmpty()) {
+                        combat::sendChanged(game, ges);
+                        combat::offerBlockTriggers(game, library, ges, changes);
                     }
                 }
                 if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
@@ -15464,6 +15564,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
                     moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
                 }
+                if (step.combatBefore) {
+                    game->getCombat() = *step.combatBefore; // TOKEN-BLOCKING: the blocks the tokens made
+                    combat::sendChanged(game, ges);
+                }
                 break;
             }
             case ResolveUndoStep::Discard: {
@@ -15831,14 +15935,9 @@ void moveDying(GameEventStorage &ges,
                     }
                 }
             }
-            if (battlefield != owner) {
-                moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(ZoneNames::TABLE), 0);
-            }
             {
                 const Server_Game::DestroyScope destroying(owner->getGame(), destroyed);
-                moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                          owner->getZones().value(zone), x);
+                effectsupport::leaveBattlefield(ges, battlefield, owner, it.value(), zone, x);
             }
             for (int k = 0; k < it.value().size(); ++k) {
                 ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
@@ -16384,14 +16483,10 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const int oldId = token->getId();
         undoStep.leftBattlefield.append(
             snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
-        if (controller != owner) {
-            moveCards(ges, controller, table, {token}, owner->getZones().value(ZoneNames::TABLE), 0);
-        }
         {
             // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
-            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token},
-                      owner->getZones().value(destination), destinationX);
+            effectsupport::leaveBattlefield(ges, controller, owner, {token}, destination, destinationX);
         }
         if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.leftBattlefield.last().movedCardId = token->getId();
