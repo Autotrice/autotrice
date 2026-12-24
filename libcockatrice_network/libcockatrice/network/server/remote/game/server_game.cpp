@@ -484,6 +484,23 @@ bool namesCard(const QString &text, const QString &name)
     return whole.match(text).hasMatch();
 }
 
+/// Whether everyone can see @p card where it is.
+bool isPublicCard(const Server_Card *card)
+{
+    Server_CardZone *zone = card->getZone();
+    if (!zone || card->getFaceDown()) {
+        return !card->getFaceDown();
+    }
+    const QString name = zone->getName();
+    if (name == QLatin1String(ZoneNames::DECK)) {
+        return zone->getAlwaysRevealTopCard() && !zone->getCards().isEmpty() && zone->getCards().first() == card;
+    }
+    if (name == QLatin1String(ZoneNames::HAND)) {
+        return zone->staticRevealedCardIds().contains(card->getId());
+    }
+    return name != QLatin1String(ZoneNames::SIDEBOARD);
+}
+
 /// The names in @p text of cards that aren't public (in a hand, a library or a sideboard, or face down), each with the
 /// players who know such a card: its owner, except in their library or face down in exile, and the responder of
 /// @p pending when it was one of the options they were shown. When a public card has the name too, both players of
@@ -498,14 +515,12 @@ hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players
         for (const Server_CardZone *zone : player->getZones()) {
             const QString zoneName = zone->getName();
             const bool library = zoneName == QLatin1String(ZoneNames::DECK);
-            const bool hiddenZone = library || zoneName == QLatin1String(ZoneNames::HAND) ||
-                                    zoneName == QLatin1String(ZoneNames::SIDEBOARD);
             for (const Server_Card *card : zone->getCards()) {
                 const QString name = card->getName();
                 if (!namesCard(text, name)) {
                     continue;
                 }
-                if (!hiddenZone && !card->getFaceDown()) {
+                if (isPublicCard(card)) {
                     publicNames.insert(name);
                     continue;
                 }
@@ -566,6 +581,112 @@ void Server_Game::enqueuePromptNotice(const PendingResolve &pending,
     ges.enqueueGameEvent(build(pending.spec.hidesSource ? QStringLiteral("a card") : pending.cardName,
                                hiddenNames.isEmpty() ? why : neutral),
                          pending.casterId, GameEventStorageItem::SendToOthers);
+}
+
+namespace
+{
+struct HiddenNames
+{
+    bool any = false;            ///< the text names a card that not everyone can see
+    bool unknownToActor = false; ///< ... and one the acting player has no copy of
+};
+
+/// Looks for the names of hidden cards in @p text. A name some public card has too is public, except that with
+/// @p strict a copy outside the libraries (in a hand, say) still makes it hidden. @p announced is a name everyone is
+/// told anyway.
+HiddenNames findHiddenNames(const QString &text,
+                            const QList<Server_AbstractPlayer *> &players,
+                            int actorId,
+                            bool strict,
+                            const QString &announced = {})
+{
+    struct Copies
+    {
+        bool inPublic = false;
+        bool inLibrary = false;
+        bool elsewhere = false;
+        bool ofActor = false;
+    };
+    QHash<QString, Copies> named;
+    if (text.isEmpty()) {
+        return {};
+    }
+    for (const Server_AbstractPlayer *player : players) {
+        for (const Server_CardZone *zone : player->getZones()) {
+            for (const Server_Card *card : zone->getCards()) {
+                const QString name = card->getName();
+                if (name == announced || (!named.contains(name) && !namesCard(text, name))) {
+                    continue;
+                }
+                Copies &copies = named[name];
+                if (isPublicCard(card)) {
+                    copies.inPublic = true;
+                    continue;
+                }
+                (zone->getName() == QLatin1String(ZoneNames::DECK) ? copies.inLibrary : copies.elsewhere) = true;
+                copies.ofActor |= player->getPlayerId() == actorId;
+            }
+        }
+    }
+    HiddenNames found;
+    for (const Copies &copies : std::as_const(named)) {
+        if ((copies.inLibrary || copies.elsewhere) && (!copies.inPublic || (strict && copies.elsewhere))) {
+            found.any = true;
+            found.unknownToActor |= !copies.inPublic && !copies.ofActor;
+        }
+    }
+    return found;
+}
+} // namespace
+
+void Server_Game::enqueueRefusal(const Event_GameLogNotice &notice,
+                                 int actorId,
+                                 const Server_Card *source,
+                                 GameEventStorage &ges,
+                                 RefusalAbout about,
+                                 const QString &nameForOthers) const
+{
+    const QList<Server_AbstractPlayer *> players = getPlayers().values();
+    const bool strict = about == RefusalAbout::Resolve;
+    // A spell the server can't resolve is resolved by hand, in the open: the notice names it to everyone, so its reason
+    // may too, whatever else is in a hand.
+    const QString announced =
+        strict && nameForOthers.isEmpty() ? QString::fromStdString(notice.card_name()) : QString();
+    const HiddenNames inReason =
+        findHiddenNames(QString::fromStdString(notice.reason()), players, actorId, strict, announced);
+    const bool hiddenSource =
+        source ? !isPublicCard(source)
+               : !strict && findHiddenNames(QString::fromStdString(notice.card_name()), players, actorId, false).any;
+    if (!hiddenSource && !inReason.any && nameForOthers.isEmpty()) {
+        ges.enqueueGameEvent(notice, actorId);
+        return;
+    }
+    const std::string neutral = "the reason is about a card you can't see";
+    Event_GameLogNotice told = notice;
+    if (inReason.unknownToActor) {
+        told.set_reason(neutral);
+    }
+    Event_GameLogNotice stripped = notice;
+    if (hiddenSource || inReason.any) {
+        stripped.set_reason(neutral);
+    }
+    if (hiddenSource) {
+        if (!notice.card_name().empty()) {
+            stripped.set_card_name("a card");
+        }
+        // The id of a face-down permanent is public; one in a hand would tell which card is played later.
+        const Server_CardZone *zone = source ? source->getZone() : nullptr;
+        if (!zone || zone->getName() == QLatin1String(ZoneNames::HAND) ||
+            zone->getName() == QLatin1String(ZoneNames::DECK) ||
+            zone->getName() == QLatin1String(ZoneNames::SIDEBOARD)) {
+            stripped.clear_card_id();
+        }
+    }
+    if (!nameForOthers.isEmpty()) {
+        stripped.set_card_name(nameForOthers.toStdString());
+    }
+    ges.enqueueGameEvent(told, actorId, GameEventStorageItem::SendToPrivate, actorId);
+    ges.enqueueGameEvent(stripped, nameForOthers.isEmpty() ? actorId : -1, GameEventStorageItem::SendToOthers);
 }
 
 void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &ges)

@@ -564,6 +564,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3198_trinisphere_minimum_test
   reducecost_first_spell_test
   reducecost_relative_test
+  refusal_hidden_card_test
   regenerate_remember_test
   regenerate_test
   registered_condition_svar_test
