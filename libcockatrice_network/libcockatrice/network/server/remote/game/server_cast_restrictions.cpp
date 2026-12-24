@@ -97,7 +97,8 @@ bool eachProvider(Server_Game *game,
         }
         for (const rules::ScriptAbility &line : face->statics) {
             rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
-            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone) || spec.commandZone) {
+            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone) || spec.commandZone ||
+                spec.stackZone) {
                 continue;
             }
             if (visit({controller, card, face, spec})) {
@@ -110,6 +111,56 @@ bool eachProvider(Server_Game *game,
         for (const Server_Card *card : permanentsOf(player)) {
             if (scan(player, card, false)) {
                 return true;
+            }
+        }
+    }
+    // A card in the command zone (a vanguard or scheme card) works through its `EffectZone$ Command` statics.
+    for (Server_Player *player : livePlayers(game)) {
+        Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        for (const Server_Card *card : command->getCards()) {
+            if (!card || card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
+                if (spec.kind != kind || !spec.isSupported() || !spec.commandZone || spec.everyZone) {
+                    continue;
+                }
+                if (visit({player, card, face, spec})) {
+                    return true;
+                }
+            }
+        }
+    }
+    // SPLIT-SECOND: the statics of every spell on any player's stack work while that spell is there.
+    for (Server_Player *player : livePlayers(game)) {
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        if (!stack) {
+            continue;
+        }
+        for (const Server_Card *card : stack->getCards()) {
+            if (!card || card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
+                if (spec.kind != kind || !spec.isSupported() || !spec.stackZone) {
+                    continue;
+                }
+                if (visit({player, card, face, spec})) {
+                    return true;
+                }
             }
         }
     }

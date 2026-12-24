@@ -428,7 +428,8 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
-    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner");
+    const bool deciderOk =
+        decider.isEmpty() || decider == QLatin1String("TargetedOwner") || decider == QLatin1String("ThisTargetedOwner");
     const bool libraryChoice =
         deciderOk && destination == QLatin1String("Library") && alternative == QLatin1String("Library") &&
         ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"));
@@ -1446,7 +1447,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it
     // under your control"); without it a returned card stays under its owner's control, whichever player runs it.
     // A hand pick is judged by its own reader, which reads the caster.
-    if (origin != QLatin1String("Hand")) {
+    // t8-628: `Origin$ All` ("exile it, then return it under an opponent's control": Solkanar the Tainted, Zuko) is
+    // wherever the earlier link left the card; the server reads the single named player it enters under.
+    if (origin == QLatin1String("All")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin != QLatin1String("Hand")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {
@@ -1877,6 +1883,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // T6: the target of an earlier link (`Defined$ Targeted`, Vigor Mortis) or every matching graveyard card
         // (`Defined$ ValidGraveyard`, Pyrrhic Revival) enters with them the same way.
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard")}, destination, svars));
+    } else if (self && origin == QLatin1String("Battlefield") && destination == QLatin1String("Exile")) {
+        // t8-590: the permanent exiles itself with counters on it that nothing later reads back (Hex's fetch
+        // counter); the remembering form is checkSelfExile's.
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, destination, svars));
     } else if (hasType || ability.has(QStringLiteral("WithCountersAmount"))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
@@ -1911,7 +1921,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                (originFromList && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew))) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
-    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand")) {
+    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") ||
+               // t8-590: a card an earlier ChooseCard link chose out of exile (Free-for-All) enters under the
+               // caster's control; the server moves it from wherever it is now.
+               (origin == QLatin1String("Exile") && kind == DefinedSpec::ChosenCard)) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {

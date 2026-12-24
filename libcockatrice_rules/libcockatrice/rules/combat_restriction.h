@@ -98,6 +98,9 @@ struct CombatRestriction
         AllMustBlock,    ///< hidden keyword: every creature able to block `attacker` does so
         OnlyAttackAlone, ///< hidden keyword: `attacker` can attack only when no other creature attacks
         Declares,        ///< DeclaresAttackers$ / DeclaresBlockers$: whose declarations the static's controller makes
+        /// hidden keyword: `attacker` / `blocker` can't attack / block unless enough other creatures do (`can't attack
+        /// alone`, `unless at least two other creatures attack`, `unless a creature with greater power also attacks`)
+        NeedsCompanions,
     };
 
     enum DefenderBit
@@ -143,6 +146,11 @@ struct CombatRestriction
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
             ToughnessAbovePower, ///< `powerLTtoughness`
             ManaValueEven,       ///< `cmcEven`: the creature's mana value is even (and known)
+            IsGoaded,            ///< `IsGoaded`: the creature is goaded now (a goad buff or a live `Goad$ True` static)
+            /// `ControlledBy Opponent.castSpellThisTurn` / `ControlledBy You.castSpellThisTurn` (value "Opponent" or
+            /// "You"): the creature's controller is an opponent of the static's controller (or the controller) and
+            /// has cast a spell this turn.
+            ControllerCastSpell,
             // ValidBlocker$ only:
             NoName,                     ///< `noName`
             ControllerIsMonarch,        ///< `ControlledBy Player.isMonarch`
@@ -189,6 +197,8 @@ struct CombatRestriction
     ValidSelector attacker;
     /// CantBlock and CantBlockBy: the creature that blocks (ValidCard$ / ValidBlocker$).
     ValidSelector blocker;
+    /// AllMustBlock `MustBeBlockedByAll:<valid>`: only the creatures `blocker` selects must block the attacker.
+    bool hasBlockerFilter = false;
     /// CantAttackUnless / CantBlockUnless: the cost to pay for each attacker / blocker.
     Cost cost;
     bool hasCost = false;
@@ -205,6 +215,13 @@ struct CombatRestriction
     /// Other modes in a combined `Mode$` (CantBeActivated, CantCrew, CantTransform): not enforced by the server,
     /// they stay manual and the combat part is applied on its own.
     QStringList manualModes;
+    /// NeedsCompanions: which side needs the companions, how many other creatures declared in the same declaration, the
+    /// selector they must match (`Creature` unless a color is named) and whether one must have greater power.
+    bool needsAttackCompanions = false;
+    bool needsBlockCompanions = false;
+    int companionCount = 1;
+    ValidSelector companionSelector;
+    bool greaterPower = false;
     int minBlockers = 0;
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present
@@ -249,6 +266,10 @@ struct CombatRestriction
     /// alsoCantBlock, `CARDNAME must be blocked if able.` MustBeBlocked and `All creatures able to block
     /// CARDNAME do so.` AllMustBlock and `CARDNAME can only attack alone.` OnlyAttackAlone. None for any other text
     /// (several keywords, `can't be blocked`, ...). Reusable by the Pump path (`KW.HIDDEN CARDNAME can't block.`).
+    /// True for a hidden keyword text beyond the plain sentences: the NeedsCompanions forms and
+    /// `MustBeBlockedByAll:<valid>[:text]` (printed `K:` lines that CardScript::parse writes as statics).
+    static bool isCompanionOrFilteredKeyword(const QString &keywordText);
+
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 

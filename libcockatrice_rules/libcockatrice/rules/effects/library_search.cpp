@@ -378,11 +378,10 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
     // Bribery). Only the caster taking the found card onto the battlefield is read.
     if (ability.has(QStringLiteral("GainControl"))) {
-        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
-        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
-            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
-            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-        }
+        // A named single player (`Targeted`, `ParentTarget`...) takes the card too (Yavimaya Dryad): the server
+        // resolves it when the search is planned.
+        reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                                          QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     }
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();
@@ -498,8 +497,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("LibraryPosition")) && destination != QLatin1String("Library")) {
         reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
     }
+    // A search that puts the pick on top or at the bottom may also remember it (Sunforger: put it on top, then cast
+    // the remembered card). Any other position stays manual; the handler reads only 0 and -1 here.
     if (ability.has(QStringLiteral("LibraryPosition")) && remember) {
-        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // one or the other
+        const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+        if (position != QLatin1String("0") && position != QLatin1String("-1")) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        }
     }
     for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Shuffle")}) {
         if (!ability.has(key)) {

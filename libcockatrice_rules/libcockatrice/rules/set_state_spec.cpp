@@ -128,7 +128,16 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
     if (line.kind == QLatin1String("AB")) {
         out.costText = line.param(QStringLiteral("Cost")).trimmed();
         out.cost = Cost::parse(out.costText);
-        if (!out.cost.unknownTokens.isEmpty()) {
+        // `XMin<N>` (X can't be zero) is read as the cost's X bound; the cost itself is paid by the activator.
+        QStringList unread;
+        for (const QString &token : out.cost.unknownTokens) {
+            const bool xMinToken = token.startsWith(QLatin1String("XMin")) && out.cost.xMin > 0 &&
+                                   out.cost.mana.xCount() > 0 && token.mid(4) == QString::number(out.cost.xMin);
+            if (!xMinToken) {
+                unread.append(token);
+            }
+        }
+        if (!unread.isEmpty()) {
             out.reasons.append(QStringLiteral("cost:unknown"));
         }
     }

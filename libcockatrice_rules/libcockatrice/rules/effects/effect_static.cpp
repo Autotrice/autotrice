@@ -33,6 +33,7 @@
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
 #include "../memory_spec.h"
+#include "../panharmonicon_static.h"
 #include "../play_permission_static.h"
 #include "../player_spec.h"
 #include "../pt_static.h"
@@ -1104,6 +1105,12 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn",
                                         // A second identical delayed trigger from the same source is not made.
                                         "Stackable"};
+    // T8-371: OptionalDecider$ You is the trigger's own "you may", asked when its offer is held; another decider
+    // is not read.
+    if (link.has(QStringLiteral("OptionalDecider")) &&
+        link.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+        r << QStringLiteral("param:DelayedTrigger.OptionalDecider");
+    }
     // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
     // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
     // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
@@ -1118,7 +1125,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     for (const auto &pair : link.params) {
         const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
                                pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
-        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey)) {
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey) &&
+            pair.first != QLatin1String("OptionalDecider")) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
     }
@@ -2401,6 +2409,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             continue;
         }
+        // IGNORE-PROTECTION-EFFECT: `Mode$ IgnoreHexproof | IgnoreShroud` hosted by an effect, read by
+        // serverrules::ignoresTargetProtection on every targeting check. A remembered Activator$ needs the players
+        // this link remembered.
+        if (ability.api == QLatin1String("IgnoreHexproof") || ability.api == QLatin1String("IgnoreShroud")) {
+            const IgnoreProtectionStatic ignore = IgnoreProtectionStatic::parse(ability);
+            if (ignore.isSupported() && (!ignore.rememberedActivator || readsRememberedPlayer)) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+            for (const QString &why : ignore.reasons) {
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + why);
+            }
+            if (ignore.isSupported()) {
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QStringLiteral(":remembered"));
+            }
+            continue;
+        }
         bool usable = false;
         bool anyReason = false;
         // CANT-TARGET-EFFECT: a `Mode$ CantTarget` static hosted by an effect ("spells can't target that creature this
@@ -2672,11 +2697,27 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // server's boardSpendConversion from the effect statics; a line that takes ways to spend away, or names the
         // remembered cards, stays manual.
         if (const ManaConvertStatic convert = ManaConvertStatic::parse(ability); convert.present) {
+            // A line about the remembered cards is read from the Effect's remembered set (boardSpendConversion).
+            const bool namesRemembered =
+                ability.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsRemembered"));
             if (convert.isSupported() && !convert.restricts &&
-                !ability.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsRemembered"))) {
+                (!namesRemembered || (convert.remembered && spec.remembersCards))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:ManaConvert"));
+                anyReason = true;
+            }
+        }
+        // PANHARMONICON-EFFECT: "for as long as ..., triggered abilities of that creature trigger an additional time".
+        // The server reads it from the effect statics when it builds the offers; the watcher must be a card this link
+        // remembers.
+        if (const PanharmoniconStatic doubler = PanharmoniconStatic::parse(ability);
+            doubler.isPanharmonicon && !doubler.disable) {
+            if (doubler.isSupported() && doubler.watcherRemembered && !doubler.condition.conditional &&
+                spec.remembersCards) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:Panharmonicon"));
                 anyReason = true;
             }
         }

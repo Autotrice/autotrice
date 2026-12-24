@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -68,6 +69,8 @@ struct AltCastSpec
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
+                   ///< later turn (CR 702.170)
         Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
                    ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
@@ -156,8 +159,11 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
  */
 struct ExtraCostChoice
 {
-    bool has = false;    ///< the face has the keyword
+    bool has = false;      ///< the face has the keyword
     bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
+    /// `K:Teamwork:N` (CR 702.194): optional too; option 0 taps any number of creatures (the cost holds a one-creature
+    /// tap pick that the payment widens) whose total power is at least this. Zero for every other choice.
+    int teamworkPower = 0;
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
     QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
@@ -170,6 +176,11 @@ struct ExtraCostChoice
     /// The choice of @p face's first `AlternateAdditionalCost` line; has is false when it has none.
     static ExtraCostChoice forFace(const CardFace &face);
 };
+
+/// KW-TEAMWORK: whether a spell was cast with the teamwork additional cost, from the answer the server recorded
+/// (@p recorded: -1 not asked, 0 no, 1 yes) and the spell's keyword lines. A spell without `K:Teamwork` was not cast
+/// that way; one with it and no record (a manual cast) stays unknown.
+[[nodiscard]] std::optional<bool> teamworkPaid(const QStringList &keywords, int recorded);
 
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
@@ -258,9 +269,16 @@ struct AltCostPick
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `Unattach<Equipment.Attached+cmcEQX/...>`: the payer picks one matching permanent attached to the ability's own
+    /// permanent, which comes off it. Set only for kind Unattach.
+    bool attachedToSource = false;
     /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
     bool eachOther = false;
     int count = 1;
+    /// Teamwork: any number of cards (at least one) may be picked, not exactly `count`; the picked cards' total power
+    /// must reach minTotalPower. Set by the payment, never by the parser.
+    bool anyCount = false;
+    int minTotalPower = 0;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;
@@ -309,8 +327,14 @@ struct AlternativeCostStatic
     /// `Blitz$ True`: made by CardScript::parse from `K:Blitz:<cost>` (CR 702.152); paying it marks the spell blitzed,
     /// which its haste, dies-draw and end-step sacrifice riders read
     bool blitz = false;
+    /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
+    /// which its haste and return-to-hand riders read
+    bool dash = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
+    /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
+    /// one sacrifice pick, and the payment takes the sacrificed permanent's mana value off the generic mana of it
+    bool emerge = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
     /// cast
     bool awaken = false;

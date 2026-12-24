@@ -401,6 +401,36 @@ QString planTargetPlayer(const EffectPlanContext &ctx, QList<EffectTarget> &subj
     return {};
 }
 
+/// "All nontoken artifacts phase out": every permanent on any battlefield that matches the link's AllValid$ selector.
+/// A card the selector can't be judged on refuses the whole link, so nothing is half phased out.
+QString planMass(const EffectPlanContext &ctx, const QString &selectorText, QList<EffectTarget> &subjects)
+{
+    if (!ctx.library) {
+        return QStringLiteral("no card scripts; resolve it by hand");
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    if (!selector.isSupported()) {
+        return QStringLiteral("the AllValid$ selector is not one the server can read; resolve it by hand");
+    }
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            const rules::Match match = selector.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                    .arg(nameOf(card), selectorText);
+            }
+            if (match == rules::Match::Yes) {
+                subjects.append({nullptr, card, player});
+            }
+        }
+    }
+    if (subjects.size() > kMassCap) {
+        subjects.clear();
+        return QStringLiteral("too many permanents to phase out at once; resolve it by hand");
+    }
+    return {};
+}
+
 /// "All phased-out creatures phase in and all creatures with phasing phase out". A creature that phased out indirectly
 /// phases in with its host, never by itself (CR 702.26g).
 QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QList<EffectTarget> &returning)
@@ -476,8 +506,12 @@ public:
         QList<EffectTarget> subjects;
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
+            const bool massBySelector = !link.has(QStringLiteral("PhaseInOrOut")) &&
+                                        !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"));
             const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
-                                                                            : planTargetPlayer(ctx, subjects);
+                                   : massBySelector
+                                       ? planMass(ctx, link.param(QStringLiteral("AllValid")).trimmed(), subjects)
+                                       : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }

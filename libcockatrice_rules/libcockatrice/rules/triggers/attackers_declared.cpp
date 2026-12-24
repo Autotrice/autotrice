@@ -29,6 +29,7 @@ void parseAttackersDeclared(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
     eventparams::readDesignation(trigger, spec);
+    eventparams::readOptionalDecider(trigger, spec);
 }
 
 bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)

@@ -173,12 +173,11 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
 }
 
 /// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
-/// activate from (server_abilities.cpp maps them: the battlefield, hand, graveyard, exile or command zone). A card
-/// kept in exile is activated from there, so `Exile` is not a restriction; a zone the server never activates from is.
+/// activate from. Granted abilities are only offered from the battlefield or exile (matching the trigger zone check),
+/// so any other zone is a restriction that stays manual.
 bool activationZoneReadable(const QString &value)
 {
-    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Command")};
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Exile")};
     for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString part = raw.trimmed();
         bool known = false;
@@ -441,7 +440,21 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                     continue;
                 }
                 bool ok = false;
-                const int amount = line.param(key).trimmed().toInt(&ok);
+                const QString text = line.param(key).trimmed();
+                const int amount = text.toInt(&ok);
+                static const QRegularExpression svarName(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+                if (!ok && !line.has(QStringLiteral("CharacteristicDefining")) && svarName.match(text).hasMatch()) {
+                    // A live count (`AddPower$ X`, X an SVar the board answers): followed on every recompute.
+                    const bool power = key == QLatin1String("AddPower");
+                    CountExpr expr = CountExpr::parse(QStringLiteral("SVar$") + text, svars);
+                    if (!expr.isSupported() || expr.usesTarget()) {
+                        refuse(spec, QStringLiteral("grants:staticAbilities"));
+                        continue;
+                    }
+                    (power ? spec.liveAddPower : spec.liveAddToughness) = true;
+                    (power ? spec.addPowerExpr : spec.addToughnessExpr) = expr;
+                    continue;
+                }
                 if (!ok || line.has(QStringLiteral("CharacteristicDefining"))) {
                     refuse(spec, QStringLiteral("grants:staticAbilities"));
                     continue;

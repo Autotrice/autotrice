@@ -805,6 +805,8 @@ struct ReplacementSpec
         QString checkSvar;
         /// Choice: the SVars the chooser picks from.
         QStringList choices;
+        /// Choice: `Defined$ Opponent` (Tribute): an opponent of the controller answers, not the controller.
+        bool opponentChooses = false;
     } enterPrompt;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
