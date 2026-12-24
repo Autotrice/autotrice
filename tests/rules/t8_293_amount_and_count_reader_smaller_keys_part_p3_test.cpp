@@ -29,12 +29,13 @@ const char *kLembas = "Name:Lembas\nManaCost:1\nTypes:Artifact\n"
                       "Execute$ ShuffleCard\n"
                       "SVar:ShuffleCard:DB$ ChangeZone | Origin$ Graveyard | Destination$ Library | "
                       "Defined$ TriggeredNewCardLKICopy | ChangeNum$ 1 | Shuffle$ True | Mandatory$ True\n";
-const char *kLorcan = "Name:Lorcan\nManaCost:5 B B\nTypes:Creature Devil\nPT:6/6\n"
-                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Creature.!token+OppOwn | "
-                      "TriggerZones$ Battlefield | Execute$ TrigReanimate\n"
-                      "SVar:TrigReanimate:AB$ ChangeZone | Cost$ PayLife<X> | Defined$ TriggeredCard | "
-                      "Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ChangeNum$ 1\n"
-                      "SVar:X:TriggeredCard$CardManaCost\n";
+const char *kLorcan =
+    "Name:Lorcan\nManaCost:5 B B\nTypes:Creature Devil\nPT:6/6\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Creature.!token+OppOwn | "
+    "TriggerZones$ Battlefield | Execute$ TrigReanimate\n"
+    "SVar:TrigReanimate:AB$ ChangeZone | Cost$ PayLife<X> | Defined$ TriggeredCard | "
+    "Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ChangeNum$ 1\n"
+    "SVar:X:TriggeredCard$CardManaCost\n";
 const char *kBigNum = "Name:Many\nManaCost:1\nTypes:Artifact\n"
                       "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                       "Execute$ Back\n"

@@ -2522,9 +2522,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         !ability.has(QStringLiteral("ChangeType")) &&
         ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1")) {
         ScriptAbility stripped = ability;
-        stripped.params.removeIf([](const QPair<QString, QString> &pair) {
-            return pair.first == QLatin1String("ChangeNum");
-        });
+        stripped.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ChangeNum"); });
         return checkChangeZone(stripped, playerChosen, svars);
     }
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
