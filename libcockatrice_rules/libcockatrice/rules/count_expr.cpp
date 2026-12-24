@@ -1721,6 +1721,34 @@ std::optional<int> countDomain(const BoardView &board)
     return static_cast<int>(seen.size());
 }
 
+/// CR 205.3i: whether you control a Land with each of the subtypes Urza's Mine, Urza's Tower and Urza's Power-Plant.
+/// Read from the battlefield facts, so a copy (CR 707.2) is judged by what it is now. A face-down permanent has no
+/// types (CR 708.2) and so counts for nothing; a permanent whose types are not known, or that a static may change,
+/// leaves the answer unknown unless the full set is already there.
+std::optional<bool> controlsUrzaSet(const BoardView &board)
+{
+    bool mine = false, tower = false, plant = false, unknown = false;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl || (card.faceDownKnown && card.faceDown)) {
+            continue;
+        }
+        if (!card.typesKnown || card.typesMutable) {
+            unknown = true;
+            continue;
+        }
+        if (!card.types.contains(QLatin1String("Land")) || !card.types.contains(QLatin1String("Urza's"))) {
+            continue;
+        }
+        mine = mine || card.types.contains(QLatin1String("Mine"));
+        tower = tower || card.types.contains(QLatin1String("Tower"));
+        plant = plant || card.types.contains(QLatin1String("Power-Plant"));
+    }
+    if (unknown) {
+        return std::nullopt;
+    }
+    return mine && tower && plant;
+}
+
 std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board)
 {
     int n = op.n;
@@ -2298,8 +2326,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             }
             break;
         case Node::UrzaLands:
-            if (board.youControlUrzaSet) {
-                value = *board.youControlUrzaSet ? node.number : node.number2;
+            if (const std::optional<bool> set = controlsUrzaSet(board)) {
+                value = *set ? node.number : node.number2;
             }
             break;
         case Node::Blessing:

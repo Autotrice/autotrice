@@ -4472,32 +4472,6 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
-    {
-        // CR 205.3i: the Urza's land types, read from the battlefield facts so a copy (CR 707.2), a face-down permanent
-        // (CR 708.2, no types) and a type-changing effect are judged by what the permanent is now; phased-out
-        // permanents are not on the board (CR 702.26b).
-        bool mine = false, tower = false, plant = false, unknownTypes = false;
-        for (const rules::CardFacts &facts : board.battlefield) {
-            if (!facts.youControl) {
-                continue;
-            }
-            if (!facts.typesKnown) {
-                unknownTypes = true; // what it is now cannot be told, so the set cannot be judged
-                continue;
-            }
-            if (!facts.types.contains(QStringLiteral("Land")) || !facts.types.contains(QStringLiteral("Urza's"))) {
-                continue;
-            }
-            mine = mine || facts.types.contains(QStringLiteral("Mine"));
-            tower = tower || facts.types.contains(QStringLiteral("Tower"));
-            plant = plant || facts.types.contains(QStringLiteral("Power-Plant"));
-        }
-        if (mine && tower && plant) {
-            board.youControlUrzaSet = true;
-        } else if (!unknownTypes) {
-            board.youControlUrzaSet = false;
-        }
-    }
     const int monarch =
         controller->getGame() ? controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) : -1;
     const int initiative =

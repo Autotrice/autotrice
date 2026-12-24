@@ -1,7 +1,9 @@
 /** @file t8_296_urza_lands_server_test.cpp
- *  @brief t8-296: the server fill of `Count$UrzaLands.A.B` reads land subtypes (CR 205.3i) from the battlefield
- *         facts, so face-down (CR 708.2) and phased-out (CR 702.26b) permanents are not counted and a permanent
- *         that is now something else (a copy, CR 707.2) is judged by what it is.
+ *  @brief t8-296: `Count$UrzaLands.A.B` reads land subtypes (CR 205.3i) from the battlefield facts, so a face-down
+ *         permanent (CR 708.2) counts as typeless, a phased-out one (CR 702.26b) is not on the board, and a copy
+ *         (CR 707.2) or a type-changing static is judged by what the permanent is now. `Count$Initiative.A.B` reads the
+ *         designation (CR 725). Both run through the real Urza's Mine / Tower / Power Plant and Sarevok's Tome mana
+ *         abilities.
  *  @ingroup Tests
  */
 
@@ -29,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -99,12 +102,17 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"mine", "Name:Urza's Mine\nTypes:Land Urza's Mine\n"},
-    {"tower", "Name:Urza's Tower\nTypes:Land Urza's Tower\n"},
-    {"plant", "Name:Urza's Power Plant\nTypes:Land Urza's Power-Plant\n"},
+    {"mine", "Name:Urza's Mine\nManaCost:no cost\nTypes:Land Urza's Mine\n"
+             "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ UrzaAmount\nSVar:UrzaAmount:Count$UrzaLands.2.1\n"},
+    {"tower", "Name:Urza's Tower\nManaCost:no cost\nTypes:Land Urza's Tower\n"
+              "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ UrzaAmount\nSVar:UrzaAmount:Count$UrzaLands.3.1\n"},
+    {"plant", "Name:Urza's Power Plant\nManaCost:no cost\nTypes:Land Urza's Power-Plant\n"
+              "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ UrzaAmount\nSVar:UrzaAmount:Count$UrzaLands.2.1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"sprite", "Name:Test Urza Tap\nTypes:Land\n"
-               "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$UrzaLands.5.1\n"},
+    {"tome", "Name:Sarevok's Tome\nManaCost:4\nTypes:Artifact Book\n"
+             "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$Initiative.2.1\n"},
+    {"moon", "Name:Blood Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
 };
 
 std::string makeDeck()
@@ -115,8 +123,10 @@ std::string makeDeck()
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 4; ++i) {
-        deck.addCard("Test Urza Tap", "main");
+    for (const char *name : {"Sarevok's Tome", "Blood Moon"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
     }
     for (int i = 0; i < 36; ++i) {
         deck.addCard("Forest", "main");
@@ -253,11 +263,25 @@ protected:
         }
     }
 
-    bool urza()
+    Response::ResponseCode tapResponse(Server_Card *land)
     {
-        const rules::BoardView board =
-            serverrules::buildBoard({players[0], players[1]}, server.library, players[0], nullptr, false);
-        return board.youControlUrzaSet.value_or(false);
+        land->setTapped(false);
+        Command_TapForMana cmd;
+        cmd.set_card_id(land->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer tapRc(0);
+        GameEventStorage ges;
+        return players[0]->cmdTapForMana(cmd, tapRc, ges);
+    }
+
+    static Server_Card *onTable(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 
     /// Taps @p land for its first mana ability and returns the colorless in @p players[0]'s pool afterwards.
@@ -268,12 +292,7 @@ protected:
                 c->setCount(0);
             }
         }
-        Command_TapForMana cmd;
-        cmd.set_card_id(land->getId());
-        cmd.set_ability_index(0);
-        ResponseContainer tapRc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(players[0]->cmdTapForMana(cmd, tapRc, ges), Response::RespOk);
+        EXPECT_EQ(tapResponse(land), Response::RespOk);
         for (Server_Counter *c : players[0]->getCounters()) {
             if (c->getName() == QLatin1String("x")) {
                 return c->getCount();
@@ -290,53 +309,99 @@ protected:
     }
 };
 
-TEST_F(T8296UrzaLandsServerTest, TheFullSetCounts)
+TEST_F(T8296UrzaLandsServerTest, EachLandAddsItsBiggerAmountOnlyWithTheFullSet)
 {
     startGame();
-    EXPECT_FALSE(urza());
-    putSet();
-    EXPECT_TRUE(urza());
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    Server_Card *tower = put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 1);
+    EXPECT_EQ(tapAndPool(tower), 1);
+    Server_Card *plant = put(players[0], "Urza's Power Plant", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(plant), 2);
+    EXPECT_EQ(tapAndPool(onTable(players[0], "Urza's Mine")), 2);
+    EXPECT_EQ(tapAndPool(onTable(players[0], "Urza's Tower")), 3);
 }
 
-TEST_F(T8296UrzaLandsServerTest, AFaceDownLandDoesNotCount)
+TEST_F(T8296UrzaLandsServerTest, AFaceDownPermanentIsTypelessAndTheTapStaysAutomatic)
 {
     startGame();
-    putSet();
-    Server_Card *tower = nullptr;
-    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
-        if (card->getName() == QLatin1String("Urza's Tower")) {
-            tower = card;
-        }
-    }
-    ASSERT_NE(tower, nullptr);
+    Server_Card *tower = put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    // CR 708.2: a face-down Power Plant has no land types, and does not stop the count being answered.
+    Server_Card *plant = put(players[0], "Urza's Power Plant", ZoneNames::TABLE);
+    plant->setFaceDown(true);
+    EXPECT_EQ(tapAndPool(mine), 1);
+    EXPECT_EQ(tapAndPool(tower), 1);
+    plant->setFaceDown(false);
+    EXPECT_EQ(tapAndPool(mine), 2);
+}
+
+TEST_F(T8296UrzaLandsServerTest, AFaceDownTowerDoesNotCompleteTheSet)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    put(players[0], "Urza's Power Plant", ZoneNames::TABLE);
+    Server_Card *tower = put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 2);
     tower->setFaceDown(true);
-    EXPECT_FALSE(urza());
+    EXPECT_EQ(tapAndPool(mine), 1);
 }
 
 TEST_F(T8296UrzaLandsServerTest, APhasedOutLandDoesNotCount)
 {
     startGame();
-    putSet();
-    zone(players[0], ZoneNames::TABLE)->getCards().first()->setPhasedOut(true);
-    EXPECT_FALSE(urza());
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    Server_Card *plant = put(players[0], "Urza's Power Plant", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 2);
+    plant->setPhasedOut(true);
+    EXPECT_EQ(tapAndPool(mine), 1);
 }
 
 TEST_F(T8296UrzaLandsServerTest, AnOpponentsLandDoesNotCount)
 {
     startGame();
-    putSet();
-    ASSERT_NE(put(players[1], "Urza's Mine", ZoneNames::TABLE), nullptr);
-    EXPECT_TRUE(urza());
-    zone(players[0], ZoneNames::TABLE)->getCards().first()->setPhasedOut(true);
-    EXPECT_FALSE(urza());
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    put(players[1], "Urza's Power Plant", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 1);
 }
 
-TEST_F(T8296UrzaLandsServerTest, TappingForManaAddsTheBiggerAmountWithTheFullSet)
+TEST_F(T8296UrzaLandsServerTest, ACopyOfAnUrzaLandCountsByWhatItIsNow)
 {
     startGame();
-    EXPECT_EQ(tapAndPool(put(players[0], "Test Urza Tap", ZoneNames::TABLE)), 1);
-    putSet();
-    EXPECT_EQ(tapAndPool(put(players[0], "Test Urza Tap", ZoneNames::TABLE)), 5);
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    // CR 707.2: a Forest that is a copy of Urza's Power Plant has that land's subtypes, not Forest's.
+    Server_Card *clone = put(players[0], "Forest", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 1);
+    clone->setCopyOf("Urza's Power Plant");
+    EXPECT_EQ(tapAndPool(mine), 2);
+}
+
+TEST_F(T8296UrzaLandsServerTest, ATypeChangingStaticLeavesTheTapToThePlayer)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Urza's Mine", ZoneNames::TABLE);
+    put(players[0], "Urza's Tower", ZoneNames::TABLE);
+    put(players[0], "Urza's Power Plant", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(mine), 2);
+    // Blood Moon (nonbasic lands are Mountains) takes the Urza's subtypes away; whether the set is still there can't
+    // be told while a static may change types, so the tap is refused rather than guessed.
+    put(players[1], "Blood Moon", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(onTable(players[0], "Urza's Mine")), 0);
+}
+
+TEST_F(T8296UrzaLandsServerTest, SarevoksTomeTapsForTwoOnlyWithTheInitiative)
+{
+    startGame();
+    Server_Card *tome = put(players[0], "Sarevok's Tome", ZoneNames::TABLE);
+    EXPECT_EQ(tapAndPool(tome), 1);
+    GameEventStorage ges;
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, players[1]->getPlayerId(), ges);
+    EXPECT_EQ(tapAndPool(tome), 1);
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, players[0]->getPlayerId(), ges);
+    EXPECT_EQ(tapAndPool(tome), 2);
 }
 
 } // namespace
