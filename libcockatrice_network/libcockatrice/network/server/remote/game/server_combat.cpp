@@ -815,6 +815,7 @@ QString declareAttacker(Server_Game *game,
             setAttr(ges, owner, card->getId(), AttrAttacking, "0");
         }
         if (declared) {
+            game->recomputeStatics(ges);
             refreshIssues(game, library);
             sendChanged(game, ges);
         }
@@ -888,6 +889,8 @@ QString declareAttacker(Server_Game *game,
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
+    // A static that reads who the creature attacks (`Creature.attacking ChosenPlayer`) follows the declaration.
+    game->recomputeStatics(ges);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
