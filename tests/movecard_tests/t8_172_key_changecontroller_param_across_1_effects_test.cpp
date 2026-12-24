@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -98,7 +97,8 @@ public:
 const char *kScripts[][2] = {
     {"scramble", "Name:Test Scramble\nManaCost:1 U\nTypes:Sorcery\n"
                  "A:SP$ GainControlVariant | AllValid$ Permanent.nonLand | ChangeController$ Random\n"},
-    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n" "PT:2/2\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n"
+             "PT:2/2\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
 
