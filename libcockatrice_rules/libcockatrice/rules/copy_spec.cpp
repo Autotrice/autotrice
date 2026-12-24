@@ -36,8 +36,9 @@ QString apiName(CopySpec::Api api)
 /// of the spec and not by the copy itself.
 bool isAbilityLevel(const QString &key)
 {
+    // ActivationZone$ is read by the activation command (the zone the card is activated from: Embalm, Eternalize).
     static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate",   "Secondary"};
+                                       "Planeswalker", "Ultimate",   "Secondary",    "ActivationZone"};
     return keys.contains(key);
 }
 
