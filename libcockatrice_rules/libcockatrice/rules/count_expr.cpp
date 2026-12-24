@@ -230,6 +230,7 @@ struct CountExpr::Node
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
     QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
+    bool devotionBonus = true;   ///< false for `Count$Chroma`: Devotion-raising statics don't touch it
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool castGreatestManaValue = false; ///< HistoryCast `$GreatestCardManaCost`: the largest mana value, not the number
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
@@ -878,7 +879,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
         if (symbols < 0) {
             return std::nullopt;
         }
-        total += symbols;
+        total += symbols + (node.devotionBonus ? card.devotionBonus : 0);
     }
     return total;
 }
@@ -4708,6 +4709,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!dual && words.size() == 2 && words[1] == QLatin1String("Chosen")) {
             // `Count$Devotion.Chosen`: the colour the source permanent chose (ChooseColor); read when evaluated.
             node->kind = Node::Devotion;
+            node->devotionBonus = words[0] != QLatin1String("Chroma");
             node->devotionChosen = true;
             node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
             return node;
@@ -4722,6 +4724,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->devotionColors.append(letters.value(words[i]));
         }
         node->kind = Node::Devotion;
+        node->devotionBonus = words[0] != QLatin1String("Chroma");
         node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
         return node;
     }
