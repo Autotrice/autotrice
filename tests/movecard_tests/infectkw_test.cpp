@@ -106,6 +106,19 @@ const char *kScripts[][2] = {
              "AfterReplacement$ True\n"
              "SVar:TrigEffect:DB$ Effect | StaticAbilities$ NoMorePoison\n"
              "SVar:NoMorePoison:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON\n"},
+    {"ram", "Name:Test Ram\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\nK:Wither\n"},
+    {"guard", "Name:Test Guard\nManaCost:2 W\nTypes:Creature Human\nPT:2/6\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
+              "DamageTarget$ Self\n"
+              "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    // Goblin Psychopath's line: the next combat damage your creature deals is dealt to you instead.
+    {"backfire", "Name:Test Backfire\nManaCost:R\nTypes:Instant\n"
+                 "A:SP$ Effect | ReplacementEffects$ EventDamageDone\n"
+                 "SVar:EventDamageDone:Event$ DamageDone | ValidSource$ Creature.YouCtrl | DamageTarget$ You | "
+                 "ReplaceWith$ DamageYou | IsCombat$ True\n"
+                 "SVar:DamageYou:DB$ ReplaceEffect | VarName$ Affected | VarValue$ You | VarType$ Player | "
+                 "SubAbility$ ExileEffect\n"
+                 "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
     {"outcast", "Name:Test Outcast\nManaCost:1 G\nTypes:Creature Human\nPT:2/2\n"
                 "S:Mode$ CantPutCounter | ValidPlayer$ You | CounterType$ POISON | Description$ no poison\n"},
     {"winder", "Name:Test Winder\nManaCost:B G\nTypes:Creature Snake\nPT:2/3\n"
@@ -122,7 +135,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Plague Rat", "main");
         deck.addCard("Test Banner", "main");
-        for (const char *name : {"Test Snake", "Test Cure", "Test Outcast", "Test Winder"}) {
+        for (const char *name :
+             {"Test Snake", "Test Cure", "Test Outcast", "Test Winder", "Test Ram", "Test Guard", "Test Backfire"}) {
             deck.addCard(name, "main");
         }
     }
@@ -232,7 +246,7 @@ protected:
     static Server_Card *table(Server_Player *player, const QString &name)
     {
         Server_Card *card = put(player, name);
-        if (card && (name == "Test Bear" || name == "Test Plague Rat" || name == "Test Snake")) {
+        if (card && (name == "Test Bear" || name == "Test Plague Rat" || name == "Test Snake" || name == "Test Ram")) {
             card->setPT("2/2");
         }
         return card;
@@ -269,6 +283,23 @@ protected:
     {
         ResponseContainer rc(0);
         return players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges);
+    }
+
+    /// What the last combat notice says: why the damage was refused, or what was dealt.
+    static QString noticeOf(const GameEventStorage &ges)
+    {
+        QString text;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                    notice.notice_type() == Event_GameLogNotice::COMBAT_DAMAGE_DEALT) {
+                    text = QString::fromStdString(notice.reason());
+                }
+            }
+        }
+        return text;
     }
 
     int poisonOf(Server_Player *player) const
@@ -372,6 +403,7 @@ TEST_F(InfectkwTest, UnreadCounterLineLeavesInfectAndToxicCombatDamageToThePlaye
         attack(table(players[0], name));
         GameEventStorage ges;
         EXPECT_EQ(deal(ges), Response::RespContextError);
+        EXPECT_TRUE(noticeOf(ges).contains("Test Cure changes how counters are put")) << noticeOf(ges).toStdString();
         EXPECT_EQ(poisonOf(players[1]), 0);
         EXPECT_EQ(players[1]->getLifeTotal(), 40);
         delete game;
@@ -401,6 +433,7 @@ TEST_F(InfectkwTest, CounterLinesApplyToPoisonFromCombatDamage)
     GameEventStorage ges;
     ASSERT_EQ(deal(ges), Response::RespOk);
     EXPECT_EQ(poisonOf(players[1]), 3) << "two, plus one";
+    EXPECT_TRUE(noticeOf(ges).contains("gets 3 poison")) << noticeOf(ges).toStdString();
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(poisonOf(players[1]), 0);
@@ -436,6 +469,53 @@ TEST_F(InfectkwTest, NoPoisonForAPlayerWhoCantGetItButCommanderDamageCounts)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(counterId)->getCount(), 0);
+}
+
+/// The damage is aimed at the player, where wither puts no counters, and lands on a creature, where it does.
+TEST_F(InfectkwTest, RedirectedWitherCombatDamageChecksCounterLinesWhereItLands)
+{
+    for (const bool unread : {false, true}) {
+        SCOPED_TRACE(unread);
+        startGame(true);
+        Server_Card *guard = put(players[1], "Test Guard");
+        guard->setPT("2/6");
+        if (unread) {
+            table(players[1], "Test Cure");
+        }
+        attack(table(players[0], "Test Ram"));
+        GameEventStorage ges;
+        EXPECT_EQ(deal(ges), unread ? Response::RespContextError : Response::RespOk);
+        EXPECT_EQ(noticeOf(ges).contains("Test Cure changes how counters are put"), unread)
+            << noticeOf(ges).toStdString();
+        EXPECT_EQ(guard->getCounter(guard->counterIdForType("M1M1")), unread ? 0 : 2);
+        EXPECT_EQ(players[1]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+}
+
+/// A blocked toxic creature's damage is sent to its controller, who would get the poison.
+TEST_F(InfectkwTest, RedirectedToxicCombatDamageChecksCounterLinesWhereItLands)
+{
+    startGame(true);
+    table(players[0], "Test Cure");
+    Server_Card *snake = table(players[0], "Test Snake");
+    Server_Card *bear = table(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    attack(snake, bear);
+    GameEventStorage ges;
+    EXPECT_EQ(deal(ges), Response::RespContextError);
+    EXPECT_TRUE(noticeOf(ges).contains("Test Cure changes how counters are put")) << noticeOf(ges).toStdString();
+    EXPECT_EQ(poisonOf(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(snake->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 } // namespace

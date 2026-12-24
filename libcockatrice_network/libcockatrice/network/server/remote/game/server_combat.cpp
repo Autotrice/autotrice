@@ -2849,6 +2849,30 @@ QString CombatResolver::deal(Server_Player *dealer,
             return redirect.refusal;
         }
         if (redirect.applies()) {
+            // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
+            // creature, poison from toxic on a player) need the same check; damage sent by hand is the players'.
+            if (cmd.assignments_size() == 0) {
+                const QStringList keywords = combatKeywordsOf(library, source);
+                bool putsCounters = false;
+                if (redirect.holder) {
+                    bool kindKnown = false;
+                    const bool loses = !damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
+                    putsCounters = !loses && (keywords.contains(QStringLiteral("Infect")) ||
+                                              keywords.contains(QStringLiteral("Wither")));
+                } else {
+                    int toxic = 0;
+                    putsCounters = a.poison() || !toxicOf(keywords, toxic) || toxic > 0;
+                }
+                const Server_Card *replacer =
+                    putsCounters
+                        ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
+                                                          rules::ReplacementSpec::AddCounterEvent, redirect.holder)
+                        : nullptr;
+                if (replacer) {
+                    return QStringLiteral("%1 changes how counters are put; send the damage by hand")
+                        .arg(nameOf(replacer));
+                }
+            }
             redirects.insert(i, redirect);
         }
     }
@@ -3449,7 +3473,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 return effectsupport::putPoisonCounters(ges, victim, landing, record.steps);
             };
             if (a.poison()) {
-                givePoison(dealtAmount);
+                if (const int landed = givePoison(dealtAmount); landed != dealtAmount) {
+                    summary += QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
+                }
             }
             if (a.poison() && a.commander()) {
                 // Infect from a commander: poison counters and commander damage, no life loss (so no life mirror).
