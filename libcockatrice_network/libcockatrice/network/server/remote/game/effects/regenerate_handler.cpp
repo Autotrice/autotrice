@@ -168,22 +168,30 @@ public:
             }
             return QStringLiteral("the regeneration shield has already been used or has expired");
         }
-        if (!subjectOf(game, step)) {
+        if (!recordedCard(game, step)) {
             return QStringLiteral("a regenerated permanent is no longer on the battlefield");
         }
         return {};
     }
 
-    /// The permanent a consume step regenerated. A follow-up may have changed its controller since (which gives the
-    /// card a new id but keeps the object, CR 400.7), so it is looked up by the object the step recorded; the old id
-    /// is no identity (ids are reused), so an object that is gone or has changed zones is refused.
-    static Server_Card *subjectOf(Server_Game *game, const ResolveUndoStep &step)
+    /// The card a consume step regenerated, in whatever zone it is now: a later step of the same resolve may have moved
+    /// it, and that step's undo puts it back first. A follow-up may have changed its controller, which gives the card a
+    /// new id but keeps the object (CR 400.7), so it is looked up by the object the step recorded; the old id is no
+    /// identity (ids are reused).
+    static Server_Card *recordedCard(Server_Game *game, const ResolveUndoStep &step)
     {
         const auto recorded = step.data.value(QStringLiteral("card")).value<QPointer<QObject>>();
         const auto *object = qobject_cast<Server_Card *>(recorded.data());
-        Server_Card *card = object ? serverrules::findCardByObject(game, object) : nullptr;
-        return card && card->getZoneChanges() == step.data.value(QStringLiteral("zoneChanges")).toInt() ? card
-                                                                                                        : nullptr;
+        return object ? serverrules::findCardByObject(game, object) : nullptr;
+    }
+
+    /// The permanent to act on when the step is undone: null when the card has left the battlefield since, also if it
+    /// came back (a new object, which undo leaves alone).
+    static Server_Card *subjectOf(Server_Game *game, const ResolveUndoStep &step)
+    {
+        Server_Card *card = recordedCard(game, step);
+        const int zoneChanges = step.data.value(QStringLiteral("zoneChanges")).toInt();
+        return card && card->getZoneChanges() == zoneChanges ? card : nullptr;
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
