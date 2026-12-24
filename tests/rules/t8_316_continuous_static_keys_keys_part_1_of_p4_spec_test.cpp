@@ -39,7 +39,9 @@ QStringList reasonsOf(const CardFace &f)
 } // namespace
 
 // Blood Sun: lands lose all abilities except mana abilities (RemoveNonManaAbilities$). The server's ability-facts
-// reader keeps the intrinsic mana abilities and drops the rest.
+// reader keeps the intrinsic mana abilities and drops the rest. This spec test only shows the line parses clean;
+// the effect (a land keeps its mana abilities and loses the others) is asserted on the server in
+// tests/movecard_tests/fix_2579_mana_ability_facts_test.cpp, LostNonManaAbilitiesAreNotClaimed.
 TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 {
     const CardFace f = face("Name:Test Sun\n"
@@ -54,7 +56,9 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 }
 
 // Sky Tether: a line that grants a keyword and removes another at once. The keyword layer reads both halves
-// (the grant grants Defender, the removal drops Flying).
+// (the grant grants Defender, the removal drops Flying). The spec test only shows the line parses clean; the effect
+// (Defender granted, then Trample removed, both gone with the static) is asserted on the server in
+// tests/movecard_tests/removekeyword_test.cpp, AddKeywordBesideRemoveKeywordBothApply.
 TEST(ContinuousStaticKeys316, AddKeywordBesideRemoveKeyword)
 {
     const CardFace f = face("Name:Test Tether\n"
@@ -65,6 +69,18 @@ TEST(ContinuousStaticKeys316, AddKeywordBesideRemoveKeyword)
                             "AddKeyword$ Defender | RemoveKeyword$ Flying\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+// The add half of a grant-and-remove line is still judged: a keyword no reader runs is reported, not dropped.
+TEST(ContinuousStaticKeys316, UnsupportedAddKeywordBesideRemoveKeywordIsReported)
+{
+    const CardFace f = face("Name:Test Tether Two\n"
+                            "ManaCost:W\n"
+                            "Types:Enchantment Aura\n"
+                            "K:Enchant:Creature\n"
+                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                            "AddKeyword$ NobodyKnowsThis | RemoveKeyword$ Flying\n");
+    EXPECT_FALSE(checkStaticLine(f, f.statics.value(0)).isEmpty());
 }
 
 // Blade of the Oni: base P/T beside a colour, type and keyword grant (AddColor$ beside SetPower$).

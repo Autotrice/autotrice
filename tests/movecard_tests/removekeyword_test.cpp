@@ -93,6 +93,9 @@ const char *kScripts[][2] = {
      "Name:Test Suppressor\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | Description$ Opponents' creatures "
      "lose trample.\n"},
+    // t8-316: one line that grants a keyword and removes another (Sky Tether's shape, on opponents' creatures)
+    {"swapper", "Name:Test Swapper\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Defender | RemoveKeyword$ Trample\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +105,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Trampler", "main");
         deck.addCard("Test Suppressor", "main");
+        deck.addCard("Test Swapper", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -253,6 +257,29 @@ TEST_F(RemovekeywordTest, KeywordReturnsWhenTheStaticLeaves)
                                    0, 0),
               Response::RespOk);
     EXPECT_TRUE(combatKeywordsOf(server.library, theirs).contains("Trample"));
+}
+
+// t8-316: the grant half and the removal half of one line both apply, and both end with the static.
+TEST_F(RemovekeywordTest, AddKeywordBesideRemoveKeywordBothApply)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Trampler");
+    ASSERT_NE(theirs, nullptr);
+    Server_Card *swapper = put(players[0], "Test Swapper");
+    ASSERT_NE(swapper, nullptr);
+    const QStringList opp = combatKeywordsOf(server.library, theirs);
+    EXPECT_TRUE(opp.contains("Defender"));
+    EXPECT_FALSE(opp.contains("Trample"));
+    EXPECT_TRUE(opp.contains("First Strike"));
+    CardToMove move;
+    move.set_card_id(swapper->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    const QStringList after = combatKeywordsOf(server.library, theirs);
+    EXPECT_FALSE(after.contains("Defender"));
+    EXPECT_TRUE(after.contains("Trample"));
 }
 
 TEST_F(RemovekeywordTest, AutomationOffLeavesKeywordsAlone)
