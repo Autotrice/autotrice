@@ -1485,7 +1485,7 @@ static bool guardedWhenReached(const CardFace &face,
         if (!current.isValid()) {
             return false;
         }
-        if (linkfacts::Writes::tailNeutral(current)) {
+        if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current)) {
             continue;
         }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).

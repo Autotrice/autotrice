@@ -375,6 +375,7 @@ ControlSpec parseGainControlAll(const ScriptAbility &line)
     flagUnknownParams(line, {QStringLiteral("AllValid"), QStringLiteral("ChangeController")}, s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
     s.toOwner = line.param(QStringLiteral("ChangeController")).trimmed() == QLatin1String("CardOwner");
+    s.randomPlayer = line.param(QStringLiteral("ChangeController")).trimmed() == QLatin1String("Random");
     s.allSelector = ValidSelector::parse(s.allValid);
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
@@ -674,7 +675,8 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX, const QMa
     if (line.api == QLatin1String("GainControlVariant")) {
         const QString change = line.param(QStringLiteral("ChangeController")).trimmed();
         if (!line.param(QStringLiteral("AllValid")).trimmed().isEmpty() &&
-            (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
+            (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner") ||
+             change == QLatin1String("Random"))) {
             return parseGainControlAll(line);
         }
         return parseGainControl(line, allowX, svars, ControlSpec::Api::GainControlVariant);
