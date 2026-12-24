@@ -36,12 +36,19 @@ TEST(EffectStaticStackableTest, FalseIsSupportedAndDoesNotStack)
     EXPECT_FALSE(spec.stackable);
 }
 
-TEST(EffectStaticStackableTest, OtherValuesAndRememberedSetsAreRefused)
+TEST(EffectStaticStackableTest, OtherValuesAreRefused)
 {
     EXPECT_EQ(parse("SP$ Effect | StaticAbilities$ Flash | Stackable$ Maybe").reasons,
               QStringList{"param:Effect.Stackable.Maybe"});
-    EXPECT_FALSE(
-        parse("DB$ Effect | StaticAbilities$ Force | RememberObjects$ Remembered | Stackable$ False").supported());
+}
+
+// Hidden Retreat: read since #3000, because two effects count as the same only when they remember the same cards.
+TEST(EffectStaticStackableTest, FalseWithARememberedSetIsSupported)
+{
+    const EffectStaticSpec spec =
+        parse("DB$ Effect | StaticAbilities$ Force | RememberObjects$ Remembered | Stackable$ False");
+    EXPECT_EQ(spec.reasons, QStringList{});
+    EXPECT_FALSE(spec.stackable);
 }
 
 TEST(EffectStaticStackableTest, EffectOwnerYouIsTheDefaultOwner)
