@@ -2892,7 +2892,8 @@ QString mutateTargetProblem(const rules::CardScriptLibrary &library,
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
     Server_Player *controller = nullptr;
     QString reason;
-    const Legality legality = cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell);
+    const Legality legality =
+        cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell);
     if (legality == Legality::Unknown) {
         unknown = true;
         return reason.isEmpty() ? QStringLiteral("the server can't tell whether the target is legal") : reason;
