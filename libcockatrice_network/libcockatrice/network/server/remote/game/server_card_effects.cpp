@@ -8655,6 +8655,8 @@ QString runResolveSegment(SegmentContext &seg,
     QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
     effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
     handlerContext.plannedDrawn = &plannedDrawn;
+    QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
+    handlerContext.plannedDiscarded = &plannedDiscarded;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
     const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;
@@ -8778,6 +8780,7 @@ QString runResolveSegment(SegmentContext &seg,
         QMap<Server_Card *, int> plannedDamage;
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+        QSet<const Server_Card *> plannedDiscarded;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
@@ -8794,6 +8797,7 @@ QString runResolveSegment(SegmentContext &seg,
         plannedDamage = armSnapshot->plannedDamage;
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
+        plannedDiscarded = armSnapshot->plannedDiscarded;
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
@@ -9298,6 +9302,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               plannedDamage,
                                               milledSoFar,
                                               plannedDrawn,
+                                              plannedDiscarded,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
@@ -10032,6 +10037,19 @@ QString runResolveSegment(SegmentContext &seg,
                 sourcePermanent ? sourcePermanent->getZoneChanges() : 0, nameOf(card), caster->getPlayerId(),
                 leaveRunner);
             steps.append(late);
+            if (discardLink && !randomLink) {
+                // #3109: a later count finds these hands empty of what they hold now and of what the plan draws.
+                for (const Server_Player *p : players) {
+                    if (pickPlayers.contains(p->getPlayerId())) {
+                        for (const Server_Card *each : p->getZones().value(ZoneNames::HAND)->getCards()) {
+                            plannedDiscarded.insert(each);
+                        }
+                        for (const Server_Card *each : plannedDrawn.value(p)) {
+                            plannedDiscarded.insert(each);
+                        }
+                    }
+                }
+            }
             if (discardLink) {
                 handChangedByOther = true;
                 handChangedPlayers.add(pickPlayers);
@@ -12303,6 +12321,11 @@ QString runResolveSegment(SegmentContext &seg,
                 resolvearms::planDiscardSacrificeArm(armContext, link, api, defined, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
                 return armReason;
+            }
+            for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
+                for (const Server_Card *each : steps.at(i).discarded) {
+                    plannedDiscarded.insert(each);
+                }
             }
             if (outcome == resolvearms::ArmOutcome::Break) {
                 restoreChangedIfNoStep();
