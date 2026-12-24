@@ -471,7 +471,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const bool topOrBottom = !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
             mode = SearchMode::Remember;
-        } else if (topOrBottom && !spec.rememberChanged && !spec.tapped) {
+        } else if (topOrBottom && !spec.tapped) {
+            // `RememberChanged$ True` with a position: the pick is remembered where it was put, for a later link.
             mode = SearchMode::Position;
         } else {
             return manual;

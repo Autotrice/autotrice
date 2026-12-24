@@ -97,7 +97,8 @@ inline bool same(const CardRef &a, const CardRef &b)
 /// unknownHigh.
 inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
 {
-    if (a.known != b.known || a.unknownHigh != b.unknownHigh || a.sources.size() != b.sources.size()) {
+    if (a.known != b.known || a.unknownHigh != b.unknownHigh || a.phyrexianLife != b.phyrexianLife ||
+        a.sources.size() != b.sources.size()) {
         return false;
     }
     for (int i = 0; i < rules::ManaOrigin::FactCount; ++i) {

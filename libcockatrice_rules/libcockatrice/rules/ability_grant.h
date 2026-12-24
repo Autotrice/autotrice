@@ -27,6 +27,10 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
+    /// `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the source controller's library
+    /// matches. The server's ContinuousWalk reads it for every grant line (same gate as GainedAbilities).
+    bool hasTopCard = false;
+    ValidSelector topCard;
     QStringList abilities;    ///< SVar names from AddAbility$ (split on " & ")
     QStringList triggers;     ///< SVar names from AddTrigger$
     QStringList statics;      ///< SVar names from AddStaticAbility$
