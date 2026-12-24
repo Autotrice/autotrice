@@ -208,13 +208,10 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
 {
-    // Another chooser, remembered or imprinted picks, and a non-player target keep the refusal.
-    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")) ||
-                zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(kDefinedPlayer));
+    // Another chooser is read since #3084; imprinted picks and other forms keep the refusal.
+    EXPECT_EQ(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                          "ChangeType$ Card | Chooser$ Opponent"),
+              QStringList{});
     EXPECT_FALSE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                              "ChangeType$ Card | Imprint$ True")
                      .isEmpty());
