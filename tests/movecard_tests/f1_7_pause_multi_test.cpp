@@ -148,6 +148,15 @@ const char *kScripts[][2] = {
      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SubAbility$ DBSac\n"
      "SVar:DBSac:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SubAbility$ DBScry\n"
      "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
+    // T8-592: a Destroy$ True sacrifice after an earlier step pauses and destroys the pick (Burning of Xinye).
+    {"destroysac", "Name:Test Destroy Sac\nManaCost:2 R\nTypes:Sorcery\n"
+                   "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSac\n"
+                   "SVar:DBSac:DB$ Sacrifice | Defined$ You | SacValid$ Land | Amount$ 1 | Destroy$ True\n"},
+    // T8-592: the second discard names the first link's targeted player (Rakdos Augermage).
+    {"parentdiscard", "Name:Test Parent Discard\nManaCost:B R\nTypes:Sorcery\n"
+                      "A:SP$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose | "
+                      "SubAbility$ DBDiscard\n"
+                      "SVar:DBDiscard:DB$ Discard | Defined$ ParentTarget | NumCards$ 1 | Mode$ RevealYouChoose\n"},
     {"witness",
      "Name:Test Witness\nManaCost:1 W\nTypes:Enchantment\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigGain\n"
@@ -179,19 +188,13 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (const char *name : {"Test Bear",           "Test Rock",
-                             "Test Leaf",           "Test Enchantment",
-                             "Test Ench Bear",      "Test Desert",
-                             "Test Forest",         "Test Dryad",
-                             "Test Walker",         "Test Serum",
-                             "Test Nightmares",     "Test Recoil",
-                             "Test Fording",        "Test Smallpox",
-                             "Test Death Cloud",    "Test Blightning",
-                             "Test Trailing Life",  "Test Draw Dis Gain",
-                             "Test Token Sac Scry", "Test Witness",
-                             "Test Watcher",        "Test Recoil Untapped",
-                             "Test Scry Dmg",       "Test Rem Grave",
-                             "Test Rem Steal"}) {
+    for (const char *name :
+         {"Test Bear",        "Test Rock",           "Test Leaf",          "Test Enchantment",     "Test Ench Bear",
+          "Test Desert",      "Test Forest",         "Test Dryad",         "Test Walker",          "Test Serum",
+          "Test Nightmares",  "Test Recoil",         "Test Fording",       "Test Smallpox",        "Test Death Cloud",
+          "Test Blightning",  "Test Trailing Life",  "Test Draw Dis Gain", "Test Token Sac Scry",  "Test Witness",
+          "Test Destroy Sac", "Test Parent Discard", "Test Watcher",       "Test Recoil Untapped", "Test Scry Dmg",
+          "Test Rem Grave",   "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -1113,6 +1116,59 @@ TEST_F(F17PauseMultiTest, PrePauseZoneHandlerRememberChangedResolvesAtDestinatio
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Bear"});
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Rem Steal"});
+}
+
+TEST_F(F17PauseMultiTest, DestroySacrificeAfterAnEarlierStepPausesAndDestroysThePick)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::TABLE);
+    put(players[0], "Test Desert", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Destroy Sac", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    GameEventStorage g1;
+    ASSERT_EQ(answer(players[0], {optionIndex(p, forest->getId())}, g1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Desert"});
+    EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).contains("Test Forest"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(F17PauseMultiTest, ParentTargetDiscardAfterAnEarlierDiscardPausesAndAsksTheCaster)
+{
+    startGame();
+    Server_Card *myLeaf = put(players[0], "Test Leaf", ZoneNames::HAND);
+    put(players[0], "Test Rock", ZoneNames::HAND);
+    put(players[1], "Test Leaf", ZoneNames::HAND);
+    Server_Card *theirRock = put(players[1], "Test Rock", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Parent Discard", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->responderId, players[1]->getPlayerId()); // the target picks what the caster discards
+    GameEventStorage g1;
+    ASSERT_EQ(answer(players[1], {optionIndex(p, myLeaf->getId())}, g1), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Leaf"});
+    p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->responderId, players[0]->getPlayerId()); // the caster picks what the target discards
+    GameEventStorage g2;
+    ASSERT_EQ(answer(players[0], {optionIndex(p, theirRock->getId())}, g2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Leaf"});
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
 }
 
 } // namespace
