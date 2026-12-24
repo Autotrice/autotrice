@@ -42,7 +42,8 @@ enum Fact : quint32
     Combat = 1u << 10,  ///< attacking and blocking
     Attach = 1u << 11,  ///< what is attached to what
     Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
-    AllFacts = (1u << 13) - 1,
+    Game = 1u << 13,    ///< whether the game is over (a WinsGame); no condition reads it
+    AllFacts = (1u << 14) - 1,
 };
 
 struct Facts
@@ -154,6 +155,63 @@ struct Writes
         return true;
     }
 
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p link, which runs ungated after a guarded step, takes
+    /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate or target of its own,
+    /// no producer of remembered cards and only literal amounts. A step that reads no result of the guarded link
+    /// works the same whether that link ran or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and
+    /// guardedeffect::laterLinksAgree, so parser and server agree.
+    static bool readsNothingFromChain(const ScriptAbility &link)
+    {
+        static const QStringList amounts = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt",
+                                            "NumDef",   "ScryNum",    "Amount", "TokenAmount"};
+        if (link.api.isEmpty() || link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional"))) {
+            return false;
+        }
+        for (const auto &pair : link.params) {
+            const QString &key = pair.first;
+            if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+                continue;
+            }
+            if (key.startsWith(QLatin1String("Condition")) || key.startsWith(QLatin1String("Remember")) ||
+                key.startsWith(QLatin1String("Imprint")) || key.startsWith(QLatin1String("Unless"))) {
+                return false;
+            }
+            const QString value = pair.second.trimmed();
+            if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
+                value.contains(QLatin1String("Chosen")) || value.contains(QLatin1String("Targeted")) ||
+                value.contains(QLatin1String("Parent")) || value.contains(QLatin1String("Sacrificed")) ||
+                value.contains(QLatin1String("Returned"))) {
+                return false;
+            }
+            if (amounts.contains(key)) {
+                bool ok = false;
+                value.toInt(&ok);
+                if (!ok) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p tail, running ungated after the guarded link @p guarded,
+    /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts it works
+    /// on are not among the facts @p guarded writes. Skipping @p guarded then leaves @p tail working the same.
+    static bool independentTail(const ScriptAbility &guarded, const ScriptAbility &tail)
+    {
+        if (!readsNothingFromChain(tail)) {
+            return false;
+        }
+        Writes before;
+        before.add(guarded);
+        Writes touched;
+        touched.add(tail);
+        touched.general.bits &= ~static_cast<quint32>(Game);
+        touched.others.bits &= ~static_cast<quint32>(Game);
+        return !overlaps(touched.general, before.general) && !overlaps(touched.others, before.general) &&
+               !overlaps(touched.general, before.others) && !overlaps(touched.others, before.others);
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
@@ -194,6 +252,9 @@ struct Writes
             written.bits = Other;
         } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
+        } else if (api == QLatin1String("WinsGame")) {
+            // T8-605: the game ends for a player; no permanent, zone, counter or life total changes.
+            written.bits = Game;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
         } else if (api == QLatin1String("Mill")) {
