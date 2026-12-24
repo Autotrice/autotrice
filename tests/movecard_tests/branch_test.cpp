@@ -163,12 +163,13 @@ const char *kScripts[][2] = {
                     "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     // T8-384: an arm's amount reads the remembered cards although the Cleanup after the Branch has cleared them.
-    {"cleanupamount", "Name:Test Cleanup Amount\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
-                      "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
-                      "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ "
-                      "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
-                      "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
-                      "SVar:Y:Remembered$Valid Card\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    {"cleanupamount",
+     "Name:Test Cleanup Amount\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+     "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+     "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ "
+     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
+     "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
+     "SVar:Y:Remembered$Valid Card\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     // T8-384: an arm that asks (a Scry) would prompt for a step the gate may skip, so the Branch stays manual.
     {"scryarm", "Name:Test Scry Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                 "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
@@ -208,11 +209,11 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim", "Test Aim",
-          "Test Legend", "Test Wiped", "Test Pause", "Test Wurm", "Test Stadium", "Test Dig Branch", "Test Dig Cleanup", "Test Cleanup Tail",
-          "Test Cleanup Amount", "Test Scry Arm",
-          "Test Bounce Branch", "Test Turn Gate", "Test Svar Gate"}) {
+    for (const char *name : {"Test Fork",       "Test Fork Two",      "Test Fork Two",     "Test Late",
+                             "Test Nested",     "Test Aim",           "Test Aim",          "Test Legend",
+                             "Test Wiped",      "Test Pause",         "Test Wurm",         "Test Stadium",
+                             "Test Dig Branch", "Test Dig Cleanup",   "Test Cleanup Tail", "Test Cleanup Amount",
+                             "Test Scry Arm",   "Test Bounce Branch", "Test Turn Gate",    "Test Svar Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {

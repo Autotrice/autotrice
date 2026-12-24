@@ -4937,9 +4937,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
                 const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
-                guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                                !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars,
-                                                            memoryReadable);
+                guardedBranch =
+                    branch.reasons.isEmpty() && !branch.links.isEmpty() &&
+                    !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars, memoryReadable);
                 for (const rules::ScriptAbility &sideLink : branch.links) {
                     guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
                 }
@@ -9191,7 +9191,6 @@ QString runResolveSegment(SegmentContext &seg,
             }
             remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
         }
-
     };
     const auto flushArmCleanups = [&]() {
         const QList<rules::ScriptAbility> pending = armCleanups;

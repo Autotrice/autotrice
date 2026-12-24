@@ -146,11 +146,11 @@ TEST(T8_384ConditionGatesBranchesP1, ArmsThatAskOrLookAtTheLibraryStayManual)
 
 TEST(T8_384ConditionGatesBranchesP1, ConditionReadingChosenStateTwoSVarsDeepStaysManual)
 {
-    const QString text = QStringLiteral(
-        "Name:Test Deep\nManaCost:2 U\nTypes:Sorcery\n"
-        "A:SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBranch\n"
-        "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Arm\n"
-        "SVar:Arm:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
-        "SVar:X:Count$RememberedSize/Plus.Y\nSVar:Y:Count$ImprintedSize\n");
+    const QString text = QStringLiteral("Name:Test Deep\nManaCost:2 U\nTypes:Sorcery\n"
+                                        "A:SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                                        "RememberChanged$ True | SubAbility$ DBBranch\n"
+                                        "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Arm\n"
+                                        "SVar:Arm:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+                                        "SVar:X:Count$RememberedSize/Plus.Y\nSVar:Y:Count$ImprintedSize\n");
     EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
 }

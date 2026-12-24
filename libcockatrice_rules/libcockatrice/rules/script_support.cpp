@@ -6135,12 +6135,14 @@ bool linkPlansRememberedCards(const ScriptAbility &ability)
 
 bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> asking = {
-        "Scry",         "Surveil",       "Dig",          "DigMultiple",   "DigUntil",     "Seek",
-        "PeekAndReveal", "RearrangeTopOfLibrary", "ChooseCard", "ChooseColor", "ChooseType", "ChoosePlayer",
-        "ChooseNumber", "ChooseGeneric", "ChooseSource", "ChooseDirection", "NameCard",    "GenericChoice",
-        "Charm",        "Clash",         "Vote",         "RepeatEach",    "Repeat",       "RevealHand",
-        "Play",         "Proliferate",   "Explore",      "Connive",       "Sacrifice",    "Discard"};
+    static const QSet<QString> asking = {"Scry",         "Surveil",       "Dig",           "DigMultiple",
+                                         "DigUntil",     "Seek",          "PeekAndReveal", "RearrangeTopOfLibrary",
+                                         "ChooseCard",   "ChooseColor",   "ChooseType",    "ChoosePlayer",
+                                         "ChooseNumber", "ChooseGeneric", "ChooseSource",  "ChooseDirection",
+                                         "NameCard",     "GenericChoice", "Charm",         "Clash",
+                                         "Vote",         "RepeatEach",    "Repeat",        "RevealHand",
+                                         "Play",         "Proliferate",   "Explore",       "Connive",
+                                         "Sacrifice",    "Discard"};
     return asking.contains(link.api) || pausedPick(link, svars);
 }
 

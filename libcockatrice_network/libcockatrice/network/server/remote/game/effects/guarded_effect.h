@@ -536,23 +536,23 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
     // step runs, so an amount that reads Remembered is measured from this snapshot (as checkSvarReader does).
     auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
                                           : std::shared_ptr<RememberedCards>();
-    return [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered](GameEventStorage &ges,
-                                                                                         int &out) {
-        if (statics && planning.game) {
-            planning.game->recomputeStatics(ges);
-        }
-        EffectPlanContext fresh = freshContext(planning);
-        fresh.remembered = remembered.get();
-        fresh.targetLastKnown = lastKnown;
-        fresh.svars = svars.get();
-        fresh.players = serverrules::livePlayers(planning.game);
-        int value = 0;
-        if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
-            return false;
-        }
-        out = sign * qMax(0, value);
-        return true;
-    };
+    return
+        [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered](GameEventStorage &ges, int &out) {
+            if (statics && planning.game) {
+                planning.game->recomputeStatics(ges);
+            }
+            EffectPlanContext fresh = freshContext(planning);
+            fresh.remembered = remembered.get();
+            fresh.targetLastKnown = lastKnown;
+            fresh.svars = svars.get();
+            fresh.players = serverrules::livePlayers(planning.game);
+            int value = 0;
+            if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
+                return false;
+            }
+            out = sign * qMax(0, value);
+            return true;
+        };
 }
 
 } // namespace guardedeffect
