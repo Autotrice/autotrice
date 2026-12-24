@@ -28,7 +28,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -203,7 +202,8 @@ protected:
 
 TEST(LibraryCountStaticSupport, ValidLibraryAmountInAStaticIsSupported)
 {
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kStairwurm)).faces[0]);
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kStairwurm)).faces[0]);
     for (const rules::AbilitySupport &a : s.abilities) {
         for (const QString &reason : a.reasons) {
             EXPECT_NE(reason, QLatin1String("count:ValidLibrary"));

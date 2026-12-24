@@ -411,8 +411,8 @@ void recomputePtStatics(Server_Game *game,
                         if (gated || needsSourceCount) {
                             if (!board) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*board, players, library, player, card, true,
-                                                    holder.chosenPlayerId, usesLibraryCount(resolved.ptStatic));
+                                populateSourceBoard(*board, players, library, player, card, true, holder.chosenPlayerId,
+                                                    usesLibraryCount(resolved.ptStatic));
                             }
                         }
                         if (gated) {
