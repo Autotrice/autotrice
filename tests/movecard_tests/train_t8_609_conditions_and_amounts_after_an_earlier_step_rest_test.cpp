@@ -30,10 +30,11 @@ QString reasonsOf(const QString &abilities, const QString &extra = QString())
 // "If a permanent you controlled explored this turn": the turn history now counts explores per player.
 TEST(T8609Rest, BranchOnYourPermanentsExploringThisTurnIsSupported)
 {
-    EXPECT_EQ(reasonsOf(QStringLiteral(
-                  "A:SP$ Branch | BranchConditionSVar$ PlayerCountPropertyYou$ExploredThisTurn | TrueSubAbility$ DBA | "
-                  "FalseSubAbility$ DBB\nSVar:DBA:DB$ GainLife | LifeAmount$ 3\nSVar:DBB:DB$ GainLife | LifeAmount$ 1\n")),
-              QString());
+    EXPECT_EQ(
+        reasonsOf(QStringLiteral(
+            "A:SP$ Branch | BranchConditionSVar$ PlayerCountPropertyYou$ExploredThisTurn | TrueSubAbility$ DBA | "
+            "FalseSubAbility$ DBB\nSVar:DBA:DB$ GainLife | LifeAmount$ 3\nSVar:DBB:DB$ GainLife | LifeAmount$ 1\n")),
+        QString());
 }
 
 TEST(T8609Rest, BranchOnExploreCompareStillWorksWithAnSVarName)
@@ -56,10 +57,10 @@ TEST(T8609Rest, ExploreCountOfOtherPlayersStaysManual)
 // Noncombat damage dealt to a card is not remembered per card, so this form stays refused.
 TEST(T8609Rest, WasDealtNoncombatDamageBranchStaysManual)
 {
-    EXPECT_NE(reasonsOf(QStringLiteral(
-                  "A:SP$ Branch | ValidTgts$ Creature | BranchConditionSVar$ X | TrueSubAbility$ D3 | "
-                  "FalseSubAbility$ D1\nSVar:D3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"
-                  "SVar:D1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1\n"
-                  "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n")),
-              QString());
+    EXPECT_NE(
+        reasonsOf(QStringLiteral("A:SP$ Branch | ValidTgts$ Creature | BranchConditionSVar$ X | TrueSubAbility$ D3 | "
+                                 "FalseSubAbility$ D1\nSVar:D3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"
+                                 "SVar:D1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1\n"
+                                 "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n")),
+        QString());
 }
