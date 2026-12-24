@@ -124,14 +124,20 @@ const char *kScripts[][2] = {
      "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Remembered$Amount\n"},
+    // Lich shape: as it enters, the controller loses life equal to their life total.
+    {"lichlike",
+     "Name:Test Lichlike\nManaCost:B B B B\nTypes:Enchantment\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LoseLife | "
+     "ReplacementResult$ Updated | Description$ As CARDNAME enters, you lose life equal to your life total.\n"
+     "SVar:LoseLife:DB$ LoseLife | LifeAmount$ LifeTotal\nSVar:LifeTotal:Count$YourLifeTotal\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    const char *names[] = {"Test Bear", "Test Castwise", "Test Plain Spell", "Test Stripper", "Test Moxlike", "Forest"};
+    const char *names[] = {"Test Bear", "Test Castwise", "Test Plain Spell", "Test Stripper", "Test Moxlike", "Forest", "Test Lichlike"};
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(names[i % 6], "main");
+        deck.addCard(names[i % 7], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -423,6 +429,18 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DecliningTheDiscardSendsThe
     EXPECT_EQ(answerPrompt(p, {}), Response::RespOk);
     EXPECT_EQ(find(p, ZoneNames::TABLE, "Test Moxlike"), nullptr);
     EXPECT_NE(find(p, ZoneNames::GRAVE, "Test Moxlike"), nullptr);
+}
+
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, EnterLoseLifeTakesTheWholeLifeTotal)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *lich = put(p, "Test Lichlike", ZoneNames::HAND);
+    ASSERT_NE(lich, nullptr);
+    ASSERT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(moveCmd(p, lich, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_NE(find(p, ZoneNames::TABLE, "Test Lichlike"), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), 0);
 }
 
 } // namespace

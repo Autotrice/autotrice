@@ -136,3 +136,19 @@ TEST(T8410ZoneMoveReplacements, AnyNumberDiscardIsNotAPayBeforePrompt)
         "Graveyard | Defined$ ReplacedCard");
     EXPECT_NE(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
 }
+
+TEST(T8410ZoneMoveReplacements, EnterLoseLifeLineIsRead)
+{
+    const ReplacementSpec s = parseLine(
+        "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LoseLife | "
+        "ReplacementResult$ Updated",
+        "SVar:LoseLife:DB$ LoseLife | LifeAmount$ LifeTotal\nSVar:LifeTotal:Count$YourLifeTotal");
+    EXPECT_EQ(s.kind, ReplacementSpec::EnterLoseLifeLine);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_TRUE(s.enterLoseLife.allLife);
+    // A target other than the controller, or an unreadable amount, stays manual.
+    EXPECT_EQ(parseLine("R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ L",
+                        "SVar:L:DB$ LoseLife | LifeAmount$ X | Defined$ Opponent\nSVar:X:Count$YourLifeTotal")
+                  .kind,
+              ReplacementSpec::Unsupported);
+}

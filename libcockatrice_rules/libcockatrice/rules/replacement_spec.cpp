@@ -1102,6 +1102,42 @@ bool parseEntersTappedLine(const CardFace &face,
     return true;
 }
 
+/// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$
+/// <N or an SVar of Count$YourLifeTotal>>`: as the card enters, its controller loses that much life (Lich: "you lose
+/// life equal to your life total"). Only the card's own line with no other keys is read.
+bool parseEnterLoseLife(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterLoseLife &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"LifeAmount", "Defined", "SpellDescription", "StackDescription"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("LoseLife") ||
+        !onlyKeys(body, bodyKeys)) {
+        return false;
+    }
+    const QString who = body.param(QStringLiteral("Defined")).trimmed();
+    if (!who.isEmpty() && who != QLatin1String("You")) {
+        return false;
+    }
+    const QString amountText = body.param(QStringLiteral("LifeAmount")).trimmed();
+    bool ok = false;
+    const int fixed = amountText.toInt(&ok);
+    if (ok && fixed > 0) {
+        out.amount = fixed;
+    } else if (face.svars.value(amountText).trimmed() == QLatin1String("Count$YourLifeTotal")) {
+        out.allLife = true;
+    } else {
+        return false;
+    }
+    out.present = true;
+    return true;
+}
+
 /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$ <SVar:
 /// DB$ DayTime | Value$ Day|Night>`: as the card enters, it becomes day (or night) if it is neither (Brimstone
 /// Vandal, Firmament Sage, The Celestus). The line is the card's own and changes the game's day/night state.
@@ -4157,6 +4193,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseEnterDayTime(face, line, spec.enterDayTime)) {
         spec.kind = EnterDayTimeLine;
+        return spec;
+    }
+
+    if (parseEnterLoseLife(face, line, spec.enterLoseLife)) {
+        spec.kind = EnterLoseLifeLine;
         return spec;
     }
 

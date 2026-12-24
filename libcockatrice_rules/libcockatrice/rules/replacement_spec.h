@@ -163,6 +163,9 @@ struct ReplacementSpec
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
+        /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
+        EnterLoseLifeLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
@@ -813,6 +816,14 @@ struct ReplacementSpec
         QStringList choices;
     } enterPrompt;
 
+    /// `EnterLoseLife`: the card's own enter line makes its controller lose life as it enters.
+    struct EnterLoseLife
+    {
+        bool present = false;
+        bool allLife = false; ///< `LifeAmount$` is the controller's whole life total (`Count$YourLifeTotal`)
+        int amount = 0;       ///< a fixed amount, when not allLife
+    } enterLoseLife;
+
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
     {
@@ -1140,7 +1151,7 @@ struct ReplacementSpec
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
                kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
                kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
     }
