@@ -97,6 +97,9 @@ struct CostModifier
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
     /// SetCost RaiseTo$ True | Amount$ N: every spell costs at least N, applied after all other cost changes.
     bool minimumTotal = false;
+    /// Reduce: this pays generic mana of the total cost (a card exiled for Delve, an artifact tapped for Improvise)
+    /// instead of making the spell cheaper, so it comes after every minimum. Made by the payment, never parsed.
+    bool paysGeneric = false;
     /// KW-HARMONIZE: this reduction is paid by tapping one creature the payer controls; `amount` is that creature's
     /// power, read from the board when the cost is paid. Made by fromHarmonizeTap, never parsed from a script.
     bool tapCreatureForPower = false;
@@ -186,7 +189,8 @@ struct CostModifier
  * can eat a raise. Generic mana never goes below zero; reductions with `Color$` remove matching
  * coloured shards, then generic mana (unless IgnoreGeneric$); a raise adds generic mana and the
  * coloured shards of its `Cost$`/`Color$`, and any non-mana parts. X, hybrid and Phyrexian shards
- * are left alone. `noCost` costs are returned unchanged. The caller picks which modifiers apply.
+ * are left alone. Minimums (`MinMana$`, SetCost) come next, and what pays generic mana (paysGeneric) last. `noCost`
+ * costs are returned unchanged. The caller picks which modifiers apply.
  */
 Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers);
 

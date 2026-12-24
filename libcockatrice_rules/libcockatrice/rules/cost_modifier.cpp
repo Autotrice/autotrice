@@ -661,7 +661,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
     }
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Reduce) {
+        if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
@@ -682,6 +682,15 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
+        changed = true;
+    }
+    // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
+    for (const CostModifier &mod : modifiers) {
+        if (mod.paysGeneric) {
+            changed = true;
+            removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - mod.amount);
+        }
     }
     if (changed && !result.mana.isEmpty()) {
         result.empty = false;
