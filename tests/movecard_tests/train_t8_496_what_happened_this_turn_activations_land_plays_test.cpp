@@ -120,6 +120,17 @@ const char *kScripts[][2] = {
     {"cycling_land", "Name:Test Cycling Land\nTypes:Land\nK:Cycling:1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"mana_walker", "Name:Test Mana Walker\nManaCost:2 R\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
                     "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
+    // Loyalty costs with no `Planeswalker$`: the cost alone makes them loyalty abilities (CR 606.1).
+    {"bare_mana_walker", "Name:Test Bare Mana Walker\nManaCost:2 R\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                         "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Produced$ R\n"},
+    {"bare_walker", "Name:Test Bare Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                    "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | NumCards$ 1\n"},
+    {"flying_cycler", "Name:Test Flying Cycler\nManaCost:1\nTypes:Creature Test\nPT:1/1\nK:Flying\nK:Cycling:1\n"
+                      "A:AB$ Draw | Cost$ T | NumCards$ 1\n"},
+    {"loyalty_watcher", "Name:Test Loyalty Watcher\nManaCost:1\nTypes:Artifact\n"
+                        "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Card | "
+                        "ValidSA$ Activated.Loyalty | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // Twinning Glass's line: a Play pool over the hand that shares a name with a spell cast this turn.
     {"glass", "Name:Test Glass\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Play | Cost$ 0 | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
@@ -140,7 +151,10 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Gain", "Test Gain",
                              "Test Gain", "Test Gain", "Test Drummer", "Test Cycler", "Test Glass", "Test Desolator",
-                             "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land", "Test Mana Walker"}) {
+                             "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land",
+                             "Test Mana Walker",
+                             "Test Bare Mana Walker", "Test Bare Walker", "Test Flying Cycler", "Test Flying Cycler",
+                             "Test Loyalty Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -500,14 +514,61 @@ TEST_F(WhatHappenedThisTurnTest, CyclingTwoCyclingCardsCountsTwo)
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 2);
 }
 
+// Issue #2846: the card's own keywords still count beside the activated ability's kinds.
+TEST_F(WhatHappenedThisTurnTest, AKindAndACardKeywordAreReadTogether)
+{
+    startGame();
+    addPool(players[0], "g", 1);
+    Server_Card *cycled = place(players[0], "Test Flying Cycler", ZoneNames::HAND);
+    Server_Card *creature = place(players[0], "Test Flying Cycler", ZoneNames::TABLE);
+    ASSERT_NE(cycled, nullptr);
+    ASSERT_NE(creature, nullptr);
+    ASSERT_EQ(activate(players[0], cycled, 0, true, true, "hand"), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+withFlying+YouCtrl"), 1);
+    ASSERT_EQ(activate(players[0], creature, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.YouCtrl+withFlying"), 2);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+withFlying+YouCtrl"), 1)
+        << "its other ability is not cycling";
+}
+
 // Issue #2846: a planeswalker ability that adds mana is still a loyalty ability (The Chain Veil counts it).
 TEST_F(WhatHappenedThisTurnTest, ALoyaltyManaAbilityIsALoyaltyActivation)
 {
     startGame();
+    ASSERT_NE(place(players[0], "Test Loyalty Watcher", ZoneNames::TABLE), nullptr);
     Server_Card *walker = place(players[0], "Test Mana Walker", ZoneNames::TABLE);
     ASSERT_NE(walker, nullptr);
     ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Loyalty Watcher");
+    }
+    EXPECT_EQ(heard, 1) << "Mode$ AbilityCast watching loyalty abilities hears it";
+}
+
+// Issue #2846: the loyalty cost, not `Planeswalker$`, is what makes it a loyalty ability and not a mana ability.
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyCostManaLineWithoutPlaneswalkerIsALoyaltyAbility)
+{
+    startGame();
+    Server_Card *walker = place(players[0], "Test Bare Mana Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    EXPECT_NE(tapForMana(players[0], walker), Response::RespOk) << "it is not a mana ability";
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 0);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    EXPECT_EQ(walker->getCounters().value(walker->counterIdForType(QStringLiteral("loyalty")), 0), 1);
+    EXPECT_NE(activate(players[0], walker, 0, true), Response::RespOk) << "one loyalty ability a turn";
+}
+
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyCostLineWithoutPlaneswalkerIsCountedAsLoyalty)
+{
+    startGame();
+    Server_Card *walker = place(players[0], "Test Bare Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    EXPECT_NE(activate(players[0], walker, 0, true), Response::RespOk) << "one loyalty ability a turn";
 }
 
 TEST_F(WhatHappenedThisTurnTest, ATakenBackActivationLeavesTheRecord)

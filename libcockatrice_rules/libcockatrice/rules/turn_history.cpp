@@ -9,6 +9,18 @@ namespace rules
 
 namespace
 {
+/// Whether @p keyword (`Cycling`, `Cycling:1`) is one of the words an activation records (TurnActivation::kinds).
+bool isActivationKind(const QString &keyword)
+{
+    static const QStringList kinds = {
+        QStringLiteral("Boast"),          QStringLiteral("CountersRemovedToPayGE2"),
+        QStringLiteral("Cycling"),        QStringLiteral("Exhaust"),
+        QStringLiteral("Loyalty"),        QStringLiteral("ManaAbility"),
+        QStringLiteral("PowerUp"),        QStringLiteral("SacrificedToPay"),
+        QStringLiteral("TapCost"),        QStringLiteral("XCost")};
+    return kinds.contains(keyword.section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0).trimmed());
+}
+
 /// Overlays the trigger objects a resolve is about onto one stored move snapshot, so `TriggeredCard` and kin answer
 /// there as they do on live facts. An unknown card identity leaves the property unanswerable rather than guessing.
 void overlayTriggeredObjects(CardFacts &facts, quintptr card, const TriggeredObjectIds &objects)
@@ -330,23 +342,20 @@ std::optional<int> TurnHistory::countCastsSinceLastTurn(const SpellFilter &filte
 std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, int viewerId) const
 {
     const QStringList words = selector.keywordsRead();
-    const bool kindsOnly = std::any_of(words.cbegin(), words.cend(), [](const QString &word) {
-        return word == QLatin1String("Cycling") || word == QLatin1String("Loyalty");
-    });
+    const bool kindsOnly = std::all_of(words.cbegin(), words.cend(), isActivationKind);
     int total = 0;
     for (const TurnActivation &activation : activations) {
         CardFacts facts = activation.facts;
         facts.youControl = activation.playerId == viewerId;
         facts.zoneName = activation.fromZone;
-        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector.
+        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. #2846: they say
+        // what was activated, so the card's own words of that sort go (a card that only has cycling was not cycled by
+        // its other abilities); its other keywords stay.
+        facts.keywords.removeIf(isActivationKind);
+        facts.keywords += activation.kinds;
         if (kindsOnly) {
-            // #2846: they say what was activated. A card that only has cycling was not cycled by its other abilities.
-            facts.keywords = activation.kinds;
             facts.keywordsKnown = true;
             facts.keywordsIncomplete = false;
-        } else if (!activation.kinds.isEmpty()) {
-            facts.keywordsKnown = true;
-            facts.keywords += activation.kinds;
         }
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {
