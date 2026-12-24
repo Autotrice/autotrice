@@ -7155,7 +7155,7 @@ bool changesTypes(const ScriptAbility &ability)
 /// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
 /// separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup follows the end step and the
 /// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
-static QSet<int> activationPhases(const QString &text)
+QSet<int> activationPhaseNumbers(const QString &text)
 {
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
@@ -7262,7 +7262,7 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     printedOnly(QStringLiteral("Boast"), r.boast);
     r.oncePerGame = ability.param(QStringLiteral("GameActivationLimit")).trimmed() == QLatin1String("1");
     printedOnly(QStringLiteral("GameActivationLimit"), r.oncePerGame);
-    r.phases = activationPhases(ability.param(QStringLiteral("ActivationPhases")));
+    r.phases = activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
     if (ability.has(QStringLiteral("Activator"))) {
         // I6: read only where the server checks who activates (a printed activated ability), so a granted line with

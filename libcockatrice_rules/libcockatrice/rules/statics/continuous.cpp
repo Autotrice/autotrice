@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
+#include "../ability_change.h"
 #include "../ability_grant.h"
 #include "../block_count_grant.h"
 #include "../cant_target.h"
@@ -421,6 +422,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (key == QLatin1String("RemoveAllAbilities")) {
             continue; // judged above
+        } else if (key == QLatin1String("RemoveNonManaAbilities")) {
+            // MANA-ABILITY-PROPS: the server's ability-facts reader drops the non-mana activated abilities and keeps
+            // the mana ones (Blood Sun). AbilityChangeSpec judges the selector and gate the same way the server does.
+            const std::shared_ptr<const AbilityChangeSpec> change = AbilityChangeSpec::of(face, ability);
+            if (ability.param(key).trimmed() != QLatin1String("True") || !change || !change->readable) {
+                reasons.append(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities"));
+            }
+            continue;
         } else if (key == QLatin1String("CharacteristicDefining") &&
                    (color.present || grant.present || typeGrant.present || abilityGrant.present ||
                     loseAbilities.present || goad.present || block.present || zoneGrant.present || hold.present ||
