@@ -941,6 +941,7 @@ private:
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
     mutable bool lastTriggerIdOnly = false; ///< the last mismatch differed only in trigger-offer card ids
     mutable bool lastPtOnly = false;        ///< the last mismatch differed only in a card's pt field
+    int newHistoryRecords = 0; ///< non-step history records the probed command added (see compareDumps' cap check)
     mutable bool lastIdOnly = false;        ///< the last mismatch differed only in card ids (same names, zones and state)
 
     /// A dump line or library-order entry without the card ids in it, so cards compare by name, zone and state.
@@ -958,14 +959,16 @@ private:
         // A history at its cap (Server_Game::MAX_UNDO_ENTRIES, 50 non-step entries) drops its oldest entry when the probed
         // resolve pushes a new one, and no undo can bring that back: a long probe run is always there, so the history
         // lines carry no signal then (found by the attack sweep: "undo drops the first resolve_history record").
-        const auto atCap = [](const Dump &d) {
+        const auto historyActions = [](const Dump &d) {
             int n = 0;
             for (const QString &l : d.lines) {
                 n += l == QLatin1String("game resolve_history is_step: false") ? 1 : 0;
             }
-            return n >= 50;
+            return n;
         };
-        if (atCap(want)) {
+        // The cap is reached when the probed command pushes the history past 50 between the two dumps, not only when the
+        // earlier dump was already full: an undo of a resolve that pushed 2 records onto 49 cannot bring back the evicted one.
+        if (historyActions(want) >= 50 || historyActions(want) + newHistoryRecords > 50) {
             const auto noHistory = [](const QStringList &in) {
                 QStringList out;
                 for (const QString &l : in) {
@@ -1127,6 +1130,7 @@ private:
             if (newCount >= 2) {
                 undoCmd->set_to_record_id(firstNew);
             }
+            newHistoryRecords = newCount;
         }
         if (send(seat, undo, "probe: undo " + subject) != Response::RespOk) {
             // A refused undo must change nothing.
@@ -1139,6 +1143,7 @@ private:
             return;
         }
         const QString undone = compareDumps(pre, dumpState(), !usedRng);
+        newHistoryRecords = 0; // only the undo-to-pre comparison spans the probed command's new records
         if (!undone.isEmpty()) {
             if (lastIdOnly) {
                 // Everything is back where it was, under another id: a finding of its own, and the probe plays on.
@@ -3470,8 +3475,11 @@ private:
 
     /// An ability or trigger on the stack that needs a target before it can resolve: aims it, as a player would, at the first legal
     /// target (an opponent's card, then an opponent, then anything). False when the server lists no legal target.
+    bool noLegalTarget = false; ///< the last drawArrowsFor: the server listed no legal target at all
+
     bool drawArrowsFor(int seat, int stackId)
     {
+        noLegalTarget = false;
         GameCommand query;
         auto *q = query.MutableExtension(Command_QueryValidTargets::ext);
         q->set_card_id(stackId);
@@ -3499,6 +3507,7 @@ private:
             picks << qMakePair(pid, -1);
             zones << QString();
         }
+        noLegalTarget = picks.isEmpty();
         const int want = qMax(1, int(re->min_targets()));
         for (int i = 0; i < picks.size() && i < want; ++i) {
             GameCommand arrow;
@@ -3564,9 +3573,22 @@ private:
             if (probe) {
                 pre = dumpState();
             }
+            noLegalTarget = false;
             Response::ResponseCode resolveCode = send(topSeat, resolve, "resolve " + name);
             if (resolveCode != Response::RespOk && lastRefusalReason.contains("draw an arrow") && drawArrowsFor(topSeat, top->getId())) {
+                if (probe) {
+                    // The arrows are the player's choice before the resolve, not part of it: an undo back past their "Draw
+                    // arrow" records would leave the redo with no target.
+                    pre = dumpState();
+                }
                 resolveCode = send(topSeat, resolve, "resolve " + name + " (arrow drawn)"); // the target a player would have pointed at
+            }
+            if (resolveCode != Response::RespOk && noLegalTarget && topInfo.ability_token()) {
+                // An ability whose only targets are gone (a red spell Tidal Control already countered): the probe's setup
+                // ran out of targets, the server is right to refuse it.
+                notes << QString("NO_TARGET: %1").arg(name);
+                refusedStack.insert(top->getId());
+                return;
             }
             if (resolveCode != Response::RespOk) {
                 notes << QString("RESOLVE_REFUSED: %1 code %2%3")
