@@ -330,6 +330,15 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
     bool skippedRemoveLandDep = false;
     qsizetype lastRemoveLandSkipSteps = 0;
 
+    // Track skipped statics for re-checking against final types
+    struct SkippedStatic {
+        const rules::CardFace *face;
+        const rules::ScriptAbility *ability;
+        bool removesLand;
+        rules::TypeGrant grant;
+    };
+    QList<SkippedStatic> skippedStatics;
+
     for (const TypeSrc &ts : sources) {
         bool removesLand = false;
         const rules::TypeGrant grant = serverrules::typeGrantOf(*ts.face, *ts.ability, &removesLand);
@@ -380,6 +389,8 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
                 skippedRemoveLandDep = true;
                 lastRemoveLandSkipSteps = steps.size();
             }
+            // Record this skipped static for re-checking against final types
+            skippedStatics.append({ts.face, ts.ability, removesLand, grant});
             continue;
         }
         if (grant.condition.conditional) {
@@ -418,10 +429,23 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             }
         }
     }
-    if (skippedPotentialDep && steps.size() > lastStepCountOnSkip) {
-        res.typesUncertain = true;
-        if (skippedRemoveLandDep && steps.size() > lastRemoveLandSkipSteps) {
-            res.intrinsicUncertain = true;
+    // Re-check skipped statics against the FINAL types (after all grants).
+    // Only set typesUncertain if a skipped line now matches or returns Unknown.
+    for (const SkippedStatic &skipped : skippedStatics) {
+        rules::CardFacts matchFactsFinal = serverrules::factsOf(library, target, tOwner == nullptr, false, false, nullptr);
+        matchFactsFinal.typesMutable = true;
+        matchFactsFinal.types = res.types;
+        matchFactsFinal.changeling = res.changeling;
+        const rules::Match m = skipped.grant.affected.matches(matchFactsFinal);
+        if (m == rules::Match::Unknown) {
+            res.typesUncertain = true;
+            if (skipped.removesLand) {
+                res.intrinsicUncertain = true;
+            }
+        } else if (m == rules::Match::Yes) {
+            // It now matches, so we should have applied it. This case implies a bug or ordering issue,
+            // but for safety we mark uncertain if it was skipped before.
+            res.typesUncertain = true;
         }
     }
     return res;
