@@ -1877,6 +1877,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // T6: the target of an earlier link (`Defined$ Targeted`, Vigor Mortis) or every matching graveyard card
         // (`Defined$ ValidGraveyard`, Pyrrhic Revival) enters with them the same way.
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard")}, destination, svars));
+    } else if (self && origin == QLatin1String("Battlefield") && destination == QLatin1String("Exile")) {
+        // t8-590: the permanent exiles itself with counters on it that nothing later reads back (Hex's fetch
+        // counter); the remembering form is checkSelfExile's.
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, destination, svars));
     } else if (hasType || ability.has(QStringLiteral("WithCountersAmount"))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
@@ -1911,7 +1915,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                (originFromList && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew))) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
-    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand")) {
+    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") ||
+               // t8-590: a card an earlier ChooseCard link chose out of exile (Free-for-All) enters under the
+               // caster's control; the server moves it from wherever it is now.
+               (origin == QLatin1String("Exile") && kind == DefinedSpec::ChosenCard)) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {

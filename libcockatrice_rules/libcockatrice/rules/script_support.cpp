@@ -644,13 +644,15 @@ const QSet<QString> &actorParams()
 }
 
 /// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
-/// placement, a sacrifice, a decision and a delayed trigger to the link's controller, so only the controller word
-/// is read for them.
+/// placement to the one player `Placer$` names, and a sacrifice, a decision and a delayed trigger to the link's
+/// controller, so only the controller word is read for those three.
 static bool actorIsAttributed(const QString &key)
 {
     return key == QLatin1String("Placer") || key == QLatin1String("Sacrificer") || key == QLatin1String("Decider") ||
            key == QLatin1String("DelayedTriggerDefinedPlayer");
 }
+
+bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who, bool hasTarget);
 
 /// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
 /// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
@@ -688,6 +690,11 @@ static bool actorParamSupported(const ScriptAbility &ability,
     const bool targeted = spec.kind == PlayerSpec::Kind::TargetedPlayer ||
                           spec.kind == PlayerSpec::Kind::TargetedController ||
                           spec.kind == PlayerSpec::Kind::TargetedOwner;
+    if (targeted && key == QLatin1String("Placer")) {
+        // The server resolves the placer, so the link's own target has to be able to be one: a creature is no
+        // `TargetedPlayer`. An earlier link's target is taken as it comes: a card there is refused when it resolves.
+        return chainTargetPlayerSupported(ability, who, hasTarget);
+    }
     return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));
 }
 
@@ -7856,6 +7863,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 partnerName.contains(QLatin1Char('.')) || partnerName.contains(QLatin1Char('\\'))) {
                 entry.reasons.append(QStringLiteral("keyword:Partner with.name"));
             }
+        } else if (line.trimmed() == QLatin1String("Decayed") ||
+                   line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
+                   line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
+                   line.trimmed() == QLatin1String("CARDNAME can only attack alone.")) {
+            // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
+            // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
+            // `S:` and `T:` checks judge.
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
@@ -8135,6 +8151,25 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
             // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Riot")) {
+            // KW-RIOT: CardScript::parse expands a plain `Riot` into an enters replacement asking a counter-or-haste
+            // choice, judged here as the face's enter prompt. A shape it did not expand has no such SVar and stays
+            // manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                expanded = expanded ||
+                           (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                            spec.enterPrompt.svar == QLatin1String("RiotChoice") && spec.enterPrompt.reasons.isEmpty());
+            }
+            int riotLines = 0;
+            for (const QString &k : face.keywords) {
+                riotLines += k.trimmed() == QLatin1String("Riot") ? 1 : 0;
+            }
+            if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
+            }
         } else if (entry.family == QLatin1String("Hideaway")) {
             // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
             // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and

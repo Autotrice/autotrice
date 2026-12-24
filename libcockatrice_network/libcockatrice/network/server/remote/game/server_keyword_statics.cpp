@@ -157,7 +157,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
             if (card->isSuspected()) {
                 list.append(QStringLiteral("Menace"));
             }
-            if (card->getSuspendCastBy() >= 0) {
+            if (card->getSuspendCastBy() >= 0 || card->hasEnterHaste()) {
                 list.append(QStringLiteral("Haste"));
             }
             if (anyKeywordIs(list, name)) {
@@ -548,6 +548,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 result.unknown = true;
                 addUncertain({QStringLiteral("Haste")});
             }
+        }
+    }
+    // KW-RIOT: a creature that entered with haste by its choice keeps it, whoever controls it.
+    if (card->hasEnterHaste()) {
+        const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
+        if (survival == GrantedSurvival::Survives && !result.keywords.contains(QStringLiteral("Haste"))) {
+            result.keywords.append(QStringLiteral("Haste"));
+        } else if (survival == GrantedSurvival::Unknown) {
+            result.unknown = true;
+            addUncertain({QStringLiteral("Haste")});
         }
     }
     QStringList counterKeywords;

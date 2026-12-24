@@ -1441,6 +1441,40 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-COMBAT-SENTENCE: a printed combat sentence the hidden-keyword reader knows
+    // (CombatRestriction::fromHiddenKeyword) is the `Mode$ Continuous | AddHiddenKeyword$` static it stands for.
+    // KW-DECAYED (CR 702.147): Decayed is "can't block" plus an Attacks trigger that sets up an end-of-combat sacrifice
+    // of itself; each instance has its own SVars, and a second sacrifice of a card that is already gone is a no-op.
+    for (CardFace &face : script.faces) {
+        static const QSet<QString> sentences = {QStringLiteral("CARDNAME can't attack or block."),
+                                                QStringLiteral("CARDNAME must be blocked if able."),
+                                                QStringLiteral("All creatures able to block CARDNAME do so."),
+                                                QStringLiteral("CARDNAME can only attack alone.")};
+        int decayed = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString text = keyword.trimmed();
+            if (sentences.contains(text)) {
+                face.statics.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ %1").arg(text)));
+            } else if (text == QLatin1String("Decayed")) {
+                const QString trig = QStringLiteral("DecayedDelTrig%1").arg(decayed);
+                const QString sac = QStringLiteral("DecayedSac%1").arg(decayed);
+                face.statics.append(ScriptAbility::parse(QStringLiteral(
+                    "Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ CARDNAME can't block.")));
+                face.triggers.append(ScriptAbility::parse(
+                    QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Decayed "
+                                   "(This creature can't block. When it attacks, sacrifice it at end of combat.)")
+                        .arg(trig)));
+                face.svars.insert(trig, QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
+                                                       "RememberObjects$ Self | Execute$ %1")
+                                            .arg(sac));
+                // The delayed trigger has no source permanent: it finds the creature by what it remembered (that object only,
+                // so a blinked Decayed creature is a new object and stays), and its controller sacrifices it.
+                face.svars.insert(sac, QStringLiteral("DB$ SacrificeAll | Defined$ Remembered | Controller$ You"));
+                ++decayed;
+            }
+        }
+    }
     // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS (CR 702.54 / 702.44 / 702.156): enters-with-counters keywords written
     // as the `etbCounter` line the server already applies as the permanent enters, with its own SVars. Each is written
     // only when its whole shape parses and none of its SVar names is already taken by the face (otherwise the keyword
@@ -1501,6 +1535,30 @@ CardScript CardScript::parse(const QString &text)
         for (auto it = addedSvars.cbegin(); it != addedSvars.cend(); ++it) {
             face.svars.insert(it.key(), it.value());
         }
+    }
+    // KW-RIOT (CR 702.136): "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
+    // scripts it: an enters replacement asking a GenericChoice whose branches put the counter or grant haste. Written
+    // for a face with exactly one plain `Riot` line, and only while the face has none of the SVar names (otherwise manual).
+    for (CardFace &face : script.faces) {
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        // Several Riot lines (CR 702.136b) are not expanded; they stay manual.
+        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(), [](const QString &k) {
+                               return k.trimmed() == QLatin1String("Riot");
+                           }) == 1;
+        if (!plain || !free("RiotChoice") || !free("RiotCounter") || !free("RiotHaste")) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(
+            QStringLiteral("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ RiotChoice | "
+                           "Description$ Riot (This creature enters with your choice of a +1/+1 counter or haste.)")));
+        face.svars.insert(QStringLiteral("RiotChoice"),
+                          QStringLiteral("DB$ GenericChoice | Defined$ You | Choices$ RiotCounter,RiotHaste"));
+        face.svars.insert(QStringLiteral("RiotCounter"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ 1 | SpellDescription$ +1/+1 counter"));
+        face.svars.insert(QStringLiteral("RiotHaste"),
+                          QStringLiteral("DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent | "
+                                         "SpellDescription$ Haste"));
     }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger

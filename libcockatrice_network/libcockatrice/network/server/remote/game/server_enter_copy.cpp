@@ -27,6 +27,7 @@
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -144,8 +145,66 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     if (!spec.branchSvars.isEmpty()) {
         rules::CopySpec branchSpec;
         const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(keys.value(0)));
-        if (!spec.branchSvars.contains(keys.first()) || !rules::CopySpec::parse(branch, face->svars, branchSpec)) {
+        // KW-RIOT: a branch that gives the card a counter or haste as it enters instead of changing its form.
+        const bool grantsCounter = branch.api == QLatin1String("PutCounter");
+        const bool grantsHaste = branch.api == QLatin1String("Animate");
+        if (!spec.branchSvars.contains(keys.first()) ||
+            (!grantsCounter && !grantsHaste && !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
             return Response::RespContextError;
+        }
+        if (grantsCounter || grantsHaste) {
+            Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+            if (!table || table->getCard(card->getId()) != card) {
+                game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+                return Response::RespContextError;
+            }
+            game->getEnterPrompts().onPromptAnswered(pending.promptId);
+            game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            if (grantsHaste) {
+                card->setEnterHaste(true);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::EnterHaste;
+                step.playerId = controller->getPlayerId();
+                step.cardId = card->getId();
+                record.steps.append(step);
+            } else {
+                const QString type =
+                    Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
+                int amount = branch.param(QStringLiteral("CounterNum")).trimmed().toInt();
+                // COUNTER-REPLACE: counters already on the battlefield (Hardened Scales) change how many land.
+                amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
+                                                             type, amount, controller, enteringWith(game, card));
+                if (amount > 0) {
+                    const int counterId = card->counterIdForType(type);
+                    const int before = card->getCounter(counterId);
+                    Command_SetCardCounter cmd;
+                    cmd.set_zone(ZoneNames::TABLE);
+                    cmd.set_card_id(card->getId());
+                    cmd.set_counter_type(type.toStdString());
+                    cmd.set_counter_value(before + amount);
+                    ResponseContainer rc(0);
+                    controller->cmdSetCardCounter(cmd, rc, ges);
+                    serverrules::invalidateActiveEvalCache(game);
+                    const int after = card->getCounter(card->counterIdForType(type));
+                    if (after != before) {
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::CardCounter;
+                        step.playerId = controller->getPlayerId();
+                        step.cardId = card->getId();
+                        step.counterId = card->counterIdForType(type);
+                        step.counterType = type;
+                        step.delta = after - before;
+                        record.steps.append(step);
+                    }
+                }
+            }
+            game->pushResolveRecord(record);
+            game->openDeferredEnterPrompt(ges);
+            return Response::RespOk;
         }
         game->getEnterPrompts().onPromptAnswered(pending.promptId);
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
