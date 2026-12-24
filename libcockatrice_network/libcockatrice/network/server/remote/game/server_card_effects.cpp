@@ -12685,7 +12685,8 @@ QString runResolveSegment(SegmentContext &seg,
                 restoreChangedIfNoStep();
                 break;
             }
-        } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
+        } else if ((api == QLatin1String("Pump") &&
+                    (targeted || link.has(QStringLiteral("Defined")) || !link.has(QStringLiteral("ValidCard")))) ||
                    (api == QLatin1String("PumpAll"))) {
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);

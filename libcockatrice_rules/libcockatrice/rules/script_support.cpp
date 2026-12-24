@@ -3729,7 +3729,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         // A1: Destroy and DealDamage with neither read Defined$ Self (the server's default); ChangeZone and Pump keep
         // the reason (a ChangeZone with no subject is a pick, not Self).
-        if (moves && api != QLatin1String("Destroy") &&
+        // A Pump with no ValidTgts$, Defined$ or ValidCard$ pumps its own source, Forge's default (Keldon Battlewagon).
+        const bool pumpsSelf = api == QLatin1String("Pump") && !ability.has(QStringLiteral("Defined")) &&
+                               !ability.has(QStringLiteral("ValidCard"));
+        if (moves && api != QLatin1String("Destroy") && !pumpsSelf &&
             !(takesDefinedCards(api) && ability.has(QStringLiteral("Defined")))) {
             reasons.append(QStringLiteral("targets:none"));
         }

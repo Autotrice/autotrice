@@ -1,7 +1,7 @@
-/** @file x_paid_test.cpp
- *  @brief Tests for X-PAID: the payer chooses X in Command_PayCost / Command_ActivateAbility, the cost is
- *         charged with it, the stack item records it and `Count$xPaid` reads it when the item resolves. A cast
- *         the server did not pay for leaves X manual. Scripts are made-up cards in Forge syntax.
+/** @file t8_497_what_was_paid_kept_on_the_card_test.cpp
+ *  @brief Tests for `Tapped$CardPower`: a tapXType cost records the creature tapped, its power is read as the
+ *         ability resolves (last known if it left), undo clears it, and `Other` never lets an ability tap its own
+ *         source. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -98,17 +98,18 @@ const char *kScripts[][2] = {
     // Made-up cards in Forge syntax: an artifact that taps a creature and draws cards equal to its power.
     {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ tapXType<1/Creature> | NumCards$ "
                "X\nSVar:X:Tapped$CardPower\n"},
+    {"imp", "Name:Test Imp\nManaCost:1 R\nTypes:Creature Imp\nPT:2/2\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
     // Impelled Giant's shape: pump itself by the power of the red creature tapped.
     {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:3/3\n"
-              "A:AB$ Pump | Cost$ tapXType<1/Creature.Other/other creature> | Defined$ Self | NumAtt$ "
+              "A:AB$ Pump | Cost$ tapXType<1/Creature.Red+Other/other red creature> | Defined$ Self | NumAtt$ "
               "+X\nSVar:X:Tapped$CardPower\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tapper", "Test Brute", "Test Giant"}) {
+    for (const char *name : {"Test Tapper", "Test Brute", "Test Giant", "Test Imp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -455,6 +456,71 @@ TEST_F(TappedCostTest, UndoUntapsAndClearsTheFacts)
     EXPECT_FALSE(token->getPaidTapped().has_value());
 }
 
+// `Other` / a colour word in tapXType<> are enforced: the prompt is answered with a creature the cost does not allow.
+TEST_F(TappedCostTest, TheSourceItselfCannotBeTappedForAnOtherCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *giant = put(p, "Test Giant");
+    put(p, "Test Imp");
+    ASSERT_NE(giant, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, giant, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage badEvents;
+    EXPECT_NE(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(giant->getId())}, badEvents),
+              Response::RespOk);
+    EXPECT_FALSE(giant->getTapped());
+    EXPECT_FALSE(token->getPaidTapped().has_value());
+}
+
+TEST_F(TappedCostTest, ACreatureOfTheWrongColourCannotPayARedCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *giant = put(p, "Test Giant");
+    Server_Card *brute = put(p, "Test Brute"); // green
+    put(p, "Test Imp");
+    ASSERT_NE(giant, nullptr);
+    ASSERT_NE(brute, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, giant, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage badEvents;
+    EXPECT_NE(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(brute->getId())}, badEvents),
+              Response::RespOk);
+    EXPECT_FALSE(brute->getTapped());
+}
+
+TEST_F(TappedCostTest, AnotherRedCreaturePaysAnOtherCostAndPumpsTheSource)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *giant = put(p, "Test Giant");
+    Server_Card *imp = put(p, "Test Imp");
+    ASSERT_NE(giant, nullptr);
+    ASSERT_NE(imp, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, giant, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, imp);
+    EXPECT_TRUE(imp->getTapped());
+    EXPECT_FALSE(giant->getTapped());
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1); // +2/+0: the Imp's power, on the Giant
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, giant->getId());
+    EXPECT_EQ(game->getEotBuffs().first().addPower, 2);
+}
+
 TEST(TappedCostSupport, RealCardShapesAreAutomated)
 {
     EXPECT_TRUE(
@@ -462,6 +528,10 @@ TEST(TappedCostSupport, RealCardShapesAreAutomated)
             "Name:Impelled Giant\nManaCost:4 R R\nTypes:Creature Giant Warrior\nPT:3/3\nK:Trample\n"
             "A:AB$ Pump | Cost$ tapXType<1/Creature.Red+Other/other red creature> | Defined$ Self | NumAtt$ +X\n"
             "SVar:X:Tapped$CardPower\n")
+            .isEmpty());
+    EXPECT_TRUE(
+        supportReasons("Name:Keldon Battlewagon\nManaCost:5\nTypes:Artifact Creature Juggernaut\nPT:0/3\nK:Trample\n"
+                       "A:AB$ Pump | Cost$ tapXType<1/Creature> | NumAtt$ +X\nSVar:X:Tapped$CardPower\n")
             .isEmpty());
     EXPECT_TRUE(
         supportReasons(
