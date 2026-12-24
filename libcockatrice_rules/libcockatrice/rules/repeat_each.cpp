@@ -671,8 +671,9 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
 /// A token enters the battlefield only: a count of graveyard or hand cards doesn't read anything it writes.
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
-    return sub.api == QLatin1String("Token") && (amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard ")) ||
-                                                 amount.stat.startsWith(QLatin1String("Count$ValidHand ")));
+    return sub.api == QLatin1String("Token") &&
+           (amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard ")) ||
+            amount.stat.startsWith(QLatin1String("Count$ValidHand ")));
 }
 
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
