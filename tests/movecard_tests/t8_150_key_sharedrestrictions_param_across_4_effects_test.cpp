@@ -122,19 +122,22 @@ const char *kScripts[][2] = {
                 "A:AB$ Pump | Cost$ 0 | Defined$ Self | KW$ Flying & Trample | SharedKeywordsZone$ Battlefield | "
                 "SharedRestrictions$ Creature.YouCtrl\n"},
     // The real card scripts (forge cardsfolder), verbatim apart from the Oracle line.
-    {"myriarch", "Name:Majestic Myriarch\nManaCost:4 G\nTypes:Creature Chimera\nPT:*/*\n"
-                 "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | Description$ x\n"
-                 "T:Mode$ Phase | Phase$ BeginCombat | TriggerZones$ Battlefield | Execute$ TrigPump | "
-                 "TriggerDescription$ At the beginning of each combat, CARDNAME gains flying until end of turn if you "
-                 "control a creature with flying.\n"
-                 "SVar:TrigPump:DB$ Pump | Defined$ Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | SharedKeywordsZone$ Battlefield | "
-                 "SharedRestrictions$ Creature.YouCtrl\n"
-                 "SVar:X:Count$Valid Creature.YouCtrl/Twice\n"},
+    {"myriarch",
+     "Name:Majestic Myriarch\nManaCost:4 G\nTypes:Creature Chimera\nPT:*/*\n"
+     "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | Description$ x\n"
+     "T:Mode$ Phase | Phase$ BeginCombat | TriggerZones$ Battlefield | Execute$ TrigPump | "
+     "TriggerDescription$ At the beginning of each combat, CARDNAME gains flying until end of turn if you "
+     "control a creature with flying.\n"
+     "SVar:TrigPump:DB$ Pump | Defined$ Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & "
+     "Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | SharedKeywordsZone$ Battlefield | "
+     "SharedRestrictions$ Creature.YouCtrl\n"
+     "SVar:X:Count$Valid Creature.YouCtrl/Twice\n"},
     {"dryad", "Name:Sproutwatch Dryad\nManaCost:1 G G\nTypes:Creature Dryad\nPT:2/3\n"
               "T:Mode$ Phase | Phase$ BeginCombat | TriggerZones$ Battlefield | Execute$ TrigPump | "
               "TriggerDescription$ At the beginning of each combat, CARDNAME gains flying until end of turn if a "
               "creature you control or a card in your hand has flying.\n"
-              "SVar:TrigPump:DB$ PumpAll | ValidCards$ Card.Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | "
+              "SVar:TrigPump:DB$ PumpAll | ValidCards$ Card.Self | KW$ First Strike & Flying & Deathtouch & Double "
+              "Strike & Haste & Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | "
               "SharedKeywordsZone$ Hand,Battlefield | SharedRestrictions$ Creature.YouCtrl\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -142,9 +145,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Flyer", "Test Flyer", "Test Effort", "Test Bleed", "Test Marshal",
-          "Majestic Myriarch", "Sproutwatch Dryad"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Flyer", "Test Flyer", "Test Effort", "Test Bleed",
+                             "Test Marshal", "Majestic Myriarch", "Sproutwatch Dryad"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
