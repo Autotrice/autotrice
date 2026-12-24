@@ -563,6 +563,27 @@ TEST_F(TurnHistoryTest, TargetedPlayerCountersAndDiscards)
     EXPECT_EQ(value("TargetedPlayer$CardsDiscardedThisTurn"), 0);
 }
 
+TEST_F(TurnHistoryTest, DiscardedCardIdsAreKeptForMayhem)
+{
+    startGame();
+    Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *relic = move(players[0], "Test Relic", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_TRUE(bear && relic);
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(0)) << "no card identity is never discarded";
+    // A plain hand-to-graveyard move is no discard...
+    move(players[0], "Test Relic", ZoneNames::HAND, ZoneNames::GRAVE);
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(relic)));
+    // ...while a discard (as the server notes one) is kept by card identity.
+    move(players[0], "Test Bear", ZoneNames::HAND, ZoneNames::GRAVE);
+    game->noteDiscard(bear, players[0]->getPlayerId());
+    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(relic)));
+    // A new turn forgets it.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
+}
+
 TEST_F(TurnHistoryTest, ValidSelfReadsOnlyTheSourceCard)
 {
     const rules::CountExpr expr = rules::CountExpr::parse("Count$ValidSelf Card$CreatureType", {});

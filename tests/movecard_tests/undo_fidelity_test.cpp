@@ -1,5 +1,6 @@
 /** @file undo_fidelity_test.cpp
- *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's card id, battlefield cardSlots after combat damage. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's
+ * card id, battlefield cardSlots after combat damage. Forge-syntax scripts: need FORGE_CARDSFOLDER.
  */
 
 #include "game/effect_handler.h"
@@ -109,21 +110,25 @@ QString realScript(const QString &file)
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-const char *kRealScripts[][2] = {
-    {"m/murder.txt", "murder"},
-    {"g/grizzly_bears.txt", "bears"},
-    {"e/elvish_visionary.txt", "visionary"},
+// The real script when FORGE_CARDSFOLDER is set, else a minimal stand-in so every deck card has known types (a
+// library search or a typed target needs them). Tests that rely on the real abilities still use NEED_FORGE().
+const char *kRealScripts[][3] = {
+    {"m/murder.txt", "murder",
+     "Name:Test Instant Alpha\nManaCost:1 B B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"g/grizzly_bears.txt", "bears", "Name:Test Creature Bravo\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"e/elvish_visionary.txt", "visionary",
+     "Name:Test Creature Charlie\nManaCost:1 G\nTypes:Creature Elf Shaman\nPT:1/1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Murder", "Elvish Visionary", "Test Bolt", "Test Watcher", "Test Shuffle", "Test Shuffle",
-                             "Test Search", "Test Tuck"}) {
+    for (const char *name : {"Test Instant Alpha", "Test Creature Charlie", "Test Bolt", "Test Watcher", "Test Shuffle",
+                             "Test Shuffle", "Test Search", "Test Tuck"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
-        deck.addCard("Grizzly Bears", "main");
+        deck.addCard("Test Creature Bravo", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -142,11 +147,16 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        for (const auto &[file, name] : kRealScripts) {
-            const QString text = realScript(file);
-            if (!text.isEmpty()) {
-                server.library.addScript(name, text);
+        for (const auto &[file, name, fallback] : kRealScripts) {
+            QString text = realScript(file);
+            const QString stand_in = QString::fromUtf8(fallback);
+            // The cards carry invented names; a real script keeps its abilities but takes the stand-in's Name line.
+            if (text.isEmpty()) {
+                text = stand_in;
+            } else {
+                text.replace(QRegularExpression("^Name:[^\n]*"), stand_in.left(stand_in.indexOf('\n')));
             }
+            server.library.addScript(name, text);
         }
         server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
         server.library.addScript("shuffle",
@@ -364,8 +374,8 @@ TEST_F(UndoFidelityTest, UndoPutsAResolvedTargetedSpellBackWithItsArrowToACreatu
 {
     NEED_FORGE();
     startGame();
-    Server_Card *bears = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Murder", ZoneNames::STACK);
+    Server_Card *bears = put(players[1], "Test Creature Bravo", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bears), Response::RespOk);
     const QList<ServerInfo_Arrow> before = arrowInfos(players[0]);
     ASSERT_EQ(before.size(), 1);
@@ -373,11 +383,11 @@ TEST_F(UndoFidelityTest, UndoPutsAResolvedTargetedSpellBackWithItsArrowToACreatu
 
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Creature Bravo"), 0);
     EXPECT_TRUE(players[0]->getArrows().isEmpty());
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Creature Bravo"), 1);
     ASSERT_EQ(zoneOf(players[0], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(zoneOf(players[0], ZoneNames::STACK)->getCards().first()->getId(), spellId);
     const QList<ServerInfo_Arrow> after = arrowInfos(players[0]);
@@ -387,14 +397,14 @@ TEST_F(UndoFidelityTest, UndoPutsAResolvedTargetedSpellBackWithItsArrowToACreatu
     // The restored arrow is a real one: the spell resolves again from it.
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], zoneOf(players[0], ZoneNames::STACK)->getCards().first(), again), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Creature Bravo"), 0);
 }
 
 TEST_F(UndoFidelityTest, UndoGivesAResolvedOfferedTriggerItsOriginalCardId)
 {
     NEED_FORGE();
     startGame();
-    Server_Card *elf = put(players[0], "Elvish Visionary", ZoneNames::HAND);
+    Server_Card *elf = put(players[0], "Test Creature Charlie", ZoneNames::HAND);
     GameCommand moveCommand;
     auto *mc = moveCommand.MutableExtension(Command_MoveCard::ext);
     mc->set_start_player_id(0);
@@ -430,13 +440,13 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
     startGame();
     QList<Server_Card *> attackers;
     for (int i = 0; i < 3; ++i) {
-        Server_Card *bear = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
+        Server_Card *bear = put(players[0], "Test Creature Bravo", ZoneNames::TABLE);
         bear->setPT("2/2");
         attackers.append(bear);
     }
     QList<Server_Card *> blockers;
     for (int i = 0; i < 2; ++i) {
-        Server_Card *bear = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+        Server_Card *bear = put(players[1], "Test Creature Bravo", ZoneNames::TABLE);
         bear->setPT("2/2");
         blockers.append(bear);
     }
@@ -553,7 +563,7 @@ TEST_F(UndoFidelityTest, UndoOfALibrarySearchPutsTheFoundCardBackWhereItWas)
         handBefore.insert(card->getId());
     }
     GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const Event_PromptRequest pick = requestOf(ges);
     ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
     ASSERT_GT(pick.prompt().options_size(), 0);
@@ -578,20 +588,20 @@ TEST_F(UndoFidelityTest, UndoOfATuckIntoTheLibraryGivesThePermanentBack)
 {
     startGame();
     Server_Player *p = players[0];
-    Server_Card *bear = put(p, "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Creature Bravo", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     Server_Card *spell = put(p, "Test Tuck", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     const QList<int> before = libraryIds(p);
     ASSERT_EQ(arrow(p, spell, bear), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    EXPECT_EQ(count(p, ZoneNames::TABLE, "Grizzly Bears"), 0) << "the permanent was tucked";
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(p, ZoneNames::TABLE, "Test Creature Bravo"), 0) << "the permanent was tucked";
     EXPECT_EQ(libraryIds(p).size(), before.size() + 1);
 
     ASSERT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(libraryIds(p), before) << "the order the shuffle replaced is back";
-    EXPECT_EQ(count(p, ZoneNames::TABLE, "Grizzly Bears"), 1) << "the permanent is back on the battlefield";
+    EXPECT_EQ(count(p, ZoneNames::TABLE, "Test Creature Bravo"), 1) << "the permanent is back on the battlefield";
 }
 
 TEST_F(UndoFidelityTest, TwoShufflesUndoInReverseOrder)

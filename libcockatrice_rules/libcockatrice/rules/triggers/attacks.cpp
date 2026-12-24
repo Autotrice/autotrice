@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Attacks: a creature declared as an attacker when the attackers are confirmed (trigger_attacks.h).
 // Mode$ AttackersDeclared (once per declaration) is triggers/attackers_declared.cpp.
 
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 namespace rules
 {
@@ -16,9 +19,12 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = spec.attacks.selfOnly;
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
+    eventparams::readDesignation(trigger, spec);
+    eventparams::readOptionalDecider(trigger, spec);
 }
 
-/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True` and `Attacked$`. A battle is accepted only when the
+/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True`, `Attacked$` and the declaration facts
+/// (`FirstAttack$`, `AttackDifferentPlayers$`, `DefendingPlayerPoisoned$`). A battle is accepted only when the
 /// trigger names no target or lists `Battle`.
 bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
@@ -26,14 +32,20 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.alone && !context.attackAlone) {
         return false;
     }
-    if (!attacks.attacked.any) {
-        // A battle is the only target the server leaves unknown.
-        const auto kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
-                          : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
-                                                           : AttackTargets::Kind::Player;
-        if (!attacks.attacked.accepts(kind, context.attackedYours)) {
-            return false;
-        }
+    if (attacks.firstAttack && !context.firstAttack) {
+        return false;
+    }
+    if (attacks.attackDifferentPlayers && !context.attackDifferentPlayers) {
+        return false;
+    }
+    if (attacks.defendingPlayerPoisoned && !context.defendingPlayerPoisoned) {
+        return false;
+    }
+    if (attacks.firstCombat && !context.firstCombat) {
+        return false;
+    }
+    if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFactsOf(context))) {
+        return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes && attacks.selfState.matches(context.facts);
 }

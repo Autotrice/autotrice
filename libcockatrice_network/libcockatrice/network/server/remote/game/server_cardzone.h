@@ -31,12 +31,17 @@ class Server_Card;
 class Server_AbstractPlayer;
 class Server_AbstractParticipant;
 class GameEventStorage;
+namespace gamestate
+{
+struct Access;
+}
 
 /// y for an automated move onto the battlefield: the server picks the row from the card's types.
 inline constexpr int kAutoTableRow = -2;
 
 class Server_CardZone
 {
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
     Server_AbstractPlayer *player;
     /// Tells the game about a card entering or leaving this zone when it is a stack (see Server_Game::stackOrder).
@@ -51,6 +56,7 @@ private:
     bool alwaysLookAtTopCard;
     bool staticRevealTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ Player static reveals the top card
     bool staticLookAtTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ You static lets the owner look at it
+    QSet<int> staticRevealedIds;      ///< hand cards a MayLookAt$ Player static has already shown to everyone
     QList<Server_Card *> cards;
     QMap<int, QMap<int, Server_Card *>> coordinateMap; // y -> (x -> card)
     QMap<int, QMultiMap<QString, int>> freePilesMap;   // y -> (cardName -> x)
@@ -166,6 +172,12 @@ public:
     void setAlwaysLookAtTopCard(bool _alwaysLookAtTopCard)
     {
         alwaysLookAtTopCard = _alwaysLookAtTopCard;
+    }
+    /// Hand cards a shared MayLookAt$ static has shown; derived by serverrules::applyTopCardStatics, never stored
+    /// state.
+    [[nodiscard]] QSet<int> &staticRevealedCardIds()
+    {
+        return staticRevealedIds;
     }
     /// MAYLOOKAT-TOPLIB: what the MayLookAt statics in play say, set by serverrules::applyTopCardStatics after every
     /// command. Derived from the board each time, never stored state of its own: the player's setting is kept apart.

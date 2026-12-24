@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_STATIC_CONDITION_H
 #define COCKATRICE_RULES_STATIC_CONDITION_H
 
@@ -75,18 +77,28 @@ struct StaticCondition
     ConditionCompare thirdSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
-    QString presentZone = QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand or Exile
-    QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
-    bool presentSelfOnly = false; ///< PresentDefined$ Self
+    QString presentZone =
+        QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand, Library or Exile
+    QString presentPlayer;             ///< PresentPlayer$ You or Opponent; empty counts every player's
+    bool presentSelfOnly = false;      ///< PresentDefined$ Self
+    /// IsPresent$ in hand with a selector that isn't met by every card: the hand's cards are needed, not only its
+    /// size. A caller that knows the hand fills BoardView::yourHand; otherwise the count stays Unknown.
+    bool presentHandNeedsFacts = false;
+    /// PresentDefined$ as written: "Self" (the source only) or "Remembered" (the cards the source remembers).
+    QString presentDefined;
     std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;
     /// `Condition$
-    /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
-    /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
-    /// they are the monarch, 5 or less life, they have the city's blessing); empty for none.
+    /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed|Night`
+    /// (the controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the
+    /// graveyard, they are the monarch, 5 or less life, they have the city's blessing, it is night), plus `Revolt`,
+    /// `Bargain` and `Foretold` (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
+    /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
+    /// land that entered), not for the trigger's host, so the evaluator reads that card as the source.
+    bool eventCardSource = false;
 
     [[nodiscard]] bool isSupported() const
     {
@@ -96,6 +108,14 @@ struct StaticCondition
     /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
     static bool isGateKey(const QString &key);
 
+    /// `Kicked <n>` (`n` >= 1): how many times the spell must have been kicked for the condition to hold; 0 when
+    /// @p name is not that form. A cast flag: the kick count is fixed when the spell is cast.
+    static int kickedCount(const QString &name);
+
+    /// Whether @p name is a cast flag (the kick count, `Bargain`, `Foretold`): it is fixed when the spell was cast, so
+    /// no earlier link of the resolve can change it.
+    static bool isCastFlag(const QString &name);
+
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.
     static StaticCondition parse(const ScriptAbility &ability);
@@ -104,7 +124,11 @@ struct StaticCondition
     /// and rejects other condition keys) of any ScriptAbility (e.g. a Continuous static or an AB$ Mana ability).
     /// An `AB$` line also reads `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ Threshold|Delirium|Hellbent|
     /// Metalcraft` as the matching named condition (a second, different one is a reason).
-    static StaticCondition parseParams(const ScriptAbility &ability);
+    /// @p triggerGate: the line is a trigger's intervening-if, judged by phaseGateHolds, which fills the source's
+    /// remembered cards and offers the trigger unless the gate is provably No. Only there are `PresentDefined$
+    /// Remembered` and, on the battlefield, `YouOwn` beside `YouCtrl` in an at-least count read; a static needs a Yes
+    /// it can't get for them, so it keeps them as reasons (#2446, #2448).
+    static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,

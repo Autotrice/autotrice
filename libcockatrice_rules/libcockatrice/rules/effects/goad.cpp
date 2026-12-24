@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Goad: the support side. The resolve side is game/effects/goad_handler.cpp in the network library.
 //
 // "Goad target creature" (CR 701.15): until the goader's next turn the creature attacks each combat if able and
@@ -18,21 +20,42 @@ namespace
 
 QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberGoaded"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Duration");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("RememberGoaded")) &&
+        ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberGoaded")).trimmed() != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:Goad.RememberGoaded")); // a flag: True remembers, False doesn't
+    }
     if (ability.has(QStringLiteral("Duration")) &&
         ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("param:Goad.Duration"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("targets:Goad.defined"));
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // A player-only target beside a readable Defined$ names the cards through that player ("goad each creature
+        // target player controls"): the handler resolves Defined$ with the targeted player. Defined$ Targeted would
+        // name the player itself, which Goad can't goad.
+        const DefinedSpec defined = ability.has(QStringLiteral("Defined"))
+                                        ? DefinedSpec::parse(ability.param(QStringLiteral("Defined")))
+                                        : DefinedSpec();
+        const bool playerNamesCards = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
+                                      defined.kind != DefinedSpec::Targeted &&
+                                      defined.reasons(ability.api, true).isEmpty();
+        if (target.players != TargetSpec::None && !playerNamesCards) {
             reasons.append(QStringLiteral("valid:Player"));
+        } else if (target.players == TargetSpec::None && ability.has(QStringLiteral("Defined"))) {
+            // `Defined$ Targeted` restates the link's own arrow (the handler goads the ValidTgts targets); a filtered
+            // or parent form names another set, which the handler does not read beside ValidTgts.
+            const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+            if (defined.kind != DefinedSpec::Targeted || defined.usesParentTarget() ||
+                !defined.selector.source.isEmpty()) {
+                reasons.append(QStringLiteral("targets:Goad.defined"));
+            }
         }
     } else if (!ability.has(QStringLiteral("Defined"))) {
         reasons.append(QStringLiteral("defined:Goad"));

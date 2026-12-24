@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 #define COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 
@@ -77,14 +79,18 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
 /// without the delayed-only keys. True when @p svarValue is such a line.
 [[nodiscard]] bool isDelayedTriggerLine(const QString &svarValue);
+/// EXTRA-TURN-DELAYED: the trigger line an `AddTurn` link's `ExtraTurnDelayedTrigger$` SVar stands for (in Forge, a
+/// `DB$ DelayedTrigger` parameter list without the leading `DB$ DelayedTrigger | `), with
+/// `ExtraTurnDelayedTriggerExecute$` attached as `Execute$` when non-empty.
+[[nodiscard]] ScriptAbility extraTurnDelayedTriggerLine(const QString &svarValue, const QString &executeSvar = {});
 /// True when @p svarValue is a delayed trigger that carries cards (`RememberObjects$`): its Execute chain reads them
 /// as `Remembered`, so the chain check must treat them as produced.
 [[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
 
-/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$ DelayedTrigger` line stands for:
-/// the line without what belongs to the activated ability itself (its cost, targets, timing limits and SubAbility
-/// chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back from the
-/// face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not an A: line of that API.
+/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$` / `DB$ DelayedTrigger` line
+/// stands for: the line without what belongs to the activated ability itself (its cost, targets, timing limits and
+/// SubAbility chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back
+/// from the face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not a line of that API.
 [[nodiscard]] QString delayedAbilityLineText(const ScriptAbility &link);
 
 /// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the
@@ -92,10 +98,7 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 struct DelayedTriggerSpec
 {
     QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
-    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, ImprintedLKI, Self, one of the trigger
-    /// event's cards (see triggeredObject), or empty.
-    QString rememberObjects;
-    /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
+    /// DELAYED-REFS: the trigger event's card a `RememberObjects$` part names: the card in its new zone
     /// (`TriggeredNewCardLKICopy`), the triggering card itself (`TriggeredCardLKICopy`), the attacker, the blocker or
     /// the damaged permanent. The line alone doesn't say which event set the outer trigger off, so the server refuses
     /// when that event supplied no such card.
@@ -108,9 +111,35 @@ struct DelayedTriggerSpec
         Blocker,
         Target
     };
+    /// DELAYED-PARTS: one `&` part of a `RememberObjects$` value. The handler reads each part (the cards or the
+    /// player it names) and joins them into the one remembered set the trigger carries.
+    struct RememberPart
+    {
+        /// The part as written, trimmed: `Targeted.Creature` keeps its filter, `Valid <selector>` its text.
+        QString form;
+        bool card = false;                             ///< names cards (the handler gathers them)
+        bool player = false;                           ///< names a player (PlayerSpec reads @ref form), not a card
+        TriggeredObject event = TriggeredObject::None; ///< a card of the outer trigger's event
+        /// SPAWNER-REF: the part was written `Spawner>...`: @ref event is a card of the spawning trigger's event.
+        bool spawner = false;
+    };
+    /// `RememberObjects$`, split into its parts: e.g. `Targeted & SacrificedCards` is two card parts,
+    /// `TargetedOwner & RememberedLKI` a player part and a card part. Empty when the line has none.
+    QList<RememberPart> rememberParts;
+    /// `RememberObjects$` as written (the whole value).
+    QString rememberObjects;
+    /// The first event card part (see RememberPart::event), kept for readers that only know one form.
     TriggeredObject triggeredObject = TriggeredObject::None;
+    [[nodiscard]] bool remembersCards() const;
+    [[nodiscard]] bool remembersPlayers() const;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
+    /// `Stackable$` (default True). False: resolving the link again while an identical delayed trigger from the same
+    /// source and controller is still active registers no second one.
+    bool stackable = true;
+    /// `DelayedTriggerDefinedPlayer$ You` / `Targeted`: whose turn the delayed Phase trigger waits for (yours, or
+    /// the player the link targeted). Empty when absent: any player's phase.
+    QString definedPlayer;
     /// `RememberNumber$ True`: the number the chain remembered so far (`Count$RememberedNumber`) travels with the
     /// trigger. Only a Phase trigger carries it.
     bool rememberNumber = false;
@@ -118,9 +147,16 @@ struct DelayedTriggerSpec
         false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
     /// `ConditionPresent$ <selector>` on the carried cards: registered only when one of them matches it.
     QString conditionSelector;
+    /// `ConditionZone$`: the zone the carried cards must be in when the link resolves (`Battlefield`, `Exile`...).
+    /// Empty when the condition names none.
+    QString conditionZone;
     /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
     /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
     bool conditionOnChain = false;
+    /// A bare `ConditionPresent$` (no `ConditionDefined$`): the condition reads every card in `ConditionZone$`
+    /// (Battlefield when it names none) when the link resolves, not the carried cards, as Forge does. `YouCtrl`
+    /// means the caster.
+    bool conditionOnZone = false;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
@@ -152,7 +188,8 @@ struct EffectReplacementLine
     /// prevented).
     bool retiresEffect = false;
     /// RX2: the body before the tail was `DB$ GainLife | Defined$ You | LifeAmount$ <ReplaceCount$DamageAmount>`: the
-    /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount.
+    /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount. The
+    /// tail may be absent (t8-487): then @ref retiresEffect stays false and the shield lasts.
     bool gainsLife = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
@@ -193,12 +230,19 @@ struct EffectStaticSpec
     QStringList
         statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
-    QStringList replacements;   ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
-    QStringList triggers;       ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
+    QStringList triggers;     ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    /// EFFECT-ABILITIES: the SVars `Abilities$` names, each an `AB$` line the effect object itself carries as an
+    /// activated ability (an emblem with "{T}: ..."). The object lives in its controller's command zone, so each line
+    /// must be activatable there and its chain must run.
+    QStringList effectAbilities;
     bool permanent = false;     ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
     bool untilEndOfCombat = false;
+    /// `Duration$ UntilEndOfCombatYourNextTurn`, read only for an Effect whose statics are all play permissions: the
+    /// permission lapses at the end of combat in the permitted player's next turn (Brazen Cannonade).
+    bool untilEndOfCombatNextTurn = false;
     /// `Duration$ UntilHostLeavesPlayOrEOT`: lapses at end of turn, or sooner when the source leaves the battlefield.
     bool whileControlled = false; ///< `Duration$ AsLongAsControl`: while its controller controls the source
     bool untilUntaps = false;     ///< `Duration$ UntilUntaps`: while the source stays tapped (and on the battlefield)
@@ -238,6 +282,8 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
+    bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
@@ -252,11 +298,15 @@ struct EffectStaticSpec
     /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
     /// link imprints nothing.
     QString imprintObjects;
-    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
-    bool oneOff = false;
-    /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
-    /// once that offer resolves (undo puts it back).
+    /// The `Triggers$` entries carrying `OneOff$ True`: each offers once, then is spent on its own (the Effect keeps
+    /// its other triggers and statics).
+    QStringList oneOffTriggers;
+    /// `Boon$ True`: the single trigger this link adds is a boon. It offers once (BoonAmount$ times), and the effect
+    /// is removed once the last offer resolves (undo puts it back).
     bool boon = false;
+    /// `BoonAmount$ N` on a boon's trigger: the boon offers N times before the effect is spent (1 when absent, and
+    /// for every Effect that is not a boon). Each offer spends one use.
+    int boonCount = 1;
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when the card its lines read as `EffectSource`
     /// leaves that zone. @ref exileOnMoved keeps the zone; this flag says the source card is watched, not a remembered
     /// set.
@@ -269,8 +319,8 @@ struct EffectStaticSpec
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
-    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack;
-    /// empty when absent.
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack,
+    /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
@@ -286,7 +336,8 @@ struct EffectStaticSpec
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty());
+        return reasons.isEmpty() &&
+               (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty() || !effectAbilities.isEmpty());
     }
 
     /// FX-REPL: `ReplacementEffects$` names are supported when each line is a replacement the server applies for an

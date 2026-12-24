@@ -79,16 +79,19 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
                     .unsupported.isEmpty());
     EXPECT_EQ(
         specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X").unsupported,
-        QStringList{"trigger-valid:Creature.nonPurple"});
+        QStringList{"valid:nonPurple"});
     // ATTACHED-BY-VALID: EnchantedBy is judged now.
     EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
                     .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | Execute$ X").unsupported,
-              QStringList{"trigger-valid:(none)"});
+              QStringList{"valid:(none)"});
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
+                       "TriggerZones$ Exile | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
-                     "TriggerZones$ Exile | Execute$ X")
+                     "TriggerZones$ Ante | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-zone:TriggerZones.Exile"});
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
     const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
                                      "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
@@ -139,7 +142,6 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
 {
     const QList<QPair<QString, QString>> cases = {
         {"Phase$ Untap", "trigger-param:Phase.Phase"},
-        {"Phase$ Cleanup", "trigger-param:Phase.Phase"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
@@ -195,14 +197,17 @@ TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
     }
 }
 
-TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
+TEST(TriggerSpecPhase, UntapIsNotReadyButCleanupIs)
 {
-    for (const QString &name : QStringList{"Untap", "Cleanup"}) {
-        const TriggerSpec s = phaseSpec("Phase$ " + name);
-        EXPECT_EQ(s.phase, -1);
-        EXPECT_FALSE(s.phaseReady);
-        EXPECT_TRUE(s.unsupported.contains("trigger-param:Phase.Phase"));
-    }
+    const TriggerSpec untap = phaseSpec("Phase$ Untap");
+    EXPECT_EQ(untap.phase, -1);
+    EXPECT_FALSE(untap.phaseReady);
+    EXPECT_TRUE(untap.unsupported.contains("trigger-param:Phase.Phase"));
+    // t8-500: the server waits in cleanup for its triggers, so an ordinary line there is read.
+    const TriggerSpec cleanup = phaseSpec("Phase$ Cleanup");
+    EXPECT_EQ(cleanup.phase, 11);
+    EXPECT_TRUE(cleanup.phaseReady);
+    EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(",").toStdString();
 }
 
 TEST(TriggerSpecPhase, OtherParametersAreNotReady)
@@ -214,7 +219,10 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_FALSE(presentSecond.phaseReady);
     EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent3"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
+    // #1954: OpponentTurn$ True is the shared gate's Condition$ NotPlayerTurn, so the mode may read it.
+    const TriggerSpec opponentTurn = phaseSpec("Phase$ Upkeep | OpponentTurn$ True");
+    EXPECT_TRUE(opponentTurn.phaseReady);
+    EXPECT_TRUE(opponentTurn.unsupported.isEmpty()) << opponentTurn.unsupported.join(", ").toStdString();
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
     EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
@@ -277,16 +285,32 @@ TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
         specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(unblocked.supported());
     EXPECT_EQ(unblocked.event, TriggerSpec::Event::AttackerUnblocked);
-    EXPECT_TRUE(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X")
-                    .unsupported.contains("trigger-param:AttackerUnblocked.ValidDefender"));
-    EXPECT_TRUE(specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X")
-                    .unsupported.contains("trigger-param:AttackerBlocked.ValidBlockerAmount"));
+    const TriggerSpec defender =
+        specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X");
+    EXPECT_TRUE(defender.supported());
+    EXPECT_TRUE(defender.validDefender.accepts(AttackTargets::Kind::Player, false));
+    const TriggerSpec amount =
+        specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X");
+    EXPECT_TRUE(amount.supported());
+    EXPECT_TRUE(amount.hasBlockerAmount);
+    EXPECT_EQ(amount.blockerAmount.op, ConditionCompare::GE);
+    EXPECT_EQ(amount.blockerAmount.value, 2);
+    const TriggerSpec pairBlocked =
+        specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | ValidBlocked$ Creature | Execute$ X");
+    EXPECT_TRUE(pairBlocked.supported());
+    EXPECT_EQ(pairBlocked.validBlocked.source, QStringLiteral("Creature"));
 }
 
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 {
+    // A readable failure: QString has no gtest printer, so compare one sorted name per line instead of raw QSets.
+    const auto lines = [](const QSet<QString> &set) {
+        QStringList out(set.values());
+        out.sort();
+        return out.join(QLatin1Char('\n')).toStdString();
+    };
     QSet<QString> names, apis;
-    QSet<int> events;
+    QHash<int, TriggerEventRule::Once> events;
     for (const TriggerMode &mode : TriggerModeRegistry::instance().modes()) {
         EXPECT_TRUE(mode.parse != nullptr) << mode.name.toStdString();
         EXPECT_FALSE(names.contains(mode.name)) << "duplicate mode " << mode.name.toStdString();
@@ -297,119 +321,225 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
         }
         for (const TriggerEventRule &rule : mode.events) {
             EXPECT_TRUE(rule.matches != nullptr);
-            EXPECT_FALSE(events.contains(int(rule.event))) << "duplicate event rule in " << mode.name.toStdString();
-            events.insert(int(rule.event));
+            // Once/All variants share their base mode's event (server_trigger_offers.cpp groups them by
+            // spec.batchScope); a duplicate is only wrong when neither rule is such a variant.
+            const auto owner = events.constFind(int(rule.event));
+            if (owner != events.constEnd()) {
+                EXPECT_TRUE(rule.once != TriggerEventRule::Once::Never ||
+                            owner.value() != TriggerEventRule::Once::Never)
+                    << "duplicate event rule in " << mode.name.toStdString();
+            } else {
+                events.insert(int(rule.event), rule.once);
+            }
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"SpellAbilityCast",
-                                    "ChangesZone",
-                                    "Phase",
-                                    "Attacks",
-                                    "AttackersDeclared",
-                                    "AttackerBlocked",
-                                    "AttackerBlockedByCreature",
-                                    "AttackerUnblocked",
-                                    "SpellCast",
-                                    "DamageDone",
-                                    "Attached",
-                                    "Drawn",
-                                    "DungeonCompleted",
-                                    "Taps",
-                                    "Untaps",
-                                    "LifeGained",
-                                    "LifeLost",
-                                    "BecomesTarget",
-                                    "ChangesZoneAll",
-                                    "Cycled",
-                                    "FinalChapter",
-                                    "Discarded",
-                                    "DiscardedAll",
-                                    "Blocks",
-                                    "Sacrificed",
-                                    "TapsForMana",
-                                    "TurnFaceUp",
-                                    "UnlockDoor",
-                                    "CommitCrime",
-                                    "FullyUnlock",
-                                    "AttackersDeclaredOneTarget",
-                                    "BecomeMonstrous",
-                                    "RingTemptsYou",
-                                    "Scry",
-                                    "Surveil",
-                                    "LandPlayed",
-                                    "CounterAddedOnce",
-                                    "Transformed",
-                                    "CounterAdded",
-                                    "AbilityCast",
-                                    "Clashed",
-                                    "RolledDie",
-                                    "RolledDieOnce",
-                                    "FlippedCoin",
-                                    "Exploited",
-                                    "Always",
-                                    "CounterPlayerAddedAll",
-                                    "CounterRemovedOnce",
-                                    "CounterRemoved",
-                                    "TokenCreated",
-                                    "TokenCreatedOnce",
-                                    "ManaExpend"}));
-    EXPECT_EQ(apis, (QSet<QString>{"SpellAbilityCast",
-                                   "ChangesZone",
-                                   "Phase",
-                                   "Attacks",
-                                   "AttackersDeclared",
-                                   "AttackerBlocked",
-                                   "AttackerBlockedByCreature",
-                                   "AttackerUnblocked",
-                                   "SpellCast",
-                                   "SpellCastOrCopy",
-                                   "DamageDone",
-                                   "DamageDoneOnce",
-                                   "DamageDealtOnce",
-                                   "DamageAll",
-                                   "Attached",
-                                   "Drawn",
-                                   "DungeonCompleted",
-                                   "Taps",
-                                   "Untaps",
-                                   "LifeGained",
-                                   "LifeLost",
-                                   "BecomesTarget",
-                                   "ChangesZoneAll",
-                                   "Cycled",
-                                   "AbilityResolves",
-                                   "AbilityTriggered",
-                                   "Discarded",
-                                   "DiscardedAll",
-                                   "Blocks",
-                                   "Sacrificed",
-                                   "TapsForMana",
-                                   "TurnFaceUp",
-                                   "UnlockDoor",
-                                   "CommitCrime",
-                                   "FullyUnlock",
-                                   "AttackersDeclaredOneTarget",
-                                   "BecomeMonstrous",
-                                   "RingTemptsYou",
-                                   "Scry",
-                                   "Surveil",
-                                   "LandPlayed",
-                                   "CounterAddedOnce",
-                                   "Transformed",
-                                   "CounterAdded",
-                                   "AbilityCast",
-                                   "Clashed",
-                                   "RolledDie",
-                                   "RolledDieOnce",
-                                   "FlippedCoin",
-                                   "Exploited",
-                                   "Always",
-                                   "CounterPlayerAddedAll",
-                                   "CounterRemovedOnce",
-                                   "CounterRemoved",
-                                   "TokenCreated",
-                                   "TokenCreatedOnce",
-                                   "ManaExpend"}));
+    // #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and
+    // SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of
+    // existing modes.
+    EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
+                                                "Adapt",
+                                                "Always",
+                                                "Attached",
+                                                "AttackerBlocked",
+                                                "AttackerBlockedByCreature",
+                                                "AttackerUnblocked",
+                                                "AttackersDeclared",
+                                                "AttackersDeclaredOneTarget",
+                                                "Attacks",
+                                                "BecomeMonarch",
+                                                "BecomeMonstrous",
+                                                "BecomeRenowned",
+                                                "BecomesCrewed",
+                                                "BecomesSaddled",
+                                                "BecomesTarget",
+                                                "Blocks",
+                                                "ChangesController",
+                                                "ChangesZone",
+                                                "ChangesZoneAll",
+                                                "Clashed",
+                                                "CollectEvidence",
+                                                "CommitCrime",
+                                                "Connives",
+                                                "CounterAdded",
+                                                "CounterAddedOnce",
+                                                "CounterPlayerAddedAll",
+                                                "CounterRemoved",
+                                                "CounterRemovedOnce",
+                                                "Countered",
+                                                "Crewed",
+                                                "Cycled",
+                                                "DamageDone",
+                                                "DayTimeChanges",
+                                                "Destroyed",
+                                                "Devoured",
+                                                "Discarded",
+                                                "DiscardedAll",
+                                                "Discover",
+                                                "Drawn",
+                                                "DungeonCompleted",
+                                                "Exerted",
+                                                "Exiled",
+                                                "Exploited",
+                                                "Explores",
+                                                "FacesDilemma",
+                                                "Fight",
+                                                "FightOnce",
+                                                "FinalChapter",
+                                                "FlippedCoin",
+                                                "FlippedCoinOnce",
+                                                "Foretell",
+                                                "FullyUnlock",
+                                                "GiveGift",
+                                                "Investigated",
+                                                "LandPlayed",
+                                                "LifeGained",
+                                                "LifeLost",
+                                                "LosesGame",
+                                                "ManaExpend",
+                                                "ManifestDread",
+                                                "Mutates",
+                                                "PayCumulativeUpkeep",
+                                                "PayLife",
+                                                "Phase",
+                                                "PhaseIn",
+                                                "PhaseOut",
+                                                "PhaseOutAll",
+                                                "Proliferate",
+                                                "RingTemptsYou",
+                                                "RolledDie",
+                                                "RolledDieOnce",
+                                                "Sacrificed",
+                                                "Saddled",
+                                                "Scry",
+                                                "SearchedLibrary",
+                                                "Shuffled",
+                                                "SpellAbilityCast",
+                                                "SpellCast",
+                                                "SpellCopy",
+                                                "Stationed",
+                                                "Surveil",
+                                                "Taps",
+                                                "TapsForMana",
+                                                "TokenCreated",
+                                                "TokenCreatedOnce",
+                                                "Transformed",
+                                                "TurnBegin",
+                                                "TurnFaceUp",
+                                                "Unattached",
+                                                "UnlockDoor",
+                                                "Untaps"}));
+    EXPECT_EQ(lines(apis), lines(QSet<QString>{"AbilityCast",
+                                               "AbilityResolves",
+                                               "AbilityTriggered",
+                                               "Adapt",
+                                               "Always",
+                                               "Attached",
+                                               "AttackerBlocked",
+                                               "AttackerBlockedByCreature",
+                                               "AttackerBlockedOnce",
+                                               "AttackerUnblocked",
+                                               "AttackerUnblockedOnce",
+                                               "AttackersDeclared",
+                                               "AttackersDeclaredOneTarget",
+                                               "Attacks",
+                                               "BecomeMonarch",
+                                               "BecomeMonstrous",
+                                               "BecomeRenowned",
+                                               "BecomesCrewed",
+                                               "BecomesSaddled",
+                                               "BecomesTarget",
+                                               "BecomesTargetOnce",
+                                               "BlockersDeclared",
+                                               "Blocks",
+                                               "ChangesController",
+                                               "ChangesZone",
+                                               "ChangesZoneAll",
+                                               "Clashed",
+                                               "CollectEvidence",
+                                               "CommitCrime",
+                                               "Connives",
+                                               "CounterAdded",
+                                               "CounterAddedAll",
+                                               "CounterAddedOnce",
+                                               "CounterPlayerAddedAll",
+                                               "CounterRemoved",
+                                               "CounterRemovedOnce",
+                                               "CounterTypeAddedAll",
+                                               "Countered",
+                                               "Crewed",
+                                               "Cycled",
+                                               "DamageAll",
+                                               "DamageDealtOnce",
+                                               "DamageDone",
+                                               "DamageDoneOnce",
+                                               "DayTimeChanges",
+                                               "Destroyed",
+                                               "Devoured",
+                                               "Discarded",
+                                               "DiscardedAll",
+                                               "Discover",
+                                               "Drawn",
+                                               "DungeonCompleted",
+                                               "Exerted",
+                                               "Exiled",
+                                               "Exploited",
+                                               "Explores",
+                                               "FacesDilemma",
+                                               "Fight",
+                                               "FightOnce",
+                                               "FlippedCoin",
+                                               "FlippedCoinOnce",
+                                               "Foretell",
+                                               "FullyUnlock",
+                                               "GiveGift",
+                                               "Investigated",
+                                               "LandPlayed",
+                                               "LifeGained",
+                                               "LifeLost",
+                                               "LifeLostAll",
+                                               "LosesGame",
+                                               "ManaAdded",
+                                               "ManaExpend",
+                                               "ManifestDread",
+                                               "Milled",
+                                               "MilledAll",
+                                               "MilledOnce",
+                                               "Mutates",
+                                               "PayCumulativeUpkeep",
+                                               "PayLife",
+                                               "Phase",
+                                               "PhaseIn",
+                                               "PhaseOut",
+                                               "PhaseOutAll",
+                                               "Proliferate",
+                                               "RingTemptsYou",
+                                               "RolledDie",
+                                               "RolledDieOnce",
+                                               "Sacrificed",
+                                               "SacrificedOnce",
+                                               "Saddled",
+                                               "Scry",
+                                               "SearchedLibrary",
+                                               "Shuffled",
+                                               "SpellAbilityCast",
+                                               "SpellAbilityCopy",
+                                               "SpellCast",
+                                               "SpellCastOrCopy",
+                                               "SpellCopy",
+                                               "Stationed",
+                                               "Surveil",
+                                               "TapAll",
+                                               "Taps",
+                                               "TapsForMana",
+                                               "TokenCreated",
+                                               "TokenCreatedOnce",
+                                               "Transformed",
+                                               "TurnBegin",
+                                               "TurnFaceUp",
+                                               "Unattached",
+                                               "UnlockDoor",
+                                               "UntapAll",
+                                               "Untaps"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
@@ -448,8 +578,14 @@ TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
         specOf("Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | ValidPlayer$ You | Execute$ X");
     EXPECT_FALSE(watcher.selfOnly);
     EXPECT_TRUE(watcher.unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | FirstTime$ True | Execute$ X").unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
+    // FirstTime$ True is read generically as one offer a turn (the activation counter); other limits stay manual.
+    const TriggerSpec first = specOf("Mode$ Cycled | ValidCard$ Card | FirstTime$ True | Execute$ X");
+    EXPECT_TRUE(first.unsupported.isEmpty());
+    EXPECT_EQ(first.activationLimit, 1);
+    EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
+    // A hand watcher is a watcher too (t8-147): a card can carry a static trigger while it waits in hand.
+    EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported.isEmpty());
 }
 
 TEST(AltCastSpecTypeCycling, SearchLinkIsSupported)
@@ -544,7 +680,8 @@ TEST(TriggerModeTable, UntapsLifeLostSpellCastOrCopyAndZoneChangedParse)
     EXPECT_EQ(lifeLost.player, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(lifeLost.turn, TriggerSpec::TurnFilter::YourTurn);
     EXPECT_TRUE(lifeLost.supported());
-    EXPECT_FALSE(specOf("Mode$ LifeLost | ValidPlayer$ Opponent | FirstTime$ True | Execute$ X").supported());
+    // FirstTime$ True is one offer a turn, counted by the server's activation limit.
+    EXPECT_TRUE(specOf("Mode$ LifeLost | ValidPlayer$ Opponent | FirstTime$ True | Execute$ X").supported());
 
     const TriggerSpec magecraft = specOf("Mode$ SpellCastOrCopy | ValidCard$ Instant,Sorcery | "
                                          "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ X");
@@ -595,8 +732,14 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_TRUE(ok.supported()) << ok.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
+    // Player.Other is every player but the watcher's controller: the same filter as Opponent.
+    const TriggerSpec other = specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X");
+    EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_TRUE(other.supported()) << other.unsupported.join(",").toStdString();
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
+    // A hand watcher is a watcher too (t8-147); Ante is a Forge zone the server has no place for.
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").supported());
 }
 
 TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)
@@ -673,8 +816,9 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
 }
 
-// M1-3: Phase$ Untap and Phase$ Cleanup are read only on `Static$ True` lines (and an Effect's own ending line).
-TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
+// M1-3 / t8-500: Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
+// Cleanup is read for ordinary lines too, since the server waits there for the step's triggers.
+TEST(TriggerSpec, UntapNeedsStaticTrue)
 {
     const TriggerSpec untap = specOf("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ X");
     EXPECT_EQ(untap.phase, 0);
@@ -684,12 +828,14 @@ TEST(TriggerSpec, UntapAndCleanupNeedStaticTrue)
     const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Static$ True | Execute$ X");
     EXPECT_EQ(cleanup.phase, 11);
     EXPECT_TRUE(cleanup.staticRuns);
-    for (const char *step : {"Untap", "Cleanup"}) {
-        const TriggerSpec plain = specOf(QStringLiteral("Mode$ Phase | Phase$ %1 | Execute$ X").arg(step));
-        EXPECT_FALSE(plain.phaseReady) << step;
-        EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase")) << step;
-        EXPECT_FALSE(plain.staticRuns) << step;
-    }
+    const TriggerSpec plain = specOf("Mode$ Phase | Phase$ Untap | Execute$ X");
+    EXPECT_FALSE(plain.phaseReady);
+    EXPECT_TRUE(plain.unsupported.contains("trigger-param:Phase.Phase"));
+    EXPECT_FALSE(plain.staticRuns);
+    const TriggerSpec plainCleanup = specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X");
+    EXPECT_TRUE(plainCleanup.phaseReady);
+    EXPECT_EQ(plainCleanup.phase, 11);
+    EXPECT_FALSE(plainCleanup.staticRuns);
 }
 
 TEST(TriggerSpec, EndsEffectLineReadsUntapWithoutStatic)

@@ -5,12 +5,13 @@
 
 #include <QList>
 #include <QString>
+#include <optional>
 
 namespace rules
 {
 struct DefinedSpec;
 struct PlayerSpec;
-}
+} // namespace rules
 
 /**
  * One reader for the card-valued `Defined$` forms (DEFINED-S1; the parser is rules::DefinedSpec). It works on the
@@ -34,10 +35,26 @@ QString resolveCards(const rules::DefinedSpec &spec,
 /// that need a particular zone on the link (ValidGraveyard, TopOfLibrary) still refuse.
 QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out);
 
+/// The cards a Combined `Defined$` of @p link names beside the link's own targets (`Self & Targeted`: the source), for
+/// a handler that already acted on those targets. Nothing for any other form; the return is as for resolveCards.
+QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  const QString &zoneName,
+                                  QList<EffectTarget> &out);
+
 /// Players @p spec names, in the order of ctx.players (turn order), conceded players dropped. An empty @p out with an
 /// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
+
+/// PLACER: the one player the counters of @p link are put by. @p placer is null when `Placer$` is absent or names the
+/// controller: the caster puts them. Returns a refusal reason when the word doesn't name exactly one player.
+QString resolvePlacer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *&placer);
+
+/// The ids of the players "remembered" means for the link being planned: the ones an earlier link of this resolve
+/// remembered, else the ones the source permanent stored. Empty when it is known that nobody was remembered; nullopt
+/// when the server doesn't know the memory.
+std::optional<QList<int>> rememberedPlayerIds(const EffectPlanContext &ctx);
 
 } // namespace definedresolver
 

@@ -440,9 +440,12 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             QByteArray(head) +
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
-        // A trigger without the record is refused, whether the blocker is the subject or not.
+        // automated by #1958: a Blocks trigger records its subject as the blocker (and that blocker's controller).
+        const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
+                                  effect + "\n";
+        EXPECT_TRUE(supported(blocks.constData())) << effect;
+        // A trigger without the record is refused.
         for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",
-                                 "Blocks | ValidCard$ Card.Self",
                                  "ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"}) {
             const QByteArray other =
                 QByteArray(head) + "T:Mode$ " + mode + " | Execute$ Eff\nSVar:Eff:" + effect + "\n";
@@ -451,13 +454,21 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
     }
 }
 
-TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormStaysRefused)
+TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsItsSpawnersScope)
 {
+    // #2166: a reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
+    // reads the blocker's controller when the spawner recorded a blocker.
     const char *script = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                          "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Imm\n"
                          "SVar:Imm:DB$ ImmediateTrigger | Execute$ Eff\n"
                          "SVar:Eff:DB$ LoseLife | Defined$ TriggeredBlockerController | LifeAmount$ 3\n";
-    EXPECT_FALSE(supported(script));
+    EXPECT_TRUE(supported(script));
+    // A spawner that records no blocker still leaves the reflexive read refused.
+    const char *noBlocker = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
+                            "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ Imm\n"
+                            "SVar:Imm:DB$ ImmediateTrigger | Execute$ Eff\n"
+                            "SVar:Eff:DB$ LoseLife | Defined$ TriggeredBlockerController | LifeAmount$ 3\n";
+    EXPECT_FALSE(supported(noBlocker));
 }
 
 TEST(TriggeredBlockerPlayersSupport, OtherTriggeredPlayerNamesAreUnchanged)

@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -16,6 +17,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -75,6 +77,31 @@ TEST(CardScriptParse, ReadsHeaderAndSplitsOnFirstColonOnly)
     ASSERT_TRUE(face.basePowerToughness(p, t));
     EXPECT_EQ(p, 2);
     EXPECT_EQ(t, 3);
+}
+
+TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
+{
+    // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
+    // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    ASSERT_EQ(script.faces.size(), 1);
+    const CardFace &face = script.faces[0];
+    ASSERT_EQ(face.triggers.size(), 1);
+    const ScriptAbility &trigger = face.triggers.first();
+    EXPECT_EQ(trigger.kind, QStringLiteral("Mode"));
+    EXPECT_EQ(trigger.api, QStringLiteral("ChangesZone"));
+    EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("LivingWeaponToken"));
+    const ScriptAbility token = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponToken")));
+    EXPECT_EQ(token.api, QStringLiteral("Token"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenScript")), QStringLiteral("b_0_0_phyrexian_germ"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenOwner")), QStringLiteral("You"));
+    EXPECT_EQ(token.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
+    EXPECT_EQ(token.param(QStringLiteral("SubAbility")), QStringLiteral("LivingWeaponAttach"));
+    const ScriptAbility attach = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponAttach")));
+    EXPECT_EQ(attach.api, QStringLiteral("Attach"));
+    EXPECT_EQ(attach.param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
 }
 
 TEST(CardScriptParse, AbilityLineKeepsKindApiAndParams)
@@ -227,7 +254,8 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.nonLand").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Amount$ 1").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | ValidTgts$ Player | SacValid$ Artifact").isEmpty());
-    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose"), QStringList{"param:Discard.Mode"});
+    // RevealTgtChoose: the target picks from the discarder's revealed hand (Rakdos Augermage); the arm asks it.
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose").isEmpty());
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
               QStringList{"expr:Discard.NumCards"});
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ Targeted | Mode$ TgtChoose"),
@@ -440,10 +468,11 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
-    // S5c: the can't-lose layer of GameLoss is applied by the life-end handler; GameWin stays a notice.
+    // S5c: the can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[0]).kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isApplied());
-    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isInert());
+    EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[1]).kind, ReplacementSpec::GameWinShieldLine);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isApplied());
 
     face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
     s = checkSupport(face);
@@ -560,10 +589,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ Clash | Execute$ TrigDraw"), QStringList{"trigger:Clash"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Unreadable | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Unreadable"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
-                      "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Card.Self+kicked 2"});
+              QStringList{"valid:Unreadable"});
+    // The indexed kicker is read from the recorded kick count (T6U-CAST-FLAGS), so it names no reason.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Ante"});
@@ -584,7 +614,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"trigger-zone:Destination.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Unreadable | Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Unreadable"});
+              QStringList{"valid:Unreadable"});
     // M1-2: `Static$ True` with a chain that asks nothing runs at the end of the command; anything but True stays
     // manual.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
@@ -619,9 +649,14 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
+    // For any creature the decider is another player: the reason stays until the offer can go to that player.
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                       "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // Other decider words are unchanged: `You` is the watcher whatever the card filter.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                        "Execute$ TrigDraw | OptionalDecider$ You")
+                    .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
                                                       "Destination$ Battlefield | ActivationLimit$ 2 | Execute$ X"))
@@ -636,13 +671,95 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
                         "Execute$ TrigDraw")
                     .isEmpty());
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:TriggerZones.Hand"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:TriggerZones.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
+}
+
+// P5e: trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
+// the parameters they share (OptionalDecider$, TriggerController$, FirstCombat$, FirstTime$).
+TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    auto reasons = [](const QString &line) { return supportForTrigger(line).abilities[0].reasons; };
+    // A player lost the game: ValidPlayer$ names who.
+    const TriggerSpec loses = spec("Mode$ LosesGame | ValidPlayer$ Opponent | Execute$ TrigDraw");
+    EXPECT_TRUE(loses.supported()) << loses.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(loses.matches(TriggerSpec::Event::LosesGame));
+    EXPECT_EQ(loses.player, TriggerSpec::PlayerFilter::Opponent);
+    // A dilemma is faced when modes are chosen for a spell or ability.
+    EXPECT_TRUE(
+        spec("Mode$ FacesDilemma | ValidPlayer$ You | Execute$ TrigDraw").matches(TriggerSpec::Event::FacesDilemma));
+    // A turn began: a static reset line runs at its start.
+    const TriggerSpec turn = spec("Mode$ TurnBegin | Execute$ TrigDraw | Static$ True");
+    EXPECT_TRUE(turn.supported()) << turn.unsupported.join(", ").toStdString();
+    EXPECT_EQ(turn.event, TriggerSpec::Event::TurnBegin);
+    EXPECT_TRUE(turn.staticRuns);
+    // Shuffled, with the optional decider.
+    const TriggerSpec shuffled = spec("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(shuffled.supported()) << shuffled.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(shuffled.optional);
+    // DayTimeChanges narrows to one direction; an unknown one stays manual.
+    const TriggerSpec day = spec("Mode$ DayTimeChanges | NewDayTime$ Night | Execute$ TrigDraw");
+    EXPECT_TRUE(day.supported()) << day.unsupported.join(", ").toStdString();
+    EXPECT_EQ(day.newDayTime, 2);
+    EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
+              QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
+    // ChangesController judges the card as it is now and the controller it had. The default TriggerController$ (the
+    // new controller's trigger) and TriggeredOriginalController (the player who lost the permanent) are read.
+    const TriggerSpec changed =
+        spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(changed.selfOnly);
+    EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
+    const TriggerSpec original = spec("Mode$ ChangesController | ValidCard$ Card.Self | "
+                                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw");
+    EXPECT_TRUE(original.supported()) << original.unsupported.join(", ").toStdString();
+    EXPECT_EQ(original.triggerController, TriggerSpec::TriggerPlayer::TriggeredOriginalController);
+    // OptionalDecider$ You is declining the offer; another decider stays manual.
+    EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
+              QStringList{"trigger-param:Shuffled.OptionalDecider"});
+    // FirstTime$ True is one offer a turn, counted like an activation limit; False is no limit; anything else stays.
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ True | Execute$ TrigDraw").activationLimit, 1);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ False | Execute$ TrigDraw").activationLimit, 0);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ Later | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:Shuffled.FirstTime"});
+    // FirstCombat$ narrows a Phase trigger to the turn's first combat.
+    const TriggerSpec first = spec("Mode$ Phase | Phase$ BeginCombat | FirstCombat$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(first.supported()) << first.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(first.firstCombat);
+}
+
+// P5e: Discarded ValidCause$ SpellAbility.OppCtrl reads the controller of the spell or ability that discarded.
+TEST(ScriptSupport, DiscardedValidCauseReadsTheDiscardingSpellController)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Discarded);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.isSource = true; // the discarded card is the watcher
+    context.facts.youControl = true;
+    context.sourceKnown = true;
+    context.sourceIsController = false; // an opponent's spell made it discard
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = true; // its controller's own spell is not OppCtrl
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.sourceKnown = false; // an unknown cause never matches
+    EXPECT_FALSE(rule->matches(spec, context));
+    // A cause form the server cannot judge keeps its reason.
+    EXPECT_TRUE(
+        TriggerSpec::parse(
+            ScriptAbility::parse("Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ Spell | Execute$ TrigDraw"))
+            .unsupported.contains(QStringLiteral("trigger-param:Discarded.ValidCause")));
 }
 
 TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)
@@ -874,12 +991,16 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
 {
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
+    // The controls scan reads a bare permanent word too (`Player.controlsCreature`): any player with a creature.
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
+    // A property no server reader knows stays refused, named whole.
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.attackedBySourceThisCombat"));
     face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Unreadable"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported);
-    EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"defined:Draw.Player.attackedBySourceThisCombat"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
 }
 
 // TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
@@ -937,7 +1058,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:ValidTgts.Unreadable"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
@@ -1007,6 +1128,48 @@ TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
     EXPECT_TRUE(s.abilities[4].supported) << "Choices$ picks its own subject (COUNTERS-DEFINED)";
 }
 
+TEST(ScriptSupport, ValidTgtsOnEffectsThatActOnAPlayerOrTheirSubjects)
+{
+    // TGT-VALIDTGTS-ON-UNTARGETED: Investigate and Blight name one player with ValidTgts$; that player makes the
+    // token / chooses the creature to blight.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 2 | ValidTgts$ Opponent")).isEmpty());
+    // A card target, or a Defined$ beside it, is not the same subject.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 1 | ValidTgts$ Opponent | Defined$ You")).isEmpty());
+    // SacrificeAll: Defined$ Targeted and a card ValidTgts$ name the same permanent (its controller sacrifices it).
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Player")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ ParentTarget | ValidTgts$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
+                     .isEmpty());
+}
+
+TEST(ScriptSupport, ChangeTextBehindATargetedParentReadsItsTarget)
+{
+    CardFace spray;
+    spray.abilities.append(ScriptAbility::parse("SP$ GenericChoice | ValidTgts$ Card | Choices$ ChangeColor"));
+    spray.svars.insert("ChangeColor", "DB$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | "
+                                      "Duration$ Permanent");
+    const FaceSupport s = checkSupport(spray);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    // The same link with no targeted parent has nothing to read.
+    CardFace orphan;
+    orphan.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | Duration$ Permanent"));
+    const FaceSupport o = checkSupport(orphan);
+    EXPECT_FALSE(o.abilities[0].supported);
+    EXPECT_TRUE(o.abilities[0].reasons.contains("defined:ChangeText.ParentTarget-without-target"))
+        << o.abilities[0].reasons.join(", ").toStdString();
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)
@@ -1060,6 +1223,136 @@ TEST(ValidSelector, ReportsWhatItCannotEvaluate)
     EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
 }
 
+// MEMORY-REFS: `Remembered.sameName` compares with the remembered cards, read through the reference set the
+// resolving caller hands in; a bare `Remembered` base is the remembered cards themselves.
+TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
+{
+    const ValidSelector sameName = ValidSelector::parse("Remembered.sameName");
+    EXPECT_TRUE(sameName.isSupported());
+    CardFacts card = known({"Creature"});
+    card.nameKnown = true;
+    card.name = "Spirit";
+    EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no remembered reference handed in";
+    card.rememberedRef.names.known = true;
+    card.rememberedRef.names.names = {"Ghost"};
+    EXPECT_EQ(sameName.matches(card), Match::No);
+    card.rememberedRef.names.names = {"Spirit", "Ghost"};
+    EXPECT_EQ(sameName.matches(card), Match::Yes);
+    // The properties after the reference stay on the candidate.
+    card.isSource = true;
+    EXPECT_EQ(ValidSelector::parse("Remembered.sameName+Other").matches(card), Match::No) << "the source itself";
+    card.isSource = false;
+
+    const ValidSelector remembered = ValidSelector::parse("Remembered");
+    EXPECT_TRUE(remembered.isSupported());
+    EXPECT_EQ(remembered.matches(card), Match::Unknown) << "membership not handed in";
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    EXPECT_EQ(remembered.matches(card), Match::Yes);
+    card.isRemembered = false;
+    EXPECT_EQ(remembered.matches(card), Match::No);
+
+    // A Remembered base with properties is the remembered set narrowed by them, as ChangeType$ and ValidCards$ write
+    // it (`Remembered.Aura`, `Remembered.Equipment+Attached`).
+    EXPECT_TRUE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    const ValidSelector rememberedCreature = ValidSelector::parse("Remembered.Creature");
+    EXPECT_TRUE(rememberedCreature.isSupported());
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    card.typesKnown = true;
+    card.types = {"Creature"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::Yes);
+    card.types = {"Artifact"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::No);
+}
+
+TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
+{
+    const ValidSelector sameName = ValidSelector::parse("Triggered.sameName");
+    EXPECT_TRUE(sameName.isSupported());
+    CardFacts card = known({"Creature"});
+    card.nameKnown = true;
+    card.name = "Bear";
+    EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardNames.known = true;
+    card.triggeredCardNames.names = {"Bear"};
+    EXPECT_EQ(sameName.matches(card), Match::Yes);
+
+    const ValidSelector sharesColor = ValidSelector::parse("Triggered.SharesColorWith+Creature+Other");
+    EXPECT_TRUE(sharesColor.isSupported());
+    card.colorsKnown = true;
+    card.colors = {"Green"};
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
+    card.triggeredCardColorRef.known = true;
+    card.triggeredCardColorRef.colors = {"Green"};
+    // `Other` under a Triggered base is "not the trigger's card", so the trigger card must be known.
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardObject.known = true;
+    card.triggeredCardObject.isObject = false;
+    EXPECT_EQ(sharesColor.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(sharesColor.matches(card), Match::No);
+}
+
+TEST(ValidSelector, TriggerObjectsAndChosenCardStrict)
+{
+    CardFacts card = known({"Creature"});
+    const ValidSelector notTriggeredCard = ValidSelector::parse("Creature.NotDefinedTriggeredCard");
+    EXPECT_TRUE(notTriggeredCard.isSupported());
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::Unknown);
+    card.triggeredCardObject.known = true;
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::No);
+
+    const ValidSelector notTriggeredTarget = ValidSelector::parse("Creature.NotDefinedTriggeredTarget");
+    EXPECT_TRUE(notTriggeredTarget.isSupported());
+    EXPECT_EQ(notTriggeredTarget.matches(card), Match::Unknown);
+    card.triggeredTargetObject.known = true;
+    card.triggeredTargetObject.isObject = true;
+    EXPECT_EQ(notTriggeredTarget.matches(card), Match::No);
+
+    const ValidSelector chosen = ValidSelector::parse("Creature.ChosenCardStrict");
+    EXPECT_TRUE(chosen.isSupported());
+    EXPECT_EQ(chosen.matches(card), Match::Unknown);
+    card.chosenCardKnown = true;
+    card.isChosenCard = true;
+    EXPECT_EQ(chosen.matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.!ChosenCardStrict").matches(card), Match::No);
+}
+
+TEST(ValidSelector, ZoneEdgeAndTurnHistoryProps)
+{
+    CardFacts card = known({"Creature"});
+    card.zoneName = "deck";
+    const ValidSelector bottom = ValidSelector::parse("Card.BottomLibrary");
+    EXPECT_TRUE(bottom.isSupported());
+    EXPECT_EQ(bottom.matches(card), Match::Unknown);
+    card.bottomOfZoneKnown = true;
+    card.isBottomOfZone = true;
+    EXPECT_EQ(bottom.matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomGraveyard").matches(card), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomLibrary_Creature").matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomLibrary_Land").matches(card), Match::No);
+
+    const ValidSelector discarded = ValidSelector::parse("Card.DiscardedThisTurn");
+    EXPECT_TRUE(discarded.isSupported());
+    EXPECT_EQ(discarded.matches(card), Match::Unknown);
+    card.discardedThisTurnKnown = true;
+    card.discardedThisTurn = true;
+    EXPECT_EQ(discarded.matches(card), Match::Yes);
+
+    card.zoneName = "table";
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::Yes);
+    card.zoneName = "grave";
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::No);
+    card.zoneName.clear();
+    card.offBattlefield = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::No);
+    card.offBattlefield = false;
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::Yes);
+}
+
 TEST(TargetSpec, SplitsPlayersFromCards)
 {
     const TargetSpec player = TargetSpec::parse("Player");
@@ -1091,10 +1384,12 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Unreadable");
     EXPECT_FALSE(anyUnsupported.isSupported());
-    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Unreadable"});
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
-    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"Player.!CardOwner"});
-    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"Unreadable"});
+    // `Player.!CardOwner` is a player term the picker enforces (another player than the source's owner).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
+    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 
 namespace
@@ -1126,7 +1421,7 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
     // ValidTgts alone, with the tokens made for the caster, is still not read.
     const TokenEffect stray =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
-    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:ValidTgts")));
+    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
 TEST(TokenEffectParse, ConditionParamsAreLeftToTheResolveLoop)
@@ -1175,16 +1470,17 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
         parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Graveyard,Exile").unsupported.isEmpty());
-    EXPECT_EQ(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported,
-              QStringList{"token-param:ActivationZone"});
+    // TOKEN-GENERIC-GATES: ActivationZone$ is read by the activation command (every zone the server has), so the
+    // token reader leaves it alone.
+    EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported.isEmpty());
 }
 
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"),
-              QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
+              QStringList{"token-param:Token.RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:Token.AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
@@ -1192,9 +1488,10 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:TokenToughness"});
+    // T8-078: one side alone is read; the other stays the token script's printed value.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3").isEmpty());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
-              (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+              (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
 
 TEST(TokenEffectParse, ComputedPowerAndToughness)
@@ -1209,7 +1506,7 @@ TEST(TokenEffectParse, ComputedPowerAndToughness)
     EXPECT_EQ(xx.powerExpr, QStringLiteral("X"));
     EXPECT_EQ(xx.toughnessExpr, QStringLiteral("X"));
     EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
-              QStringList{"token-param:TokenPower"});
+              QStringList{"token-param:Token.TokenPower"});
     // S4b1: a count of the target parses (one amount for every token); support checks an earlier link took a target.
     EXPECT_TRUE(
         parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
@@ -1255,7 +1552,7 @@ TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:Token.TokenAttacking"});
 }
 
 TEST(ScriptSupport, TokenAttackingFormsAreParsed)
@@ -1488,7 +1785,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
     const QMap<QString, QString> svars = {
-        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$ChromaInGrave.Black"}};
+        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$BogusCount"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
@@ -1502,11 +1799,11 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
               QStringList{"expr:DealDamage.NumDmg"}); // nothing targeted to read
-    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:BogusCount"});
     // Without the face's SVars only integers pass, as before.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X")),
               QStringList{"expr:DealDamage.NumDmg"});
-    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:BogusCount"});
 }
 
 TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
@@ -1607,11 +1904,13 @@ TEST(CountExpr, ReportsWhatItCannotCount)
 {
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
-    EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
-    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
+    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; the other suffixes are read
+    // by the zone handling (an unknown statistic stays refused).
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
-    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
+    EXPECT_FALSE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardLoyalty").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Unreadable").contains("valid:Unreadable"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
@@ -1624,7 +1923,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
-    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$ChromaInGrave.Black"}}).contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$BogusCount"}}).contains("count:BogusCount"));
     EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
 }
 
@@ -1682,13 +1981,12 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 
 TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$ChromaInGrave.Black"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    const QMap<QString, QString> svars = {{"X", "Count$BogusCount"}, {"Y", "Count$Valid Land.YouCtrl"}};
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ Hellbent | CheckSVar$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | EffectZone$ Graveyard",
-          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Affected$ Creature",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ AffectedX"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(line), svars);
@@ -1699,11 +1997,17 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
         EXPECT_EQ(s.affected.matches(self), Match::Yes) << line;
         EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No) << line;
     }
+    // CDA-LAYERS: a type grant on the line is another layer's (TypeGrant reads it), so the P/T half is still read.
+    const PtStatic typed = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact"),
+        svars);
+    EXPECT_EQ(typed.kind, PtStatic::Cda);
+    EXPECT_TRUE(typed.defining);
 }
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$BogusCount"}};
     const PtStatic grow =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
@@ -1720,7 +2024,7 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     const PtStatic counters =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
-    EXPECT_TRUE(counters.reasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(counters.reasons.contains("count:BogusCount"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
               PtStatic::Unsupported);
 }
@@ -1759,7 +2063,7 @@ CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QStri
 
 TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$BogusCount"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
     EXPECT_FALSE(
@@ -1781,7 +2085,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
-                    .contains("count:ChromaInGrave"));
+                    .contains("count:BogusCount"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
     // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it is also supported
@@ -1793,11 +2097,11 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$BogusCount"}};
     EXPECT_FALSE(
         checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
-    EXPECT_TRUE(bad.vetoReasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:BogusCount"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
                     .vetoReasons.contains("svar-missing:Q"));
 }
@@ -1961,7 +2265,10 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
         reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
     EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty())
         << "no Defined$ and no arrow: Forge defaults to Self";
-    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
+    // ACTOR-PARAMS: the placer is the server's counter actor only when it is the controller.
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ Controller").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ TriggeredPlayer")
                     .contains("param:PutCounter.Placer"));
 }
 
@@ -2065,8 +2372,10 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_FALSE(checkSupport(reveal).vetoed);
     CardFace behold =
         face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
-    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(checkSupport(behold).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).enterTapped.mode,
+              ReplacementSpec::EnterTapped::UnlessRevealOrControl);
+    EXPECT_FALSE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
     // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =
@@ -2110,19 +2419,21 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           // Secondary$ True only marks a repeated rules-text line.
           "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
           "True",
-          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
-        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
-    }
-    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line :
-         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2",
+          // Condition$ EnduringStory is a named gate the server accepts (Unknown, so it applies).
           "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
-          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
           "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2165,8 +2476,12 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(
+    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Other | SetMaxHandSize$ 4"))
             .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
@@ -2247,12 +2562,12 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(noRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
 
-    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
-    const CardScript notSpellCast = CardScript::parse(
-        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    // RememberObjects$ TriggeredCardLKICopy where the trigger offers no event card is rejected (a draw trigger).
+    const CardScript notSpellCast =
+        CardScript::parse("Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+                          "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ DBImm\n"
+                          "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 
@@ -2593,12 +2908,878 @@ TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
     EXPECT_TRUE(TypeGrant::isOn(face.statics[0]));
     EXPECT_TRUE(TypeGrant::removesLandTypesOf(face.statics[0]));
     TypeGrant types = TypeGrant::parse(face.statics[0], face.svars);
-    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:RemoveLandTypes")))
+    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes")))
         << types.unsupported.join(',').toStdString();
-    types.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    types.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
     EXPECT_TRUE(types.unsupported.isEmpty()) << types.unsupported.join(',').toStdString();
     EXPECT_FALSE(types.supported()); // nothing for TypeGrant itself: the removal rides the server's flag
     const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
     EXPECT_TRUE(grant.manaOnly) << grant.manaAbilities.size() << "/" << grant.abilities.size();
+}
+
+// The long tail of Pillar 05: counts that only needed a form the parser didn't read yet.
+TEST(CountExprTail, AdamantAcceptsColorlessAndAnyMinimum)
+{
+    BoardView board;
+    board.manaSpent = QList<int>{0, 0, 0, 0, 0, 3}; // WUBRGC: three colourless
+    const CountExpr colorless = CountExpr::parseAmount("Count$Adamant.Colorless.1.0", {});
+    ASSERT_TRUE(colorless.isSupported()) << colorless.unsupported.join(',').toStdString();
+    EXPECT_EQ(colorless.evaluate(board), 1);
+    board.manaSpent = QList<int>{0, 0, 0, 2, 0, 0};
+    EXPECT_EQ(colorless.evaluate(board), 0);
+
+    // Adamant_<N> is "at least N mana of the colour", outside `CastSA>` too.
+    board.manaSpent = QList<int>{0, 0, 0, 6, 0, 0};
+    const CountExpr sevenRed = CountExpr::parseAmount("Count$Adamant_7.Red.1.0", {});
+    ASSERT_TRUE(sevenRed.isSupported()) << sevenRed.unsupported.join(',').toStdString();
+    EXPECT_EQ(sevenRed.evaluate(board), 0);
+    board.manaSpent = QList<int>{0, 0, 0, 7, 0, 0};
+    EXPECT_EQ(sevenRed.evaluate(board), 1);
+    board.manaSpent.reset(); // a manual cast records nothing
+    EXPECT_EQ(sevenRed.evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, CompareTakesAnSvarOnTheRight)
+{
+    const QMap<QString, QString> svars{
+        {"Opp", "PlayerCountOpponents$HighestCardsInHand"},
+        {"Me", "Count$CardsInYourHand"},
+        {"MePlus", "SVar$Me/Plus.4"},
+    };
+    const CountExpr expr = CountExpr::parseAmount("Count$Compare Opp GEMePlus.3.2", svars);
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(',').toStdString();
+    BoardView board;
+    board.yourHandSize = 2; // Count$CardsInYourHand
+    PlayerStats you;
+    you.you = true;
+    you.hand = 2;
+    PlayerStats opp;
+    opp.hand = 6;
+    board.playerStats = {you, opp};
+    EXPECT_EQ(expr.evaluate(board), 3) << "an opponent has at least four more cards than you";
+    board.playerStats[1].hand = 5;
+    EXPECT_EQ(expr.evaluate(board), 2);
+    board.playerStats.clear(); // no public numbers: unknown, never a guess
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, GraveyardAndExileAreCountedTogether)
+{
+    BoardView board;
+    board.exileKnown = true;
+    CardFacts instant;
+    instant.typesKnown = true;
+    instant.types = {"Instant"};
+    instant.ownerKnown = true;
+    instant.youOwn = true;
+    board.yourGraveyard.append(instant);
+    board.yourExile.append(instant);
+    CardFacts opponentSorcery = instant;
+    opponentSorcery.types = {"Sorcery"};
+    opponentSorcery.youOwn = false;
+    board.oppExiles.append(opponentSorcery);
+    for (const char *text :
+         {"Count$ValidGraveyard,Exile Instant.YouOwn", "Count$ValidExile,Graveyard Instant.YouOwn"}) {
+        const CountExpr expr = CountExpr::parseAmount(text, {});
+        ASSERT_TRUE(expr.isSupported()) << text << ": " << expr.unsupported.join(',').toStdString();
+        EXPECT_EQ(expr.evaluate(board), 2) << text;
+    }
+    board.exileKnown = false; // the server didn't list exile: a count would be a guess
+    EXPECT_EQ(CountExpr::parseAmount("Count$ValidGraveyard,Exile Instant.YouOwn", {}).evaluate(board), std::nullopt);
+}
+
+TEST(CountExprTail, StartingPlayerAndNightPickTheirResult)
+{
+    BoardView board;
+    const CountExpr starting = CountExpr::parseAmount("Count$StartingPlayer.2.0", {});
+    ASSERT_TRUE(starting.isSupported()) << starting.unsupported.join(',').toStdString();
+    EXPECT_EQ(starting.evaluate(board), std::nullopt) << "the game hasn't said who started";
+    board.startingPlayer = true;
+    EXPECT_EQ(starting.evaluate(board), 2);
+    board.startingPlayer = false;
+    EXPECT_EQ(starting.evaluate(board), 0);
+
+    const CountExpr night = CountExpr::parseAmount("Count$Night.2.0", {});
+    ASSERT_TRUE(night.isSupported()) << night.unsupported.join(',').toStdString();
+    EXPECT_EQ(night.evaluate(board), std::nullopt);
+    board.isNight = true;
+    EXPECT_EQ(night.evaluate(board), 2);
+    board.isNight = false;
+    EXPECT_EQ(night.evaluate(board), 0);
+}
+
+TEST(CountExprTail, OppGreatestLifeAndOwnMainPhase)
+{
+    BoardView board;
+    const CountExpr oppGreatest = CountExpr::parseAmount("Count$OppGreatestLifeTotal", {});
+    ASSERT_TRUE(oppGreatest.isSupported()) << oppGreatest.unsupported.join(',').toStdString();
+    PlayerStats you;
+    you.you = true;
+    you.life = 3;
+    PlayerStats opp1;
+    opp1.life = 7;
+    PlayerStats opp2;
+    opp2.life = 5;
+    board.playerStats = {you, opp1, opp2};
+    EXPECT_EQ(oppGreatest.evaluate(board), 7) << "only the opponents are read";
+    board.playerStats[1].life.reset(); // one unknown number makes the greatest unknown
+    EXPECT_EQ(oppGreatest.evaluate(board), std::nullopt);
+
+    const CountExpr mainPhase = CountExpr::parseAmount("Count$InOwnMainPhase.0.1", {});
+    ASSERT_TRUE(mainPhase.isSupported()) << mainPhase.unsupported.join(',').toStdString();
+    EXPECT_EQ(mainPhase.evaluate(board), std::nullopt);
+    board.inOwnMainPhase = true;
+    EXPECT_EQ(mainPhase.evaluate(board), 0);
+    board.inOwnMainPhase = false;
+    EXPECT_EQ(mainPhase.evaluate(board), 1);
+}
+
+TEST(CountExprTail, YourTurnsReadsTheTurnCount)
+{
+    BoardView board;
+    const CountExpr turns = CountExpr::parseAmount("Count$YourTurns", {});
+    ASSERT_TRUE(turns.isSupported()) << turns.unsupported.join(',').toStdString();
+    EXPECT_EQ(turns.evaluate(board), std::nullopt);
+    board.yourTurns = 6;
+    EXPECT_EQ(turns.evaluate(board), 6);
+    EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
+}
+
+// T5A-COUNT-GAME-STATE-MISC: the operands that read the running game's cast record and RNG.
+TEST(CountExprGameState, RandomRollsBetweenItsTwoOperands)
+{
+    BoardView board;
+    const CountExpr roll = CountExpr::parseAmount("Count$Random.0.4", {});
+    ASSERT_TRUE(roll.isSupported()) << roll.unsupported.join(',').toStdString();
+    EXPECT_EQ(roll.evaluate(board), std::nullopt) << "no game RNG: the amount stays manual";
+
+    int low = -1;
+    int high = -1;
+    board.randomBetween = [&](int min, int max) {
+        low = min;
+        high = max;
+        return 3;
+    };
+    EXPECT_EQ(roll.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 4);
+
+    // The operands are expressions themselves: an SVar may read X.
+    board.xPaid = 7;
+    const CountExpr dynamic = CountExpr::parseAmount("Count$Random.0.X", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(dynamic.isSupported()) << dynamic.unsupported.join(',').toStdString();
+    EXPECT_EQ(dynamic.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 7);
+
+    // A suffix applies to the rolled number.
+    EXPECT_EQ(CountExpr::parseAmount("Count$Random.0.4/Twice", {}).evaluate(board), 6);
+
+    // A backwards range is no roll, and never reaches the RNG.
+    low = high = -1;
+    const CountExpr backwards = CountExpr::parseAmount("Count$Random.4.0", {});
+    ASSERT_TRUE(backwards.isSupported()) << backwards.unsupported.join(',').toStdString();
+    EXPECT_EQ(backwards.evaluate(board), std::nullopt);
+    EXPECT_EQ(low, -1);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Random.0", {});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Random"});
+}
+
+TEST(CountExprGameState, MadnessPicksItsResultFromTheCastRecord)
+{
+    BoardView board;
+    board.xPaid = 5;
+    const CountExpr madness = CountExpr::parseAmount("Count$Madness.X.2", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(madness.isSupported()) << madness.unsupported.join(',').toStdString();
+    EXPECT_EQ(madness.evaluate(board), std::nullopt) << "the cast record has not said";
+    board.madnessCast = true;
+    EXPECT_EQ(madness.evaluate(board), 5);
+    board.madnessCast = false;
+    EXPECT_EQ(madness.evaluate(board), 2);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Madness.X", {{"X", "Count$xPaid"}});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Madness"});
+}
+
+namespace
+{
+CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &types = {})
+{
+    CardFacts card;
+    card.powerKnown = true;
+    card.power = power;
+    card.toughness = toughness;
+    card.cmcKnown = true;
+    card.cmc = cmc;
+    card.typesKnown = true;
+    card.types = types;
+    return card;
+}
+} // namespace
+
+// T5A-COUNT-TRIGGERED: the card objects a trigger carries (blocker, damage source, last-known card, spell) read
+// the same card properties.
+TEST(CountExprTriggeredOperands, BlockerAndSourceReadTheirEventCard)
+{
+    const CountExpr blockerPower = CountExpr::parseAmount("TriggeredBlocker$CardPower", {});
+    const CountExpr sourceToughness = CountExpr::parseAmount("TriggeredSource$CardToughness", {});
+    ASSERT_TRUE(blockerPower.isSupported()) << blockerPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(sourceToughness.isSupported()) << sourceToughness.unsupported.join(',').toStdString();
+    EXPECT_TRUE(blockerPower.usesTriggeredObjects().contains("TriggeredBlocker"));
+    BoardView board;
+    EXPECT_EQ(blockerPower.evaluate(board), std::nullopt);
+    board.triggeredBlocker = triggeredCard(3, 2, 1);
+    EXPECT_EQ(blockerPower.evaluate(board), 3);
+    board.triggeredSource = triggeredCard(1, 4, 2);
+    EXPECT_EQ(sourceToughness.evaluate(board), 4);
+}
+
+TEST(CountExprTriggeredOperands, BlockerCountNeedsABlockTrigger)
+{
+    CardFace block;
+    block.triggers.append(ScriptAbility::parse("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | "
+                                               "TriggerZones$ Battlefield | Execute$ TrigPump"));
+    block.svars.insert("TrigPump", "DB$ Pump | Defined$ TriggeredBlockerLKICopy | NumAtt$ X");
+    block.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_TRUE(checkSupport(block).abilities[0].supported)
+        << checkSupport(block).abilities[0].reasons.join(',').toStdString();
+
+    CardFace etb;
+    etb.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                             "ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | "
+                                             "Execute$ TrigPump"));
+    etb.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    etb.svars.insert("X", "TriggeredBlocker$CardPower");
+    EXPECT_FALSE(checkSupport(etb).abilities[0].supported); // no blocker in an enters trigger
+}
+
+TEST(CountExprTriggeredOperands, LastKnownAndSpellObjectsShareTheEventCard)
+{
+    BoardView board;
+    board.triggeredCard = triggeredCard(4, 5, 6);
+    const CountExpr lkiCmc = CountExpr::parseAmount("TriggeredCardLKI$CardManaCost", {});
+    const CountExpr spellPower = CountExpr::parseAmount("TriggeredSpellAbility$CardPower", {});
+    const CountExpr objectColors = CountExpr::parseAmount("TriggeredObject$CardNumColors", {});
+    ASSERT_TRUE(lkiCmc.isSupported()) << lkiCmc.unsupported.join(',').toStdString();
+    ASSERT_TRUE(spellPower.isSupported()) << spellPower.unsupported.join(',').toStdString();
+    ASSERT_TRUE(objectColors.isSupported()) << objectColors.unsupported.join(',').toStdString();
+    EXPECT_TRUE(spellPower.usesTriggeredSpell());
+    EXPECT_TRUE(objectColors.usesTriggeredObjects().contains("TriggeredObject"));
+    EXPECT_EQ(lkiCmc.evaluate(board), 6);
+    EXPECT_EQ(spellPower.evaluate(board), 4);
+    board.triggeredCard->colorsKnown = true;
+    board.triggeredCard->colors = QStringList{"R"};
+    EXPECT_EQ(objectColors.evaluate(board), 1); // the event card
+    board.targetedCard = triggeredCard(4, 5, 6);
+    board.triggeredCard.reset();
+    EXPECT_EQ(objectColors.evaluate(board), std::nullopt); // never the targeted card
+}
+
+TEST(CountExprTriggeredOperands, TriggeredObjectNeedsAnEventCard)
+{
+    CardFace counter;
+    counter.triggers.append(ScriptAbility::parse("Mode$ CounterPlayerAddedAll | ValidObject$ Creature | "
+                                                 "ValidSource$ You | TriggerZones$ Battlefield | Execute$ TrigPump"));
+    counter.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    counter.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_TRUE(checkSupport(counter).abilities[0].supported)
+        << checkSupport(counter).abilities[0].reasons.join(',').toStdString();
+
+    CardFace phase;
+    phase.triggers.append(ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump"));
+    phase.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    phase.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_FALSE(checkSupport(phase).abilities[0].supported); // a phase event carries no card
+}
+
+TEST(CountExprTriggeredOperands, BatchCardsReadTypesAndGreatestManaCost)
+{
+    const CountExpr types = CountExpr::parseAmount("TriggerObjectsCards$CardTypes", {});
+    const CountExpr greatest = CountExpr::parseAmount("TriggerObjectsCards$GreatestCardManaCost", {});
+    ASSERT_TRUE(types.isSupported() && greatest.isSupported());
+    EXPECT_TRUE(types.usesTriggeredObjects().contains("TriggerObjectsCards"));
+    BoardView board;
+    EXPECT_EQ(types.evaluate(board), std::nullopt);
+    board.triggeredObjectsCards =
+        QList<CardFacts>{triggeredCard(1, 1, 2, {"Creature"}), triggeredCard(1, 1, 5, {"Artifact"})};
+    EXPECT_EQ(types.evaluate(board), 2);
+    EXPECT_EQ(greatest.evaluate(board), 5);
+}
+
+TEST(CountExprTriggeredOperands, CurrentCastSpellsCountTheStack)
+{
+    const CountExpr instants = CountExpr::parseAmount("TriggerObjectsCurrentCastSpells$Valid Sorcery,Instant", {});
+    ASSERT_TRUE(instants.isSupported()) << instants.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(instants.evaluate(board), 0); // an empty stack is a real zero
+    board.stackCards = QList<CardFacts>{triggeredCard(1, 1, 1, {"Instant"}), triggeredCard(2, 2, 2, {"Creature"})};
+    EXPECT_EQ(instants.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, AttackerCountersAndSelector)
+{
+    const CountExpr counters = CountExpr::parseAmount("TriggeredAttacker$CardCounters.ALL", {});
+    const CountExpr small = CountExpr::parseAmount("TriggeredAttacker$Valid Card.powerLE2", {});
+    ASSERT_TRUE(counters.isSupported() && small.isSupported());
+    BoardView board;
+    EXPECT_EQ(counters.evaluate(board), std::nullopt);
+    CardFacts attacker = triggeredCard(2, 2, 3);
+    attacker.countersKnown = true;
+    attacker.counters.insert("P1P1", 2);
+    board.triggeredAttacker = attacker;
+    EXPECT_EQ(counters.evaluate(board), 2);
+    EXPECT_EQ(small.evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, TriggerRememberedLastKnownManaCost)
+{
+    const CountExpr cmc = CountExpr::parseAmount("TriggerRemembered$CardManaCostLKI", {});
+    ASSERT_TRUE(cmc.isSupported()) << cmc.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(cmc.evaluate(board), std::nullopt);
+    board.triggerRememberedCards = QList<CardFacts>{triggeredCard(1, 1, 3), triggeredCard(1, 1, 4)};
+    EXPECT_EQ(cmc.evaluate(board), 7);
+}
+
+TEST(CountExprTriggeredOperands, ManaCostDevotionReadsTheTriggeringCard)
+{
+    const CountExpr red = CountExpr::parseAmount("TriggeredManaCostDevotion.Red", {});
+    ASSERT_TRUE(red.isSupported()) << red.unsupported.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(red.evaluate(board), std::nullopt);
+    CardFacts card = triggeredCard(1, 1, 3);
+    card.manaCostKnown = true;
+    card.manaCost = "1 R R";
+    board.triggeredCard = card;
+    EXPECT_EQ(red.evaluate(board), 2);
+}
+
+TEST(CountExprTriggeredOperands, PlayerObjectsReadTheirPublicNumbers)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView defender;
+    defender.id = 2;
+    defender.life = 17;
+    defender.library = 20;
+    defender.counters.insert("poison", 3);
+    board.triggeredDefender = defender;
+    BoardView::TriggeredPlayerView target;
+    target.id = 3;
+    target.counters.insert("poison", 2);
+    board.triggeredTargetPlayer = target;
+    BoardView::TriggeredPlayerView activator;
+    activator.id = 1;
+    activator.hand = 4;
+    board.triggeredActivator = activator;
+
+    const CountExpr life = CountExpr::parseAmount("TriggeredDefendingPlayer$LifeTotal", {});
+    const CountExpr library = CountExpr::parseAmount("TriggeredDefendingPlayer$CardsInLibrary", {});
+    const CountExpr poison = CountExpr::parseAmount("TriggeredTarget$Counters.Poison", {});
+    const CountExpr hand = CountExpr::parseAmount("TriggeredActivator$CardsInHand", {});
+    ASSERT_TRUE(life.isSupported() && library.isSupported() && poison.isSupported() && hand.isSupported());
+    EXPECT_EQ(life.evaluate(board), 17);
+    EXPECT_EQ(library.evaluate(board), 20);
+    EXPECT_EQ(poison.evaluate(board), 2);
+    EXPECT_EQ(hand.evaluate(board), 4);
+    board.triggeredDefender->counters.insert("poison", 1);
+    EXPECT_EQ(CountExpr::parseAmount("TriggeredDefendingPlayer$Counters.Poison", {}).evaluate(board), 1);
+}
+
+TEST(CountExprTriggeredOperands, ControllerSelectorIsJudgedFromThatPlayersSide)
+{
+    BoardView board;
+    board.viewerId = 1;
+    BoardView::TriggeredPlayerView controller;
+    controller.id = 2;
+    board.triggeredCardController = controller;
+    board.battlefieldControllers = QList<int>{2, 2, 1};
+    board.battlefield = QList<CardFacts>{triggeredCard(1, 1, 1, {"Creature"}), triggeredCard(1, 1, 1, {"Land"}),
+                                         triggeredCard(1, 1, 1, {"Creature"})};
+    const CountExpr creatures = CountExpr::parseAmount("TriggeredCardController$ValidBattlefield Creature.YouCtrl", {});
+    ASSERT_TRUE(creatures.isSupported()) << creatures.unsupported.join(',').toStdString();
+    EXPECT_EQ(creatures.evaluate(board), 1);
+    board.triggeredCardController.reset();
+    EXPECT_EQ(creatures.evaluate(board), std::nullopt);
+}
+
+// T5A-EXPR-BUILTIN-AMOUNTS: the built-in APIs whose amounts the server reads through effectsupport::amountOf. A
+// supported count is accepted; one the server can't read is attributed to the count or selector it really names,
+// not to the API that happened to ask for it.
+namespace
+{
+QStringList faceReasons(const QString &spell, const QStringList &svarLines = {})
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse(spell));
+    for (const QString &line : svarLines) {
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        face.svars.insert(line.left(colon), line.mid(colon + 1));
+    }
+    const FaceSupport support = checkSupport(face);
+    return support.abilities.isEmpty() ? QStringList{QStringLiteral("none")} : support.abilities[0].reasons;
+}
+} // namespace
+
+TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
+{
+    // The reasons of this slice's report entries no longer block these: each amount reads a Count$ the server
+    // evaluates (the same X is used everywhere so one SVar serves every link).
+    for (const char *spell : {"SP$ Draw | NumCards$ X", "SP$ GainLife | LifeAmount$ X", "SP$ LoseLife | LifeAmount$ X",
+                              "SP$ Discard | Mode$ TgtChoose | Defined$ You | NumCards$ X",
+                              "SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X",
+                              "SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X",
+                              "SP$ Token | TokenScript$ a | TokenAmount$ X"}) {
+        EXPECT_TRUE(faceReasons(QString::fromLatin1(spell), {"X:Count$Valid Creature.YouCtrl"}).isEmpty()) << spell;
+    }
+    // Monstrosity's amount is an SVar the counter family can read.
+    EXPECT_TRUE(faceReasons("SP$ PutCounter | Monstrosity$ X", {"X:Count$xPaid"}).isEmpty());
+    // T5A-COUNT-GAME-STATE-MISC: turn-history and game-state operands are counts the server evaluates.
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.1.3"}).isEmpty());
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Random.0.4"}).isEmpty());
+}
+
+TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
+{
+    // Token reads TokenAmount through the same amountOf as the others: an unread count head is the blocker.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Emerged.T.1"}),
+              QStringList{"count:Emerged"});
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X"}),
+              QStringList{"count:Madness"});
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
+                          {"X:Count$ValidExile Creature.IsRemembered$GreatestCardLoyalty"}),
+              QStringList{"valid:$GreatestCardLoyalty"});
+    // The other built-in amounts name the same reader instead of expr:<api>.<key>.
+    EXPECT_EQ(faceReasons("SP$ Draw | NumCards$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ GainLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ LoseLife | LifeAmount$ X", {"X:Count$NoSuchCount"}), QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X", {"X:Count$NoSuchCount"}),
+              QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(
+        faceReasons("SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {"X:Count$NoSuchCount"}),
+        QStringList{"count:NoSuchCount"});
+    EXPECT_EQ(faceReasons("SP$ Discard | Mode$ TgtChoose | Defined$ You | NumCards$ X", {"X:Count$NoSuchCount"}),
+              QStringList{"count:NoSuchCount"});
+    // Monstrosity is the counter family's own amount: without any SVar it still names the API.
+    EXPECT_EQ(faceReasons("SP$ PutCounter | Monstrosity$ X"), QStringList{"expr:PutCounter.Monstrosity"});
+}
+
+TEST(ScriptSupport, TokenAmountWithoutAReadableValueKeepsItsOwnReason)
+{
+    // A missing SVar is not a count reader: the amount itself is still the named blocker (as for every API).
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
+    // So is a count of a trigger value when the trigger carries none.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:TriggerCount$DamageAmount"}),
+              QStringList{"expr:Token.TokenAmount"});
+    // A zero amount makes no tokens.
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
+}
+
+TEST(ScriptSupport, TokenAmountReadingATarget)
+{
+    // Its own arrow is not a target the token amount may read (the token handler runs a targeted link only for the
+    // owner's target reads); a target an earlier link took is.
+    EXPECT_EQ(faceReasons("SP$ Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | "
+                          "TokenAmount$ TargetedPlayer$CardsInHand"),
+              QStringList{"expr:Token.TokenAmount"});
+    CardFace chain;
+    chain.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBToken"));
+    chain.svars.insert("DBToken", "DB$ Token | TokenScript$ a | TokenAmount$ Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(chain).abilities[0].supported);
+}
+
+// STORE-SVAR: a later amount reads the SVar an earlier link stores; the handler keeps it for the rest of the plan.
+TEST(ScriptSupport, StoredSVarFeedsALaterAmount)
+{
+    CardFace face;
+    face.abilities.append(
+        ScriptAbility::parse("SP$ StoreSVar | SVar$ X | Type$ Number | Expression$ 2 | SubAbility$ DBDraw"));
+    face.svars.insert("DBDraw", "DB$ Draw | NumCards$ X");
+    EXPECT_TRUE(checkSupport(face).abilities[0].supported);
+
+    // Nothing stores it: the amount still names the API.
+    CardFace missing;
+    missing.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ X"));
+    EXPECT_EQ(checkSupport(missing).abilities[0].reasons, QStringList{"expr:Draw.NumCards"});
+}
+
+// T5b handler events: Mode$ Exiled rides the zone-change event the server already notes for every move.
+TEST(ScriptSupport, ExiledModeReadsTheZoneChangeEvent)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const QString line = "Mode$ Exiled | Origin$ Battlefield | ValidCard$ Creature.Other | Execute$ TrigDraw";
+    const TriggerSpec exiled = spec(line);
+    EXPECT_TRUE(exiled.supported()) << exiled.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(exiled.matches(TriggerSpec::Event::ZoneChanged));
+    EXPECT_FALSE(exiled.matches(TriggerSpec::Event::Dies));
+    EXPECT_EQ(exiled.originZones, QStringList{"table"});
+    EXPECT_EQ(exiled.destinationZones, QStringList{"rfg"});
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.originZone = "table";
+    context.destinationZone = "rfg";
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.facts.youControl = false;
+    context.facts.isSource = false;
+    EXPECT_TRUE(rule->matches(exiled, context));
+    // A move to another zone is not an exile, and another card type is not the selector.
+    context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(exiled, context));
+    context.destinationZone = "rfg";
+    context.facts.types = {"Land"};
+    EXPECT_FALSE(rule->matches(exiled, context));
+    // A zone the server cannot place keeps its reason.
+    EXPECT_EQ(spec("Mode$ Exiled | Origin$ Ante | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-zone:Origin.Ante"});
+}
+
+// T5b handler events: the phasing modes read the phasing handler's events; `phasedOutSelf/Other` become the ordinary
+// Self/Other selector words.
+TEST(ScriptSupport, PhasingModesReadPhaseInOutEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec in = spec("Mode$ PhaseIn | ValidCard$ Card.Self | Execute$ TrigDraw");
+    EXPECT_TRUE(in.supported()) << in.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(in.matches(TriggerSpec::Event::PhaseIn));
+    EXPECT_FALSE(in.matches(TriggerSpec::Event::PhaseOut));
+    EXPECT_TRUE(in.selfOnly);
+    const TriggerSpec out = spec("Mode$ PhaseOut | ValidCard$ Card.phasedOutSelf | Execute$ TrigDraw");
+    EXPECT_TRUE(out.supported()) << out.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(out.matches(TriggerSpec::Event::PhaseOut));
+    EXPECT_EQ(out.unsupported, QStringList());
+    const TriggerSpec all = spec("Mode$ PhaseOutAll | ValidCards$ Permanent.phasedOutOther | Execute$ TrigDraw");
+    EXPECT_TRUE(all.supported()) << all.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(all.matches(TriggerSpec::Event::PhaseOutAll));
+
+    // The events are matched against the permanent that phased, as the watcher sees it.
+    const TriggerEventRule *inRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::PhaseIn);
+    ASSERT_NE(inRule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.facts.isSource = true;
+    EXPECT_TRUE(inRule->matches(in, context));
+    context.facts.isSource = false;
+    EXPECT_FALSE(inRule->matches(in, context)); // Card.Self, and it is another permanent
+
+    // PhaseOutAll fires once per watcher for a batch that has a matching card.
+    const TriggerEventRule *allRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::PhaseOutAll);
+    ASSERT_NE(allRule, nullptr);
+    EXPECT_EQ(allRule->once, TriggerEventRule::Once::PerWatcher);
+    TriggerContext batch;
+    CardFacts other;
+    other.typesKnown = true;
+    other.types = {"Artifact"};
+    other.isSource = false;
+    batch.batch = {other};
+    EXPECT_TRUE(allRule->matches(all, batch));
+    other.isSource = true;
+    batch.batch = {other};
+    EXPECT_FALSE(allRule->matches(all, batch)); // `.phasedOutOther` excludes the watcher itself
+    // An unknown parameter keeps its mode's reason.
+    EXPECT_EQ(spec("Mode$ PhaseIn | ValidCard$ Card.Self | Origin$ Battlefield | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:PhaseIn.Origin"});
+}
+
+// T5b handler events: Fight/FightOnce, Connives, Investigated and Discover are noted by the handler that already
+// performs the action; the mode reads its parameters.
+TEST(ScriptSupport, HandlerEventModesReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec fight = spec("Mode$ Fight | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(fight.supported()) << fight.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(fight.matches(TriggerSpec::Event::Fight));
+    EXPECT_FALSE(fight.matches(TriggerSpec::Event::FightOnce));
+    const TriggerSpec fightOnce = spec("Mode$ FightOnce | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(fightOnce.supported()) << fightOnce.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(fightOnce.matches(TriggerSpec::Event::FightOnce));
+    const TriggerEventRule *fightOnceRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::FightOnce);
+    ASSERT_NE(fightOnceRule, nullptr);
+    EXPECT_EQ(fightOnceRule->once, TriggerEventRule::Once::PerWatcher);
+
+    const TriggerSpec connive = spec("Mode$ Connives | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(connive.supported()) << connive.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(connive.matches(TriggerSpec::Event::Connives));
+
+    const TriggerSpec investigated =
+        spec("Mode$ Investigated | ValidPlayer$ You | FirstTime$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(investigated.supported()) << investigated.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(investigated.matches(TriggerSpec::Event::Investigated));
+    EXPECT_EQ(investigated.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_EQ(investigated.activationLimit, 1); // FirstTime$ is one offer a turn
+    const TriggerSpec discover = spec("Mode$ Discover | ValidPlayer$ You | ActivationLimit$ 1 | Execute$ TrigDraw");
+    EXPECT_TRUE(discover.supported()) << discover.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(discover.matches(TriggerSpec::Event::Discover));
+    EXPECT_EQ(discover.activationLimit, 1);
+
+    // FlippedCoinOnce is the batch form of FlippedCoin: one offer for a command's flips.
+    const TriggerSpec flipped = spec("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(flipped.supported()) << flipped.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(flipped.matches(TriggerSpec::Event::FlippedCoin));
+    const TriggerEventRule *flippedRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::FlippedCoin);
+    ASSERT_NE(flippedRule, nullptr);
+    EXPECT_EQ(flippedRule->once, TriggerEventRule::Once::Never); // FlippedCoin itself is per flip
+}
+
+// T5b handler events: Countered judges the countering cause, the countered object (ValidSA$) and card (ValidCard$).
+TEST(ScriptSupport, CounteredModeReadsCauseAndCounteredSpell)
+{
+    const QString line = "Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Countered));
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Countered);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Creature"};
+    context.spell.card.onStackZone = true; // the countered thing is a spell
+    context.sourceKnown = true;
+    context.sourceIsController = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // ValidCause$ SpellAbility.YouCtrl
+    context.sourceIsController = true;
+    context.sourceKnown = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // an unknown countering player never matches
+    // ValidCard$ judges the countered card: Card.wasCastByYou reads the caster's facts.
+    const TriggerSpec cast = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ Countered | ValidCard$ Card.wasCastByYou | ValidSA$ Spell | Execute$ TrigDraw"));
+    EXPECT_TRUE(cast.supported()) << cast.unsupported.join(", ").toStdString();
+    context.sourceKnown = true;
+    context.spell.card.youControl = true;
+    context.spell.card.castFromKnown = true;
+    EXPECT_TRUE(rule->matches(cast, context));
+    context.spell.card.youControl = false;
+    EXPECT_FALSE(rule->matches(cast, context));
+    // Only the two SpellAbility cause forms are read.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Countered | ValidCause$ Card.YouCtrl | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Countered.ValidCause"});
+}
+
+// T5b handler events: Unattached judges the attachment (subject) and the permanent it left (ValidObject$).
+TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ Unattached | ValidAttachment$ Card.Self | ValidObject$ Permanent | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Unattached));
+    EXPECT_FALSE(spec.anyAttachment);
+    EXPECT_FALSE(spec.anyObject);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Unattached);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Artifact"};
+    context.facts.isSource = true; // the attachment is the watcher
+    context.attachedTarget.typesKnown = true;
+    context.attachedTarget.types = {"Creature"};
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.facts.isSource = false; // another card detached: not Card.Self
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.facts.isSource = true;
+    context.attachedTarget.types = {"Instant"}; // a spell in a graveyard: not a permanent
+    context.attachedTarget.offBattlefield = true;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // An unknown parameter keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Unattached | ValidAttachment$ Card.Self | "
+                                                      "Origin$ Battlefield | Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Unattached.Origin"});
+}
+
+// T6 handler events: AttackerUnblockedOnce is the batch form of AttackerUnblocked; ValidDefenders$ is the plural
+// spelling of ValidDefender$ and ValidAttackingPlayer$ judges whose attacker it was.
+TEST(ScriptSupport, AttackerUnblockedOnceReadsTheBatchAndAttackingPlayer)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const QString line = "Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Opponent | ValidDefenders$ You | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec once = spec(line);
+    EXPECT_TRUE(once.supported()) << once.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(once.matches(TriggerSpec::Event::AttackerUnblocked));
+    EXPECT_EQ(once.batchScope, TriggerSpec::BatchScope::Watcher);
+    EXPECT_EQ(once.attackingPlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.attackerIsController = false; // an opponent's attacker
+    context.attackedKnown = true;
+    context.attackedYours = true;
+    EXPECT_TRUE(rule->matches(once, context));
+    context.attackerIsController = true;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidAttackingPlayer$ Player.Opponent
+    context.attackerIsController = false;
+    context.attackedYours = false;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidDefenders$ You
+    // The base mode keeps its per-attacker offer and reads ValidDefender$ only.
+    const TriggerSpec base = spec("Mode$ AttackerUnblocked | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(base.supported()) << base.unsupported.join(", ").toStdString();
+    EXPECT_EQ(base.batchScope, TriggerSpec::BatchScope::None);
+    // A player word the server can't answer keeps its reason.
+    EXPECT_EQ(spec("Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Team | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:AttackerUnblockedOnce.ValidAttackingPlayer"});
+}
+
+// T6 handler events: BlockersDeclared rides the blocked-attacker event as a batch, one offer per watcher.
+TEST(ScriptSupport, BlockersDeclaredRidesTheBlockedAttackerEvent)
+{
+    const TriggerSpec spec = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::AttackerBlocked));
+    EXPECT_EQ(spec.batchScope, TriggerSpec::BatchScope::Watcher);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.blocker.typesKnown = true;
+    context.blocker.types = {"Creature"};
+    EXPECT_TRUE(rule->matches(spec, context));
+    // ValidCard$ narrows the batch to the attackers it accepts.
+    const TriggerSpec narrowed = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(narrowed.supported()) << narrowed.unsupported.join(", ").toStdString();
+    context.facts.youControl = true;
+    EXPECT_TRUE(rule->matches(narrowed, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(narrowed, context));
+    // An unknown parameter keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ BlockersDeclared | Origin$ Battlefield | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:BlockersDeclared.Origin"});
+}
+
+// T6 handler events: SpellAbilityCopy is SpellCopy's other spelling; IsSingleTarget$ asks for a one-target copy.
+TEST(ScriptSupport, SpellAbilityCopyReadsSingleTargetCopies)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ SpellAbilityCopy | IsSingleTarget$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::SpellCopy));
+    EXPECT_TRUE(spec.singleTarget);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCopy);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Instant"};
+    context.spell.card.onStackZone = true; // a spell on the stack
+    context.casterIsController = true;
+    context.spellOnlyTarget = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.spellOnlyTarget = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    // Any other value of IsSingleTarget$ keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ SpellAbilityCopy | IsSingleTarget$ Maybe | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:SpellAbilityCopy.IsSingleTarget"});
+}
+
+// T6 handler events: Destroyed rides the Dies event the server already notes for every card leaving a battlefield.
+TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
+{
+    const QString line = "Mode$ Destroyed | ValidCard$ Permanent.nonCreature+YouCtrl | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Dies));
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies);
+    ASSERT_NE(rule, nullptr);
+    // A destroyed permanent goes to the graveyard: the mode narrows the Dies event to that destination.
+    EXPECT_EQ(spec.destinationZones, QStringList{"grave"});
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Artifact"};
+    context.facts.youControl = true;
+    context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(spec, context)) << "#2269: sacrificed, zero toughness or the legend rule";
+    context.destroyed = true; // a Destroy effect, lethal damage or deathtouch
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "rfg";
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "grave";
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // ValidCauser$ is not on the event: it keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Destroyed.ValidCauser"});
+}
+
+// T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
+TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec dread = spec("Mode$ ManifestDread | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(dread.supported()) << dread.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(dread.matches(TriggerSpec::Event::ManifestDread));
+    EXPECT_EQ(dread.player, TriggerSpec::PlayerFilter::You);
+    const TriggerSpec search = spec("Mode$ SearchedLibrary | ValidPlayer$ Player.Opponent | "
+                                    "SearchOwnLibrary$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(search.supported()) << search.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(search.matches(TriggerSpec::Event::SearchedLibrary));
+    EXPECT_EQ(search.player, TriggerSpec::PlayerFilter::Opponent);
+    // SearchOwnLibrary$ False names a search of someone else's library: not read.
+    EXPECT_EQ(spec("Mode$ SearchedLibrary | SearchOwnLibrary$ False | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
+}
+
+// T6 handler events: ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
+TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
+{
+    const TriggerSpec added = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Static$ True | Execute$ TrigMana"));
+    EXPECT_TRUE(added.supported()) << added.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(added.matches(TriggerSpec::Event::TapsForMana));
+    EXPECT_TRUE(added.staticMana);
+    EXPECT_TRUE(added.producedChosen);
+    EXPECT_EQ(added.player, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TapsForMana);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Land"};
+    context.facts.youControl = true;
+    context.produced = "G";
+    context.sourceChosenColor = "Green";
+    context.sourceChosenKnown = true;
+    EXPECT_FALSE(rule->matches(added, context)); // Static$ True: added by the mana path, never offered
+    const TriggerSpec any = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ ManaAdded | ValidSource$ Land | Player$ You | Produced$ G | Execute$ TrigMana"));
+    EXPECT_TRUE(any.supported()) << any.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(rule->matches(any, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(any, context)); // Player$ You
+    context.facts.youControl = true;
+    context.produced = "R";
+    EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
+    // A non-mana ability is not what the event notes.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                      "Execute$ TrigMana"))
+                  .unsupported,
+              QStringList{"trigger-param:ManaAdded.ValidSA"});
 }

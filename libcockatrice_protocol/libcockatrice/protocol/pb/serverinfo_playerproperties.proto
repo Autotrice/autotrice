@@ -38,4 +38,8 @@ message ServerInfo_PlayerProperties {
     // Only ever set in the recipient's own entry (a private update), so a client can divide a
     // per-address request budget - such as Scryfall's - without learning anyone else's address or grouping.
     optional sint32 shared_address_count = 18;
+    // Admin-only test players (#2325): a seat with no session of its own, controlled by the seat
+    // test_player_controller_id (an admin's). Show a badge; act for it with CommandContainer.acting_player_id.
+    optional bool test_player = 19;
+    optional sint32 test_player_controller_id = 20;
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_BLOCK_RESTRICT_H
 #define COCKATRICE_RULES_BLOCK_RESTRICT_H
 
@@ -10,11 +12,21 @@
 namespace rules
 {
 
-/// `Mode$ BlockRestrict | MaxBlockers$ N`: no more than N creatures can block each combat, over all defending players.
-/// Pure parse; the server reports a combat with more blockers as an advisory issue.
+/// `Mode$ BlockRestrict | MaxBlockers$ N [| ValidDefender$ You|Opponent|Card.Self]`: no more than N creatures can block
+/// each combat (or block the controller's / an opponent's / this permanent's attackers). Pure parse; the server
+/// reports a combat with more blockers as an advisory issue.
 struct BlockRestrict
 {
+    enum Defender
+    {
+        AnyDefender,    ///< no ValidDefender$: the cap is over all defending players
+        Controller,     ///< `You`: the cap is on the controller's own blocks
+        Opponent,       ///< `Opponent`: each opponent's blocks
+        SourcePermanent ///< `Card.Self`: blocks of this planeswalker or battle
+    };
+
     int max = 0;
+    Defender defender = AnyDefender;
     QStringList reasons; ///< why the server can't use it (`param:ValidDefender`, `MaxBlockers`, `zone:...`)
 
     [[nodiscard]] bool isSupported() const
@@ -35,8 +47,18 @@ struct BlockRestrict
                 key == QLatin1String("Secondary") || isIgnoredParam(key)) {
                 continue;
             }
-            if (key != QLatin1String("EffectZone")) {
-                result.reasons.append(QStringLiteral("param:") + key);
+            if (key == QLatin1String("ValidDefender")) {
+                if (value.trimmed() == QLatin1String("You")) {
+                    result.defender = Controller;
+                } else if (value.trimmed() == QLatin1String("Opponent")) {
+                    result.defender = Opponent;
+                } else if (value.trimmed() == QLatin1String("Card.Self")) {
+                    result.defender = SourcePermanent;
+                } else {
+                    result.reasons.append(QStringLiteral("ValidDefender:") + value.trimmed());
+                }
+            } else if (key != QLatin1String("EffectZone")) {
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             } else if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
                 result.reasons.append(QStringLiteral("zone:") + value.trimmed());
             }

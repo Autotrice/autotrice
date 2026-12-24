@@ -50,6 +50,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spellcast.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -122,6 +124,10 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"twinstant",
+     "Name:Test Twin Instant\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Instant | MayChooseTarget$ True\n"},
+    {"rite", "Name:Test Rite\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"twin_ctrl",
      "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
      "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ NextOpponentToYourLeft\n"},
@@ -140,14 +146,40 @@ const char *kScripts[][2] = {
     {"resonator", "Name:Test Resonator\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | ValidTgts$ Card,Emblem | "
                   "MayChooseTarget$ True\n"},
+    // Both faces have a cast trigger at index 0 with a different effect: a copy of the back face's offer must run the
+    // back face's line, not the front face's at the same index.
+    {"herald", "Name:Test Herald\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
+               "Battlefield | Execute$ FrontGain\n"
+               "SVar:FrontGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Herald Back\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
+               "Battlefield | Execute$ BackGain\n"
+               "SVar:BackGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"chorus",
+     "Name:Test Chorus\nManaCost:2 U\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigEach\n"
+     "SVar:TrigEach:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | CopyForEachCanTarget$ Creature\n"},
+    {"growth",
+     "Name:Test Growth\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+               "S:Mode$ CantTarget | ValidTarget$ Creature.Self | ValidSA$ Spell | Description$ Cant be targeted.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
+                    "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
+                    "AddTypes$ Spirit | SetColor$ Red\n"},
+    {"fork", "Name:Test Fork\nManaCost:1 R R\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | SetColor$ Red\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Bear"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
+          "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear",
+          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -300,6 +332,18 @@ protected:
         return send(player, command);
     }
 
+    /// Shows @p face on @p card, as the client's face attribute does.
+    Response::ResponseCode setFace(Server_Player *player, Server_Card *card, const QString &face)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrActiveFace);
+        cmd->set_attr_value(face.toStdString());
+        return send(player, command);
+    }
+
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
     Response::ResponseCode
     moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
@@ -436,6 +480,54 @@ TEST_F(CopySpellTest, TargetedSpellCopyKeepsTargetsAndResolves)
     EXPECT_EQ(life(players[1]), 34);
 }
 
+// t8-120: TargetType$ Instant copies an instant spell, and refuses a sorcery (the card word is judged on the face).
+TEST_F(CopySpellTest, TargetTypeCardWordLimitsWhatIsCopied)
+{
+    startGame();
+    Server_Card *rite = place(players[0], "Test Rite", ZoneNames::HAND);
+    Server_Card *firstTwin = place(players[0], "Test Twin Instant", ZoneNames::HAND);
+    ASSERT_TRUE(rite && firstTwin);
+    ASSERT_EQ(moveCmd(players[0], {rite}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {firstTwin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], firstTwin, players[0], rite), Response::RespOk);
+    resolveCmd(players[0], firstTwin);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "a sorcery is not an Instant";
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(firstTwin)) << "refused, so it stays";
+
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *secondTwin = place(players[0], "Test Twin Instant", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && secondTwin);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {secondTwin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], secondTwin, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], secondTwin), Response::RespOk);
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1) << "an instant spell is an Instant";
+    EXPECT_EQ(copies.first()->getName(), "Test Bolt");
+}
+
+TEST_F(CopySpellTest, ACopyIsNotCountedAsCastSinceYourLastTurn)
+{
+    startGame();
+    const auto count = [this] {
+        return game->getTurnHistory()->countCastsSinceLastTurn(
+            rules::SpellFilter::parse(QStringLiteral("Card.nonCreature+YouCtrl")), players[0]->getPlayerId());
+    };
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Twin", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    EXPECT_EQ(count(), 2) << "the two spells cast, not the copy";
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_EQ(count(), 2) << "still the previous turn's two casts on the next turn";
+}
+
 TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)
 {
     startGame();
@@ -462,14 +554,25 @@ TEST_F(CopySpellTest, CopyingANonSpellOrAnUnreadableFormIsRefused)
     resolveCmd(players[0], twin);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "a permanent is not a spell on the stack";
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(twin));
+}
 
+// t8-065: `Controller$` names who makes the copy through the shared player reader. The seat to your left is
+// players[1] here (seats are player id order), so the copy goes on their stack, not the caster's.
+TEST_F(CopySpellTest, ControllerNamesWhoMakesTheCopy)
+{
+    startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     Server_Card *ctrl = place(players[0], "Test Twin Ctrl", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && ctrl);
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {ctrl}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], ctrl, players[0], bolt), Response::RespOk);
-    resolveCmd(players[0], ctrl);
-    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "Controller$ stays manual";
+    ASSERT_EQ(resolveCmd(players[0], ctrl), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "not the caster's copy";
+    const QList<Server_Card *> copies = copiesOn(players[1]);
+    ASSERT_EQ(copies.size(), 1) << "the player to the caster's left copies it";
+    EXPECT_EQ(copies.first()->getName(), "Test Bolt");
 }
 
 TEST_F(CopySpellTest, CastTriggerCopiesTheSpellItIsAbout)
@@ -517,6 +620,43 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
+// COPY-SPELL: a copy of an offered trigger keeps the face it shows. The back face's trigger and the front face's sit
+// at the same index with different effects; the copy must run the back face's, as the original does.
+TEST_F(CopySpellTest, CopyOfATriggerFromAShowingBackFaceKeepsTheFace)
+{
+    startGame();
+    Server_Card *herald = place(players[0], "Test Herald", ZoneNames::TABLE);
+    ASSERT_NE(herald, nullptr);
+    ASSERT_EQ(setFace(players[0], herald, "Test Herald Back"), Response::RespOk);
+    Server_Card *resonator = place(players[0], "Test Resonator", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *trigger = offers(players[0]).first();
+    ASSERT_EQ(trigger->getActiveFace(), "Test Herald Back");
+
+    ASSERT_EQ(activateCmd(players[0], resonator, 0), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, players[0], trigger), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    Server_Card *copy = nullptr;
+    for (Server_Card *offer : offers(players[0])) {
+        copy = offer != trigger ? offer : copy;
+    }
+    ASSERT_NE(copy, nullptr);
+    const int before = life(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(life(players[0]), before + 5) << "the back face's effect, not the front face's";
+}
+
 // COPY-SPELL: a copy of a permanent spell becomes a token permanent on resolve, and undo puts the copy back.
 TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestoresIt)
 {
@@ -547,6 +687,57 @@ TEST_F(CopySpellTest, CopyOfAPermanentSpellBecomesATokenPermanentAndUndoRestores
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(bear)) << "the original is untouched";
 }
 
+// T8-152: "except the copy is a 1/1 red Spirit in addition to its other types" rides the copy token's mods.
+TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Spirit Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const CardRulesState::CopyMods mods = copies.first()->getCopyMods();
+    EXPECT_TRUE(mods.setsPower);
+    EXPECT_EQ(mods.power, 1);
+    EXPECT_TRUE(mods.setsToughness);
+    EXPECT_EQ(mods.toughness, 1);
+    EXPECT_EQ(mods.addTypes, QStringList{"Spirit"});
+    EXPECT_TRUE(mods.setsColor);
+    EXPECT_EQ(mods.colors, QStringList{"Red"});
+    ASSERT_EQ(resolveCmd(players[0], copies.first()), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getPT(), QString("1/1"));
+}
+
+// T8-152: Fork ("except the copy is red") copies an instant: the colour rides the copy's mods, the original's don't
+// change.
+TEST_F(CopySpellTest, ForkCopyOfAnInstantIsRedAndLeavesTheOriginalAlone)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *fork = place(players[0], "Test Fork", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {fork}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], fork, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], fork), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const CardRulesState::CopyMods mods = copies.first()->getCopyMods();
+    EXPECT_TRUE(mods.setsColor);
+    EXPECT_EQ(mods.colors, QStringList{"Red"});
+    EXPECT_FALSE(mods.setsPower);
+    EXPECT_FALSE(mods.setsToughness);
+    EXPECT_TRUE(mods.addTypes.isEmpty());
+    const CardRulesState::CopyMods original = bolt->getCopyMods();
+    EXPECT_FALSE(original.setsColor);
+    EXPECT_TRUE(original.colors.isEmpty());
+}
+
 // COPY-SPELL: the copy keeps the choices made for the original: X and the chosen modes (707.10).
 TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
 {
@@ -564,6 +755,148 @@ TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
     EXPECT_EQ(copies.first()->getXPaid(), 3);
     EXPECT_TRUE(copies.first()->getCastModesChosen());
     EXPECT_EQ(copies.first()->getCastModes(), QStringList{"ModeA"});
+}
+
+// COPY-FOR-EACH: one copy per other creature the spell could target, each aimed at that one creature.
+class CopyForEachTest : public CopySpellTest
+{
+protected:
+    /// Casts a Growth at the first bear with a Chorus out, and returns the Chorus offer.
+    struct Setup
+    {
+        Server_Card *first = nullptr;
+        Server_Card *growth = nullptr;
+        Server_Card *offer = nullptr;
+    };
+    Setup cast(Server_Card *first)
+    {
+        Setup setup;
+        setup.first = first;
+        setup.growth = place(players[0], "Test Growth", ZoneNames::HAND);
+        EXPECT_EQ(moveCmd(players[0], {setup.growth}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        EXPECT_EQ(arrowTo(players[0], setup.growth, players[0], first), Response::RespOk);
+        const QList<Server_Card *> found = offers(players[0]);
+        EXPECT_EQ(found.size(), 1);
+        setup.offer = found.value(0);
+        return setup;
+    }
+    static const Server_Card *targetOf(Server_Player *player, const Server_Card *copy)
+    {
+        const QList<Server_Arrow *> arrows = arrowsFrom(player, copy);
+        return arrows.size() == 1 ? qobject_cast<const Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
+    }
+};
+
+TEST_F(CopyForEachTest, OneCopyPerOtherCreatureAimedAtIt)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, PhasedOutCreatureIsNotATarget)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ghost = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ghost->setPhasedOut(true);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, CantTargetStaticKeepsACreatureOut)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Warden", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1) << "the warden can't be targeted";
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, FaceDownCreatureIsATarget)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    b->setFaceDown(true);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {a}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_TRUE(arrowsFrom(players[0], setup.growth).isEmpty()) << "the original's arrow went with its target";
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+// COPY-SPELL: the copy keeps the overloaded, evoked, and surged flags (707.10).
+TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *mimic = place(players[0], "Test Mimic", ZoneNames::HAND);
+
+    // Put bolt on stack and set the flags
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setOverloaded(true);
+    bolt->setEvoked(true);
+    bolt->setSurged(true);
+
+    // Put mimic on stack and target bolt
+    ASSERT_EQ(moveCmd(players[0], {mimic}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], mimic, players[0], bolt), Response::RespOk);
+
+    // Resolve the copy ability
+    ASSERT_EQ(resolveCmd(players[0], mimic), Response::RespOk) << refusalText().toStdString();
+
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+
+    // The copy should have the same flags as the original
+    EXPECT_TRUE(copies.first()->isOverloaded());
+    EXPECT_TRUE(copies.first()->isEvoked());
+    EXPECT_TRUE(copies.first()->isSurged());
+
+    // A normal spell should not have these flags by default
+    Server_Card *normalBolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {normalBolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_FALSE(normalBolt->isOverloaded());
+    EXPECT_FALSE(normalBolt->isEvoked());
+    EXPECT_FALSE(normalBolt->isSurged());
 }
 
 } // namespace

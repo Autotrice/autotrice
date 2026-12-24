@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // GainControl / GainControlVariant: the support side. The resolve side is game/effects/gain_control_handler.cpp in
 // the network library. GainControlVariant is the same shape under the AbilityKey some cards use when the new
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
@@ -6,8 +8,9 @@
 // a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
 // and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
 // source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
-// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
+// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
+// GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
+// `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -24,7 +27,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
 {
     const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                         CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-    const ControlSpec spec = ControlSpec::parse(ability, allowX);
+    // SELX: the face's SVars let ValidTgts$ read Y and named values too (`powerLTZ` with `Z:Count$CardPower`),
+    // matching what the target picker binds at resolve.
+    const ControlSpec spec = ControlSpec::parse(ability, allowX, svars);
     if (spec.api != ControlSpec::Api::GainControl && spec.api != ControlSpec::Api::GainControlVariant) {
         return {QStringLiteral("unparsed")};
     }
@@ -43,16 +48,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     }
     // GAINCONTROL-DURATION: a new controller named by an earlier link's player target or a ChoosePlayer is read at
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
-    // event does not fill the player. Every other player form (TargetedController, ...) stays manual.
-    static const QStringList kControllers = {QStringLiteral("You"),
-                                             QStringLiteral("ParentTarget"),
-                                             QStringLiteral("TargetedPlayer"),
-                                             QStringLiteral("ChosenPlayer"),
-                                             QStringLiteral("Player.Chosen"),
-                                             QStringLiteral("TriggeredPlayer"),
-                                             QStringLiteral("TriggeredTarget"),
-                                             QStringLiteral("TriggeredSourceController")};
-    if (!kControllers.contains(spec.newController)) {
+    // event does not fill the player. isSinglePlayerRef is the parser's own table (ControlSpec::parse), so the two
+    // sides can't disagree.
+    if (!isSinglePlayerRef(spec.newController)) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
     // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that
@@ -65,9 +63,8 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
-    if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {
-        reasons.append(QStringLiteral("param:GainControl.AddKWs"));
-    }
+    // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not
+    // depend on the control's duration. The mass form (parseGainControlMassTake) still requires EOT for it.
     // Several permanents each change control. One card can't be handed to several players.
     const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
     if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
@@ -93,6 +90,17 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// CONTROL-SPELL (T8-494): taking control of a spell on the stack. The same reader the resolve side
+/// (gain_control_handler.cpp) parses the link with.
+QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
+{
+    ControlSpellSpec spec;
+    if (!ControlSpellSpec::parse(ability, spec)) {
+        return {QStringLiteral("unparsed")};
+    }
+    return spec.reasons;
+}
+
 } // namespace
 
 void registerGainControlChecks(EffectRegistry &registry)
@@ -111,6 +119,14 @@ void registerGainControlChecks(EffectRegistry &registry)
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;
     registry.add(QStringLiteral("ExchangeControl"), exchange);
+    // CONTROL-SPELL (T8-494): ControlSpell moves a spell between stack zones.
+    EffectCheck controlSpell;
+    controlSpell.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkControlSpell(ability, playerChosen, nullptr);
+    };
+    controlSpell.checkWithSvars = checkControlSpell;
+    controlSpell.changesBoard = true;
+    registry.add(QStringLiteral("ControlSpell"), controlSpell);
 }
 
 } // namespace rules

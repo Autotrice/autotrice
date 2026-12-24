@@ -114,12 +114,25 @@ const char *kScripts[][2] = {
                  "A:SP$ ChooseCard | Choices$ Creature.OppOwn | ChoiceZone$ Library | Mandatory$ True | "
                  "SubAbility$ DBHand\n"
                  "SVar:DBHand:DB$ GainLife | LifeAmount$ 3\n"},
+    // one pool spanning two zones: the caster's hand and graveyard
+    {"multipick", "Name:Test Multipick\nManaCost:B\nTypes:Sorcery\n"
+                  "A:SP$ ChooseCard | Choices$ Card.YouOwn | ChoiceZone$ Hand,Graveyard | MinAmount$ 0 | "
+                  "SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
+    // a random pick from the hand and the library: the library must not replace the hand part of the pool
+    {"handlib", "Name:Test HandLib\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ ChooseCard | Choices$ Card.YouOwn | ChoiceZone$ Hand,Library | AtRandom$ True | "
+                "Mandatory$ True | RememberChosen$ True | SubAbility$ DBExile\n"
+                "SVar:DBExile:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | "
+                "Destination$ Exile | SubAbility$ DBGain\n"
+                "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gravepick", "Test Libpick", "Test Librand", "Test Oppthief"}) {
+    for (const char *name : {"Test Gravepick", "Test Libpick", "Test Librand", "Test Oppthief", "Test Multipick",
+                             "Test HandLib"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Bear", "Test Ogre"}) {
@@ -354,6 +367,49 @@ TEST_F(ChooseCardZonePoolTest, LoneGraveyardCandidateIsTakenWithoutAsking)
     EXPECT_EQ(namesIn(p, ZoneNames::EXILE), QStringList{"Test Ogre"});
 }
 
+TEST_F(ChooseCardZonePoolTest, AZoneListOffersTheCardsOfEveryZone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    put(p, "Test Ogre", ZoneNames::HAND);
+    QStringList expected;
+    for (const Server_Card *card : zone(p, ZoneNames::HAND)->getCards()) {
+        expected << card->getName();
+    }
+    CAST(spell, "Test Multipick", p);
+    expected.removeAll(QStringLiteral("Test Multipick"));
+    expected << QStringLiteral("Test Bear");
+    expected.sort();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt()) << "the hand/graveyard pick is asked, not refused";
+    QStringList offered;
+    for (const auto &option : ask.prompt().options()) {
+        offered << QString::fromStdString(option.label());
+    }
+    offered.sort();
+    EXPECT_EQ(offered, expected) << "the caster's hand and graveyard are both on offer";
+}
+
+TEST_F(ChooseCardZonePoolTest, ALibraryZoneAppendsToTheEarlierZonesOfTheList)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Ogre", ZoneNames::HAND);
+    const QStringList handBefore = namesIn(p, ZoneNames::HAND);
+    ASSERT_FALSE(handBefore.isEmpty());
+    CAST(spell, "Test HandLib", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    // The random pick keeps the pool's order (the quiet RNG ties every card): the hand comes first, so the pick
+    // is a hand card and the library sweep that follows finds nothing.
+    EXPECT_TRUE(namesIn(p, ZoneNames::EXILE).isEmpty())
+        << "the pick came from the library, so the hand part of the pool was lost";
+    EXPECT_EQ(namesIn(p, ZoneNames::HAND), handBefore) << "the hand part of the pool is kept";
+}
+
 TEST_F(ChooseCardZonePoolTest, LibraryPickIsShownToTheChooserOnly)
 {
     startGame();
@@ -381,11 +437,11 @@ TEST_F(ChooseCardZonePoolTest, LibraryPickIsShownToTheChooserOnly)
         EXPECT_EQ(QString::fromStdString(ask.prompt().options(i).label()), top[i]);
     }
     EXPECT_EQ(ask.prompt().responder_player_id(), p->getPlayerId());
-    // the others get the count, never the names
+    // the others get neither the names nor how many cards match (#3162)
     const Event_PromptRequest seen = requestOf(looked, true);
     ASSERT_TRUE(seen.has_prompt());
     EXPECT_EQ(seen.prompt().options_size(), 0);
-    EXPECT_EQ(seen.prompt().total(), 3);
+    EXPECT_FALSE(seen.prompt().has_total());
     GameEventStorage done;
     const auto code = answer(p, ask.prompt().prompt_id(), 1, done);
     ASSERT_EQ(code, Response::RespOk) << "code " << int(code) << " error: " << refusalOf(done).toStdString();

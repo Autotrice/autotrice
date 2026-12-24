@@ -427,17 +427,18 @@ TEST(CounterAbilities, SupportCheckReadsTheTargetTypeWords)
     const auto reasons = [](const char *text) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(text), false);
     };
+    // The controller limits (#1405) and card words naming a spell's kind (#2170) are read too.
     for (const char *type : {"Spell", "Activated", "Triggered", "Activated,Triggered", "Spell,Activated,Triggered",
-                             "Activated,Triggered,Spell"}) {
+                             "Activated,Triggered,Spell", "Activated.YouDontCtrl,Triggered.YouDontCtrl",
+                             "Spell.nonCreature", "Instant,Sorcery"}) {
         EXPECT_TRUE(reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card").arg(type))
                                 .toUtf8()
                                 .constData())
                         .isEmpty())
             << type;
     }
-    // The dotted forms, other words and a missing TargetType$ stay manual.
-    for (const char *type : {"Activated.YouDontCtrl,Triggered.YouDontCtrl", "Spell.nonCreature", "Instant,Sorcery",
-                             "Bogus", ""}) {
+    // Dotted forms the reader can't enforce, other words and a missing TargetType$ stay manual.
+    for (const char *type : {"Activated.Frobnicated", "Spell.Frobnicated", "Bogus", ""}) {
         const QStringList out = reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card")
                                              .arg(type))
                                             .toUtf8()

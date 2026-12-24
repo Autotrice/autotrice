@@ -20,7 +20,14 @@ namespace serverrules
 namespace
 {
 
-bool locked(const Server_Player *player, bool gain)
+enum class LifeLock
+{
+    Gain,
+    Loss,
+    Pay
+};
+
+bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payment = rules::LifePayment::Any)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects()) {
@@ -31,13 +38,24 @@ bool locked(const Server_Player *player, bool gain)
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, gain](const rules::ScriptAbility &ability, const Server_Player *controller) {
-        const rules::LifeStatic lock = rules::LifeStatic::parse(ability);
-        if (!lock.supported() || !(gain ? lock.stopsGain : lock.stopsLoss)) {
+    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller,
+                                                const Server_Card *source) {
+        const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
+        const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
+                           : lock == LifeLock::Loss ? spec.stopsLoss
+                                                    : spec.stopsPay;
+        if (!spec.supported() || !stops) {
             return false;
         }
-        return lock.players == rules::LifeStatic::Everyone ||
-               (lock.players == rules::LifeStatic::You) == (controller == player);
+        if (lock == LifeLock::Pay && !spec.stopsPayment(payment)) {
+            return false;
+        }
+        if (spec.enchantedBy) {
+            // `ValidPlayer$ Player.EnchantedBy`: the player the source enchants (a Curse attached to a player).
+            return source && source->getEnchantedPlayerId() == player->getPlayerId();
+        }
+        return spec.players == rules::LifeStatic::Everyone ||
+               (spec.players == rules::LifeStatic::You) == (controller == player);
     };
     for (const Server_Player *controller : livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
@@ -57,14 +75,14 @@ bool locked(const Server_Player *player, bool gain)
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, controller)) {
+                if (covers(ability, controller, card)) {
                     return true;
                 }
             }
         }
     }
     for (const EffectStaticSource &source : effectStaticSources(game, *library)) {
-        if (covers(source.ability, source.controller)) {
+        if (covers(source.ability, source.controller, source.card)) {
             return true;
         }
     }
@@ -75,17 +93,22 @@ bool locked(const Server_Player *player, bool gain)
 
 bool canGainLife(const Server_Player *player)
 {
-    return !locked(player, true);
+    return !locked(player, LifeLock::Gain);
 }
 
 bool canLoseLife(const Server_Player *player)
 {
-    return !locked(player, false);
+    return !locked(player, LifeLock::Loss);
 }
 
-int payableLife(const Server_Player *player)
+bool canPayLife(const Server_Player *player)
 {
-    return canLoseLife(player) ? player->getLifeTotal() : 0;
+    return !locked(player, LifeLock::Pay);
+}
+
+int payableLife(const Server_Player *player, rules::LifePayment payment)
+{
+    return canLoseLife(player) && !locked(player, LifeLock::Pay, payment) ? player->getLifeTotal() : 0;
 }
 
 } // namespace serverrules

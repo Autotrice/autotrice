@@ -5,6 +5,8 @@
  *  @ingroup Tests
  */
 
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
+
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -30,7 +32,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -89,6 +90,9 @@ const char *kScripts[][2] = {
     // TOKEN-AMOUNT-EXPR: Num$ is a computed amount (here, one Clue per opponent).
     {"investigateopps", "Name:Test Investigate Opponents\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Investigate | Num$ X\nSVar:X:PlayerCountOpponents$Amount\n"},
+    // A summed player number: each opponent's hand size added up once.
+    {"investigatehands", "Name:Test Investigate Hands\nManaCost:2 U\nTypes:Sorcery\n"
+                         "A:SP$ Investigate | Num$ X\nSVar:X:PlayerCountOpponents$CardsInHand\n"},
     // One resolve, three links: a Token link then two Investigate links. 60 + 20 + 20 = 100 is allowed; 60 + 21 + 20 is
     // not.
     {"chainunder", "Name:Test Chain Under\nManaCost:2 U\nTypes:Sorcery\n"
@@ -107,9 +111,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Investigate", "Test Investigate Three", "Test Investigate Many", "Test Investigate Opponents",
-          "Test Chain Under", "Test Chain Over", "Test Investigate Casts", "Test Investigate Grave"}) {
+    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many",
+                             "Test Investigate Opponents", "Test Investigate Hands", "Test Chain Under",
+                             "Test Chain Over", "Test Investigate Casts", "Test Investigate Grave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -259,9 +263,11 @@ TEST_F(FixedTokensTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &opponentCount), QStringList{});
     const QMap<QString, QString> unreadable{{"X", "Count$Colors"}};
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
+    // #1983: Investigate reads ValidTgts$ naming a player. Defined$ Player names several token makers, which the
+    // handler refuses, so it stays manual (#2283).
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ Investigate | RememberInvestigatingPlayers$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Investigate")), nullptr);
 }
@@ -297,6 +303,20 @@ TEST_F(FixedTokensTest, ComputedNumMakesOneCluePerOpponent)
     EXPECT_EQ(tokenCount(players[0]), 2); // 3 players in the game: 2 opponents
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
+}
+
+TEST_F(FixedTokensTest, SummedPlayerNumberCountsEachPlayerOnce)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    put(players[2], "Test Bear", ZoneNames::HAND);
+    int hands = 0;
+    for (int i = 1; i < 3; ++i) {
+        hands += players[i]->getZones().value(ZoneNames::HAND)->getCards().size();
+    }
+    ASSERT_EQ(hands, 2);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Investigate Hands", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), hands); // every opponent's hand summed once, not once per fill
 }
 
 /// Moves @p card from its zone to @p player's stack, as casting it does.

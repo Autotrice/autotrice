@@ -1,5 +1,5 @@
-// W23-8: api:Radiation reads as a player-counter PutCounter; api:VillainousChoice and api:Bookkeeping stay manual.
-// Scripts are made-up cards.
+// W23-8: api:Radiation reads as a player-counter PutCounter; api:VillainousChoice reads as a remembered-chooser
+// GenericChoice; api:Bookkeeping stays manual. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -45,20 +45,29 @@ TEST(RadiationVillainousSpecTest, RadiationUnreadableFormsStayManual)
     EXPECT_FALSE(supported("Radiation | Num$ 1 | Mystery$ True"));
 }
 
-TEST(RadiationVillainousSpecTest, VillainousChoiceStaysManual)
+TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
 {
-    // The spell's controller applies the chosen effect against the chooser, so it is not a GenericChoice.
+    // Each Defined$ player picks one Choices$ SVar; the picked chain runs for the caster with the chooser as
+    // Remembered (T5B-API-VILLAINOUS-CHOICE).
     const char *svars = "SVar:One:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
                         "SVar:Two:DB$ Mill | Defined$ You | NumCards$ 3\n";
-    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Two", svars));
-    EXPECT_FALSE(supported("VillainousChoice | Defined$ You | Choices$ One,Two", svars));
+    EXPECT_TRUE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Two", svars));
+    EXPECT_TRUE(supported("VillainousChoice | Defined$ You | Choices$ One,Two", svars));
+    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Missing", svars));
+    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent", svars));
+    const ScriptAbility a =
+        ScriptAbility::parse(QStringLiteral("SP$ VillainousChoice | Defined$ Opponent | Choices$ One,Two"));
+    EXPECT_EQ(a.api, QStringLiteral("GenericChoice"));
+    EXPECT_EQ(a.param(QStringLiteral("TempRemember")), QStringLiteral("Chooser"));
 }
 
-TEST(RadiationVillainousSpecTest, BookkeepingStaysManual)
+TEST(RadiationVillainousSpecTest, BookkeepingReadsRememberObjectsOnly)
 {
-    // Bookkeeping is out of scope for W23-8: only ForgetObjects/ForgetImprinted are read elsewhere.
-    EXPECT_FALSE(supported("Bookkeeping | RememberObjects$ You"));
-    EXPECT_FALSE(supported("Bookkeeping | ImprintCards$ Self"));
+    // RememberObjects$ is read by the bookkeeping memory links. #2251 made ImprintCards$ one of them too; the
+    // NoteCards$ note store is still not kept by the server.
+    EXPECT_TRUE(supported("Bookkeeping | RememberObjects$ You"));
+    EXPECT_TRUE(supported("Bookkeeping | ImprintCards$ Self"));
+    EXPECT_FALSE(supported("Bookkeeping | NoteCards$ Self"));
 }
 
 TEST(RadiationVillainousSpecTest, BothOpponentFormsAreSupported)

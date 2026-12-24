@@ -90,16 +90,20 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Goad on them stays manual.
+    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
     {"geometry",
      "Name:Test Geometry\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Fractal | RememberTokens$ True | SubAbility$ DBPut\n"
      "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"goader", "Name:Test Goader\nManaCost:1 U\nTypes:Instant\n"
-               "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBGoad\n"
-               "SVar:DBGoad:DB$ Goad | Defined$ Remembered | SubAbility$ DBCleanup\n"
+    {"tapper", "Name:Test Tapper\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap\n"
+               "SVar:DBTap:DB$ Tap | Defined$ Remembered | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // T5B-COPY-SOURCE: the copy names what the earlier link targeted, having no target of its own.
+    {"mirror", "Name:Test Mirror\nManaCost:U U\nTypes:Instant\n"
+               "A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Instant | SubAbility$ DBCopy\n"
+               "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True\n"},
 };
 
 std::string makeDeck()
@@ -108,7 +112,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Geometry", "Test Goader"}) {
+    for (const char *name : {"Test Geometry", "Test Tapper", "Test Mirror"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -296,11 +300,30 @@ TEST_F(CopySpellDefinedTest, ALinkThatDoesMoreThanCountTheTokensStaysManualAndCh
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *spell = put(players[1], "Test Goader", ZoneNames::STACK);
+    Server_Card *spell = put(players[1], "Test Tapper", ZoneNames::STACK);
     ASSERT_EQ(aim(players[1], spell, bear), Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[1], spell, ges), Response::RespOk);
     EXPECT_EQ(bearTokens(players[1]).size(), 0);
+}
+
+TEST_F(CopySpellDefinedTest, CopySpellDefinedTargetedCopiesWhatTheEarlierLinkTargeted)
+{
+    startGame();
+    Server_Card *geometry = put(players[0], "Test Geometry", ZoneNames::STACK);
+    ASSERT_NE(geometry, nullptr);
+    Server_Card *mirror = put(players[0], "Test Mirror", ZoneNames::STACK);
+    ASSERT_NE(mirror, nullptr);
+    ASSERT_EQ(aim(players[0], mirror, geometry), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], mirror, ges), Response::RespOk) << noticeText(ges).toStdString();
+    int copies = 0;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->getDestroyOnZoneChange() && card->getName() == QLatin1String("Test Geometry")) {
+            ++copies;
+        }
+    }
+    EXPECT_EQ(copies, 1);
 }
 
 TEST_F(CopySpellDefinedTest, WithAutomationOffNothingIsMade)

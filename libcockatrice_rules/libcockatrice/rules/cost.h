@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_COST_H
 #define COCKATRICE_RULES_COST_H
 
@@ -98,7 +100,15 @@ struct Cost
     /// Tokens that were neither mana, `T`, `Q` nor `Name<...>` (`Mandatory`, `XMin1`, `Y:This ability ...`
     /// noise). They are also in parts, so nothing is dropped.
     QStringList unknownTokens;
+    /// `XMin<N>`: the announced X must be at least N (Forge: "X can't be zero" is `XMin1`). 0 when the cost has none.
+    int xMin = 0;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
+    /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
+    /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
+    int minimumMana = 0;
+    /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
+    /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
+    int genericPaid = 0;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);

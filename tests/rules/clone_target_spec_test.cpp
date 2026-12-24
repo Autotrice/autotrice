@@ -72,5 +72,5 @@ TEST(CloneTargetSpecTest, UntargetedCloneUnchanged)
     // The ordinary forms keep their old answers.
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature"));
-    EXPECT_FALSE(supported("Clone | Defined$ Self"));
+    EXPECT_TRUE(supported("Clone | Defined$ Self"));
 }

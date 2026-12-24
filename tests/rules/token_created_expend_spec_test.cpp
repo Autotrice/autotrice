@@ -65,11 +65,15 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedParsesSupportedForms)
 
 TEST(TokenCreatedExpendSpecTest, TokenCreatedOddFormsKeepReasons)
 {
-    EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidPlayer$ Player.Other | Execute$ X")
-                    .unsupported.contains("trigger-param:TokenCreated.ValidPlayer"));
+    // Player.Other is the opponents, which the ValidPlayer$ reader already knows.
+    const TriggerSpec other = specOf("Mode$ TokenCreated | ValidPlayer$ Player.Other | Execute$ X");
+    EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_FALSE(other.unsupported.contains("trigger-param:TokenCreated.ValidPlayer"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidToken$ Card.bogusFilter | Execute$ X")
-                    .unsupported.contains("trigger-valid:ValidToken.Card.bogusFilter"));
-    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X")
+                    .unsupported.contains("valid:bogusFilter"));
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Ante | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.TriggerZones"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | OptionalDecider$ Opponent | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.OptionalDecider"));
@@ -103,8 +107,10 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedOnceParsesSupportedAndUnsupportedFo
                     .unsupported.contains("trigger-param:TokenCreatedOnce.OnlyFirst"));
     EXPECT_TRUE(specOf("Mode$ TokenCreatedOnce | ValidPlayer$ You | OnlyFirst$ Opponent | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreatedOnce.OnlyFirst"));
-    EXPECT_TRUE(specOf("Mode$ TokenCreatedOnce | TriggerZones$ Exile | Execute$ X")
-                    .unsupported.contains("trigger-param:TokenCreatedOnce.TriggerZones"));
+    // Exile is a zone a watcher can sit in, so it is no reason to stay manual.
+    const TriggerSpec exiled = specOf("Mode$ TokenCreatedOnce | TriggerZones$ Exile | Execute$ X");
+    EXPECT_TRUE(exiled.supported()) << exiled.unsupported.join(",").toStdString();
+    EXPECT_TRUE(exiled.watchesFrom("rfg"));
 }
 
 TEST(TokenCreatedExpendSpecTest, TokenCreatedAndOnceRulesMatch)
@@ -172,7 +178,8 @@ TEST(TokenCreatedExpendSpecTest, ManaExpendParsesAndMatchesThresholdCrossings)
                     .unsupported.contains("trigger-param:ManaExpend.Amount"));
     EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | Player$ Active | Execute$ X")
                     .unsupported.contains("trigger-param:ManaExpend.Player"));
-    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Hand | Execute$ X")
+    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Hand | Execute$ X").supported());
+    EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 4 | TriggerZones$ Ante | Execute$ X")
                     .unsupported.contains("trigger-param:ManaExpend.TriggerZones"));
 
     const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ManaExpend);

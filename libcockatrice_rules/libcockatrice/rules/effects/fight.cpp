@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Fight: the support side. The resolve side is game/effects/fight_handler.cpp in the network library.
 
 #include "../defined_spec.h"
@@ -18,8 +20,8 @@ namespace
 /// other Defined$ forms stay manual.
 QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",  "TargetMax",
-                                          "Defined",   "ExcessSVar", "ExcessSVarCondition"};
+    static const QSet<QString> allowed = {"ValidTgts",  "TargetMin",           "TargetMax",          "Defined",
+                                          "ExcessSVar", "ExcessSVarCondition", "ReplaceDyingDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // EXCESS-DAMAGE: the excess damage dealt to a fighter is stored in an SVar later links read; the condition
     // (a Valid$ selector on the damaged fighter) gates the store.

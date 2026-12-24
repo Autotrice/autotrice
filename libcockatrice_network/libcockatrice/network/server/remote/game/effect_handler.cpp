@@ -54,9 +54,12 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMultiplyCounterHandler());
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
+    add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
+    add(effecthandlers::makeChangeXHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeTimeTravelHandler());
     add(effecthandlers::makeDiceHandler());
@@ -69,13 +72,16 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
+    add(effecthandlers::makeAirbendHandler());
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
+    add(effecthandlers::makeMutateMergeHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());
     add(effecthandlers::makeChooseDirectionHandler());
+    add(effecthandlers::makeChooseEvenOddHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
@@ -85,6 +91,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
+    add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
@@ -104,16 +111,19 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChangeTextHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
+    add(effecthandlers::makeAttackEnlistHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
+    add(effecthandlers::makeExchangePowerHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
     add(effecthandlers::makeCharmMemoryHandler());
     add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
+    add(effecthandlers::makeCombatBlockHandler());
     add(effecthandlers::makeLearnHandler());
     add(effecthandlers::makeConniveHandler());       // API-SMALL-3
     add(effecthandlers::makeSoulbondHandler());      // E5

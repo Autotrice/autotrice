@@ -11,9 +11,11 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -144,12 +146,44 @@ public:
             return {};
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
-                return QStringLiteral("this effect needs a permanent as its target");
-            }
-            subjects = ctx.targets;
-            if (subjects.isEmpty()) {
-                subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+            // A player-only target beside Defined$ names the cards through that player ("goad each creature target
+            // player controls"): the player is the TargetedPlayer of the Defined$ selector.
+            const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            const rules::DefinedSpec defined = link.has(QStringLiteral("Defined"))
+                                                   ? rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")))
+                                                   : rules::DefinedSpec();
+            const bool playerNamesCards =
+                spec.players != rules::TargetSpec::None && !spec.hasCards && ctx.targetPlayer && !ctx.targetCard;
+            if (playerNamesCards && defined.kind == rules::DefinedSpec::ValidCards && defined.selector.isSupported()) {
+                // The shared Defined$ reader does not fill the targeted player's facts, so each card of that
+                // player's battlefield is matched here with the player known as the targeted one.
+                Server_CardZone *table = ctx.targetPlayer->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, ctx.targetPlayer == ctx.caster);
+                    facts.targetPlayerKnown = true;
+                    facts.controlledByTarget = true;
+                    const rules::Match m = defined.selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(card), defined.form);
+                    }
+                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                        subjects.append({nullptr, card, ctx.targetPlayer});
+                    }
+                }
+            } else if (playerNamesCards) {
+                if (const QString reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, subjects);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+                    return QStringLiteral("this effect needs a permanent as its target");
+                }
+                subjects = ctx.targets;
+                if (subjects.isEmpty()) {
+                    subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+                }
             }
         } else if (const QString reason =
                        definedresolver::resolveCards(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))),
@@ -161,6 +195,8 @@ public:
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
+        QList<Server_Card *> goaded; // collected first: a refusal partway leaves the shared memory untouched
         for (const EffectTarget &each : subjects) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this effect goads permanents only; do it by hand");
@@ -170,6 +206,18 @@ public:
             }
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, permanent));
+            // REMEMBER-GOADED: the permanents this link goads, for a later `Defined$ Remembered`.
+            if (rememberGoaded && !goaded.contains(each.card)) {
+                goaded.append(each.card);
+            }
+        }
+        if (rememberGoaded && ctx.remembered) {
+            for (Server_Card *card : std::as_const(goaded)) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
         }
         return {};
     }

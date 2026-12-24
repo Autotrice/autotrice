@@ -21,6 +21,7 @@
 #include "../server_player.h"
 #include "../server_prepared.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -38,6 +39,14 @@ const QString kFamily = QStringLiteral("AlterAttribute");
 const QString kAttrKey = QStringLiteral("attribute");
 const QString kBeforeKey = QStringLiteral("before");
 const QString kPrepared = QStringLiteral("Prepared");
+/// t5b-attribute-flags: the per-card attributes this family sets besides Suspected and Prepared.
+const QString kSolved = QStringLiteral("Solved");
+const QString kPlotted = QStringLiteral("Plotted");
+const QString kSaddled = QStringLiteral("Saddled");
+const QString kHarnessed = QStringLiteral("Harnessed");
+const QString kSaddledBeforeKey = QStringLiteral("saddledBefore");
+const QString kSaddledNowKey = QStringLiteral("saddledNow");
+const QString kZoneKey = QStringLiteral("zone");
 const QString kCastKey = QStringLiteral("castPrepared"); ///< PREPARED-3: the step undoes a cast of the prepare spell
 const QString kCopyKey = QStringLiteral("copyId");
 const QString kPaidKey = QStringLiteral("paid");
@@ -108,6 +117,125 @@ private:
     Server_Card *card;
 };
 
+/// t5b-attribute-flags: the boolean designations this family sets on a card. Commander designation is not one of
+/// them yet: it also changes the player's commander list, its tax counter and its damage counters.
+bool isFlagAttribute(const QString &attribute)
+{
+    return attribute == kSolved || attribute == kPlotted || attribute == kHarnessed;
+}
+
+bool flagOf(const Server_Card *card, const QString &attribute)
+{
+    if (attribute == kSolved) {
+        return card->isSolved();
+    }
+    if (attribute == kPlotted) {
+        return card->isPlotted();
+    }
+    if (attribute == kHarnessed) {
+        return card->isHarnessed();
+    }
+    return false;
+}
+
+void setFlag(Server_Card *card, const QString &attribute, bool value)
+{
+    if (attribute == kSolved) {
+        card->setSolved(value);
+    } else if (attribute == kPlotted) {
+        card->setPlotted(value);
+    } else if (attribute == kHarnessed) {
+        card->setHarnessed(value);
+    }
+}
+
+/// The card @p cardId in @p player's zones: the battlefield, or (for a card waiting in exile) anywhere they are.
+Server_Card *cardOf(Server_Player *player, int cardId, bool anywhere)
+{
+    if (!player) {
+        return nullptr;
+    }
+    if (!anywhere) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        return table ? table->getCard(cardId) : nullptr;
+    }
+    for (Server_CardZone *zone : player->getZones()) {
+        if (Server_Card *card = zone->getCard(cardId)) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+/// t5b-attribute-flags: gives one card a boolean designation (Solved, Plotted, Harnessed). Nothing changes (and
+/// nothing is undone) for one that already has it.
+class AttributeFlagEffect : public PlannedEffect
+{
+public:
+    AttributeFlagEffect(Server_AbstractPlayer *_controller, Server_Card *_card, const QString &_attribute, int _epoch)
+        : controller(_controller), card(_card), attribute(_attribute), epoch(_epoch)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (flagOf(card, attribute)) {
+            return;
+        }
+        setFlag(card, attribute, true);
+        if (attribute == kPlotted) {
+            card->setPlottedEpoch(epoch); // KW-PLOT: castable without paying its mana cost on a later turn
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(kAttrKey, attribute);
+        undoStep.data.insert(kBeforeKey, false);
+        undoStep.data.insert(kZoneKey, card->getZone() ? card->getZone()->getName() : QString());
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+    QString attribute;
+    int epoch;
+};
+
+/// t5b-attribute-flags: saddles one Mount until end of turn (Server_Card::saddledEpoch). Undo puts back the epoch it
+/// had before.
+class SaddleAttributeEffect : public PlannedEffect
+{
+public:
+    SaddleAttributeEffect(Server_AbstractPlayer *_controller, Server_Card *_card, int _epoch)
+        : controller(_controller), card(_card), epoch(_epoch)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (card->isSaddled(epoch)) {
+            return; // already saddled this turn: nothing to change or undo
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(kSaddledBeforeKey, card->getSaddledEpoch());
+        undoStep.data.insert(kSaddledNowKey, epoch);
+        card->setSaddledEpoch(epoch);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+    int epoch;
+};
+
 class AlterAttributeHandler : public EffectHandler
 {
 public:
@@ -124,10 +252,13 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString attribute = link.param(QStringLiteral("Attributes")).trimmed();
-        const bool suspect = attribute == QLatin1String("Suspected") && !link.has(QStringLiteral("Activate"));
+        const bool activate = link.has(QStringLiteral("Activate"));
+        const bool suspect = attribute == QLatin1String("Suspected") && !activate;
         const bool prepared = attribute == kPrepared;
         const bool unprepare = prepared && link.param(QStringLiteral("Activate")).trimmed() == QLatin1String("False");
-        if (!suspect && !(prepared && (!link.has(QStringLiteral("Activate")) || unprepare))) {
+        const bool flag = isFlagAttribute(attribute) && !activate;
+        const bool saddle = attribute == kSaddled && !activate;
+        if (!suspect && !(prepared && (!activate || unprepare)) && !flag && !saddle) {
             return QStringLiteral("this change is done by hand");
         }
         QList<EffectTarget> subjects;
@@ -145,27 +276,77 @@ public:
         } else {
             const QString defined =
                 link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
-            if (const QString reason =
-                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
-                !reason.isEmpty()) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            QString reason;
+            if (attribute == kPlotted) {
+                // A plotted card waits in exile: the battlefield-leaving mark of an earlier link of this resolve
+                // says nothing about it.
+                EffectPlanContext plotCtx = ctx;
+                plotCtx.isLeaving = {};
+                reason = definedresolver::resolveCardsAnywhere(spec, plotCtx, subjects);
+            } else {
+                reason = definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, subjects);
+                if (!reason.isEmpty() && ctx.remembered && !ctx.remembered->returningToBattlefield.isEmpty()) {
+                    // #2555: an earlier link returns the named card to the battlefield ("return it ... and suspect
+                    // it"): it is still in the graveyard while this link is planned. The effect looks for it on that
+                    // battlefield when it runs, and does nothing if it never got there.
+                    QList<EffectTarget> named;
+                    if (definedresolver::resolveCardsAnywhere(spec, ctx, named).isEmpty() && !named.isEmpty() &&
+                        std::all_of(named.cbegin(), named.cend(), [&ctx](const EffectTarget &each) {
+                            return ctx.remembered->returningToBattlefield.contains(each.card);
+                        })) {
+                        subjects.clear();
+                        for (const EffectTarget &each : named) {
+                            subjects.append(
+                                {nullptr, each.card, ctx.remembered->returningToBattlefield.value(each.card)});
+                        }
+                        reason.clear();
+                    }
+                }
+            }
+            if (!reason.isEmpty()) {
                 return reason;
             }
         }
+        const int epoch = ctx.game ? ctx.game->getTurnEpoch() : -1;
         QList<std::shared_ptr<PlannedEffect>> planned;
+        QList<Server_Card *> altered; // the cards this link really changes, for RememberAltered$
         for (const EffectTarget &subject : subjects) {
             Server_Card *card = subject.card;
             Server_AbstractPlayer *controller = subject.controller;
-            if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-                return QStringLiteral("%1 is leaving the battlefield; suspect it by hand").arg(nameOf(card));
+            if (!card || !controller) {
+                continue;
             }
-            if (prepared) {
+            if (attribute != kPlotted && ctx.isLeaving && ctx.isLeaving(card)) {
+                return QStringLiteral("%1 is leaving the battlefield; change it by hand").arg(nameOf(card));
+            }
+            if (saddle) {
+                if (epoch < 0) {
+                    return QStringLiteral("there is no turn for the saddle to last until");
+                }
+                planned.append(std::make_shared<SaddleAttributeEffect>(controller, card, epoch));
+            } else if (flag) {
+                planned.append(std::make_shared<AttributeFlagEffect>(controller, card, attribute, epoch));
+            } else if (prepared) {
                 planned.append(std::make_shared<PrepareEffect>(controller, card, !unprepare, ctx.library));
             } else {
                 planned.append(std::make_shared<SuspectEffect>(controller, card));
             }
+            if (!altered.contains(card)) {
+                altered.append(card);
+            }
         }
         for (const auto &effect : planned) {
             out.effects.append(effect);
+        }
+        // RememberAltered: the changed cards, for the later links of this resolve (`Defined$ Remembered`).
+        if (link.param(QStringLiteral("RememberAltered")).trimmed() == QLatin1String("True") && ctx.remembered) {
+            for (Server_Card *card : altered) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
         }
         return {};
     }
@@ -190,7 +371,8 @@ public:
             }
             return {};
         }
-        if (step.data.value(kAttrKey).toString() == kPrepared) {
+        const QString attribute = step.data.value(kAttrKey).toString();
+        if (attribute == kPrepared) {
             if (!permanent) {
                 return QStringLiteral(
                     "a permanent that changed whether it is prepared is no longer on the battlefield");
@@ -198,6 +380,25 @@ public:
             if (permanent->isPrepared() == step.data.value(kBeforeKey).toBool()) {
                 return QStringLiteral("%1 is no longer as the resolve left it (prepared or not)")
                     .arg(nameOf(permanent));
+            }
+            return {};
+        }
+        if (isFlagAttribute(attribute)) {
+            const Server_Card *card = cardOf(p, step.cardId, attribute == kPlotted);
+            if (!card) {
+                return QStringLiteral("a card that changed its %1 attribute is no longer there").arg(attribute);
+            }
+            if (card->getZone() && card->getZone()->getName() != step.data.value(kZoneKey).toString()) {
+                return {}; // another step of the undo moved it, and the move cleared the attribute
+            }
+            if (!flagOf(card, attribute)) {
+                return QStringLiteral("%1 is no longer %2").arg(nameOf(card), attribute);
+            }
+            return {};
+        }
+        if (step.data.contains(kSaddledNowKey)) {
+            if (!permanent || permanent->getSaddledEpoch() != step.data.value(kSaddledNowKey).toInt()) {
+                return QStringLiteral("a saddled Mount is no longer saddled");
             }
             return {};
         }
@@ -231,8 +432,25 @@ public:
             }
             return;
         }
+        const QString attribute = step.data.value(kAttrKey).toString();
+        if (isFlagAttribute(attribute)) {
+            Server_Card *card = cardOf(p, step.cardId, attribute == kPlotted);
+            if (card && (!card->getZone() || card->getZone()->getName() == step.data.value(kZoneKey).toString())) {
+                setFlag(card, attribute, step.data.value(kBeforeKey).toBool());
+                if (attribute == kPlotted && !step.data.value(kBeforeKey).toBool()) {
+                    card->setPlottedEpoch(-1);
+                }
+            }
+            return;
+        }
+        if (step.data.contains(kSaddledNowKey)) {
+            if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
+                mount->setSaddledEpoch(step.data.value(kSaddledBeforeKey).toInt());
+            }
+            return;
+        }
         if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
-            if (step.data.value(kAttrKey).toString() == kPrepared) {
+            if (attribute == kPrepared) {
                 permanent->setPrepared(step.data.value(kBeforeKey).toBool());
                 return;
             }
@@ -257,7 +475,6 @@ bool hasPrepareSpell(const rules::CardScriptLibrary *library, const Server_Card 
     const auto lookup = library->find(name);
     return lookup && lookup.script->alternateMode == QLatin1String("Prepare") && lookup.script->faces.size() >= 2;
 }
-
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAlterAttributeHandler()
 {

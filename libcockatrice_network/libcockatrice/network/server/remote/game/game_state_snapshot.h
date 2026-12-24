@@ -1,0 +1,289 @@
+#ifndef GAME_STATE_SNAPSHOT_H
+#define GAME_STATE_SNAPSHOT_H
+
+/// Whole-game state capture, diff and restore for undo (docs: undo-redesign, sections 4.2, 4.4 and 10).
+///
+/// A GameStateSnapshot is a value copy of every card, zone and player of a game. Restoring it writes the values back
+/// into the SAME objects (a Server_Card keeps its address), so the pointer-keyed rules state stays valid. A
+/// GameStateDelta is the difference of two snapshots, computed by comparing the captured values (no setter is hooked):
+/// it keeps the "before" value of only what changed, and apply() turns the "after" state back into the "before" one.
+/// Cards destroyed while a snapshot that names them is held are parked in the game's SnapshotRegistry, not deleted.
+/// The game-level values (turn, phase, pending trigger events) and the game-wide rules state (stack order, prompts,
+/// effects, turn structure, turn history) ride in the same snapshot and delta, see game_state_rules.h.
+/// Not wired into command processing yet.
+/// Not wired into command processing yet; the game-level RulesState is a later slice.
+
+#include "server_abstract_player.h"
+#include "server_arrow.h"
+#include "server_card_state.h"
+#include "server_mana.h"
+#include "server_player.h"
+#include "server_trigger_offers.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <libcockatrice/protocol/pb/color.pb.h>
+#include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/restricted_mana.h>
+#include <memory>
+#include <optional>
+
+class Server_Game;
+class Server_Card;
+class SnapshotRegistry;
+
+namespace gamestate
+{
+
+/// Friend of the state-holding classes: the only code that reads and writes their private fields wholesale.
+struct CardZoneState;
+struct ArrowValue;
+struct CounterValue;
+struct AbstractPlayerScalars;
+struct PlayerScalars;
+struct ManaState;
+struct PlayerState;
+struct Access
+{
+    using MiracleCasts = decltype(Server_Player::miracleCasts);
+
+    static CardZoneState captureZone(const Server_CardZone &zone);
+    static void restoreZone(Server_CardZone &zone, const CardZoneState &state);
+    static PlayerState capturePlayer(const Server_AbstractPlayer &player);
+    static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
+    static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
+    static void restoreScalars(Server_Player &player, const PlayerScalars &state);
+    static void restoreCounters(Server_Player &player, const QList<CounterValue> &counters);
+    static void restoreMana(Server_Player &player, const ManaState &state);
+    static Server_Card *stashOf(const Server_Card *card);
+    /// Cuts @p card's own links; with @p neighboursLive also the neighbours' links to it (what its destructor does).
+    static void unlink(Server_Card *card, bool neighboursLive);
+};
+
+/// Every field of two captured cards equal (a type with no comparison counts as different).
+bool sameCard(const Server_CardState &a, const Server_CardState &b);
+
+using ZoneKey = QPair<int, QString>; ///< owner player id, zone name
+
+/// One zone: the order of its cards and the grid bookkeeping, as value.
+struct CardZoneState
+{
+    CardPtrList cards;
+    QMap<int, QMap<int, Server_Card *>> coordinateMap;
+    QMap<int, QMultiMap<QString, int>> freePilesMap;
+    QMap<int, int> freeSpaceMap;
+    int cardsBeingLookedAt = 0;
+    QSet<int> playersWithWritePermission;
+    bool alwaysRevealTopCard = false;
+    bool alwaysLookAtTopCard = false;
+    bool staticRevealTopCard = false;
+    bool staticLookAtTopCard = false;
+    bool operator==(const CardZoneState &other) const;
+};
+
+struct ArrowValue
+{
+    int id = -1;
+    Server_Card *startCard = nullptr;
+    Server_ArrowTarget *targetItem = nullptr;
+    color arrowColor;
+    int phaseCreated = 0;
+    int phaseDeleted = 0;
+    Server_Arrow::DrawnLegality legality = Server_Arrow::DrawnLegality::Unknown;
+    bool operator==(const ArrowValue &other) const;
+};
+
+struct CounterValue
+{
+    int id = -1;
+    QString name;
+    color counterColor;
+    int radius = 0;
+    int count = 0;
+    bool operator==(const CounterValue &other) const;
+};
+
+/// The id counters and flags every player has (Server_AbstractPlayer).
+struct AbstractPlayerScalars
+{
+    int nextCardId = 0;
+    AbilityTokenMark nextTokenMark;
+    int nextTokenId = -1;
+    QList<int> releasedOfferIds;
+    bool freeformBattlefield = false;
+    bool crossOwnerMoves = false;
+    bool restoringSpell = false;
+    QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< the casts themselves are shared, not copied
+    bool operator==(const AbstractPlayerScalars &other) const;
+};
+
+/// What only a Server_Player has, apart from counters and mana: commander bookkeeping, draws, speed, madness, miracle.
+struct PlayerScalars
+{
+    QList<int> lastDrawList;
+    QList<const Server_Card *> commanders;
+    QMap<const Server_Card *, int> commanderTaxCounters;
+    QMap<const Server_Card *, int> commanderDamageCounters;
+    QMap<QPair<int, QString>, int> detachedCommanderDamage;
+    int poisonCounterId = -1;
+    QStringList completedDungeons;
+    int speedCounterId = -1;
+    int speedRaisedTurn = -1;
+    int speedRaisedTo = 0;
+    bool commanderMoveIsNotACast = false;
+    QList<int> madnessQueue;
+    bool madnessHold = false;
+    Access::MiracleCasts miracleCasts;
+    bool operator==(const PlayerScalars &other) const;
+};
+
+/// The mana pool's history and lots (the pool counters themselves are in the counters group).
+struct ManaState
+{
+    QList<ManaRecord> history;
+    int actionsRecorded = 0;
+    rules::RestrictedMana restricted;
+    rules::ManaPool persistent;
+    /// The CombatMana$ True part of @p persistent, which ends with the combat phase.
+    rules::ManaPool combat;
+    /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
+    bool operator==(const ManaState &other) const;
+};
+
+/// One player, in groups so a delta can keep just the group that changed.
+struct PlayerState
+{
+    bool isPlayer = false; ///< a Server_Player (counters, mana and commander state exist), not a bare abstract player
+    AbstractPlayerScalars ap;
+    QList<ArrowValue> arrows;
+    PlayerScalars ps;
+    QList<CounterValue> counters;
+    ManaState mana;
+};
+
+/// The groups of one player that differ between two snapshots, each as its "before" value.
+struct PlayerDelta
+{
+    std::optional<AbstractPlayerScalars> ap;
+    std::optional<QList<ArrowValue>> arrows;
+    std::optional<PlayerScalars> ps;
+    std::optional<QList<CounterValue>> counters;
+    std::optional<ManaState> mana;
+    [[nodiscard]] bool isEmpty() const
+    {
+        return !ap && !arrows && !ps && !counters && !mana;
+    }
+};
+
+/// The values Server_Game itself holds about the turn: active player, phase, turn number and the like.
+struct GameScalars
+{
+    int activePlayer = -1;
+    int activePhase = -1;
+    int serverUntapTurn = -1;
+    QSet<int> serverUntapKeptTapped;
+    int turnNumber = 0;
+    int dayTime = 0; ///< Server_Game::DayTime
+    int startingPlayerId = -1;
+    QHash<int, int> turnsTaken;
+    int rolledFirstPlayer = -1;
+    bool turnOrderReversed = false;
+    QList<TriggerEvent> pendingTriggerEvents; ///< the command's trigger events, offered once it ends
+    QList<QPair<int, int>> staticOfferQueue;  ///< offers of Static$ triggers the command made
+    /// Every field equal. The trigger events compare as equal only while both lists are empty.
+    bool operator==(const GameScalars &other) const;
+};
+
+/// The game-wide rules state (Server_Game::RulesState) in five groups, defined in game_state_rules.h. A snapshot holds
+/// every group, a delta only the groups that changed. Opaque here so this header stays light.
+struct RulesCapture;
+[[nodiscard]] GameScalars captureGameScalars(const Server_Game *game);
+void restoreGameScalars(Server_Game *game, const GameScalars &state);
+[[nodiscard]] std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game);
+/// Every group of both equal.
+[[nodiscard]] bool sameRules(const RulesCapture &a, const RulesCapture &b);
+/// The groups of @p before that differ from @p after (null when none does).
+[[nodiscard]] std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after);
+/// Puts back the groups @p state holds, in place: no events, no triggers.
+void restoreRules(Server_Game *game, const RulesCapture &state);
+/// Names of the groups that differ, for test messages ("stack, effects").
+[[nodiscard]] QStringList differingRuleGroups(const RulesCapture &a, const RulesCapture &b);
+
+struct GameStateSnapshot
+{
+    QHash<Server_Card *, Server_CardState> cards; ///< every card in a zone, plus the cards stashed behind them
+    QMap<ZoneKey, CardZoneState> zones;
+    QMap<int, PlayerState> players;
+    GameScalars game;                          ///< turn, phase, active player ...
+    std::shared_ptr<const RulesCapture> rules; ///< the rules state; never null in a captured snapshot
+
+    /// A value copy of the whole game's cards, zones and players.
+    [[nodiscard]] static GameStateSnapshot capture(const Server_Game *game);
+    /// The cards this snapshot needs alive to be restored (hand them to SnapshotRegistry::hold).
+    [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
+    /// Every captured value equal to the other's (see game_state_same.h: a type with no comparison counts as
+    /// different).
+    [[nodiscard]] bool sameAs(const GameStateSnapshot &other) const;
+    /// Restores EVERYTHING in place: every captured card, zone and player, and parks or deletes the cards that did not
+    /// exist at capture. False, changing nothing, when a card it needs is neither in play nor parked.
+    bool restore(Server_Game *game) const;
+};
+
+/// The reverse delta between two snapshots: only what changed, as its before-value.
+struct GameStateDelta
+{
+    QHash<Server_Card *, Server_CardState> cards; ///< cards that changed, or that exist only in the before state
+    QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
+    QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
+    QMap<int, PlayerDelta> players;
+    std::optional<GameScalars> game;           ///< the before-values when they changed
+    std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
+
+    /// What went from @p before to @p after, as the values to put back. Compares captured values only.
+    [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
+    [[nodiscard]] bool isEmpty() const;
+    [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
+    /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
+    /// state this delta was diffed against. False, changing nothing, when a card it needs is gone.
+    bool apply(Server_Game *game) const;
+};
+
+} // namespace gamestate
+
+/// Keeps cards alive that a held snapshot or delta names, even after the game destroyed them.
+/// The delete sites call SnapshotRegistry::retire(game, card) instead of card->deleteLater().
+class SnapshotRegistry : public QObject
+{
+public:
+    explicit SnapshotRegistry(QObject *parent = nullptr);
+    ~SnapshotRegistry() override;
+
+    /// @p owner (any stable address, such as the snapshot) needs @p cards alive until release(@p owner).
+    void hold(const void *owner, const QSet<const Server_Card *> &cards);
+    /// Drops @p owner's claim; parked cards nothing else names are deleted.
+    void release(const void *owner);
+    [[nodiscard]] bool isReferenced(const Server_Card *card) const;
+    [[nodiscard]] bool isParked(const Server_Card *card) const
+    {
+        return parkedCards.contains(const_cast<Server_Card *>(card));
+    }
+    [[nodiscard]] int parkedCount() const
+    {
+        return int(parkedCards.size());
+    }
+    /// A card the game destroyed: parked if a held snapshot names it, else deleted as before (deleteLater).
+    /// @p neighboursLive is true for a destroy during play (its attachments are detached here, as its destructor
+    /// would) and false when a restore already put the neighbours' own state back.
+    void retire(Server_Card *card, bool neighboursLive = true);
+    /// What the delete sites call: the game's registry if it has one, else plain deleteLater.
+    static void retire(Server_Game *game, Server_Card *card);
+    /// A parked card back in play (its state is being restored).
+    void unpark(Server_Card *card);
+
+private:
+    QHash<const void *, QSet<const Server_Card *>> holds;
+    QSet<Server_Card *> parkedCards;
+};
+
+#endif

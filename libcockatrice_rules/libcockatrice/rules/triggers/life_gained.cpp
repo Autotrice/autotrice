@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ LifeGained: a player's life total went up. Conditions on the amount, the source or the turn keep the trigger
 // manual.
 
@@ -23,7 +25,8 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
         spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.ValidPlayer"));
     }
 }
@@ -34,8 +37,14 @@ bool lifeGainedMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.firstTime && context.priorLifeGained != 0) {
         return false;
     }
-    return spec.player == TriggerSpec::PlayerFilter::Any ||
-           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isMonarch = context.subjectIsMonarch;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    facts.controlsRememberedCard = context.subjectControlsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
 }
 
 } // namespace

@@ -226,7 +226,8 @@ TEST(FlowSpecChoice, MissingAndRandom)
 {
     const CardFace face = faceOf("Name:Test Bad Choose\nTypes:Sorcery\n"
                                  "A:SP$ GenericChoice | Choices$ A,B\n"
-                                 "A:SP$ GenericChoice | Choices$ A | AtRandom$ True\n"
+                                 // RANDOM-PICKS: AtRandom$ True is read by the server; a named logic is not.
+                                 "A:SP$ GenericChoice | Choices$ A | AtRandom$ Urza\n"
                                  "A:SP$ GenericChoice\n"
                                  "SVar:A:DB$ Draw\n");
     EXPECT_EQ(specOf(face, 0).reasons, QStringList{"svar:missing:B"});

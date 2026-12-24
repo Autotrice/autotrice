@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
 #include "../effects/effect_static.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 #include <QHash>
 #include <QSet>
@@ -23,8 +26,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "ValidPlayer",
                                              "Execute",
                                              "TriggerZones",
+                                             "EffectZone",
                                              "OptionalDecider",
                                              "PhaseCount",
+                                             "FirstCombat",
+                                             "FirstUpkeep",
+                                             "FirstUpkeepThisGame",
                                              "CheckSVar",
                                              "SVarCompare",
                                              "IsPresent",
@@ -32,24 +39,34 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "PresentZone",
                                              "Condition",
                                              "CheckDefinedPlayer",
+                                             "TriggerController",
                                              "WerewolfTransformCondition",
                                              "WerewolfUntransformCondition",
                                              "Revolt",
                                              "Delirium",
                                              "LifeTotal",
                                              "LifeAmount",
-                                             "RememberNumber"}; // a delayed trigger's carried number
+                                             "RememberNumber",               // a delayed trigger's carried number
+                                             "DelayedTriggerDefinedPlayer"}; // whose phase a delayed trigger waits for
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
         }
-        // "You may": declining the offered token is the choice, as for ChangesZone. Other deciders need a prompt.
-        if (!knownPhase.contains(key) ||
-            (key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You"))) {
+        if (!knownPhase.contains(key)) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
             ready = false;
         }
+    }
+    // OptionalDecider$ / TriggerController$: the shared readers take the words a phase's event names (the turn
+    // player is the decider or the trigger's controller), any other word keeps its reason.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.OptionalDecider"));
+        ready = false;
+    }
+    if (!eventparams::readTriggerController(trigger, spec, {TriggerSpec::TriggerPlayer::TriggeredPlayer})) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerController"));
+        ready = false;
     }
     // LifeTotal$ You with a literal LifeAmount$ is read by the shared gate (parseGate); any other form stays manual.
     if ((trigger.has(QStringLiteral("LifeTotal")) || trigger.has(QStringLiteral("LifeAmount"))) &&
@@ -57,27 +74,35 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.LifeTotal"));
         ready = false;
     }
-    // Forge spells the end step "End of Turn" and "End Of Turn".
-    static const QHash<QString, int> phases = {{"Upkeep", 1},       {"Draw", 2},        {"Main1", 3},
-                                               {"BeginCombat", 4},  {"EndCombat", 8},   {"Main2", 9},
-                                               {"End of Turn", 10}, {"End Of Turn", 10}};
-    const QString step = trigger.param(QStringLiteral("Phase")).trimmed();
-    // "At the beginning of each of your main phases": both of them.
-    if (step == QLatin1String("Main") || step == QLatin1String("Main1,Main2")) {
-        spec.phase = 3;
-        spec.secondPhase = 9;
-    } else if ((step == QLatin1String("Untap") || step == QLatin1String("Cleanup")) &&
-               (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
-                trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar))) {
-        // M1-3: no player gets priority in these steps, so only a `Static$ True` line (one the server runs, or an
-        // Effect's that ends itself, which effectEndsTriggerLine rewrites to Execute$ EndsEffectNoop) has a number:
-        // Untap 0, Cleanup 11. An ordinary line stays manual.
-        spec.phase = step == QLatin1String("Untap") ? 0 : 11;
-    } else {
-        spec.phase = phases.value(step, -1);
+    // FirstUpkeep$ True: only the first upkeep of the turn (an extra upkeep is the second). Forge leaves Phase$
+    // out when it says this, so the step is the upkeep. FirstUpkeepThisGame$ is the game's first upkeep, which the
+    // server knows from the turn number and the per-turn phase tally.
+    const bool firstUpkeep = trigger.param(QStringLiteral("FirstUpkeep")).trimmed() == QLatin1String("True");
+    const bool firstUpkeepThisGame =
+        trigger.param(QStringLiteral("FirstUpkeepThisGame")).trimmed() == QLatin1String("True");
+    QString step = trigger.param(QStringLiteral("Phase")).trimmed();
+    if (step.isEmpty() && (firstUpkeep || firstUpkeepThisGame)) {
+        step = QStringLiteral("Upkeep");
     }
-    if (spec.phase < 0) {
+    // M1-3: no player gets priority in Untap (0), so only a `Static$ True` line has a number there. Cleanup (11)
+    // is read for an ordinary line too: the server waits there for the step's triggers before the turn ends
+    // (CLEANUP-WAIT in nextTurn).
+    const bool staticStep = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
+                            trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar);
+    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases, /*cleanupRuns=*/true)) {
+        spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
+        ready = false;
+    } else {
+        spec.phase = spec.eventPhases.first();
+        if (spec.eventPhases.contains(3) && spec.eventPhases.contains(9)) {
+            spec.secondPhase = 9; // both mains count as one kind for PhaseCount$
+        }
+    }
+    if (firstUpkeepThisGame) {
+        spec.firstUpkeepThisGame = true; // the server knows the game's first upkeep from the turn and phase tally
+    } else if (trigger.has(QStringLiteral("FirstUpkeepThisGame"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame"));
         ready = false;
     }
     if (trigger.has(QStringLiteral("PhaseCount"))) {
@@ -90,8 +115,32 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.PhaseCount"));
             ready = false;
         }
+    } else if (firstUpkeep) {
+        spec.phaseCount = 1; // the first time the upkeep began this turn
+    }
+    // FirstCombat$ True: only the turn's first combat phase (an extra combat is the second). Forge leaves Phase$
+    // out when it says this, so the phase list is the combat steps.
+    if (trigger.param(QStringLiteral("FirstCombat")).trimmed() == QLatin1String("True")) {
+        spec.firstCombat = true;
+    } else if (trigger.has(QStringLiteral("FirstCombat"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.FirstCombat"));
+        ready = false;
     }
     QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    // DelayedTriggerDefinedPlayer$: the delayed trigger waits for the phase of a named player - you, or the player
+    // the link targeted (carried by the Effect as a remembered player). It stands for ValidPlayer$.
+    if (trigger.has(QStringLiteral("DelayedTriggerDefinedPlayer"))) {
+        const QString defined = trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed();
+        const bool hasWho = !who.isEmpty() && who != QLatin1String("Player") && who != QLatin1String("Player.Active");
+        if (defined == QLatin1String("You") && !hasWho) {
+            who = QStringLiteral("You");
+        } else if (defined == QLatin1String("Targeted") && !hasWho) {
+            who = QStringLiteral("Player.IsRemembered");
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.DelayedTriggerDefinedPlayer"));
+            ready = false;
+        }
+    }
     if (who == QLatin1String("You.descended")) {
         // "If you descended this turn" is "you" plus an intervening-if (CR 603.4) the shared gate judges as a count
         // of the permanent cards put into your graveyard this turn. The shared gate holds one condition, so a
@@ -120,28 +169,10 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
-    if (who.isEmpty() || who == QLatin1String("Player") || who == QLatin1String("Player.Active")) {
+    if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (who == QLatin1String("You")) {
-        spec.player = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
-               who == QLatin1String("Player.Other")) {
-        // Player.Other: any player but the trigger's controller, which is the opponents' phases.
-        spec.player = TriggerSpec::PlayerFilter::Opponent;
-    } else if (who == QLatin1String("Player.isMonarch")) {
-        spec.player = TriggerSpec::PlayerFilter::Monarch;
-    } else if (who == QLatin1String("Player.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedPlayer;
-    } else if (who == QLatin1String("Opponent.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
-    } else if (who == QLatin1String("Player.EnchantedController")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (who == QLatin1String("Player.IsRemembered")) {
-        spec.player = TriggerSpec::PlayerFilter::Remembered; // only an Effect's own trigger knows the player
-    } else if (who == QLatin1String("Player.controlsCard.IsRemembered")) {
-        // Only an Effect's own trigger knows its remembered cards.
-        spec.player = TriggerSpec::PlayerFilter::ControlsRememberedCard;
-    } else {
+    } else if (!eventparams::playerFilter(who, spec.player, nullptr, nullptr, eventparams::PlayerWords::Phase,
+                                          &spec.playerNotRemembered)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -155,6 +186,20 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
             ready = false;
             break;
+        }
+    }
+    // EffectZone$: where the line's effect is, which for a watcher is where it sits. A conspiracy or scheme in the
+    // command zone (`EffectZone$ Command`) watches from there; TriggerZones$ wins when both are written.
+    if (zones.isEmpty() && trigger.has(QStringLiteral("EffectZone"))) {
+        static const QHash<QString, QString> zoneNames = {
+            {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
+            {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
+        const QString zone = zoneNames.value(trigger.param(QStringLiteral("EffectZone")).trimmed());
+        if (zone.isEmpty()) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.EffectZone"));
+            ready = false;
+        } else if (!spec.watchZones.contains(zone)) {
+            spec.watchZones.append(zone);
         }
     }
     // Werewolf: "if no spells were cast last turn" / "if a player cast two or more spells last turn"; the server
@@ -176,13 +221,15 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
-        static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
-            {"You.isMonarch", TriggerSpec::DesignationCondition::YouAreMonarch},
-            {"Opponent.isMonarch", TriggerSpec::DesignationCondition::OpponentIsMonarch},
-            {"You.hasInitiative", TriggerSpec::DesignationCondition::YouHaveInitiative}};
-        spec.designation = designations.value(trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed(),
-                                              TriggerSpec::DesignationCondition::None);
-        if (spec.designation == TriggerSpec::DesignationCondition::None) {
+        // A designation is read beside the gate by serverrules::phaseGateHolds; anything else stays manual.
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        QString type;
+        if (eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation,
+                                              &type)) {
+            spec.designation = designation;
+            spec.designationType = type;
+        } else {
+            spec.designation = TriggerSpec::DesignationCondition::None;
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer"));
             ready = false;
         }
@@ -194,7 +241,15 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
 /// there is no subject and no ValidCard$ to judge.
 bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (context.phase < 0 || (spec.phase != context.phase && spec.secondPhase != context.phase)) {
+    const bool listed = spec.eventPhases.isEmpty() ? (spec.phase == context.phase || spec.secondPhase == context.phase)
+                                                   : spec.eventPhases.contains(context.phase);
+    if (context.phase < 0 || !listed) {
+        return false;
+    }
+    if (spec.firstCombat && !context.firstCombat) {
+        return false;
+    }
+    if (spec.firstUpkeepThisGame && !context.firstUpkeepThisGame) {
         return false;
     }
     if (spec.phaseCount > 0) {
@@ -204,27 +259,16 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
-    switch (spec.player) {
-        case TriggerSpec::PlayerFilter::Any:
-            return true;
-        case TriggerSpec::PlayerFilter::You:
-            return context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Opponent:
-            return !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Monarch:
-            return context.turnPlayerIsMonarch;
-        case TriggerSpec::PlayerFilter::EnchantedPlayer:
-            return context.turnPlayerIsEnchanted;
-        case TriggerSpec::PlayerFilter::EnchantedOpponent:
-            return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::EnchantedController:
-            return context.turnPlayerControlsEnchanted;
-        case TriggerSpec::PlayerFilter::Remembered:
-            return context.turnPlayerIsRemembered;
-        case TriggerSpec::PlayerFilter::ControlsRememberedCard:
-            return context.turnPlayerControlsRemembered;
-    }
-    return false;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.controllerIsTurnPlayer;
+    facts.isTurnPlayer = true; // a phase belongs to the turn player
+    facts.isMonarch = context.turnPlayerIsMonarch;
+    facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
+    facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isRemembered = context.turnPlayerIsRemembered;
+    facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
+    facts.isCardOwner = context.turnPlayerIsCardOwner;
+    return eventparams::playerAccepts(spec.player, spec.playerActive, facts, spec.playerNotRemembered);
 }
 
 } // namespace

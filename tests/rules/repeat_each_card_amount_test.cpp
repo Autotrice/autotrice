@@ -49,13 +49,50 @@ TEST(RepeatEachCardAmount, DealDamageReadsToughnessAndManaValueAndClampsAtZero)
     EXPECT_EQ(plan.amounts.first().stat, "CardManaCost");
 }
 
-TEST(RepeatEachCardAmount, UnsupportedExpressionsAndKeysRefuse)
+TEST(RepeatEachCardAmount, OtherCardReadsAreLeftToTheResolver)
 {
-    EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", "Remembered$CardPower/Plus.1")
-                     .isSupported());
-    EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", "Remembered$Colors")
-                     .isSupported());
-    EXPECT_FALSE(planFor("DB$ Draw | Defined$ RememberedController | NumCards$ X", "Remembered$CardPower")
-                     .isSupported())
-        << "only LoseLife and DealDamage amounts are read";
+    // #2545 (T8-439): an amount of the iteration card that the plan can't bake but the shared amount reader can is
+    // left in the link; the resolver reads it while it plans each pass, with that pass's card framed as the
+    // remembered one.
+    for (const char *x : {"Remembered$CardPower/Plus.1", "Remembered$Colors"}) {
+        const auto plan = planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", x);
+        ASSERT_TRUE(plan.isSupported()) << x << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.amounts.isEmpty()) << x << ": nothing is baked";
+        const auto chain = plan.instantiateCard(3);
+        EXPECT_EQ(valueOf(chain, "LifeAmount"), "X") << x;
+        EXPECT_EQ(valueOf(chain, "Defined"), "RepeatEachPlayer:3") << x;
+    }
+}
+
+TEST(RepeatEachCardAmount, AStatLeftToTheResolverAfterAPumpInThePassStaysManual)
+{
+    // The deferred amount is read while the resolver plans the pass, before the Pump ahead of it has run.
+    const QMap<QString, QString> svars{{"DBA", "DB$ Pump | Defined$ Remembered | NumAtt$ +2 | SubAbility$ DBLose"},
+                                       {"DBLose", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X"},
+                                       {"X", "Remembered$CardPower/Plus.1"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachCardAmount, ACounterCountLeftToTheResolverAfterAPutCounterInThePassStaysManual)
+{
+    // The same for the card's counters: the pass's PutCounter has not run when X is read.
+    const QMap<QString, QString> svars{
+        {"DBA", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBLose"},
+        {"DBLose", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X"},
+        {"X", "Remembered$CardCounters.P1P1"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:LoseLife.LifeAmount.after-iteration")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachCardAmount, UnsupportedKeysRefuse)
+{
+    EXPECT_FALSE(planFor("DB$ Tap | Defined$ RememberedController | Amount$ X", "Remembered$CardPower").isSupported())
+        << "a key outside the shared amount table is not read";
 }

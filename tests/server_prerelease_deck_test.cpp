@@ -215,11 +215,77 @@ TEST(PrereleaseDeckCheck, ARulesOverrideAllowsADraftDeckWithDuplicates)
     QList<PrereleasePoolCard> pool;
     pool << poolCard("Zur the Enchanter") << poolCard("Sol Ring", 2);
 
-    const auto draft = Server_PrereleaseDeckValidation::DeckRules{
-        .commander = true, .singleton = false, .deckSize = 60};
+    const auto draft =
+        Server_PrereleaseDeckValidation::DeckRules{.commander = true, .singleton = false, .deckSize = 60};
     EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, draft).isEmpty());
     // The default Commander rules refuse it: not 100 cards, and Sol Ring is not singleton.
     EXPECT_EQ(Server_PrereleaseDeckValidation::problems(deck, pool, true).size(), 2);
+}
+
+TEST(PrereleaseDeckCheck, CommanderLimitedAllowsSixtyPlus)
+{
+    QList<PrereleasePoolCard> pool;
+    pool << poolCard("Zur the Enchanter") << poolCard("Sol Ring", 3);
+    DeckList deck;
+    deck.addCard("Zur the Enchanter", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCards("Sol Ring", 2, DECK_ZONE_MAIN, -1, {"FRA"});
+    deck.addCards("Plains", 58, DECK_ZONE_MAIN, -1, {"FRA"}); // 61 cards
+    const auto limited = Server_PrereleaseDeckValidation::DeckRules{
+        .commander = true, .singleton = false, .deckSize = 60, .atLeast = true};
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, limited).isEmpty());
+
+    DeckList shortDeck;
+    shortDeck.addCard("Zur the Enchanter", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    shortDeck.addCards("Plains", 58, DECK_ZONE_MAIN, -1, {"FRA"}); // 59 cards
+    const QStringList found = Server_PrereleaseDeckValidation::problems(shortDeck, pool, limited);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_TRUE(found.first().startsWith("The main deck has 59 cards")) << found.first().toStdString();
+
+    // Exactly 60 when atLeast is off.
+    const auto exact =
+        Server_PrereleaseDeckValidation::DeckRules{.commander = true, .singleton = false, .deckSize = 60};
+    EXPECT_EQ(Server_PrereleaseDeckValidation::problems(deck, pool, exact).size(), 1);
+}
+
+TEST(PrereleaseDeckCheck, ALimitedPartnerPairNeedsTheRule)
+{
+    QList<PrereleasePoolCard> pool;
+    pool << poolCard("Legend A") << poolCard("Legend B");
+    DeckList deck;
+    deck.addCard("Legend A", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCard("Legend B", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCards("Plains", 98, DECK_ZONE_MAIN, -1, {"FRA"}); // 100 cards
+    const auto one = Server_PrereleaseDeckValidation::DeckRules{.commander = true};
+    const auto two = Server_PrereleaseDeckValidation::DeckRules{.commander = true, .maxCommanders = 2};
+    const QStringList refused = Server_PrereleaseDeckValidation::problems(deck, pool, one);
+    ASSERT_EQ(refused.size(), 1);
+    EXPECT_TRUE(refused.first().contains("Exactly one card")) << refused.first().toStdString();
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, two).isEmpty());
+}
+
+TEST(PrereleaseDeckCheck, APresetBuildsTheCommanderRules)
+{
+    CommanderLimitedConfig box;
+    box.deckSize = 60;
+    box.singleton = false;
+    box.deckSizeIsMinimum = true;
+    box.maxCommanders = 2;
+    box.ignoreColorIdentity = true;
+    const auto rules = Server_PrereleaseDeckValidation::fromConfig(true, box);
+    EXPECT_EQ(rules.deckSize, 60);
+    EXPECT_FALSE(rules.singleton);
+    EXPECT_TRUE(rules.atLeast);
+    EXPECT_EQ(rules.maxCommanders, 2);
+
+    // A 61-card deck with duplicates is legal under the Box League rules, and refused under the sealed 100 ones.
+    DeckList deck;
+    deck.addCard("Zur the Enchanter", DECK_ZONE_MAIN, -1, {"FRA"})->setCommander(true);
+    deck.addCards("Sol Ring", 2, DECK_ZONE_MAIN, -1, {"FRA"});
+    deck.addCards("Plains", 58, DECK_ZONE_MAIN, -1, {"FRA"});
+    QList<PrereleasePoolCard> pool;
+    pool << poolCard("Zur the Enchanter") << poolCard("Sol Ring", 2);
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool, rules).isEmpty());
+    EXPECT_FALSE(Server_PrereleaseDeckValidation::problems(deck, pool, true).isEmpty());
 }
 
 // --- through Command_DeckSelect in a real lobby

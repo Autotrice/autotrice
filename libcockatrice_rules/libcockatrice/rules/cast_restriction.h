@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CAST_RESTRICTION_H
 #define COCKATRICE_RULES_CAST_RESTRICTION_H
 
 #include "card_script.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -44,6 +47,9 @@ struct CastRestrictionStatic
     ValidSelector card; ///< ValidCard$ (the spell, or the source of the ability)
     bool hasCard = false;
     SaKind sa = SaKind::Any;
+    /// The `ValidSA$` as the shared spell/ability selector, for the forms SaKind does not name
+    /// (`Spell.IsTargeting ...`, `Spell.XCostLE3`, ...). Empty when the line has none, or when the form is not read.
+    SpellAbilitySelector saSelector;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< Caster$ or Activator$
     /// A `.Active` / `.!Active` suffix on Caster$ (`Player.Active`, `You.!Active`): the caster must (not) be the active player.
     enum class ActiveFilter
@@ -63,13 +69,32 @@ struct CastRestrictionStatic
         MoreEnchantments,
     };
     CasterQualifier qualifier = CasterQualifier::None;
+    /// `Caster$ Player.withMostPermanentInPlay` (CantBeCast): the caster must control more permanents than each
+    /// other player (a tie names nobody).
+    bool casterMostPermanents = false;
     /// I1: `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
     /// caster who has declared an attack with a creature this turn is restricted.
     bool casterAttackedThisTurn = false;
+    /// A `Caster$` suffix that names a player relative to the static's source (CantBeCast): the server works out
+    /// which player that is when it checks the cast.
+    enum class CasterSuffix
+    {
+        None,
+        EnchantedBy,               ///< `Player.EnchantedBy`: the player the source Aura enchants
+        EnchantedController,       ///< `Player.EnchantedController`: who controls the permanent the source enchants
+        AttackedBySourceThisCombat ///< `Player.attackedBySourceThisCombat`: the player the source attacks
+    };
+    CasterSuffix casterSuffix = CasterSuffix::None;
     /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;
     int loyaltyAdditional = 0;
+    /// NumLoyaltyAct `ValidCard$ Card.EffectSource`: the card the hosting Effect came from (Comet, Kaito). The rest
+    /// of the selector is matched against it, and the server only counts the line for that card.
+    bool effectSource = false;
+    /// NumLoyaltyAct `OnlySourceAbs$ True`: the extra activations belong to the source card alone, never to another
+    /// planeswalker a broader ValidCard$ would match.
+    bool onlySourceAbs = false;
     /// W23-1: `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
     /// a fixed number. `Turns` (turns begun) is not read.
     enum class CmcGreater
@@ -83,18 +108,33 @@ struct CastRestrictionStatic
     int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when ValidCard$ is a selector); 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
+    /// `Phases$ End of Turn` (CastWithFlash on a spell): the one phase the permission holds in (Cockatrice phase
+    /// number, 10 is the end step); -1 for any phase.
+    int flashPhase = -1;
+    /// `PlayerTurn$ You|Opponent` (CastWithFlash on a spell): whose turn the permission needs, relative to the static's
+    /// controller.
+    enum class TurnOwner
+    {
+        Any,
+        You,
+        Opponent
+    };
+    TurnOwner turnOwner = TurnOwner::Any;
     bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds only during combat
     bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
     /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
     /// hand is refused.
     bool notFromCasterHand = false;
-    /// `Caster$ Player.IsRemembered` (CantBeCast): the players the hosting Effect remembered. Carries the reason
-    /// `param:Caster.IsRemembered` until @ref forEffect clears it, so a printed static never reads it.
+    /// `Caster$ Player.IsRemembered` (CantBeCast) or `Activator$ Player.IsRemembered` (CantBeActivated): the players
+    /// the hosting Effect remembered. Carries the reason `param:Caster.IsRemembered` until @ref forEffect clears it, so
+    /// a printed static never reads it.
     bool rememberedCaster = false;
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
     /// zone); a card's own static line with it stays manual.
     bool commandZone = false;
+    /// `EffectZone$ Stack` (CantBeCast, CantBeActivated; Split second): active only while its card is on the stack.
+    bool stackZone = false;
     StaticCondition condition;
     QStringList reasons;
 

@@ -3,11 +3,15 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_abilities.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "link_condition_gate.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -101,6 +105,80 @@ bool untapEffectBlocked(Server_Game *game,
             }
         }
     }
+    // An Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered | Layer$ CantHappen` line with no step holds the
+    // cards it remembers against untap effects too (Spider-Woman, Secret Agent).
+    if (card) {
+        for (const serverrules::EffectReplacementSource &effect :
+             serverrules::effectReplacementSources(game, library)) {
+            for (const rules::ScriptAbility &line : effect.lines) {
+                rules::ReplacementSpec::UntapBlock block;
+                if (line.api != QLatin1String("Untap") || !rules::ReplacementSpec::parseEffectUntapBlock(line, block) ||
+                    block.stepOnly || !block.rememberedCards || !effect.remembered.contains(card)) {
+                    continue;
+                }
+                if (block.condition.conditional &&
+                    (!effect.face || !effect.controller ||
+                     serverrules::gateConditionHolds(game, library, block.condition, *effect.face, effect.controller,
+                                                     effect.card) != rules::Match::Yes)) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, effect.controller == cardController, false, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                if (block.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// True when a battlefield `Event$ TurnFaceUp | Layer$ CantHappen` line keeps @p card from being turned face up: the
+/// scan walks every table permanent that carries such a line and matches its selector against @p card, as the untap
+/// block does for untaps.
+bool turnFaceUpBlocked(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       const Server_AbstractPlayer *cardController)
+{
+    if (!game || !game->getAutomateCardEffects() || !card) {
+        return false;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::TurnFaceUpPrevention) {
+                    continue;
+                }
+                if (spec.turnFaceUpBlock.condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock.condition, *face, holderPlayer,
+                                                    holder) != rules::Match::Yes) {
+                    continue;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
+                if (spec.turnFaceUpBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
     return false;
 }
 
@@ -137,8 +215,10 @@ public:
         undoStep.tappedBefore = card->getTapped();
         controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
                                       tap ? QStringLiteral("1") : QStringLiteral("0"));
-        if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-            controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+        if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            controller->getGame()->noteCardEvent(
+                tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card,
+                controller->getPlayerId()); // who tapped it (ValidPlayer$)
         }
         undoSteps.append(undoStep);
     }
@@ -174,11 +254,69 @@ public:
         undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
         card->setSaddledEpoch(epoch);
         undoSteps.append(undoStep);
+        // T5b keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
+        // first saddle of the turn (an already-saddled Mount returned above), which FirstTimeSaddled$ asks for.
+        Server_CardZone *zone = card->getZone();
+        if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::BecomesSaddled;
+            event.subject = card;
+            event.subjectZoneChanges = card->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = card->getName();
+            event.activeFace = card->getActiveFace();
+            event.providerId = card->getProviderId();
+            event.turnPlayerId = controller->getGame()->getActivePlayer();
+            event.firstTimeSaddled = true;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:
     Server_Card *card;
     Server_Player *controller;
+};
+
+/// T5b keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
+/// after the creature was tapped; Mode$ Stationed judges the Spacecraft (subject) and the creature (ValidCrew$).
+class StationedEffect : public PlannedEffect
+{
+public:
+    StationedEffect(Server_Card *_card,
+                    Server_Player *_controller,
+                    Server_Card *_creature,
+                    const rules::CardFacts &_creatureFacts)
+        : card(_card), controller(_controller), creature(_creature), creatureFacts(_creatureFacts)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    {
+        Server_CardZone *zone = card->getZone();
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->isOfferedTrigger()) {
+            return;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Stationed;
+        event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges();
+        event.controllerId = controller->getPlayerId();
+        event.name = card->getName();
+        event.activeFace = card->getActiveFace();
+        event.providerId = card->getProviderId();
+        event.turnPlayerId = controller->getGame()->getActivePlayer();
+        event.crewCard = creature;
+        event.crewControllerId = controller->getPlayerId();
+        event.crewCount = 1;
+        event.crewFacts = creatureFacts;
+        controller->getGame()->noteTriggerEvent(event);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+    Server_Card *creature;
+    rules::CardFacts creatureFacts;
 };
 
 /// KW-CREW (CR 702.122): the Vehicle was crewed this turn (Server_Card::crewedEpoch). Undo puts back the epoch it had
@@ -193,18 +331,36 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const int epoch = controller->getGame()->getTurnEpoch();
-        if (card->isCrewed(epoch)) {
-            return; // already crewed this turn: nothing to change or undo
+        const bool alreadyCrewed = card->isCrewed(epoch);
+        const int crewCount = card->getPendingCrewCount();
+        card->setPendingCrewCount(0);
+        if (!alreadyCrewed) {
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = kFamily;
+            undoStep.playerId = controller->getPlayerId();
+            undoStep.cardId = card->getId();
+            undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
+            undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
+            card->setCrewedEpoch(epoch);
+            undoSteps.append(undoStep);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
-        undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
-        undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
-        card->setCrewedEpoch(epoch);
-        undoSteps.append(undoStep);
+        // P5d: the Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
+        // of crewers kept from the paid cost and whether this was its first crew of the turn.
+        Server_CardZone *zone = card->getZone();
+        if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::BecomesCrewed;
+            event.subject = card;
+            event.subjectZoneChanges = card->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = card->getName();
+            event.activeFace = card->getActiveFace();
+            event.providerId = card->getProviderId();
+            event.crewCount = crewCount;
+            event.firstTimeCrewed = !alreadyCrewed;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:
@@ -220,8 +376,10 @@ public:
     UntapRememberedEffect(Server_Player *_controller,
                           QList<Server_Card *> _cards,
                           rules::LinkCondition _condition,
-                          const rules::CardScriptLibrary *_library)
-        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library)
+                          const rules::CardScriptLibrary *_library,
+                          const Server_Card *_spell)
+        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library),
+          spell(_spell)
     {
     }
 
@@ -233,9 +391,32 @@ public:
         }
         if (condition.present) {
             int count = 0;
-            const QList<Server_Card *> &counted = condition.onRemembered ? cards : table->getCards();
+            // ConditionZone$ counts the cards of every player in that zone; with none the battlefield is counted,
+            // and ConditionDefined$ Remembered counts the remembered cards wherever they are.
+            QList<Server_Card *> counted;
+            if (condition.onRemembered) {
+                counted = cards;
+            } else if (!condition.zone.isEmpty()) {
+                for (Server_Player *each : serverrules::livePlayers(controller->getGame())) {
+                    Server_CardZone *zone = each->getZones().value(linkgate::conditionZoneName(condition.zone));
+                    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                        // On the stack, the resolving spell itself and trigger or ability tokens are not counted.
+                        if (card != spell && !card->isOfferedTrigger()) {
+                            counted.append(card);
+                        }
+                    }
+                }
+            } else {
+                counted = table->getCards();
+            }
             for (const Server_Card *card : counted) {
-                rules::CardFacts facts = serverrules::factsOf(*library, card, true, false);
+                Server_CardZone *zone = card->getZone();
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                rules::CardFacts facts = serverrules::factsOf(*library, card, holder == controller, false);
+                if (zone && zone->getName() != ZoneNames::TABLE) {
+                    facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
+                    facts.youOwn = holder == controller;
+                }
                 facts.rememberedKnown = true;
                 facts.isRemembered = cards.contains(const_cast<Server_Card *>(card));
                 if (condition.selector.matches(facts) == rules::Match::Yes) {
@@ -259,6 +440,7 @@ private:
     QList<Server_Card *> cards;
     rules::LinkCondition condition;
     const rules::CardScriptLibrary *library;
+    const Server_Card *spell; ///< the resolving spell or ability, never one of the counted cards
 };
 
 class TapUntapHandler : public EffectHandler
@@ -330,6 +512,11 @@ public:
         static const rules::ValidSelector creature =
             rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
         Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        // TAP-POWER-VALUE: a creature's own statics can raise (or replace) the power it stations with. The
+        // `Activated.Station+Spacecraft` form applies only when the permanent being stationed is a Spacecraft.
+        const bool spacecraftType =
+            serverrules::factsOf(*ctx.library, spacecraft, true, false).types.contains(QStringLiteral("Spacecraft"));
+        const int stationKinds = 4 | (spacecraftType ? 8 : 0);
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
         for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
@@ -348,8 +535,14 @@ public:
             if (!facts.powerKnown) {
                 return QStringLiteral("can't tell %1's power; station by hand").arg(nameOf(c));
             }
+            int power = qMax(0, facts.power);
+            bool useToughness = false;
+            const int bonus = tapPowerValueBonus(*ctx.library, c, stationKinds, useToughness);
+            if (useToughness) {
+                power = facts.toughness;
+            }
             candidates.append(c);
-            powerOf.insert(c->getId(), qMax(0, facts.power));
+            powerOf.insert(c->getId(), qMax(0, power + bonus));
         }
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");
@@ -388,6 +581,10 @@ public:
             return QStringLiteral("no creature was chosen to station with");
         }
         out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
+        // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
+        // not its power was more than zero.
+        out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
+                                                             serverrules::factsOf(*ctx.library, chosen, true, false)));
         const int power = powerOf.value(chosen->getId());
         if (power <= 0) {
             return {}; // tapped for nothing: zero charge counters
@@ -522,6 +719,22 @@ public:
         if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
             return QStringLiteral("Tap needs the card scripts; tap by hand");
         }
+        // The player who picks and taps is the link's Defined player when it names one (an unless cost's payer),
+        // the caster otherwise. `YouCtrl` in the selector is judged against that player.
+        Server_Player *picker = ctx.caster;
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty()) {
+            QList<Server_Player *> named;
+            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            named.removeAll(nullptr);
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who taps for %1; tap by hand").arg(defined);
+            }
+            picker = named.first();
+        }
         const bool rememberTapped = link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
         if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
             return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
@@ -542,8 +755,12 @@ public:
                     continue;
                 }
                 rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
+                // is that player's cards.
+                effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
@@ -578,7 +795,7 @@ public:
         };
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = picker->getPlayerId();
         // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
         prompt.min = link.param(QStringLiteral("ChoiceExactly")).trimmed() == QLatin1String("True") ? most : 0;
         prompt.max = most;
@@ -630,8 +847,8 @@ public:
                 !condition.isSupported()) {
                 return QStringLiteral("Untap is not resolved by the server yet");
             }
-            out.effects.append(
-                std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
+            out.effects.append(std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition,
+                                                                       ctx.library, ctx.spell));
             return {};
         }
         if (link.api == QLatin1String("Untap") && !link.has(QStringLiteral("ValidTgts")) &&

@@ -354,10 +354,12 @@ TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated
     EXPECT_TRUE(reasons("AB$ Tap | Cost$ 1 W | ValidTgts$ Creature.blockingSource").isEmpty());
     EXPECT_TRUE(reasons("AB$ Pump | Cost$ B | ValidTgts$ Creature.blockingSource | NumAtt$ -1 | NumDef$ -1").isEmpty());
     EXPECT_TRUE(reasons("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource").isEmpty());
-    // The source sacrifices itself to pay: it has no combat entry at resolve (a last-known-information form).
-    EXPECT_FALSE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
-    // Effects this slice did not wire keep refusing.
-    EXPECT_FALSE(
+    // The source sacrifices itself to pay: the ability token carries the source's block relations, so the target
+    // is still readable (COMBAT-SAC-SOURCE).
+    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
+    // An activation gate on the source's blockers: the activation command measures it on a board that carries the
+    // source's combat relations (automated by #1906; the combat IsPresent parse is #1701).
+    EXPECT_TRUE(
         reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
     // Q1c: the group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).
     EXPECT_TRUE(reasons("DB$ TapAll | ValidCards$ Creature.blockingSource").isEmpty());

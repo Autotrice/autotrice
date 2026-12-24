@@ -1,18 +1,23 @@
 #include "link_condition_gate.h"
 
+#include "../defined_resolver.h"
 #include "../effect_support.h"
+#include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_counter.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "guarded_effect.h"
 
 #include <QSet>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -73,9 +78,76 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return one(ctx.triggeredCard);
         case Kind::TriggeredNew:
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr()
+                                                                  : nullptr);
         case Kind::TriggeredAttacker:
-        case Kind::TriggeredTarget:
-            return manual; // not a ConditionDefined form the rules side accepts
+        case Kind::TriggeredBlocker:
+        case Kind::TriggeredSource:
+        case Kind::TriggeredTarget: {
+            // LKI-TRIGGERED: read from the offer token's record, as defined_resolver does. The plural spelling names
+            // every object of the event, not only the one the singular field keeps.
+            if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
+                return manual;
+            }
+            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+            const Kind kind = gate.defined.kind;
+            if (!gate.defined.plural) {
+                return one(kind == Kind::TriggeredAttacker  ? event.attackerPtr()
+                           : kind == Kind::TriggeredBlocker ? event.blockerPtr()
+                           : kind == Kind::TriggeredSource  ? event.damageSourcePtr()
+                                                            : event.damagedCardPtr());
+            }
+            // A player among the damaged things has no card to check (the singular form refuses it too).
+            if (kind == Kind::TriggeredTarget && !event.eventTargetPlayers.isEmpty()) {
+                return manual;
+            }
+            const QList<Server_Card *> named = kind == Kind::TriggeredAttacker  ? event.eventAttackerPtrs()
+                                               : kind == Kind::TriggeredBlocker ? event.eventBlockerPtrs()
+                                               : kind == Kind::TriggeredSource  ? event.eventSourcePtrs()
+                                                                                : event.eventTargetPtrs();
+            if (named.isEmpty()) {
+                return manual; // none, or one moved since: a new object (rule 400.7)
+            }
+            for (Server_Card *card : named) {
+                if (const QString reason = one(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
+        case Kind::TriggeredSpellAbilityTargets: {
+            // TRIGGERED-SA-TARGETS: the triggering spell's targets, from the arrows it has while it is still on the
+            // stack (the same reader as defined_resolver).
+            Server_Card *spell =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().spellPtr() : nullptr;
+            Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
+            auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+            if (!spell || !caster) {
+                return manual;
+            }
+            bool anyArrow = false;
+            for (const Server_Arrow *arrow : caster->getArrows()) {
+                if (arrow->getStartCard() != spell) {
+                    continue;
+                }
+                anyArrow = true;
+                auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem());
+                if (!card) {
+                    return manual; // a player target: no card to check
+                }
+                if (const QString reason = one(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            if (!anyArrow) {
+                return manual;
+            }
+            return {};
+        }
+        case Kind::StackObject:
+            // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
+            return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
+                                                                                                : ctx.triggeredSpell);
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;
@@ -154,6 +226,15 @@ const QString &skip()
     return value;
 }
 
+const char *conditionZoneName(const QString &forgeZone)
+{
+    return forgeZone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+           : forgeZone == QLatin1String("Exile")   ? ZoneNames::EXILE
+           : forgeZone == QLatin1String("Hand")    ? ZoneNames::HAND
+           : forgeZone == QLatin1String("Library") ? ZoneNames::DECK
+                                                   : ZoneNames::STACK;
+}
+
 const QString &dependsOnEarlier()
 {
     static const QString value =
@@ -195,7 +276,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if ((ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) != gate.turnWanted) {
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
             return skip();
         }
     }
@@ -208,6 +289,49 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             if (gate.manaNeeded.at(i) > (i < spent.size() ? spent.at(i) : 0)) {
                 return skip();
             }
+        }
+    }
+    if (!gate.manaNotNeeded.isEmpty()) {
+        // `ConditionManaNotSpent$`: the second link of a Mythos cycle, which runs only when the named colours were not
+        // all spent. Unknown mana stays manual, never "not spent".
+        QList<int> spent;
+        if (!manaSpentOf(ctx, spent)) {
+            return manual;
+        }
+        bool allSpent = true;
+        for (int i = 0; i < gate.manaNotNeeded.size(); ++i) {
+            if (gate.manaNotNeeded.at(i) > (i < spent.size() ? spent.at(i) : 0)) {
+                allSpent = false;
+                break;
+            }
+        }
+        if (allSpent) {
+            return skip();
+        }
+    }
+    if (gate.opponentTurn) {
+        if (!ctx.game) {
+            return manual;
+        }
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId())) {
+            return skip();
+        }
+    }
+    if (gate.firstCombat) {
+        const auto history = ctx.game ? ctx.game->getTurnHistory() : nullptr;
+        if (!history) {
+            return manual;
+        }
+        if (!rules::LinkGate::firstCombatHolds(history->combatsBegun, ctx.game->getActivePhase())) {
+            return skip();
+        }
+    }
+    if (!gate.phases.isEmpty()) {
+        if (!ctx.game) {
+            return manual;
+        }
+        if (!gate.phases.contains(ctx.game->getActivePhase())) {
+            return skip();
         }
     }
     if (gate.blessing) {
@@ -260,8 +384,21 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return {};
         }
     }
-    if (!gate.hasPresence && !gate.blessing) {
-        return {}; // only a turn or mana-spent gate, and it holds
+    if (!gate.hasPresence && !gate.blessing && gate.named.named.isEmpty() &&
+        gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
+        gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
+        return {}; // only a turn, phase, combat or mana gate, and it holds
+    }
+    // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
+    // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
+    // before the writes are judged. A memory the server doesn't know stays with the resolver below, except after a
+    // damage link that a paid UnlessCost$ skipped: that link remembered nobody.
+    if (!gate.playerContains.isEmpty() &&
+        rules::PlayerSpec::parse(gate.playerDefined).kind == rules::PlayerSpec::Kind::RememberedPlayers) {
+        const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+        if (ids ? ids->isEmpty() : (ctx.remembered && ctx.remembered->damageSkipped)) {
+            return skip();
+        }
     }
     // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
     // adds, removes or sets card types (a Spacecraft that is a creature from N counters, a permanent that is one from
@@ -282,20 +419,148 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
-         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
+         !(ctx.svars &&
+           rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
-    // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
-    rules::ValidSelector selector = gate.selector;
-    if (selector.usesX()) {
-        int x = 0;
-        if (!effectsupport::evalAmount(selector.xVar, ctx, &x)) {
+    // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
+    // caster's side of the board. The reads above are everything, so an earlier link makes it depend on earlier.
+    if (!gate.named.named.isEmpty()) {
+        const Server_Player *controller = ctx.caster;
+        const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        rules::BoardView board = serverrules::buildBoard(ctx.players, *ctx.library, controller, source,
+                                                         serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
+        board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
+        if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.yourLife = life->getCount();
+        }
+        if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
+            board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+        }
+        if (ctx.spell && ctx.spell->getBargained() >= 0) {
+            board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+        }
+        if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+            !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+            // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
+            // card was foretold (CR 702.143a), which is what `Condition$ Foretold` asks; a card never foretold has -1.
+            board.foretold = ctx.spell->getForetoldEpoch() >= 0;
+        }
+        const QMap<QString, QString> noSvars;
+        const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
+        if (holds == rules::Match::Unknown) {
             return manual;
         }
-        selector.bindX(x);
+        if (holds == rules::Match::No) {
+            return skip();
+        }
+    }
+    // TOKEN-CHOSEN-COLOR: `ConditionChosenColor$` reads the colour the source permanent chose as it entered (a
+    // ChooseColor answer kept on the card). No chosen colour means the choice is unknown: manual, never a guess.
+    if (!gate.chosenColor.isEmpty()) {
+        const QString stored = ctx.sourcePermanent ? ctx.sourcePermanent->getChosenColor().trimmed() : QString();
+        if (stored.isEmpty()) {
+            return manual;
+        }
+        const auto names = [](const QString &text) {
+            QStringList out;
+            for (const QString &raw : text.split(QLatin1Char(','))) {
+                const QString word = raw.trimmed().toLower();
+                const QString name = word == QLatin1String("w")   ? QStringLiteral("white")
+                                     : word == QLatin1String("u") ? QStringLiteral("blue")
+                                     : word == QLatin1String("b") ? QStringLiteral("black")
+                                     : word == QLatin1String("r") ? QStringLiteral("red")
+                                     : word == QLatin1String("g") ? QStringLiteral("green")
+                                                                  : word;
+                if (!name.isEmpty() && !out.contains(name)) {
+                    out.append(name);
+                }
+            }
+            return out;
+        };
+        const QStringList have = names(stored);
+        bool any = false;
+        for (const QString &want : names(gate.chosenColor)) {
+            any = any || have.contains(want);
+        }
+        if (!any) {
+            return skip();
+        }
+    }
+    // T5A: `ConditionNoDifferentColors$`: every named card must share one colour set.
+    if (gate.noDifferentColors.kind != rules::DefinedSpec::Kind::Unsupported) {
+        rules::LinkGate named = gate;
+        named.defined = gate.noDifferentColors;
+        named.parentTarget = false;
+        named.sacrificed = false;
+        named.returned = false;
+        named.lki = false;
+        QList<Server_Card *> cards;
+        bool remembered = false;
+        if (const QString reason = definedCards(named, ctx, cards, remembered); !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.isEmpty()) {
+            return skip(); // Forge: no first card, the condition fails
+        }
+        std::optional<QStringList> colors;
+        for (const Server_Card *card : cards) {
+            Server_CardZone *zone = card->getZone();
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            const rules::CardFacts facts = serverrules::factsOf(
+                *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+            if (!facts.colorsKnown) {
+                return manual;
+            }
+            if (!colors) {
+                colors = facts.colors;
+            } else if (!rules::LinkGate::sameColors(*colors, facts.colors)) {
+                return skip();
+            }
+        }
+    }
+    // T5A: `ConditionPlayerContains$` names players that must all be in the `ConditionPlayerDefined$` set.
+    if (!gate.playerContains.isEmpty()) {
+        if (!ctx.definedPlayers) {
+            return manual;
+        }
+        const QList<Server_Player *> defined = ctx.definedPlayers(gate.playerDefined);
+        const QList<Server_Player *> contains = ctx.definedPlayers(gate.playerContains);
+        if (defined.isEmpty() || contains.isEmpty()) {
+            return manual;
+        }
+        for (const Server_Player *player : contains) {
+            if (!defined.contains(player)) {
+                return skip();
+            }
+        }
+    }
+    // T5A: `ConditionLifeTotal$` read against `ConditionLifeAmount$` (a literal or an SVar/X operand).
+    if (!gate.lifeTotal.isEmpty()) {
+        if (!ctx.definedPlayers) {
+            return manual;
+        }
+        const QList<Server_Player *> named = ctx.definedPlayers(gate.lifeTotal);
+        if (named.isEmpty()) {
+            return manual;
+        }
+        int right = gate.lifeAmount.value;
+        if (!gate.lifeAmount.operandSVar.isEmpty() &&
+            !effectsupport::evalAmount(gate.lifeAmount.operandSVar, ctx, &right)) {
+            return manual;
+        }
+        for (const Server_Player *player : named) {
+            if (!gate.lifeAmount.test(player->getLifeTotal(), right)) {
+                return skip();
+            }
+        }
+    }
+    if (!gate.hasPresence) {
+        return {}; // the named, life and player gates above held; there is no count to test
     }
     int count = 0;
-    auto tally = [&](const Server_Card *card, bool isRemembered) -> bool {
+    auto tally = [&](const rules::ValidSelector &sel, const Server_Card *card, bool isRemembered, int &into) -> bool {
         Server_CardZone *zone = card->getZone();
         auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
         const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -310,81 +575,180 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.rememberedKnown = true;
             facts.isRemembered = true;
         }
-        const rules::Match m = selector.matches(facts);
+        const rules::Match m = sel.matches(facts);
         if (m == rules::Match::Unknown) {
             return false;
         }
         if (m == rules::Match::Yes) {
-            ++count;
+            ++into;
         }
         return true;
     };
-    if (gate.sacrificed) {
-        // COST-PAID-LKI: the facts recorded when the ability's cost was paid. Not recorded (a spell, a cost the
-        // picker didn't take, a payment by hand): manual, never false.
-        if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidSacrificed()) {
-            return manual;
+    /// One count over the cards of this gate's zone set (or the defined cards), with @p selector.
+    auto countWith = [&](const rules::ValidSelector &selector, const QString &raw, int &into) -> QString {
+        if (!gate.rememberedPlayerForm.isEmpty()) {
+            // `ConditionPresent$ Player|Opponent|You` over `ConditionDefined$ Remembered`: the players an earlier
+            // link remembered (a PutCounter's RememberPut). Unknown memory refuses, never counts zero.
+            const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+            if (!ids) {
+                return manual;
+            }
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(gate.rememberedPlayerForm);
+            for (const int id : *ids) {
+                if (who.kind == rules::PlayerSpec::Kind::Each ||
+                    (who.kind == rules::PlayerSpec::Kind::You && id == ctx.caster->getPlayerId()) ||
+                    (who.kind == rules::PlayerSpec::Kind::Opponents && id != ctx.caster->getPlayerId())) {
+                    ++into;
+                }
+            }
+            return {};
         }
-        for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
-            const rules::Match m = selector.matches(facts);
+        rules::ValidSelector sel = selector;
+        if (sel.usesX()) { // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
+            int x = 0;
+            if (!effectsupport::evalAmount(sel.xVar, ctx, &x)) {
+                return manual;
+            }
+            sel.bindX(x);
+        }
+        if (gate.sacrificed) {
+            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid. Not recorded (a cost the
+            // picker didn't take, a payment by hand): manual, never false.
+            if (!ctx.spell || !ctx.spell->getPaidSacrificed()) {
+                return manual;
+            }
+            for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                if (m == rules::Match::Yes) {
+                    ++into;
+                }
+            }
+        } else if (gate.returned) {
+            // COST-PAID-LKI: the same for a card returned to hand as the cost (`ConditionDefined$ Returned`).
+            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidReturned()) {
+                return manual;
+            }
+            for (const rules::CardFacts &facts : *ctx.spell->getPaidReturned()) {
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                if (m == rules::Match::Yes) {
+                    ++into;
+                }
+            }
+        } else if (!gate.zone.isEmpty()) {
+            // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
+            // resolving spell is itself on the stack and is not counted; a `Self` test over any zone list that
+            // includes the stack is left to the players.
+            const QStringList zones = gate.zone.split(QLatin1Char(','));
+            if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
+                // KW-TEAMWORK: `ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork` asks the resolving spell
+                // about itself: its own cast flags. Any other Self test over the stack is left to the players.
+                const bool onStack = zones.size() == 1 && ctx.spell && !ctx.spell->isOfferedAbility() &&
+                                     !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
+                                     ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+                if (!onStack || !raw.trimmed().startsWith(QLatin1String("Card.Self"))) {
+                    return manual;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, ctx.spell, true, true);
+                const rules::CardFace *selfFace = serverrules::faceOf(*ctx.library, ctx.spell);
+                const std::optional<bool> teamwork =
+                    rules::teamworkPaid(selfFace ? selfFace->keywords : QStringList(), ctx.spell->getTeamwork());
+                facts.teamworkKnown = teamwork.has_value();
+                facts.teamwork = teamwork.value_or(false);
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                into = m == rules::Match::Yes ? 1 : 0;
+                return {};
+            }
+            for (const QString &rawZone : zones) {
+                const QString zoneName = rawZone.trimmed();
+                if (zoneName.isEmpty()) {
+                    continue;
+                }
+                if (zoneName == QLatin1String("Battlefield")) {
+                    for (Server_Player *player : ctx.players) {
+                        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                            if (!tally(sel, permanent, false, into)) {
+                                return manual;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                const char *name = conditionZoneName(zoneName);
+                for (Server_Player *player : ctx.players) {
+                    Server_CardZone *cards = player->getZones().value(name);
+                    for (const Server_Card *card : cards ? cards->getCards() : QList<Server_Card *>()) {
+                        if (card == ctx.spell || card->isOfferedTrigger()) {
+                            continue;
+                        }
+                        if (!tally(sel, card, false, into)) {
+                            return manual;
+                        }
+                    }
+                }
+            }
+        } else if (gate.onBattlefield) {
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (!tally(sel, permanent, false, into)) {
+                        return manual;
+                    }
+                }
+            }
+        } else if (recorded) {
+            rules::CardFacts facts = **recorded;
+            facts.youControl = ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+            facts.isSource = false;
+            const rules::Match m = sel.matches(facts);
             if (m == rules::Match::Unknown) {
                 return manual;
             }
-            if (m == rules::Match::Yes) {
-                ++count;
+            into = m == rules::Match::Yes ? 1 : 0;
+        } else {
+            QList<Server_Card *> cards;
+            bool remembered = false;
+            if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
+                return reason;
             }
-        }
-    } else if (!gate.zone.isEmpty()) {
-        // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
-        // resolving spell is itself on the stack and is not counted; a `Self` test on the stack is left to the players.
-        if (gate.zone == QLatin1String("Stack") &&
-            link.param(QStringLiteral("ConditionPresent")).contains(QLatin1String("Self"))) {
-            return manual;
-        }
-        const char *name = gate.zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                           : gate.zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                           : gate.zone == QLatin1String("Hand")    ? ZoneNames::HAND
-                           : gate.zone == QLatin1String("Library") ? ZoneNames::DECK
-                                                                   : ZoneNames::STACK;
-        for (Server_Player *player : ctx.players) {
-            Server_CardZone *zone = player->getZones().value(name);
-            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                if (card == ctx.spell || card->isOfferedTrigger()) {
-                    continue;
-                }
-                if (!tally(card, false)) {
+            for (const Server_Card *card : cards) {
+                if (!tally(sel, card, remembered, into)) {
                     return manual;
                 }
             }
         }
-    } else if (gate.onBattlefield) {
-        for (Server_Player *player : ctx.players) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                if (!tally(permanent, false)) {
-                    return manual;
-                }
-            }
-        }
-    } else if (recorded) {
-        rules::CardFacts facts = **recorded;
-        facts.youControl = ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
-        facts.isSource = false;
-        const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Unknown) {
-            return manual;
-        }
-        count = m == rules::Match::Yes ? 1 : 0;
-    } else {
-        QList<Server_Card *> cards;
-        bool remembered = false;
-        if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
+        return {};
+    };
+    const QString presence = link.has(QStringLiteral("IsPresent")) ? link.param(QStringLiteral("IsPresent"))
+                             : link.has(QStringLiteral("ConditionPresent"))
+                                 ? link.param(QStringLiteral("ConditionPresent"))
+                                 : link.param(QStringLiteral("ConditionNotPresent"));
+    if (const QString reason = countWith(gate.selector, presence, count); !reason.isEmpty()) {
+        return reason;
+    }
+    if (gate.hasSecondPresence) {
+        // `ConditionPresent2$`: a second count over the same zone set, ANDed with the first (Forge's isPresent2).
+        int second = 0;
+        if (const QString reason = countWith(gate.selector2, link.param(QStringLiteral("ConditionPresent2")), second);
+            !reason.isEmpty()) {
             return reason;
         }
-        for (const Server_Card *card : cards) {
-            if (!tally(card, remembered)) {
-                return manual;
-            }
+        int right = gate.compare2.value;
+        if (!gate.compare2.operandSVar.isEmpty() &&
+            !effectsupport::evalAmount(gate.compare2.operandSVar, ctx, &right)) {
+            return manual;
+        }
+        if (!gate.compare2.test(second, right)) {
+            return skip();
         }
     }
     int right = gate.compare.value;
@@ -454,19 +818,25 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
         gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
-        // A pump or a counter leaves the target where it is, and the guard reads it after they applied; anything
-        // else may have moved it. More than one targeting link makes "the target" ambiguous.
-        int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-        for (int i = 0; i < index; ++i) {
-            const QString &api = links.at(i).api;
-            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            if (!rules::linkfacts::Writes::isNeutral(api) && api != QLatin1String("Pump") &&
-                api != QLatin1String("PutCounter")) {
+        // A gate on the chain's target reads it where the earlier links left it. That is only wrong when it may
+        // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
+        // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
+        // mana value) gives the same answer after a move. More than one targeting link makes "the target"
+        // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
+        // no earlier link can have moved it.
+        const bool ownTarget = !gate.parentTarget && links.at(index).has(QStringLiteral("ValidTgts"));
+        if (!ownTarget) {
+            const bool moveStable =
+                rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
+            int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            rules::linkfacts::Writes writes;
+            for (int i = 0; i < index; ++i) {
+                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                writes.add(links.at(i));
+            }
+            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
                 return manual;
             }
-        }
-        if (targeting > 1) {
-            return manual;
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.

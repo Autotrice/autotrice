@@ -1,0 +1,190 @@
+#ifndef SERVER_GAME_RULES_STATE_H
+#define SERVER_GAME_RULES_STATE_H
+
+/// The game-wide rules state Server_Game keeps privately (moved out of server_game.cpp so the undo snapshot code in
+/// game_state_rules.cpp can read and write it). Include only from server_game.cpp and game_state_rules.cpp.
+
+#include "server_abilities.h"
+#include "server_card_effects.h"
+#include "server_combat.h"
+#include "server_effect_statics.h"
+#include "server_enter_copy.h"
+#include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_play_permissions.h"
+#include "server_prompt.h"
+#include "server_rules_support.h"
+#include "server_sba.h"
+#include "server_trigger_offers.h"
+#include "server_turn_hooks.h"
+
+#include <QHash>
+#include <QList>
+#include <QPair>
+#include <QPointer>
+#include <QSet>
+#include <functional>
+#include <memory>
+#include <optional>
+
+struct Server_Game::RulesState
+{
+    struct TurnChange
+    {
+        int outgoingPlayer = -1;
+        int outgoingTurn = 0;
+        QList<int> skippedSeats;
+    };
+
+    struct ExtraPhaseEntry
+    {
+        int id = 0;
+        int afterPhase = -1;
+        int startPhase = -1;
+        int exitPhase = -1;
+        int followedByPhase = -1;
+        int remaining = 1;
+        bool active = false;
+        int capturedResumePhase = -1;
+        std::function<void()> onStart;
+    };
+
+    struct ExtraPhaseRedirect
+    {
+        bool began = false;
+        int exitPhase = -1;
+        int origin = -1;
+    };
+
+    struct PhaseSkipEntry
+    {
+        int id = 0;
+        int playerId = -1;
+        /// The server phase numbers this skips, one bit each: combat is 4..8, `Phase$ Main` is both mains (3 and 9).
+        quint32 phaseMask = 0;
+        PhaseSkipSpan span = PhaseSkipSpan::NextOne;
+        bool live = true;
+        bool used = false;
+    };
+    /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
+    /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
+    struct PendingExtraTurn
+    {
+        int playerId = -1;
+        bool skipUntap = false;
+        std::optional<EffectStatic> delayedTrigger;
+    };
+
+    mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
+    int gapFlushDeadline = -1;
+    QList<ResolveRecord> resolveHistory;
+    int nextResolveRecordId = 1;    ///< QOL-UNDO-TO-POINT: next ResolveRecord::id
+    QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
+    int resolvesRecorded = 0;
+    std::optional<PendingResolve> pendingResolve;
+    int nextPromptId = 1;
+    /// SPLICE: the open splice offers. They are kept apart from pendingResolve, which the whole table can notice (it
+    /// refuses other resolves, holds triggers and undo entries): only the caster may know an offer was made.
+    QList<PendingResolve> spliceOffers;
+    QMap<int, int> sentSpliceOffers;    ///< the offers the clients were sent: prompt id -> responder (not snapshotted)
+    bool spliceOfferSent = false;       ///< this command sent one: a question of the table's may have to go on top
+    bool spliceOfferHidden = false;     ///< another question closed: the client may have lost an open offer
+    int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
+    CombatState combatState;
+    QList<StackRef> stackOrder;
+    bool stackDirty = false;
+    bool hasLastRemovedStack = false;
+    StackRef lastRemovedStack;
+    int lastRemovedStackIndex = 0;
+    QList<QPair<int, int>> pendingCastChoices;
+    EnterPromptQueue enterPrompts;
+    QSet<QPair<const QObject *, int>> manualTappedOnMove;
+    int resolveDepth = 0;
+    int commandResolveDepth = 0;
+    bool resolveEntered = false;
+    QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// `Count$YouCastThisGame`: spells each player has cast this game (never reset by a turn).
+    QHash<int, int> spellsCastThisGame;
+    /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
+    /// withdraw them. Dropped at the start of each turn.
+    QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
+    std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
+    std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
+    QHash<QString, QPair<int, int>> effectOffers;
+    std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
+    int turnHistoryEpoch = 0;
+    int counterActor = -1;
+    serverrules::PlayPermissionBook playBook;
+    QHash<const QObject *, int> sagaReadAhead;
+    bool sagaLoreWatchOpen = false;
+    mutable QList<EndOfTurnBuff> eotBuffs;
+    QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
+    int nextEffectId = 0;
+    quint64 nextTimestamp = 0;
+    QList<EffectStatic> effectStatics;
+    /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
+    QStringList sentEffectLines;
+    QList<ControlEffect> controlEffects;
+    int nextControlEffectId = 1;
+    bool evaluatingLayer2 = false;
+    int automatedControlChangeDepth = 0;
+    QPointer<Server_AbstractPlayer> leavingPlayer;
+    TurnChange turnChange;
+    QList<int> pendingSkippedSeats;
+    SbaState sbaState;
+    Server_TurnHooks turnHooks;
+    int monarchId = -1;
+    int initiativeId = -1;
+    QSet<int> pendingDesignations;
+    QSet<int> citysBlessingHolders;
+    /// Bookkeeping `NoteCardsFor$` names: the players noted under each (`Player.NotedFor<name>`).
+    QHash<QString, QSet<int>> notedPlayers;
+    bool endStepHandled = false;
+    int handSizeHold = -1;       ///< the active player whose cleanup waits for a hand within the limit; -1 none
+    int handSizeHoldLimit = -1;  ///< the limit the last HAND_SIZE_EXCEEDED named
+    int cleanupTriggerHold = -1; ///< the active player whose cleanup waits for an offered trigger to be dealt with
+    QList<EndStepDuty> endStepDuties;
+    QList<EndStepDuty> departedUnearths;
+    int offeredPhasesThisTurn = 0;
+    /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
+    /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this
+    /// one, which is when its echo falls due. Undone with the rest of the turn state.
+    QHash<int, QPair<quint64, quint64>> upkeepMarks;
+    int tokenBatch = 1;
+    void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
+    {
+        for (const TriggerEvent &event : pending) {
+            if (event.kind == rules::TriggerSpec::Event::Entered && event.token && event.tokenBatch == tokenBatch) {
+                ++tokenBatch;
+                return;
+            }
+        }
+    }
+    QHash<QString, int> stateTriggerLatches;
+    int stateTriggerResolvesSeen = 0;
+    QHash<int, quint32> phaseStops;
+    int stopsNotifiedThisTurn = 0;
+    int heldHopPhase = -1;
+    int heldHopEpoch = -1;
+    int autoDrawTurn = -1;         ///< the turn number whose draw step the server already drew (or skipped) for
+    bool beginChainHeld = false;   ///< the held hop was the begin chain's own (not a prompt in manual play)
+    bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
+    std::shared_ptr<CombatAdvance> combatAdvance;
+    QList<std::pair<int, int>> untapHolds;
+    QList<PendingExtraTurn> extraTurnQueue;
+    QMap<int, int> turnsToSkip;
+    int lastRegularTurnPlayer = -1;
+    bool startingExtraTurn = false;
+    bool startingExtraTurnSkipUntap = false;
+    std::optional<EffectStatic> startingExtraTurnDelayed;
+    QList<ExtraPhaseEntry> extraPhaseQueue;
+    int nextExtraPhaseId = 1;
+    bool extraPhasesDirty = false;
+    std::function<void()> startingExtraPhase;
+    QList<PhaseSkipEntry> phaseSkips;
+    int nextPhaseSkipId = 1;
+
+    int takeExtraPhaseRedirect(Server_Game &game, int fromPhase, int intendedPhase, ExtraPhaseRedirect &redirect);
+};
+
+#endif

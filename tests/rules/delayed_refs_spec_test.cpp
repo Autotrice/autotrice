@@ -44,11 +44,14 @@ TEST(DelayedRefsSpec, TheEventsCardsAreRead)
 
 TEST(DelayedRefsSpec, OtherEventNamesStayManual)
 {
-    for (const char *form :
-         {"TriggeredSource", "TriggeredNewCardLKICopy & TriggeredCardOwner", "TriggeredBlockersLKICopy"}) {
+    for (const char *form : {"TriggeredSource", "TriggeredBlockersLKICopy"}) {
         EXPECT_TRUE(parse(form, kEndStep, kDestroy).reasons.contains(QString("delayed:RememberObjects.") + form))
             << form;
     }
+    // A `&` list of event card and player is carried as two parts.
+    const DelayedTriggerSpec both = parse("TriggeredNewCardLKICopy & TriggeredCardOwner", kEndStep, kDestroy);
+    EXPECT_TRUE(both.remembersCards());
+    EXPECT_TRUE(both.remembersPlayers());
 }
 
 TEST(DelayedRefsSpec, OnlyAPhaseTriggerCarriesThem)
@@ -61,10 +64,10 @@ TEST(DelayedRefsSpec, OnlyAPhaseTriggerCarriesThem)
 
 TEST(DelayedRefsSpec, AnEffectThatDoesNotCheckTheObjectStaysManual)
 {
-    const QString pump = QStringLiteral("DB$ Pump | Defined$ Remembered | NumAtt$ 1");
+    const QString mill = QStringLiteral("DB$ Mill | Defined$ Remembered | NumCards$ 1");
     EXPECT_TRUE(
-        parse("TriggeredAttackerLKICopy", kEndStep, pump).reasons.contains("delayed:RememberObjects.Execute.Pump"));
-    EXPECT_FALSE(parse("Targeted", kEndStep, pump).reasons.contains("delayed:RememberObjects.Execute.Pump"));
+        parse("TriggeredAttackerLKICopy", kEndStep, mill).reasons.contains("delayed:RememberObjects.Execute.Mill"));
+    EXPECT_FALSE(parse("Targeted", kEndStep, mill).reasons.contains("delayed:RememberObjects.Execute.Mill"));
     const DelayedTriggerSpec chain =
         parse("TriggeredNewCardLKICopy", kEndStep, "DB$ LoseLife | Defined$ You | LifeAmount$ 1 | SubAbility$ Return");
     EXPECT_TRUE(chain.supported()) << chain.reasons.join(",").toStdString();
@@ -98,7 +101,7 @@ TEST(DelayedRefsSpec, OtherConditionFormsStayManual)
     EXPECT_TRUE(
         parseCondition("ConditionPresent$ Creature | ConditionCompare$ EQ0").reasons.contains("delayed:Condition"));
     EXPECT_TRUE(
-        parseCondition("ConditionPresent$ Creature | ConditionZone$ Stack").reasons.contains("delayed:Condition"));
+        parseCondition("ConditionPresent$ Creature | ConditionZone$ Command").reasons.contains("delayed:Condition"));
 }
 
 namespace
@@ -140,11 +143,10 @@ TEST(DelayedRefsSpec, ChainConditionOtherFormsStayManual)
 {
     EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | ConditionCompare$ EQ0", kBounce)
                     .reasons.contains("delayed:Condition"));
-    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | ConditionZone$ Stack", kBounce)
+    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | ConditionZone$ Command", kBounce)
                     .reasons.contains("delayed:Condition"));
-    // RememberObjects naming another set than the one the condition reads
-    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | RememberObjects$ Targeted", kBounce)
-                    .reasons.contains("delayed:Condition"));
+    // RememberObjects$ fills the same remembered set the condition reads
+    EXPECT_TRUE(parseChainCondition("ConditionPresent$ Card | RememberObjects$ Targeted", kBounce).supported());
 }
 
 namespace

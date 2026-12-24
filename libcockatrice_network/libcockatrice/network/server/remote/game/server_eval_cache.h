@@ -9,7 +9,9 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QStringList>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
@@ -69,6 +71,9 @@ struct BoardEvalCache
         bool built = false;
         rules::CardFacts::NameRef yourGraveyardNames;
         rules::CardFacts::NameRef roomYouCtrlNames;
+        /// `SharesColorWith TopOfLibrary`: the colours of this player's library top card, read once per command.
+        bool topLibraryBuilt = false;
+        rules::CardFacts::ColorRef topLibraryColorRef;
         QStringList allBattlefieldNames;
         QHash<QString, int> nameCounts;
         int unknownNameCards = 0;
@@ -109,6 +114,8 @@ struct BoardEvalCache
     std::optional<bool> typesMutable;
     std::optional<bool> hasKeywordLine;
     std::optional<bool> hasKeywordGrant;
+    /// Some `Event$ ProduceMana` line on the board may change the type of mana a permanent makes (CR 106.7).
+    std::optional<bool> manaTypeReplaced;
 
     bool staticIndexBuilt = false;
     QList<StaticCardRef> cardsWithStatics;
@@ -125,6 +132,9 @@ struct BoardEvalCache
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;
     bool anyGainedAbilities = false;
+    /// MANA-ABILITY-PROPS: something on the board can change which activated or mana abilities a card has
+    /// (rules::changesAbilityFacts, or an Animate's); RemoveAllAbilities$ is anyRemoveAllAbilities.
+    bool anyAbilityChange = false;
 
     bool replacementIndexBuilt = false;
     QList<ReplacementRef> cardsWithReplacements;
@@ -143,7 +153,14 @@ struct BoardEvalCache
     QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
+    std::shared_ptr<const void> parsedAbilityChanges;
+    QHash<const Server_Card *, rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
+
+    /// ControllerControls: the permanents each player controls by printed type word, from one board pass. Built
+    /// only while no type-changing static exists, so a type count is never a guess.
+    QHash<const Server_Player *, QHash<QString, int>> printedTypeCounts;
+    QSet<const Server_Player *> printedTypeCountsBuilt;
 
     bool globalNamesBuilt = false;
     rules::CardFacts::NameRef graveyardNames;

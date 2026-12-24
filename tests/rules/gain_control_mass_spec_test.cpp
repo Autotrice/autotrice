@@ -47,8 +47,26 @@ TEST(GainControlMass, OtherShapesStayManual)
     // Another controller, another duration, a remembered result, a target or a Defined$ beside it, a player named by a
     // target, and a selector the engine cannot test.
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ Targeted").isEmpty());
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
+    // #2306: a player read from a target needs this link's own player target; a player target owns no card.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ TargetedPlayer")
+                    .contains("newController:TargetedPlayer"));
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ ParentTarget")
+                    .contains("newController:ParentTarget"));
+    EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedOwner")
+                    .contains("newController:TargetedOwner"));
+    // #2449: `TargetedController` is the controller of a targeted card, never a targeted player.
+    EXPECT_TRUE(
+        reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedController")
+            .contains("newController:TargetedController"));
+    EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")
+                    .isEmpty());
+    // GAINCONTROL-MASS-DURATION: the while-source durations run (the handler gives those effects the same
+    // while-source duration as a single-card take); a static command check and a mix with EOT stay manual.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
+    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ StaticCommandCheck").isEmpty());
+    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ EOT,LeavesPlay").isEmpty());
+    // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
     // AllValid with a targeted player is supported since M2-2 (#1578).
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | ValidTgts$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | Defined$ Self").isEmpty());
@@ -56,7 +74,8 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredTarget").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.madeUpTest").isEmpty());
     // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
-    EXPECT_TRUE(control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
+    EXPECT_TRUE(
+        control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
     // No subject at all reads Defined$ Self (A1), so it is not a mass take.
     EXPECT_EQ(control("SP$ GainControl | NewController$ You").defined, "Self");
 }

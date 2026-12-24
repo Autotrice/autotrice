@@ -1,0 +1,87 @@
+# name: TBD Ashling
+# commander: Ashling, Rekindled
+# tier: seed
+# votes: 2
+1 Ashling, Rekindled
+1 Aminatou's Augury
+1 Apex of Power
+1 Arcane Signet
+1 Arid Mesa
+1 Ashling's Command
+1 Ashling, Flame Dancer
+1 Baral's Expertise
+1 Blasphemous Act
+1 Blatant Thievery
+1 Bloodstained Mire
+1 Call Forth the Tempest
+1 Candlekeep Inspiration
+1 Chain Reaction
+1 Chimil, the Inner Sun
+1 Coastal Breach
+1 Command Tower
+1 Counterspell
+1 Crackle with Power
+1 Cutthroat Negotiator
+1 Eddymurk Crab
+1 Empowered Autogenerator
+1 Enraged Flamecaster
+1 Eris, Roar of the Storm
+1 Fierce Guardianship
+1 Finale of Promise
+1 Flooded Strand
+1 Frostboil Snarl
+1 Guttersnipe
+1 Hedron Archive
+1 Hit the Mother Lode
+9 Island
+1 Jeska's Will
+1 Jin-Gitaxias
+1 Longshot, Rebel Bowman
+1 Lórien Revealed
+1 Misty Rainforest
+1 Mizzix of the Izmagnus
+1 Mnemonic Deluge
+10 Mountain
+1 Mulldrifter
+1 Mystic Confluence
+1 Mystic Sanctuary
+1 Nimbleclaw Adept
+1 Omniscience
+1 Ovika, Enigma Goliath
+1 Pinnacle Monk
+1 Polluted Delta
+1 Ral, Monsoon Mage
+1 Reliquary Tower
+1 Relm's Sketching
+1 Ring of the Lucii
+1 Riverpyre Verge
+1 Roaming Throne
+1 Scalding Tarn
+1 Sea Gate Restoration
+1 Sink into Stupor
+1 Sisay's Ring
+1 Sol Ring
+1 Spark Double
+1 Steam Vents
+1 Stonespeaker Crystal
+1 Stormcarved Coast
+1 Sunbird's Invocation
+1 Tanufel Rimespeaker
+1 Tellah, Great Sage
+1 The Regalia
+1 Thought Vessel
+1 Thran Dynamo
+1 Thryx, the Sudden Storm
+1 Thundering Falls
+1 Tidal Barracuda
+1 Training Center
+1 Twinflame Travelers
+1 Unexpected Windfall
+1 Vandalblast
+1 Vedalken Orrery
+1 Vivi Ornitier
+1 Volcanic Vision
+1 Will of the Jeskai
+1 Will of the Temur
+1 Wizards of Thay
+1 Wooded Foothills

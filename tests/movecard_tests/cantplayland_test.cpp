@@ -95,6 +95,11 @@ const char *kScripts[][2] = {
     {"named", "Name:Test Named\nManaCost:1\nTypes:Enchantment\nS:Mode$ CantPlayLand | ValidCard$ Card.NamedCard\n"},
     {"fast", "Name:Test Fast\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"gated", "Name:Test Gated\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE2 | Description$ x\n"},
+    {"originlock", "Name:Test Origin Lock\nManaCost:1\nTypes:Enchantment\n"
+                   "S:Mode$ CantPlayLand | Player$ You | Origin$ Graveyard\n"},
 };
 
 std::string makeDeck()
@@ -103,7 +108,8 @@ std::string makeDeck()
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast"}) {
+    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated",
+                             "Test Origin Lock", "Test Forest", "Test Forest"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -273,11 +279,34 @@ TEST_F(CantplaylandTest, ForbidBeatsUnlimitedPlays)
     EXPECT_EQ(serverrules::maxLandPlays(game, me), 0);
 }
 
+TEST_F(CantplaylandTest, OriginAppliesOnlyToItsZone)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    put(players[0], "Test Origin Lock");
+    // The zone a land is played from reaches the count as a Forge zone word ("Graveyard", not the ZoneNames "grave").
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Graveyard")), 0);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand")), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // an unknown zone does not apply it
+}
+
 TEST_F(CantplaylandTest, NamedFormStaysManualAndChangesNothing)
 {
     startGame();
     put(players[0], "Test Named");
     EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1);
+}
+
+TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Gated"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // no lands on the battlefield yet
+    ASSERT_NE(put(players[0], "Test Forest"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // one land
+    ASSERT_NE(put(players[1], "Test Forest"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 0); // two lands: the gate holds
 }
 
 TEST_F(CantplaylandTest, AutomationOffNeverRestricts)

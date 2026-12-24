@@ -109,10 +109,10 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
         continuousReasons(
             QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | AddColor$ Red"))
             .isEmpty());
-    // Mixed with AddPower / AddType stays manual until those readers parse AddColor$.
-    EXPECT_FALSE(continuousReasons(
-                     QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black"))
-                     .isEmpty());
+    // Mixed with AddPower: read beside P/T since #2435.
+    EXPECT_EQ(continuousReasons(
+                  QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black")),
+              QStringList{});
 }
 
 // J2d: a type-removing line that also sets a color and grants keywords/P-T runs as a whole.
@@ -141,12 +141,11 @@ TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSuppor
     const QStringList plain = continuousReasons(
         QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), mana);
     EXPECT_TRUE(plain.isEmpty()) << plain.join(',').toStdString();
-    // A line that also changes types stays manual: TypeGrant refuses AddAbility$ beside a removal.
-    EXPECT_FALSE(
-        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
-                                         "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
-                          mana)
-            .isEmpty());
+    // A line that also changes types runs too (automated by #1791: combined becomes lines run by layer).
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
+                                                 "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
+                                  mana)
+                    .isEmpty());
     // The granted line still has to be one the server runs.
     const QMap<QString, QString> bogus = {{"Mana", "AB$ Bogus | Cost$ T"}};
     EXPECT_FALSE(

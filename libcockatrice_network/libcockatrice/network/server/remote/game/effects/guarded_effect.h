@@ -76,8 +76,9 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false)
 {
-    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
+    static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
+                                       "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
+                                       "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
@@ -237,7 +238,8 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
-        if (rules::linkfacts::Writes::isNeutral(next.api)) {
+        if (rules::linkfacts::Writes::tailNeutral(next) ||
+            rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
@@ -326,6 +328,7 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.sourcePermanent = planning.sourcePermanent;
     fresh.triggeredCard = planning.triggeredCard;
     fresh.triggeredSpell = planning.triggeredSpell;
+    fresh.triggeredSourceSa = planning.triggeredSourceSa;
     fresh.excludeFromBoard = planning.excludeFromBoard;
     fresh.definedPlayers = planning.definedPlayers;
     fresh.chosenPlayer = planning.chosenPlayer;
@@ -390,24 +393,48 @@ inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanCo
     return effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), ctx, out);
 }
 
+/// One `ConditionCheckSVar$` gate: ConditionSVarCompare$ (Forge's default GE 1) or, when that fails,
+/// OrOtherConditionSVarCompare$. Both comparisons test the same checked SVar and may name their own operand SVar.
+/// nullopt when a comparison can't be parsed or its operand can't be counted.
+inline std::optional<bool> svarGateResult(const rules::ScriptAbility &link, int left, const EffectPlanContext &ctx)
+{
+    const auto holds = [&](const char *key) -> std::optional<bool> {
+        rules::ConditionCompare cmp; // Forge default: GE 1
+        if (link.has(QLatin1String(key)) && !rules::ConditionCompare::parse(link.param(QLatin1String(key)), cmp)) {
+            return std::nullopt;
+        }
+        int right = cmp.value;
+        if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, ctx, &right)) {
+            return std::nullopt;
+        }
+        return cmp.test(left, right);
+    };
+    const std::optional<bool> first = holds("ConditionSVarCompare");
+    if (!first || *first || !link.has(QStringLiteral("OrOtherConditionSVarCompare"))) {
+        return first;
+    }
+    return holds("OrOtherConditionSVarCompare");
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
+    // The remembered set as planned: the planning record is gone when the step runs, and later links of the chain
+    // (a Cleanup) may have cleared it, so a Remembered count is measured from this snapshot.
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
-                         readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars);
+                         readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars) ||
+                         readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, svars, statics, planning, lastKnown](GameEventStorage &ges) {
-        rules::ConditionCompare cmp; // Forge default: GE 1
-        if (link.has(QStringLiteral("ConditionSVarCompare")) &&
-            !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
-            return Verdict::Unreadable;
-        }
+    return [link, svars, remembered, statics, planning, lastKnown](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
         fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
@@ -415,11 +442,11 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
         if (!conditionAmount(link, fresh, &left)) {
             return Verdict::Unreadable;
         }
-        int right = cmp.value;
-        if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, fresh, &right)) {
+        const std::optional<bool> holds = svarGateResult(link, left, fresh);
+        if (!holds) {
             return Verdict::Unreadable;
         }
-        return cmp.test(left, right) ? Verdict::Run : Verdict::Skip;
+        return *holds ? Verdict::Run : Verdict::Skip;
     };
 }
 

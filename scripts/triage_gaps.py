@@ -45,6 +45,8 @@ from urllib.parse import urlsplit
 DEFAULT_PLAN = "C:/Users/Dan/projects/cockatrice-commander.wiki/Plan.md"
 DEFAULT_AUDIT = "C:/Users/Dan/projects/cockatrice-plans/deck-audit.md"
 LABELS = ["gap-report", "needs-triage"]
+# Labels a new gap issue is filed with: the search labels plus its default priority (docs/labels.md).
+FILE_LABELS = LABELS + ["p2:medium"]
 MARK_RE = re.compile(r"<!--\s*gap-key:\s*(.*?)\s*-->", re.S)
 
 
@@ -528,7 +530,7 @@ def file_all(results, state, repo, min_games, gh=None, out=print):
         if r["class"] == "new" and r["games"] >= min_games and not (key in state and state[key].get("issue")):
             args = ["issue", "create"] + repo_args + ["--title", "Unautomated: %s (%d games)" % (r["code"], r["games"]),
                                                        "--body", issue_body(r, results)]
-            for l in LABELS:
+            for l in FILE_LABELS:
                 args += ["--label", l]
             url = gh(args).strip()
             m = re.search(r"/(\d+)\s*$", url)

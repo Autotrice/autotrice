@@ -71,9 +71,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp; the fixture only assigns it.
 
 class LowestRng : public RNG_Abstract
 {
@@ -138,7 +139,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"pony", "Name:Test Pony\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBMana\n"
-             "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ 4 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3\n"
+             "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ 4 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3 | "
+             "OrOtherConditionSVarCompare$ GE5\n"
              "SVar:X:Count$ResolvedThisTurn\n"},
 };
 
@@ -391,6 +393,25 @@ TEST_F(RegisteredConditionTest, TheThirdResolutionAddsManaAndTheSecondDoesNot)
     EXPECT_EQ(red(), 4);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(red(), 0);
+}
+
+TEST_F(RegisteredConditionTest, TheOrOtherCompareRunsTheLinkToo)
+{
+    startGame();
+    Server_Card *pony = watcher("Test Pony");
+    ASSERT_NE(pony, nullptr);
+    ASSERT_EQ(red(), 0);
+    // X counts this turn's resolutions; the gate is X == 3 or X >= 5, so the 3rd and 5th resolutions add mana.
+    for (int i = 1; i <= 4; ++i) {
+        activate(pony);
+        resolveAbility();
+        EXPECT_EQ(red(), i >= 3 ? 4 : 0) << i;
+    }
+    activate(pony);
+    resolveAbility();
+    EXPECT_EQ(red(), 8);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(red(), 4);
 }
 
 TEST_F(RegisteredConditionTest, TheFaceIsSupported)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_MEMORY_SPEC_H
 #define COCKATRICE_RULES_MEMORY_SPEC_H
 
@@ -5,6 +7,18 @@
 
 namespace rules
 {
+
+/// One `&` part of a `RememberObjects$` / `ImprintCards$` value, classified by the shared memory reader.
+struct RememberObjectPart
+{
+    QString form;           ///< the part as written, trimmed
+    bool player = false;    ///< PlayerSpec reads it: it names players, not cards
+    bool supported = false; ///< the shared Defined reader or PlayerSpec knows it
+};
+
+/// Splits @p value on '&' and classifies each part: a part the shared Defined reader supports is a card form, a
+/// part PlayerSpec reads is a player form. A part neither reader knows comes back unsupported.
+QList<RememberObjectPart> rememberObjectParts(const QString &value);
 
 /// F3-4: whether a permanent has to keep what it remembers between resolves.
 struct MemoryUse

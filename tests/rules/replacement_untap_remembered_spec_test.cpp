@@ -62,10 +62,16 @@ TEST(ReplacementUntapRememberedSpecTest, OnlyTheCardsASetRemembersAreRead)
 
 TEST(ReplacementUntapRememberedSpecTest, UnreadFiltersOfTheLineKeepItManual)
 {
-    EXPECT_FALSE(
-        supported(kHold + QStringLiteral("Duration$ Permanent"), kYou + QStringLiteral(" | IsPresent$ Card.Self")));
+    // A presence count over the remembered set is not read.
     EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
-                           QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen")));
+                           kYou + QStringLiteral(" | IsPresent$ Creature.IsRemembered")));
+    // automated by #2042: an IsPresent$ gate is a StaticCondition the Effect's untap hold measures
+    // (effectsupport untap holds, gateConditionHolds).
+    EXPECT_TRUE(
+        supported(kHold + QStringLiteral("Duration$ Permanent"), kYou + QStringLiteral(" | IsPresent$ Card.Self")));
+    // A line that names no step holds the remembered cards at all times (Spider-Woman, #3087).
+    EXPECT_TRUE(supported(kHold + QStringLiteral("Duration$ Permanent"),
+                          QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen")));
     EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
                            QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | ValidStepTurnToController$ "
                                           "Opponent | Layer$ CantHappen")));

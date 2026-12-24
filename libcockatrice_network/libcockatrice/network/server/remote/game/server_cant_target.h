@@ -30,6 +30,15 @@ QString cantTargetCardRefusal(Server_Game *game,
                               const Server_Card *targeting,
                               const Server_Card *card);
 
+/// IGNORE-PROTECTION: whether an Effect's `Mode$ IgnoreHexproof` (@p hexproof) or `IgnoreShroud` static lets @p caster
+/// target @p card, or @p player when @p card is null, as though it didn't have that keyword.
+bool ignoresTargetProtection(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *card,
+                             const Server_Player *player,
+                             bool hexproof);
+
 /// PLAYER-PROTECTION: whether a resolved effect gave @p player protection (until end of turn) from a quality @p source
 /// has. No when the player has no such protection; Unknown when the source is missing or its colours can't be told.
 /// Protection from everything is read by the callers themselves.

@@ -1,6 +1,7 @@
 // A registered family's link accepts ConditionCheckSVar$ / ConditionSVarCompare$ (the resolver gates every link before
 // its handler plans), except where the count can't be judged: an unreadable count, a Remembered count, a count an
-// earlier link may change, a computed amount read after an earlier link, and Optional$ with a condition.
+// earlier link may change, a computed amount read after an earlier link, and Optional$ with a condition that needs
+// reading again when the step runs but can't be.
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
@@ -26,11 +27,14 @@ const char *kApis[][2] = {
 };
 
 /// The reasons of the chain `AB$ <first> -> Gate`, where Gate is @p link with a condition on SVar X = @p count.
+/// @p extra may continue the chain with `SubAbility$ Later`, an ungated draw of X cards: its amount is not a literal,
+/// so it is never taken as independent of the gated link (#3210).
 QStringList chain(const QString &first, const QString &link, const QString &count, const QString &extra = QString())
 {
     CardFace face;
     face.svars.insert("Gate", link + " | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3" + extra);
     face.svars.insert("X", count);
+    face.svars.insert("Later", "DB$ Draw | NumCards$ X");
     return checkAbilityChain(face, ScriptAbility::parse(first));
 }
 
@@ -109,11 +113,14 @@ TEST(RegisteredConditionSvar, APlainCounterLinkIsGuardedSinceF15)
                           "condition:after-"));
 }
 
-TEST(RegisteredConditionSvar, ARememberedCountIsRefused)
+TEST(RegisteredConditionSvar, ARememberedCountIsRefusedUnlessItIsAProducersSize)
 {
+    const QString rememberDraw = "AB$ Draw | RememberDrawn$ True | SubAbility$ Gate";
     for (const auto &[api, link] : kApis) {
-        EXPECT_TRUE(hasReason(chain("AB$ Draw | RememberDrawn$ True | SubAbility$ Gate", link, "Count$RememberedSize"),
-                              "condition:Remembered"))
+        // F1 (#1351): the size of what an earlier link remembered is measured when the link is planned.
+        EXPECT_FALSE(hasReason(chain(rememberDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
+        // A selector over the resolve's remembered references is not handed to the guard, so it stays manual.
+        EXPECT_TRUE(hasReason(chain(rememberDraw, link, "Count$Valid Card.IsRemembered"), "condition:Remembered"))
             << api;
         EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
     }
@@ -130,12 +137,25 @@ TEST(RegisteredConditionSvar, AComputedAmountAfterAnEarlierLinkIsRefused)
         face, ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
                                    "SubAbility$ Gate"));
     EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+    // An amount the counter can't change is the same before and after it (#2596) ...
+    face.svars.insert("Y", "Count$YourLifeTotal");
+    const QString counter = "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Gate";
+    EXPECT_FALSE(hasReason(checkAbilityChain(face, ScriptAbility::parse(counter)), "condition:after-"));
+    // ... but not after a link that changes it.
+    EXPECT_TRUE(hasReason(
+        checkAbilityChain(face, ScriptAbility::parse("DB$ GainLife | Defined$ You | LifeAmount$ 2 | SubAbility$ Gate")),
+        "condition:after-"));
 }
 
-TEST(RegisteredConditionSvar, OptionalWithAConditionIsRefused)
+TEST(RegisteredConditionSvar, OptionalWithAConditionIsRefusedOnlyWhenItCannotBeReadAgain)
 {
+    const QString later = " | Optional$ True | SubAbility$ Later";
     for (const auto &[api, link] : kApis) {
-        EXPECT_FALSE(chain(kDraw, link, "Count$ResolvedThisTurn", " | Optional$ True").isEmpty()) << api;
+        // #2723: a count the draw can't change can be asked about beside the gate.
+        EXPECT_EQ(chain(kDraw, link, "Count$ResolvedThisTurn", " | Optional$ True"), QStringList{}) << api;
+        EXPECT_FALSE(hasReason(chain(kDraw, link, "Count$ResolvedThisTurn", later), "condition:Optional")) << api;
+        // The draw changes the hand, and the ungated link after the gate keeps it from being read again.
+        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$ValidHand Card.YouOwn", later), "condition:Optional")) << api;
     }
 }
 

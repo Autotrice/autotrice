@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECT_REGISTRY_H
 #define COCKATRICE_RULES_EFFECT_REGISTRY_H
 
@@ -13,6 +15,8 @@
 
 namespace rules
 {
+
+struct TriggerScope;
 
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
@@ -31,10 +35,33 @@ struct EffectCheck
     /// instead of `check` wherever the face's SVars are at hand.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
         checkWithSvars;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
+    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              const TriggerScope &triggerScope)>
+        checkWithScope;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (RepeatEach) and must judge
+    /// them with the target the chain already took, which the resolver keeps as the parent target.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              bool hasTarget,
+                              bool loneParentTarget)>
+        checkWithTargets;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
+    /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
+    /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
+    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
+    std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
+    /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
+    /// damaged permanent, not the damaged player) settles none of its reasons.
+    bool definedNamesPlayers = false;
 };
 
 /**
@@ -83,14 +110,24 @@ QStringList checkTriggerLine(const CardFace &face,
                              bool remembersPlayers = false);
 /// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
 /// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
-/// Effect keeps cards its trigger and chain read as `Remembered`.
-QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// Effect keeps cards its trigger and chain read as `Remembered`. @p delayed says a DelayedTrigger link makes it, so
+/// its chain can read the trigger that made it (`Spawner>`).
+QStringList checkEffectTriggerLine(const CardFace &face,
+                                   const ScriptAbility &trigger,
+                                   bool remembers = false,
+                                   bool delayed = false);
 /// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
 /// asking nothing). The offer then lifts the static refusal and queues it.
 bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, with a remembered set already in hand: @p remembers when the ability is hosted by something that keeps
+/// cards (`DB$ Effect | RememberObjects$ Targeted | Abilities$ X`), so its `Defined$ Remembered` reads that set.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers);
+/// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
+/// objects as the main chain does.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
@@ -99,9 +136,24 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
                                        bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
 
+/// ZONE-MOVE-OPTIONS: why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
+/// (effects/zone.cpp). @p origins are the origins the shape grants counters from, @p destination the single
+/// destination it grants them on, and @p api the effect the reason is reported under (ChangeZone by default;
+/// ChangeZoneAll shares this reader). Empty when the link has neither parameter or the shape is one the server runs.
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars = nullptr,
+                                const QString &api = QStringLiteral("ChangeZone"));
+
 /// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
+/// T8-131: why the `DestAltSVar$` / `DestAltSVarCompare$` of a zone move can't be read: the alternative destination is
+/// missing or the same, the compare isn't a plain literal test, or the expression isn't a supported count expression
+/// (needs the face's @p svars). Empty when neither parameter is given or the shape is one the server runs.
+QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
 /// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
@@ -123,6 +175,12 @@ QStringList eachChangeTypes(const QString &changeType);
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// asked their own "may" by the handler, not the caster by the generic prompt.
+bool scryAsksEachPlayer(const ScriptAbility &ability);
+/// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
+/// the targeted permanent's controller answers the "may", not the caster.
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
@@ -157,7 +215,9 @@ void registerDiscoverChecks(EffectRegistry &registry);
 void registerCascadeChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
+void registerAirbendChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
+void registerBalanceChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
@@ -177,6 +237,7 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerAttackExertChecks(EffectRegistry &registry);
+void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerRearrangeTopChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
@@ -189,6 +250,7 @@ void registerShuffleChecks(EffectRegistry &registry);
 void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
+void registerDayTimeChecks(EffectRegistry &registry);
 
 } // namespace rules
 

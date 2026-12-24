@@ -9,8 +9,11 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_exile_links.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -18,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -31,7 +35,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -91,11 +94,14 @@ const char *kScripts[][2] = {
                "SVar:TrigTransform:DB$ SetState | Defined$ Self | Mode$ Transform\n"
                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"chainzap", "Name:Test Chain Zap\nManaCost:1 U\nTypes:Instant\n"
-        "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBTurn\n"
-        "SVar:DBTurn:DB$ SetState | Defined$ Targeted | Mode$ Transform\n"},
-    {"zap", "Name:Test Turn Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Transform\n"},
-    {"flipspell", "Name:Test Flip Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Flip\n"},
-    {"faceup", "Name:Test Face Up Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp\n"},
+                 "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBTurn\n"
+                 "SVar:DBTurn:DB$ SetState | Defined$ Targeted | Mode$ Transform\n"},
+    {"zap",
+     "Name:Test Turn Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Transform\n"},
+    {"flipspell",
+     "Name:Test Flip Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Flip\n"},
+    {"faceup",
+     "Name:Test Face Up Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp\n"},
     {"cond", "Name:Test Cond Spell\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ SetState | ValidTgts$ Creature | Mode$ Transform | ConditionPresent$ Card.YouCtrl\n"},
     {"gated", "Name:Test Gated Turn\nManaCost:1 G\nTypes:Instant\n"
@@ -106,14 +112,57 @@ const char *kScripts[][2] = {
     {"kamigawa", "Name:Test Budoka\nManaCost:1 G\nTypes:Creature Human Monk\nPT:1/1\n"
                  "AlternateMode:Flip\n\nALTERNATE\n\nName:Test Budoka Awake\nTypes:Creature Spirit\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"meldleft", "Name:Test Meld Left\nManaCost:3\nTypes:Creature Angel\nPT:4/3\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                 "Execute$ TrigMeld | TriggerDescription$ When this enters, meld.\n"
+                 "SVar:TrigMeld:DB$ Meld | Name$ Test Melded | Primary$ Test Meld Left | Secondary$ Test Meld Right\n"
+                 "AlternateMode:Meld\n\nALTERNATE\n\nName:Test Melded\nTypes:Creature Eldrazi Angel\nPT:9/10\n"},
+    {"meldright", "Name:Test Meld Right\nManaCost:4\nTypes:Creature Angel\nPT:5/7\n"
+                  "AlternateMode:Meld\n\nALTERNATE\n\nName:Test Melded\nTypes:Creature Eldrazi Angel\nPT:9/10\n"},
+    {"meldodd",
+     "Name:Test Odd Half\nManaCost:2\nTypes:Creature\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMeld\n"
+     "SVar:TrigMeld:DB$ Meld | Name$ Test Melded | Primary$ Test Odd Half | Secondary$ Test Meld Right\n"},
+    {"meldnoface",
+     "Name:Test Faceless Half\nManaCost:2\nTypes:Creature\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMeld\n"
+     "SVar:TrigMeld:DB$ Meld | Name$ Test Melded | Primary$ Test Faceless Half | Secondary$ Test Meld Right\n"
+     "AlternateMode:Meld\n\nALTERNATE\n\nName:Test Other Face\nTypes:Creature\nPT:1/1\n"},
+    // A meld pair modelled on the real one: the front half names its partner and the melded back face.
+    {"gisela",
+     "Name:Test Creature Alpha\nManaCost:2 W W\nTypes:Legendary Creature Angel Horror\nPT:4/3\nK:Flying\n"
+     "K:First Strike\nK:Lifelink\n"
+     "T:Mode$ Phase | Phase$ End of Turn | IsPresent$ Card.Self+YouCtrl+YouOwn | IsPresent2$ "
+     "Creature.YouCtrl+YouOwn+namedTest Creature Charlie | ValidPlayer$ You | Execute$ Meld | TriggerZones$ "
+     "Battlefield | TriggerDescription$ At the beginning of your end step, if you both own and control CARDNAME and a "
+     "creature named Test Creature Charlie, exile them, then meld them into Test Creature Bravo.\n"
+     "SVar:Meld:DB$ Meld | Name$ Test Creature Bravo | Primary$ Test Creature Alpha | Secondary$ Test Creature "
+     "Charlie\n"
+     "DeckHints:Name$Test Creature Charlie\nMeldPair:Test Creature Charlie\nAlternateMode:Meld\n"
+     "Oracle:\n\nALTERNATE\n\n"
+     "Name:Test Creature Bravo\nManaCost:no cost\nTypes:Legendary Creature Eldrazi Angel\nPT:9/10\n"
+     "K:Flying\nK:First Strike\nK:Vigilance\nK:Lifelink\n"
+     "S:Mode$ CantBeCast | ValidCard$ Card.cmcLE3 | Caster$ Opponent | Description$ Your opponents can't cast spells "
+     "with mana value 3 or less.\n"
+     "Oracle:\n"},
+    {"bruna",
+     "Name:Test Creature Charlie\nManaCost:5 W W\nTypes:Legendary Creature Angel Horror\nPT:5/7\nK:Flying\n"
+     "K:Vigilance\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigChange | OptionalDecider$ You | TriggerDescription$ When "
+     "you cast CARDNAME, you may return target Angel or Human creature card from your graveyard to the battlefield.\n"
+     "SVar:TrigChange:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
+     "Creature.Angel+YouCtrl,Creature.Human+YouCtrl\n"
+     "DeckHints:Name$Test Creature Alpha & Type$Human|Angel\nMeldPair:Test Creature Alpha\n"
+     "AlternateMode:Meld\nOracle:\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
-                             "Test Cond Spell", "Test Gated Turn",
-                             "Test Villager", "Test Budoka", "Test Bear"}) {
+    for (const char *name :
+         {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
+          "Test Cond Spell", "Test Gated Turn", "Test Villager", "Test Budoka", "Test Bear", "Test Meld Left",
+          "Test Meld Right", "Test Odd Half", "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -292,19 +341,27 @@ TEST_F(SetStateTest, SupportCheck)
     // Everything else stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ TurnFaceUp")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Unspecialize")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
+    // MELD: the pair is read by SetStateSpec (the meld itself is still resolved by hand).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
     // TARGETS-NONE-2: Defined$ forms the shared resolver reads.
     for (const char *form : {"Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
-        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ %1 | Mode$ Transform").arg(form))),
+        EXPECT_EQ(checkAbilityLink(
+                      ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ %1 | Mode$ Transform").arg(form))),
                   QStringList{})
             << form;
     }
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform")).isEmpty());
     // CONDITION-GATE (#443) measures a battlefield ConditionPresent$; a gate on another zone stays manual.
     // A ConditionPresent$ gate on another zone is measured since H8 (#1514).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Mode$ Transform | ConditionPresent$ Card | ConditionZone$ Graveyard")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SetState | ValidTgts$ Player | Mode$ Transform")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Transform | Bogus$ 1")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse("DB$ SetState | Mode$ Transform | ConditionPresent$ Card | ConditionZone$ Graveyard"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SetState | ValidTgts$ Player | Mode$ Transform")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Transform | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("SetState")), nullptr);
 }
 
@@ -406,6 +463,218 @@ TEST_F(SetStateTest, ACountGateStandsOnlyWhereEarlierLinksCannotChangeIt)
     // F1-3: the resolver reads the count again when the step runs, so a draw before it no longer matters.
     EXPECT_EQ(reasons(draw, "Count$ValidHand Card.YouOwn"), QStringList{});
     EXPECT_EQ(reasons(draw, "Count$Valid Creature.YouCtrl"), QStringList{});
+}
+
+TEST_F(SetStateTest, AMeldExilesTheOtherHalfAndShowsTheMeldFace)
+{
+    startGame();
+    Server_Card *left = enter(players[0], "Test Meld Left");
+    Server_Card *right = enter(players[0], "Test Meld Right");
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(left->getActiveFace(), "Test Melded");
+    EXPECT_EQ(right->getZone()->getName(), ZoneNames::EXILE);
+    // CR 712.4: the melded permanent has the meld face's characteristics.
+    int power = 0;
+    int toughness = 0;
+    ASSERT_TRUE(serverrules::basePtOf(server.library, left, power, toughness));
+    EXPECT_EQ(power, 9);
+    EXPECT_EQ(toughness, 10);
+    // The source is what exiled the other half (the meld face's Defined$ ExiledWith reads it).
+    bool linked = false;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        linked = linked || (entry.exiledWith && entry.sourceCard == left && entry.remembered.size() == 1 &&
+                            entry.remembered.first().card == right);
+    }
+    EXPECT_TRUE(linked);
+    // One undo unit: the front face and the exiled half come back together.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(left->getActiveFace(), QString());
+    EXPECT_EQ(right->getZone()->getName(), ZoneNames::TABLE);
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.exiledWith);
+    }
+}
+
+TEST_F(SetStateTest, AMeldWithoutBothHalvesIsRefused)
+{
+    startGame();
+    Server_Card *left = enter(players[0], "Test Meld Left");
+    ASSERT_NE(left, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    EXPECT_EQ(left->getActiveFace(), QString());
+}
+
+TEST_F(SetStateTest, AMeldHalfControlledByAnotherPlayerIsRefused)
+{
+    startGame();
+    Server_Card *left = enter(players[0], "Test Meld Left");
+    Server_Card *right = enter(players[1], "Test Meld Right");
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    EXPECT_EQ(left->getActiveFace(), QString());
+    EXPECT_EQ(right->getZone()->getName(), ZoneNames::TABLE);
+}
+
+TEST_F(SetStateTest, AMeldWithoutAMeldLayoutIsRefused)
+{
+    startGame();
+    Server_Card *odd = enter(players[0], "Test Odd Half");
+    ASSERT_NE(odd, nullptr);
+    enter(players[0], "Test Meld Right");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    EXPECT_EQ(odd->getActiveFace(), QString());
+}
+
+TEST_F(SetStateTest, AMeldWithoutTheMeldFaceOnTheSourceIsRefused)
+{
+    startGame();
+    Server_Card *faceless = enter(players[0], "Test Faceless Half");
+    ASSERT_NE(faceless, nullptr);
+    enter(players[0], "Test Meld Right");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    EXPECT_EQ(faceless->getActiveFace(), QString());
+}
+
+/// The real pair: Gisela's end step trigger melds her and Bruna into Brisela.
+class MeldPairTest : public SetStateTest
+{
+protected:
+    static constexpr int kEndStep = 10;
+
+    /// Puts Gisela and Bruna onto players[0]'s battlefield, taps Gisela, and melds them at the end step.
+    void meld()
+    {
+        startGame();
+        gisela = enter(players[0], "Test Creature Alpha");
+        bruna = enter(players[0], "Test Creature Charlie");
+        ASSERT_NE(gisela, nullptr);
+        ASSERT_NE(bruna, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->setCardAttrHelper(ges, players[0]->getPlayerId(), ZoneNames::TABLE, gisela->getId(),
+                                                AttrTapped, QStringLiteral("1")),
+                  Response::RespOk);
+        game->setActivePhase(kEndStep);
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    }
+
+    /// Moves @p card from players[0]'s battlefield to @p zone, as a client would.
+    void moveFromTable(Server_Card *card, const char *zone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(zone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// Undoes the last resolve as a client would, so the statics and state-based checks run after it.
+    void undoCommand()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    Server_Card *gisela = nullptr;
+    Server_Card *bruna = nullptr;
+};
+
+TEST_F(MeldPairTest, GiselaAndBrunaMeldIntoBriselaAsANewObject)
+{
+    meld();
+    // CR 701.37a / 712.4: both were exiled and Gisela's card came back as Brisela, a new object (untapped).
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(gisela->getActiveFace(), "Test Creature Bravo");
+    EXPECT_FALSE(gisela->getTapped());
+    EXPECT_GT(gisela->getZoneChanges(), 1);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+    int power = 0;
+    int toughness = 0;
+    ASSERT_TRUE(serverrules::basePtOf(server.library, gisela, power, toughness));
+    EXPECT_EQ(power, 9);
+    EXPECT_EQ(toughness, 10);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.melded && entry.exiledWith && entry.sourceCard == gisela && entry.remembered.size() == 1 &&
+                 entry.remembered.first().card == bruna;
+    }
+    EXPECT_EQ(links, 1);
+    // One undo unit: both halves come back as they were, Gisela tapped again.
+    undoCommand();
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(gisela->getActiveFace(), QString());
+    EXPECT_TRUE(gisela->getTapped());
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.melded);
+    }
+}
+
+TEST_F(MeldPairTest, BothCardsGoWhereBriselaGoes)
+{
+    meld();
+    ASSERT_EQ(gisela->getActiveFace(), "Test Creature Bravo");
+    moveFromTable(gisela, ZoneNames::GRAVE);
+    // CR 712.4c: the melded permanent's two cards go to the graveyard together.
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::GRAVE);
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.melded);
+    }
+    // Undoing the follow puts Bruna back in exile; it is not moved again while Brisela's card is in the graveyard.
+    undoCommand();
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::GRAVE);
+    // A second follow-up check changes nothing: the link ended with the follow.
+    GameEventStorage ges;
+    exilelinks::followMelded(game, ges);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+}
+
+TEST_F(MeldPairTest, ACardLeftInExileWhenBriselaIsExiled)
+{
+    meld();
+    moveFromTable(gisela, ZoneNames::EXILE);
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::EXILE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+}
+
+TEST_F(MeldPairTest, AMeldWithoutBrunaIsRefused)
+{
+    startGame();
+    gisela = enter(players[0], "Test Creature Alpha");
+    ASSERT_NE(gisela, nullptr);
+    game->setActivePhase(kEndStep);
+    // The intervening if (IsPresent2$) keeps the trigger off the stack; if it were offered, the resolve refuses.
+    if (Server_Card *offer = offerOn(players[0])) {
+        EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    }
+    EXPECT_EQ(gisela->getActiveFace(), QString());
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
 }
 
 } // namespace

@@ -1,12 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
+// Mode$ BecomesTargetOnce: the same event, offered once per command however many targets matched
+// (TriggerSpec::BatchScope::Watcher).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
-// or .OppCtrl); ValidSource$ Spell[.YouCtrl|.OppCtrl] also requires the source be a spell, not an ability. A player as
-// target (`You`, `Opponent`, `Player`, alone or with a card selector) is judged by who it is (TriggerContext::
-// targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is judged live on the battlefield.
-// Spell.Aura / Spell.Self sources, a FirstTime$ other than True and any Valiant$ other than True keep the trigger
-// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is the
-// same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives its
-// use back, a small deviation).
+// or .OppCtrl), whether it is a spell (Spell[.YouCtrl|.OppCtrl]) and, for `Ability[.YouCtrl|.OppCtrl]`, that it is an
+// ability rather than a spell. A player as target (`You`, `Opponent`, `Player`, alone or with a card selector) is
+// judged by who it is (TriggerContext::targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is
+// judged live on the battlefield. A FirstTime$ other than True and any Valiant$ other than True keep the trigger
+// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is
+// the same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives
+// its use back, a small deviation). Any other ValidSource$ form (an Aura spell, a source card's type or name, an
+// ability's target count or keyword) is not in the facts an offer carries: it stays manual. A spell's own types
+// (`Spell.Aura`, `Instant,Sorcery`) are: the server hands the spell card's facts over (TriggerContext::sourceCard).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -17,10 +23,36 @@ namespace rules
 namespace
 {
 
-void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
+/// A ValidSource$ that names a spell's own card type or subtype: `Spell.<props>` or a list of card types.
+bool spellTypeSource(const QString &source)
+{
+    static const QSet<QString> types = {"Instant", "Sorcery",      "Creature", "Artifact", "Enchantment",
+                                        "Land",    "Planeswalker", "Battle",   "Aura",     "Equipment"};
+    for (const QString &raw : source.split(QLatin1Char(','))) {
+        const QString term = raw.trimmed();
+        if (term.startsWith(QLatin1String("Spell."))) {
+            // Self / Other name the watcher: not judged here.
+            static const QRegularExpression refs(QStringLiteral("Self|Other|Remembered|Imprinted|Chosen|Targeted"));
+            if (term.size() <= 6 || refs.match(term).hasMatch()) {
+                return false;
+            }
+            continue;
+        }
+        if (!types.contains(term.section(QLatin1Char('.'), 0, 0))) {
+            return false;
+        }
+    }
+    return !source.isEmpty();
+}
+
+void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
 {
     using Filter = TriggerSpec::PlayerFilter;
     spec.event = TriggerSpec::Event::BecomesTarget;
+    if (once) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    }
+    const QString mode = once ? QStringLiteral("BecomesTargetOnce") : QStringLiteral("BecomesTarget");
     QSet<QString> known = {"ValidTarget", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"};
     if (trigger.param(QStringLiteral("Valiant")).trimmed() == QLatin1String("True")) {
         known.insert(QStringLiteral("Valiant"));
@@ -31,7 +63,7 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
         known.insert(QStringLiteral("FirstTime"));
         spec.activationLimit = 1;
     }
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"), known);
+    eventparams::checkParams(trigger, spec, mode, known);
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     // Player terms (`You`, `Player`, `Opponent`) are judged against a targeted player; the rest is the card selector.
     QStringList cardTerms;
@@ -79,9 +111,39 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (source == QLatin1String("Spell.OppCtrl")) {
         spec.activator = Filter::Opponent;
         spec.sourceSpellOnly = true;
+    } else if (source == QLatin1String("Ability") || source == QLatin1String("Ability.YouCtrl") ||
+               source == QLatin1String("Ability.OppCtrl")) {
+        // An ability, judged by who controls it. validSource / anyAttachedSource are the spec's source-card filter
+        // (Attached reads them too; one spec is one mode, so the two never share one).
+        spec.anyAttachedSource = false;
+        spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+    } else if (spellTypeSource(source)) {
+        // `Spell.Aura`, `Spell.Creature+YouCtrl`, `Instant,Sorcery`: a spell whose own card the offer describes
+        // (TriggerContext::sourceCard, set by the server for a spell source).
+        spec.sourceSpellOnly = true;
+        spec.anyAttachedSource = false;
+        spec.validSource = ValidSelector::parse(source, false, false, false, false, true, true);
+        if (!spec.validSource.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
+        }
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
     }
+}
+
+/// The targeting stack object as far as an offer describes it: the `Spell` / `Ability` bases and the controller.
+/// A spell's card facts come with the offer when the server knew them; otherwise a selector reading types answers
+/// Unknown (no offer).
+CardFacts sourceFacts(const TriggerContext &context)
+{
+    CardFacts source;
+    if (context.sourceCardKnown) {
+        source = context.sourceCard;
+    }
+    source.onStackZone = true;
+    source.abilityOnStack = !context.sourceIsSpell;
+    source.youControl = context.sourceIsController;
+    return source;
 }
 
 bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -92,6 +154,10 @@ bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (spec.activator != Filter::Any &&
         (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
+        return false;
+    }
+    // `Ability[.YouCtrl|.OppCtrl]`: an ability (not a spell) controlled by the named player.
+    if (!spec.anyAttachedSource && spec.validSource.matches(sourceFacts(context)) != Match::Yes) {
         return false;
     }
     if (context.targetIsPlayer) {
@@ -116,8 +182,10 @@ void registerBecomesTargetTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("BecomesTarget");
-    mode.apis = {QStringLiteral("BecomesTarget")};
-    mode.parse = parseBecomesTarget;
+    mode.apis = {QStringLiteral("BecomesTarget"), QStringLiteral("BecomesTargetOnce")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parseBecomesTarget(trigger, spec, trigger.api == QLatin1String("BecomesTargetOnce"));
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::BecomesTarget;

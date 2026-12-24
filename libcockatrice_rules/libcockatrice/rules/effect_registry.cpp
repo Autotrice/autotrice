@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "effect_registry.h"
 
 #include "count_expr.h"
 #include "effects/seek_make_card.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -22,13 +25,27 @@ namespace
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
+    // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
+    // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
+    const QString type = ability.param(QStringLiteral("Type")).trimmed();
+    const bool targetedStore = type == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
             continue; // judged below; the resolver's generic gate runs it when the link is planned
         }
-        if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first)) {
+        const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
+                               pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
+        if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first) && !(targetedStore && targetKey)) {
             reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));
+        }
+    }
+    if (targetedStore) {
+        // COMBAT-REFS: the target is chosen with the same legality check as any other, which fills the combat
+        // relations; a cost that sacrifices the source is still refused by the ValidTgts branch.
+        for (const QString &part :
+             TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
         }
     }
     // ConditionCheckSVar$ / ConditionSVarCompare$: the store happens only when the amount tests true. The compare
@@ -64,7 +81,6 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         }
     }
     const QString name = ability.param(QStringLiteral("SVar")).trimmed();
-    const QString type = ability.param(QStringLiteral("Type")).trimmed();
     const QString expr = ability.param(QStringLiteral("Expression")).trimmed();
     static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
@@ -145,6 +161,7 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
+void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
 {
@@ -161,6 +178,7 @@ EffectRegistry::EffectRegistry()
     registerTimeTravelChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
+    registerBalanceChecks(*this);
     registerAttachChecks(*this);
     registerExploreChecks(*this);
     registerChooseChecks(*this);
@@ -172,6 +190,7 @@ EffectRegistry::EffectRegistry()
     registerCascadeChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
+    registerAirbendChecks(*this);
     registerFixedTokensChecks(*this);
     registerGainControlChecks(*this);
     registerFightChecks(*this);
@@ -191,6 +210,7 @@ EffectRegistry::EffectRegistry()
     registerChangeTextChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
+    registerAttackEnlistChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
     registerRepeatChecks(*this);
@@ -218,6 +238,8 @@ EffectRegistry::EffectRegistry()
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
+    registerDayTimeChecks(*this);
+    registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 
 EffectRegistry &EffectRegistry::instance()

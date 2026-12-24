@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -23,13 +24,17 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -109,6 +114,41 @@ const char *kScripts[][2] = {
     {"gravereturn", "Name:Test Grave Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                     "Defined$ ValidGraveyard Creature.YouOwn\n"},
+    // A zone-scoped Valid form: every matching card of that zone moves.
+    {"handmover", "Name:Test Hand Mover\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Hand | Destination$ Exile | "
+                  "Defined$ ValidHand Card.YouOwn\n"},
+    // A plain `Valid <selector>` names battlefield permanents, for the moves and counter effects that act on them.
+    {"validmover", "Name:Test Valid Mover\nManaCost:G\nTypes:Artifact\n"
+                   "A:AB$ ChangeZone | Cost$ 0 | Defined$ Valid Creature.YouCtrl | Origin$ Battlefield | "
+                   "Destination$ Hand\n"},
+    {"validcounter", "Name:Test Valid Counter\nManaCost:G\nTypes:Artifact\n"
+                     "A:AB$ PutCounter | Cost$ 0 | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1 | "
+                     "CounterNum$ 1\n"},
+    // `blockedBySource` reads the combat the source is in.
+    {"blockcounter", "Name:Test Block Counter\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                     "A:AB$ PutCounter | Cost$ 0 | Defined$ Valid Creature.blockedBySource | CounterType$ P1P1 | "
+                     "CounterNum$ 1\n"},
+    // Zone-scoped forms move cards out of their zone.
+    {"exilemover", "Name:Test Exile Mover\nManaCost:G\nTypes:Artifact\n"
+                   "A:AB$ ChangeZone | Cost$ 0 | Defined$ ValidExile Card.YouOwn | Origin$ Exile | "
+                   "Destination$ Graveyard\n"},
+    {"librarymover", "Name:Test Library Mover\nManaCost:G\nTypes:Artifact\n"
+                     "A:AB$ ChangeZone | Cost$ 0 | Defined$ ValidLibrary Elk.YouOwn | Origin$ Library | "
+                     "Destination$ Hand\n"},
+    {"librarygem", "Name:Test Library Gem\nManaCost:G\nTypes:Creature Elk\nPT:1/1\n"},
+    // The chosen card, read through a plain Valid.
+    {"validchooser", "Name:Test Valid Chooser\nManaCost:1 G\nTypes:Artifact\n"
+                     "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DBPick\n"
+                     "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
+                     "SubAbility$ DBMove\n"
+                     "SVar:DBMove:DB$ ChangeZone | Defined$ Valid Card.ChosenCard | Origin$ Battlefield | "
+                     "Destination$ Hand\n"},
+    // A combined value with two graveyard parts.
+    {"combmover", "Name:Test Combined Mover\nManaCost:G\nTypes:Artifact\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
+                  "Defined$ ValidGraveyard Creature.YouOwn & ValidGraveyard Creature.OppCtrl\n"},
+    {"validbear", "Name:Test Valid Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // OWNED-BY: a ValidGraveyard picker reads the card's owner against the players the resolve names.
     {"ownreturn", "Name:Test Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
@@ -231,6 +271,17 @@ const char *kScripts[][2] = {
     {"parentpump", "Name:Test Parent Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DB\n"
                    "SVar:DB:DB$ Pump | Defined$ ParentTarget | NumAtt$ 2\n"},
+    // T5a target interplay: a filtered target list keeps only the matching target cards. The pump has no target of
+    // its own, so it reads the earlier link's target through Defined$.
+    {"filterpump", "Name:Test Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                   "SVar:DB:DB$ Pump | Defined$ Targeted.Creature | NumAtt$ 2\n"},
+    {"rockfilterpump", "Name:Test Rock Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                       "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                       "SVar:DB:DB$ Pump | Defined$ Targeted.Artifact | NumAtt$ 2\n"},
+    {"parentfilterpump", "Name:Test Parent Filter Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                         "A:AB$ TargetOnly | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DB\n"
+                         "SVar:DB:DB$ Pump | Defined$ ParentTarget.Creature | NumAtt$ 2\n"},
     {"effectsourcepump", "Name:Test Effect Source Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                          "A:AB$ Pump | Cost$ 0 | Defined$ EffectSource | NumAtt$ 1\n"},
     {"chosenbolt", "Name:Test Chosen Bolt\nManaCost:1 R\nTypes:Sorcery\n"
@@ -243,6 +294,19 @@ const char *kScripts[][2] = {
                   "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
                   "SubAbility$ DBSac\n"
                   "SVar:DBSac:DB$ SacrificeAll | Defined$ ChosenCard\n"},
+    // PLAYER-PROPERTY-GAME (#2526): the player property filters #2511 added, exercised in a game.
+    {"crown", "Name:Test Crown\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ GainControl | Cost$ 0 | Defined$ Self | ValidTgts$ Player.!CardOwner\n"},
+    {"surveillance", "Name:Test Surveillance\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
+                     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy | TriggerZones$ Battlefield | "
+                     "Execute$ TrigPing\nSVar:TrigPing:DB$ DealDamage | ValidTgts$ Player.!EnchantedBy | NumDmg$ 1\n"},
+    {"hex", "Name:Test Hex\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
+            "A:AB$ ChoosePlayer | Cost$ 0 | Defined$ You | Choices$ Player.Opponent+!EnchantedBy | SubAbility$ DBDraw\n"
+            "SVar:DBDraw:DB$ Draw | Defined$ ChosenPlayer | NumCards$ 1\n"},
+    {"seasinger", "Name:Test Seasinger\nManaCost:1 U\nTypes:Creature Merfolk\nPT:1/1\n"
+                  "A:AB$ GainControl | Cost$ 0 | Defined$ Targeted | "
+                  "ValidTgts$ Creature.ControllerControlsIsland | NewController$ You\n"},
+    {"island", "Name:Test Island\nTypes:Basic Land Island\n"},
 };
 
 std::string makeDeck()
@@ -254,6 +318,8 @@ std::string makeDeck()
                              "Test Self Bouncer",
                              "Test Self Grave",
                              "Test Grave Returner",
+                             "Test Hand Mover",
+                             "Test Valid Mover",
                              "Test Self Destroyer",
                              "Test Implicit Bouncer",
                              "Test Chainer",
@@ -289,11 +355,19 @@ std::string makeDeck()
                              "Test Opp Returner",
                              "Test Not Own Returner",
                              "Test Chosen Own Returner",
-                             "Test Own Watcher"}) {
+                             "Test Own Watcher",
+                             "Test Crown",
+                             "Test Surveillance",
+                             "Test Hex",
+                             "Test Seasinger",
+                             "Test Island"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper",
-                             "Test Chosen Bolt", "Test Chosen Sacrificer"}) {
+    for (const char *name :
+         {"Test Rock", "Test This Pumper", "Test Parent Pumper", "Test Effect Source Pumper", "Test Chosen Bolt",
+          "Test Chosen Sacrificer", "Test Filter Pumper", "Test Rock Filter Pumper", "Test Parent Filter Pumper",
+          "Test Valid Counter", "Test Block Counter", "Test Exile Mover", "Test Library Mover", "Test Library Gem",
+          "Test Valid Chooser", "Test Combined Mover", "Test Valid Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -321,10 +395,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
+    ServerInfo_User users[4];
+    QuietUserInterface *uis[4] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
+    Server_Player *players[4] = {};
     bool commanderRules = false; ///< Poison needs the poison counter a Commander game makes
 
     void SetUp() override
@@ -335,7 +409,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -351,13 +425,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(int playerCount = 3)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 3,
+                          .maxPlayers = playerCount,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -372,11 +446,11 @@ protected:
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < playerCount; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < playerCount; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -557,6 +631,83 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// Asks for @p card's valid targets as @p player; @p out is filled when the command succeeds.
+    static Response::ResponseCode query(Server_Player *player, const Server_Card *card, Response_ValidTargets &out)
+    {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto code = player->cmdQueryValidTargets(cmd, rc, ges);
+        if (code == Response::RespOk) {
+            if (const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension())) {
+                out = *re;
+            }
+        }
+        return code;
+    }
+
+    static bool hasPlayer(const Response_ValidTargets &r, const Server_Player *player)
+    {
+        for (int id : r.legal_player_ids()) {
+            if (id == player->getPlayerId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasCard(const google::protobuf::RepeatedPtrField<Response_ValidTargets::CardRef> &refs,
+                        const Server_Player *owner,
+                        const Server_Card *card)
+    {
+        for (const auto &ref : refs) {
+            if (ref.player_id() == owner->getPlayerId() && ref.card_id() == card->getId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Moves @p card from @p from's battlefield to @p to's, which leaves "Owner: <from>" in its annotation.
+    static void steal(Server_Player *from, Server_Card *card, Server_Player *to)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(from->moveCard(ges, zone(from, ZoneNames::TABLE), {&move}, zone(to, ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+    }
+
+    void phase(Server_Player *player, int newPhase)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    void nextTurn(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// The first offered trigger (not an activated ability) on @p player's stack.
+    static Server_Card *offeredTrigger(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     static int lifeOf(Server_Player *player)
     {
         return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -637,8 +788,9 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand").isEmpty());
     // SUSPEND-PREREQ (#434): the source card moves from the hand too.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand")
-                    .contains("defined:ChangeZone.Valid Creature"));
+    // ChangeZone now reads `Valid <selector>`: the resolver scans the zone the move works on.
+    EXPECT_TRUE(
+        reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand").isEmpty());
     EXPECT_FALSE(reasons("DB$ Pump | Defined$ Self | ValidTgts$ Creature | NumAtt$ 1").isEmpty());
     // Neither reason of the old refusal remains for a Defined$ link.
     for (const QString &reason : reasons("DB$ Pump | Defined$ Self | NumAtt$ 1")) {
@@ -739,7 +891,15 @@ TEST_F(DefinedResolverTest, EnchantedPumpsTheHostAndRefusesWhenUnattached)
         GameEventStorage ges;
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
         EXPECT_EQ(bear->getPT(), "2/2");
-        ASSERT_EQ(undoResolve(players[0]), Response::RespContextError); // nothing resolved, nothing to undo
+        // The harness activates outside a command, so that change lands in the first command's undo entry. Ask
+        // again: a refused resolve with nothing else pending must record no undo entry.
+        const int entryBefore = game->nextUndoEntryId();
+        GameEventStorage againGes;
+        EXPECT_EQ(resolve(players[0], token, againGes), Response::RespContextError);
+        // #2131 keeps every command in the undo history (the manual plays above included), so an undo here is no
+        // longer refused. Pin instead that the refused resolve recorded nothing to undo and left the ability.
+        EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
+        EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(token));
     }
     aura->setParentCard(bear);
     Server_Card *token = activate(players[0], aura, 0);
@@ -805,6 +965,181 @@ TEST_F(DefinedResolverTest, ValidGraveyardReturnsEveryMatchingCardAndUndoPutsThe
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Bear"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+}
+
+// A zone-scoped Valid form reads the zone it names: every matching card of the caster's hand moves, and undo puts
+// them back.
+TEST_F(DefinedResolverTest, ValidHandChangeZoneMovesTheCastersHandAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Hand Mover", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mine = move(players[0], mine, ZoneNames::HAND), nullptr);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(theirs = move(players[1], theirs, ZoneNames::HAND), nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear")); // not YouOwn
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+// A plain `Valid <selector>` always names battlefield permanents: the move takes the matching permanent, not a card
+// in the zone the move works from, and undo puts it back.
+TEST_F(DefinedResolverTest, ValidChangeZoneMovesTheMatchingBattlefieldPermanentAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Valid Mover", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Valid Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Valid Bear")); // not YouCtrl
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Valid Bear"));
+}
+
+// PutCounter reads the same plain `Valid` set.
+TEST_F(DefinedResolverTest, ValidPutCounterCountersEveryMatchingPermanentAndUndo)
+{
+    startGame();
+    Server_Card *counter = put(players[0], "Test Valid Counter", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], counter, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(mine, "P1P1"), 1);
+    EXPECT_EQ(countOf(theirs, "P1P1"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(mine, "P1P1"), 0);
+}
+
+// COMBAT-SELECTOR-PROPS through a plain `Valid`: blockedBySource names the creature the source blocked.
+TEST_F(DefinedResolverTest, ValidBlockedBySourceCountersTheBlockedAttackerOnly)
+{
+    startGame();
+    Server_Card *blocker = put(players[1], "Test Block Counter", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    CombatAttack attack;
+    attack.attackerPlayerId = players[0]->getPlayerId();
+    attack.attackerCardId = attacker->getId();
+    attack.defenderPlayerId = players[1]->getPlayerId();
+    attack.blockers.append(qMakePair(players[1]->getPlayerId(), blocker->getId()));
+    attack.blocked = true;
+    game->getCombat().setAttack(attack);
+    game->getCombat().setBlockersConfirmed(true);
+    Server_Card *token = activate(players[1], blocker, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(attacker, "P1P1"), 1);
+    EXPECT_EQ(countOf(other, "P1P1"), 0);
+}
+
+// ValidExile reads the exile zone and moves out of it; a card in another player's exile stays.
+TEST_F(DefinedResolverTest, ValidExileChangeZoneMovesTheCastersExiledCardAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Exile Mover", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Valid Bear", ZoneNames::EXILE);
+    Server_Card *theirs = put(players[1], "Test Valid Bear", ZoneNames::EXILE);
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Valid Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::EXILE, "Test Valid Bear")); // not YouOwn
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Valid Bear"));
+}
+
+// ValidLibrary reads the caster's library and moves a card out of it.
+TEST_F(DefinedResolverTest, ValidLibraryChangeZoneMovesTheCastersLibraryCardAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Library Mover", ZoneNames::TABLE);
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Library Gem"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+}
+
+// The chosen-card fact is filled for the plain `Valid` scan.
+TEST_F(DefinedResolverTest, ValidIsChosenCardMovesTheChosenCard)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], "Test Valid Chooser", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Valid Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], chooser, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], token, ask), Response::RespOk) << refusalOf(ask).toStdString();
+    if (game->getPendingResolve()) {
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, done), Response::RespOk)
+            << refusalOf(done).toStdString();
+    }
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Valid Bear"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, "Test Valid Bear"));
+}
+
+// The chosen-card and imprinted-card facts are filled for each scanned card, in whichever zone the form names.
+TEST_F(DefinedResolverTest, ValidSelectorsReadTheChosenAndImprintedFacts)
+{
+    startGame();
+    Server_Card *chosen = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *imprinted = put(players[0], "Test Rock", ZoneNames::TABLE);
+    ASSERT_TRUE(chosen && imprinted);
+    ASSERT_NE(chosen = move(players[0], chosen, ZoneNames::HAND), nullptr);
+    ASSERT_NE(imprinted = move(players[0], imprinted, ZoneNames::EXILE), nullptr);
+    RememberedCards remembered;
+    remembered.chosen = {chosen};
+    remembered.chosenProduced = true;
+    remembered.imprinted = {imprinted};
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.remembered = &remembered;
+    QList<EffectTarget> out;
+    ASSERT_TRUE(
+        definedresolver::resolveCards(rules::DefinedSpec::parse("ValidHand Card.ChosenCard"), ctx, ZoneNames::HAND, out)
+            .isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, chosen);
+    out.clear();
+    ASSERT_TRUE(definedresolver::resolveCards(rules::DefinedSpec::parse("ValidExile Card.IsImprinted"), ctx,
+                                              ZoneNames::EXILE, out)
+                    .isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, imprinted);
+}
+
+// A combined value whose parts are both ValidGraveyard reads each graveyard and moves every match.
+TEST_F(DefinedResolverTest, CombinedValidGraveyardMovesBothPlayersCardsAndUndoPutsThemBack)
+{
+    startGame();
+    Server_Card *mover = put(players[0], "Test Combined Mover", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Valid Bear", ZoneNames::GRAVE);
+    Server_Card *theirs = put(players[1], "Test Valid Bear", ZoneNames::GRAVE);
+    Server_Card *token = activate(players[0], mover, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Valid Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Valid Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Valid Bear"));
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Valid Bear"));
 }
 
 // Q7a: a negated selector across zones: only the non-white card in the graveyard is returned, and undo puts it back.
@@ -1191,8 +1526,8 @@ TEST_F(DefinedResolverTest, ParentTargetShufflesThePlayerTheParentTargeted)
     ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    // The old order is not kept, so a shuffle (and the resolve holding it) can't be undone.
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    // The shuffle keeps the order it replaced (#1830), so the resolve holding it can be undone.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
 }
 
 TEST_F(DefinedResolverTest, TargetedSkipsTheTurnOfThePlayerTheParentTargeted)
@@ -1363,6 +1698,39 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesYouEachAndEveryOpponent)
     EXPECT_EQ(run("Player.Opponent"), run("Opponent"));
 }
 
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheNextOpponentToYourLeftAndTheNonTargetedController)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[1];
+    ctx.players = {players[0], players[1], players[2]};
+    QList<Server_Player *> out;
+    // The turn order passes to the left: the seat after the caster's in player id order.
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NextOpponentToYourLeft"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // Every player but the target's controller (Fractured Identity).
+    out.clear();
+    ctx.targetedController = players[0];
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_EQ(idsOf(out), (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
+    // A targeted player is its own controller.
+    out.clear();
+    ctx.targetPlayer = players[2];
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_EQ(idsOf(out), (QList<int>{players[0]->getPlayerId(), players[1]->getPlayerId()}));
+    // No target at all: a refusal, never a silent no-op.
+    ctx.targetPlayer = nullptr;
+    ctx.targetedController = nullptr;
+    out.clear();
+    EXPECT_FALSE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
 TEST_F(DefinedResolverTest, ResolvePlayersReadsChosenTargetedControllerAndRememberedPlayers)
 {
     startGame();
@@ -1396,18 +1764,72 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTargetedOwnerFromTheContext)
     EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
 }
 
-TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEveryOpponent)
+// R6a: OriginalHostController is the controller of the card a granted ability was printed on, else of the
+// ability's own source. Nobody to name is a refusal, never a silent no-op.
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheOriginalHostController)
+{
+    startGame();
+    Server_Card *grantor = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = put(players[1], "Test Bear", ZoneNames::STACK);
+    token->setOriginalHost(grantor);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[1];
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.spell = token;
+    QList<Server_Player *> out;
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // No grantor: the permanent the ability was activated from is read instead.
+    out.clear();
+    token->setOriginalHost(nullptr);
+    ctx.sourcePermanent = grantor;
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // Neither: refused, and nothing named.
+    out.clear();
+    ctx.sourcePermanent = nullptr;
+    EXPECT_FALSE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("OriginalHostController"), ctx, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknownForm)
 {
     startGame();
     EffectPlanContext ctx;
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    for (const char *form : {"Player.Active", "TargetedOwnerX", "Targeted & You", "Teammate"}) {
+    game->setActivePlayer(players[1]->getPlayerId());
+    for (const char *form : {"Player.Active", "Player.ActivePlayer"}) {
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        EXPECT_EQ(out, (QList<Server_Player *>{players[1]})) << form;
+    }
+    for (const char *form : {"TargetedOwnerX", "Targeted & You", "Teammate", "Player.Bogus"}) {
         QList<Server_Player *> out;
         const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
         EXPECT_TRUE(reason.contains(QString(form))) << form;
         EXPECT_TRUE(out.isEmpty()) << form;
+    }
+}
+
+TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
+{
+    // #2511: Player.Active is the player whose turn it is.
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2]};
+    for (int active = 0; active < 3; ++active) {
+        game->setActivePlayer(players[active]->getPlayerId());
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("Player.Active"), ctx, out).isEmpty());
+        EXPECT_EQ(out, (QList<Server_Player *>{players[active]})) << active;
     }
 }
 
@@ -1446,6 +1868,46 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     offer->setOfferedEvent(TriggerEventRecord());
     EXPECT_TRUE(run("TriggeredActivator").isEmpty());
     EXPECT_TRUE(run("TriggeredTarget").isEmpty());
+}
+
+// T5-DEFPLAYER-TRIGGERED: the grouped player words and the target controller, read from the same record.
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheGroupedTriggeredNames)
+{
+    startGame();
+    Server_Card *offer = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *victim = put(players[1], "Test Bear", ZoneNames::TABLE);
+    TriggerEventRecord record;
+    record.cardController = players[1]->getPlayerId();
+    record.owner = players[1]->getPlayerId();
+    record.defendingPlayer = players[2]->getPlayerId();
+    record.attackerController = players[0]->getPlayerId();
+    record.attacker = offer;
+    record.attackerZoneChanges = offer->getZoneChanges();
+    record.damagedPlayer = -1;
+    record.damagedCard = victim;
+    record.damagedCardZoneChanges = victim->getZoneChanges();
+    offer->setOfferedEvent(record);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.spell = offer;
+    ctx.players = {players[0], players[1], players[2]};
+    auto run = [&](const char *form) {
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        return idsOf(out);
+    };
+    // The controller of the damaged permanent, not of the damage's source.
+    EXPECT_EQ(run("TriggeredTargetController"), QList<int>{players[1]->getPlayerId()});
+    // Every opponent of the triggering card's controller, and every player but it.
+    const QList<int> notTheController{players[0]->getPlayerId(), players[2]->getPlayerId()};
+    EXPECT_EQ(run("TriggeredCardOpponent"), notTheController);
+    EXPECT_EQ(run("NonTriggeredCardController"), notTheController);
+    EXPECT_EQ(run("NonTriggeredCardOwner"), notTheController);
+    // The owner of the attacking creature, the defender, and both parts of `A & You`.
+    EXPECT_EQ(run("TriggeredAttackerOwner"), QList<int>{players[0]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredDefender"), QList<int>{players[2]->getPlayerId()});
+    EXPECT_EQ(run("You & TriggeredDefender"), (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId()}));
 }
 
 TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
@@ -1714,6 +2176,11 @@ TEST_F(DefinedResolverTest, TriggeredCardsReadsTheBatchOfTheOffer)
     ctx.players = {players[0], players[1], players[2]};
     ctx.spell = offer;
     QList<EffectTarget> out;
+    // A spell on the stack has no event to read.
+    EXPECT_FALSE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
+                     .isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+    offer->setOfferedTrigger(0, first);
     ASSERT_TRUE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
                     .isEmpty());
     ASSERT_EQ(out.size(), 2);
@@ -1755,6 +2222,35 @@ TEST_F(DefinedResolverTest, ParentTargetPumpsTheEarlierTarget)
     EXPECT_EQ(bear->getPT(), "5/2");
 }
 
+// T5a target interplay: `Targeted.<selector>` / `ParentTarget.<selector>` keep only the matching target cards.
+TEST_F(DefinedResolverTest, FilteredTargetsKeepOnlyTheMatchingCards)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test Filter Pumper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getPT(), "4/2");
+
+    Server_Card *rockPumper = put(players[0], "Test Rock Filter Pumper", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rockToken = activate(players[0], rockPumper, 0);
+    ASSERT_EQ(arrow(players[0], rockToken, other), Response::RespOk);
+    GameEventStorage filtered;
+    ASSERT_EQ(resolve(players[0], rockToken, filtered), Response::RespOk) << refusalOf(filtered).toStdString();
+    EXPECT_EQ(other->getPT(), "2/2") << "the artifact filter drops the bear";
+
+    Server_Card *parentPumper = put(players[0], "Test Parent Filter Pumper", ZoneNames::TABLE);
+    Server_Card *third = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *parentToken = activate(players[0], parentPumper, 0);
+    ASSERT_EQ(arrow(players[0], parentToken, third), Response::RespOk);
+    GameEventStorage parent;
+    ASSERT_EQ(resolve(players[0], parentToken, parent), Response::RespOk) << refusalOf(parent).toStdString();
+    EXPECT_EQ(third->getPT(), "4/2") << "the filtered ParentTarget keeps the matching parent target";
+}
+
 TEST_F(DefinedResolverTest, DealDamageReadsTheChosenCardAndUndoRestores)
 {
     startGame();
@@ -1791,4 +2287,101 @@ TEST_F(DefinedResolverTest, SacrificeAllReadsTheChosenCardAndUndoRestores)
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+}
+
+// PLAYER-PROPERTY-GAME (#2526): `Player.!CardOwner` on a stolen permanent's activated ability excludes the owner,
+// not the player who controls (and activated) it.
+TEST_F(DefinedResolverTest, PlayerTargetNotCardOwnerExcludesTheOwnerNotTheController)
+{
+    startGame();
+    Server_Card *crown = put(players[0], "Test Crown", ZoneNames::TABLE);
+    ASSERT_NE(crown, nullptr);
+    steal(players[0], crown, players[1]); // B controls it; "Owner: A" is left in its annotation
+    ASSERT_TRUE(crown->getAnnotation().startsWith("Owner: A"));
+    Server_Card *token = activate(players[1], crown, 0);
+    ASSERT_NE(token, nullptr);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[1], token, r), Response::RespOk);
+    ASSERT_EQ(r.status(), Response_ValidTargets::OK) << r.reason();
+    EXPECT_FALSE(hasPlayer(r, players[0])) << "the owner is not a legal target";
+    EXPECT_TRUE(hasPlayer(r, players[1])) << "the controller, who is not the owner, is";
+    EXPECT_TRUE(hasPlayer(r, players[2]));
+    EXPECT_EQ(r.legal_player_ids_size(), 2);
+}
+
+// PLAYER-PROPERTY-GAME (#2526): `Player.!EnchantedBy` excludes only the player the source Aura enchants, even when
+// another player's Aura enchants someone else.
+TEST_F(DefinedResolverTest, PlayerTargetNotEnchantedByExcludesOnlyTheSourceCursesPlayer)
+{
+    startGame(4);
+    Server_Card *mine = put(players[0], "Test Surveillance", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[3], "Test Surveillance", ZoneNames::TABLE);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    mine->setEnchantedPlayerId(players[1]->getPlayerId());   // A's Curse enchants B
+    theirs->setEnchantedPlayerId(players[2]->getPlayerId()); // D's Curse enchants C
+    nextTurn(players[0]);                                    // B's turn
+    phase(players[1], 1);                                    // B's upkeep
+    Server_Card *trigger = offeredTrigger(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], trigger, r), Response::RespOk);
+    ASSERT_EQ(r.status(), Response_ValidTargets::OK) << r.reason();
+    EXPECT_FALSE(hasPlayer(r, players[1])) << "the player this Aura enchants is excluded";
+    EXPECT_TRUE(hasPlayer(r, players[2])) << "another Aura enchanting C does not exclude C";
+    EXPECT_TRUE(hasPlayer(r, players[0]));
+    EXPECT_TRUE(hasPlayer(r, players[3]));
+}
+
+// PLAYER-PROPERTY-GAME (#2526): the negated `EnchantedPlayer` branch of resolvePlayers: a ChoosePlayer list of
+// `Player.Opponent+!EnchantedBy` never offers the player the source Aura enchants.
+TEST_F(DefinedResolverTest, ChoosePlayerNeverOffersTheEnchantedPlayer)
+{
+    startGame(4);
+    Server_Card *hex = put(players[0], "Test Hex", ZoneNames::TABLE);
+    ASSERT_NE(hex, nullptr);
+    hex->setEnchantedPlayerId(players[1]->getPlayerId());
+    Server_Card *token = activate(players[0], hex, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const auto &prompt = game->getPendingResolve()->spec;
+    ASSERT_EQ(prompt.options.size(), 2) << "the caster's opponents but the enchanted player";
+    int pick = -1;
+    for (int i = 0; i < prompt.options.size(); ++i) {
+        EXPECT_NE(prompt.options[i].playerId, players[1]->getPlayerId()) << "the enchanted player is never offered";
+        if (prompt.options[i].playerId == players[2]->getPlayerId()) {
+            pick = i;
+        }
+    }
+    ASSERT_GE(pick, 0);
+    const int drawnBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int enchantedBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), drawnBefore + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), enchantedBefore);
+}
+
+// PLAYER-PROPERTY-GAME (#2526): `Creature.ControllerControlsIsland` reads controllerPermanentCounts; a controller
+// with no Island is a No, never an Unknown.
+TEST_F(DefinedResolverTest, CreatureTargetControllerControlsIslandIsNoWithoutAnIsland)
+{
+    startGame();
+    Server_Card *seasinger = put(players[0], "Test Seasinger", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(seasinger, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *token = activate(players[0], seasinger, 0);
+    ASSERT_NE(token, nullptr);
+    Response_ValidTargets none;
+    ASSERT_EQ(query(players[0], token, none), Response::RespOk);
+    ASSERT_EQ(none.status(), Response_ValidTargets::OK) << none.reason();
+    EXPECT_FALSE(hasCard(none.legal_cards(), players[1], bear));
+    EXPECT_FALSE(hasCard(none.unknown_cards(), players[1], bear)) << "no Island is a No, not Unknown";
+    ASSERT_NE(put(players[1], "Test Island", ZoneNames::TABLE), nullptr);
+    Response_ValidTargets withIsland;
+    ASSERT_EQ(query(players[0], token, withIsland), Response::RespOk);
+    ASSERT_EQ(withIsland.status(), Response_ValidTargets::OK) << withIsland.reason();
+    EXPECT_TRUE(hasCard(withIsland.legal_cards(), players[1], bear));
 }

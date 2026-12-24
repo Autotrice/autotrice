@@ -29,7 +29,8 @@ struct PackRecipeCard
 struct PackRecipeSheetCard
 {
     int cardIndex = 0;
-    int weight = 1;
+    /** Print-run weight: can run past 32 bits (FIN wildcard is over a trillion). */
+    qint64 weight = 1;
 };
 
 /** One print sheet: the cards it holds and whether it is printed in foil. */
@@ -37,7 +38,7 @@ struct PackRecipeSheet
 {
     bool foil = false;
     QList<PackRecipeSheetCard> cards;
-    int totalWeight = 0;
+    qint64 totalWeight = 0;
 };
 
 /** One pack configuration: a weight and how many cards it takes from each sheet. */

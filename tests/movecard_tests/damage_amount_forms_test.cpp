@@ -15,6 +15,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -44,6 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -122,6 +124,11 @@ const char *kScripts[][2] = {
                "ReplaceWith$ DBReplace | PreventionEffect$ True | Description$ half\n"
                "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount\n"
                "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfUp\n"},
+    {"halfdown", "Name:Test Half Down\nManaCost:2 W\nTypes:Enchantment\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.YouCtrl | "
+                 "ReplaceWith$ DBReplace | PreventionEffect$ True | Description$ half down\n"
+                 "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount\n"
+                 "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfDown\n"},
     {"allbut", "Name:Test All But One\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.YouCtrl | "
                "ReplaceWith$ DBReplace | PreventionEffect$ True | Description$ all but one\n"
@@ -136,7 +143,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         for (const char *name :
              {"Test Bolt Three", "Test Bolt Five", "Test Bolt One", "Test Bolt Seven", "Test Bear", "Test City",
-              "Test Barrier", "Test Furnace", "Test Halver", "Test All But One", "Test Torment"}) {
+              "Test Barrier", "Test Furnace", "Test Halver", "Test Half Down", "Test All But One", "Test Torment"}) {
             deck.addCard(name, "main");
         }
     }
@@ -408,14 +415,90 @@ TEST_F(DamageAmountFormsTest, GiselaHalvesRoundedUp)
     EXPECT_EQ(life(players[2]), 40);
 }
 
+TEST_F(DamageAmountFormsTest, HalfDownPreventsHalfRoundedDownSoTheRestRoundsUp)
+{
+    startGame();
+    put(players[1], "Test Half Down", ZoneNames::TABLE);
+    // A real bolt: 2 of 3 is dealt, not 1.
+    ASSERT_EQ(boltTo(players[0], "Test Bolt Three", players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 38);
+    const rules::CardScriptLibrary &library = server.library;
+    Server_Card *source = put(players[0], "Test Bolt One", ZoneNames::STACK);
+    int prevented = -1;
+    const auto left = [&](int amount) {
+        prevented = -1;
+        return effectsupport::replacedDamageAmount(game, library, source, 0, players[1], nullptr, amount, false,
+                                                   &prevented);
+    };
+    EXPECT_EQ(left(1), 1); // half of 1 rounded down is 0 prevented
+    EXPECT_EQ(prevented, 0);
+    EXPECT_EQ(left(2), 1);
+    EXPECT_EQ(prevented, 1);
+    EXPECT_EQ(left(3), 2); // 1 prevented, 2 left (it used to leave 1, like HalfUp)
+    EXPECT_EQ(prevented, 1);
+    EXPECT_EQ(left(4), 2);
+    EXPECT_EQ(left(5), 3);
+    EXPECT_EQ(prevented, 2);
+    EXPECT_EQ(left(6), 3);
+    EXPECT_EQ(left(7), 4);
+}
+
+TEST_F(DamageAmountFormsTest, HalfDownOrdersWithMinusOne)
+{
+    startGame();
+    put(players[1], "Test Half Down", ZoneNames::TABLE);
+    put(players[1], "Test Barrier", ZoneNames::TABLE);
+    const rules::CardScriptLibrary &library = server.library;
+    Server_Card *source = put(players[0], "Test Bolt One", ZoneNames::STACK);
+    const auto half = [](int n) { return n - n / 2; };
+    const auto minus = [](int n) { return std::max(0, n - 1); };
+    for (int amount = 1; amount <= 7; ++amount) {
+        // The damaged player orders the lines (CR 616.1): the server takes the order that deals least.
+        EXPECT_EQ(effectsupport::replacedDamageAmount(game, library, source, 0, players[1], nullptr, amount, false),
+                  std::min(half(minus(amount)), minus(half(amount))))
+            << "amount " << amount;
+    }
+    // The orders differ: for 4 halving first leaves 1, minus first leaves 2.
+    EXPECT_EQ(minus(half(4)), 1);
+    EXPECT_EQ(half(minus(4)), 2);
+}
+
+TEST_F(DamageAmountFormsTest, HalfDownOrdersWithTwice)
+{
+    startGame();
+    put(players[1], "Test Half Down", ZoneNames::TABLE);
+    put(players[1], "Test Furnace", ZoneNames::TABLE);
+    const rules::CardScriptLibrary &library = server.library;
+    Server_Card *source = put(players[0], "Test Bolt One", ZoneNames::STACK);
+    const auto half = [](int n) { return n - n / 2; };
+    const auto twice = [](int n) { return n * 2; };
+    for (int amount = 1; amount <= 7; ++amount) {
+        EXPECT_EQ(effectsupport::replacedDamageAmount(game, library, source, 0, players[1], nullptr, amount, false),
+                  std::min(half(twice(amount)), twice(half(amount))))
+            << "amount " << amount;
+    }
+    // The orders differ: for 3 doubling first leaves 3, halving first leaves 4.
+    EXPECT_EQ(half(twice(3)), 3);
+    EXPECT_EQ(twice(half(3)), 4);
+}
+
+TEST_F(DamageAmountFormsTest, CantBePreventedStopsHalfDownToo)
+{
+    startGame();
+    put(players[2], "Test Torment", ZoneNames::TABLE);
+    put(players[1], "Test Half Down", ZoneNames::TABLE);
+    ASSERT_EQ(boltTo(players[0], "Test Bolt Five", players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35); // halving is prevention: all 5 land
+}
+
 TEST_F(DamageAmountFormsTest, GiselaHalvesDamageToHerControllersCreatureOnly)
 {
     startGame();
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *mine = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *theirs = put(players[2], "Test Bear", ZoneNames::TABLE);
-    mine->setPT("9/9");
-    theirs->setPT("9/9");
+    typePt(mine, "9/9");
+    typePt(theirs, "9/9");
     ASSERT_EQ(boltTo(players[0], "Test Bolt Five", mine), Response::RespOk);
     EXPECT_EQ(mine->getDamage(), 2);
     ASSERT_EQ(boltTo(players[0], "Test Bolt Five", theirs), Response::RespOk);
@@ -497,7 +580,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageIsTripled)
     startGame();
     put(players[0], "Test City", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("4/4");
+    typePt(attacker, "4/4");
     combatHit(attacker, 1);
     EXPECT_EQ(life(players[1]), 28); // 4 * 3
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -509,7 +592,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageIsHalvedForTheHolderOnly)
     startGame();
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("5/5");
+    typePt(attacker, "5/5");
     combatHit(attacker, 1);
     EXPECT_EQ(life(players[1]), 38); // 3 of 5 prevented
 }
@@ -519,7 +602,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageToTheOtherOpponentIsNotHalved)
     startGame();
     put(players[1], "Test Halver", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
-    attacker->setPT("5/5");
+    typePt(attacker, "5/5");
     combatHit(attacker, 2);
     EXPECT_EQ(life(players[2]), 35);
     EXPECT_EQ(life(players[1]), 40);

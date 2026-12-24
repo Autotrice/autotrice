@@ -28,8 +28,15 @@ namespace
 class RollEffect : public PlannedEffect
 {
 public:
-    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie, QList<int> _dice, bool _called)
-        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), called(_called)
+    RollEffect(Server_Player *_roller,
+               int _sides,
+               int _value,
+               bool _isDie,
+               QList<int> _dice,
+               QList<int> _kept,
+               bool _called)
+        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), kept(std::move(_kept)),
+          called(_called)
     {
     }
 
@@ -46,13 +53,16 @@ public:
         }
         ges.enqueueGameEvent(event, roller->getPlayerId());
         // Mode$ RolledDie: a die was rolled (a coin flip is not one). The result rides as the event amount.
-        // Each die of a multi-die roll is a roll of its own for the trigger.
+        // Each kept die of a multi-die roll is a roll of its own for the trigger: an ignored die (advantage,
+        // IgnoreLower$) was announced but is considered never to have happened (CR 706.6), so it neither triggers
+        // nor advances the Number$ ordinal.
         Server_Game *game = roller->getGame();
         if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {
                 noteRoll(game, rules::TriggerSpec::Event::RolledDie, value);
             }
-            for (const int one : std::as_const(dice)) {
+            const QList<int> &counted = kept.isEmpty() ? dice : kept;
+            for (const int one : std::as_const(counted)) {
                 noteRoll(game, rules::TriggerSpec::Event::RolledDie, one);
             }
             // Mode$ RolledDieOnce: the whole roll is one event, however many dice it had.
@@ -80,6 +90,7 @@ private:
     int value;
     bool isDie;
     QList<int> dice;
+    QList<int> kept; ///< the dice that count after ignored ones are dropped; empty for a single-die roll
     bool called;
 };
 
@@ -124,6 +135,12 @@ public:
                 each.append(part.toInt());
             }
         }
+        QList<int> kept;
+        if (!dice.isCoin) {
+            for (const QString &part : link.param(rules::rolledKeptParam()).split(',', Qt::SkipEmptyParts)) {
+                kept.append(part.toInt());
+            }
+        }
         // The roll announces every die as rolled (an ignored die was still rolled): Modifier$ only shifts the total
         // that picks the branch (and can take it below zero, which an unsigned die value can't carry).
         int announced = value;
@@ -136,9 +153,9 @@ public:
         if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
             return {}; // no dice were rolled
         }
-        out.effects.append(
-            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
-                                         link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
+        out.effects.append(std::make_shared<RollEffect>(
+            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
+            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
         return {};
     }
 
@@ -190,24 +207,33 @@ public:
             }
         } else if (type == QLatin1String("CountSVar")) {
             static const QRegularExpression opRe(
-                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
+                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));
             const QRegularExpressionMatch m = opRe.match(expr);
             int base = 0;
-            bool opOk = false;
-            const int operand = m.hasMatch() ? m.captured(3).toInt(&opOk) : 0;
-            if (!m.hasMatch() || !opOk || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {
+            if (m.hasMatch()) {
+                int operand = 0;
+                if (!effectsupport::evalAmount(m.captured(1), ctx, &base) ||
+                    !effectsupport::evalAmount(m.captured(3), ctx, &operand)) {
+                    return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+                }
+                value = m.captured(2) == QLatin1String("Plus")    ? base + operand
+                        : m.captured(2) == QLatin1String("Minus") ? base - operand
+                                                                  : base * operand;
+            } else if (!effectsupport::evalAmount(expr, ctx, &base)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+            } else {
+                value = base;
             }
-            value = m.captured(2) == QLatin1String("Plus")    ? base + operand
-                    : m.captured(2) == QLatin1String("Minus") ? base - operand
-                                                              : base * operand;
         } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
             // The expression is an amount text (an SVar name, `Count$...`, `Targeted$CardPower`), worked out now.
             // A Targeted store reads the link's target, so with none chosen yet it is refused, never stored as 0.
             if (type == QLatin1String("Targeted") && !ctx.targetCard) {
                 return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
             }
-            if (expr.isEmpty() || !effectsupport::evalAmount(expr, ctx, &value)) {
+            // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
+            if (expr.isEmpty() || (!effectsupport::evalAmount(expr, ctx, &value) &&
+                                   !(type == QLatin1String("Count") &&
+                                     effectsupport::evalAmount(QStringLiteral("Count$") + expr, ctx, &value)))) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             }
         } else if (type == QLatin1String("Calculate")) {
@@ -215,13 +241,19 @@ public:
             const QRegularExpressionMatch m = calcRe.match(expr);
             int base = 0;
             int operand = 0;
-            if (!m.hasMatch() || !effectsupport::evalAmount(m.captured(1), ctx, &base) ||
-                !effectsupport::evalAmount(m.captured(3), ctx, &operand)) {
+            if (!m.hasMatch()) {
+                // A plain amount (`Expression$ X`, `LifeAllButOne`): the number itself.
+                if (!effectsupport::evalAmount(expr, ctx, &value)) {
+                    return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+                }
+            } else if (!effectsupport::evalAmount(m.captured(1), ctx, &base) ||
+                       !effectsupport::evalAmount(m.captured(3), ctx, &operand)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+            } else {
+                value = m.captured(2) == QLatin1String("Plus")    ? base + operand
+                        : m.captured(2) == QLatin1String("Minus") ? base - operand
+                                                                  : base * operand;
             }
-            value = m.captured(2) == QLatin1String("Plus")    ? base + operand
-                    : m.captured(2) == QLatin1String("Minus") ? base - operand
-                                                              : base * operand;
         } else {
             return QStringLiteral("this SVar store is not automated; resolve it by hand");
         }

@@ -1,0 +1,10 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Commander rules (HAND-SIZE-HOLD): the active player's cleanup is held while their hand is over their maximum hand size
+// (Event_GameLogNotice HAND_SIZE_EXCEEDED). This keeps the oversized hand and lets the turn go on.
+message Command_KeepHandSize {
+    extend GameCommand {
+        optional Command_KeepHandSize ext = 1372;
+    }
+}

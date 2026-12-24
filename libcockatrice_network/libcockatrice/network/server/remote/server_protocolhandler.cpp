@@ -66,6 +66,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response_login.pb.h>
 #include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
 #include <string>
@@ -275,6 +276,9 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
                 case SessionCommand::PRERELEASE_POOL_CLEAR:
                     resp = cmdPrereleasePoolClear(sc.GetExtension(Command_PrereleasePoolClear::ext), rc);
                     break;
+                case SessionCommand::PRERELEASE_POOL_UPDATE:
+                    resp = cmdPrereleasePoolUpdate(sc.GetExtension(Command_PrereleasePoolUpdate::ext), rc);
+                    break;
                 case SessionCommand::QUERY_CARD_SUPPORT_BATCH:
                     resp = cmdQueryCardSupportBatch(sc.GetExtension(Command_QueryCardSupportBatch::ext), rc);
                     break;
@@ -334,6 +338,18 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
             case RoomCommand::PRERELEASE_SET_RESULT:
                 resp = cmdPrereleaseSetResult(sc.GetExtension(Command_PrereleaseSetResult::ext), room, rc);
                 break;
+            case RoomCommand::PRERELEASE_TRADING_WINDOW: {
+                const Command_PrereleaseTradingWindow &window = sc.GetExtension(Command_PrereleaseTradingWindow::ext);
+                const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(window.event_id());
+                if (authState == NotLoggedIn) {
+                    resp = Response::RespLoginNeeded;
+                } else if (!event) {
+                    resp = Response::RespNameNotFound;
+                } else {
+                    resp = event->setTradingWindow(QString::fromStdString(userInfo->name()), window.open());
+                }
+                break;
+            }
             case RoomCommand::DRAFT_START:
                 resp = cmdDraftStart(sc.GetExtension(Command_DraftStart::ext), room, rc);
                 break;
@@ -384,6 +400,17 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespNotInRoom;
     }
 
+    // #2325: seating test players needs the session's current admin rights too, not only those copied at join,
+    // and before a command can be forwarded to another server.
+    const bool sessionIsAdmin = userInfo && (userInfo->user_level() & ServerInfo_User::IsAdmin);
+    for (int i = 0; i < cont.game_command_size(); ++i) {
+        const auto type = static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)));
+        if ((type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) &&
+            (!server->getAllowTestPlayers() || !sessionIsAdmin)) {
+            return Response::RespFunctionNotAllowed;
+        }
+    }
+
     QReadLocker roomsLocker(&server->roomsLock);
     Server_Room *room = server->getRooms().value(roomId);
     if (!room) {
@@ -394,6 +421,9 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     Server_Game *game = room->getGames().value(cont.game_id());
     if (!game) {
         if (room->getExternalGames().contains(cont.game_id())) {
+            if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+                return Response::RespFunctionNotAllowed; // #2325: test players are never routed across servers
+            }
             server->sendIsl_GameCommand(cont, room->getExternalGames().value(cont.game_id()).server_id(),
                                         userInfo->session_id(), roomId, playerId);
             return Response::RespNothing;
@@ -405,6 +435,32 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     auto *participant = game->getParticipants().value(playerId);
     if (!participant) {
         return Response::RespNotInRoom;
+    }
+
+    // #2325: an admin acts for a test player they control. Checked on every container: the server must allow test
+    // players, the session must be an admin's right now, and the seat must be a test player this session's seat
+    // controls. Commands that change who sits in the game always come from the admin's own seat.
+    if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+        if (!server->getAllowTestPlayers() || !sessionIsAdmin) {
+            return Response::RespFunctionNotAllowed;
+        }
+        Server_AbstractParticipant *testPlayer = game->controlledTestPlayer(participant, cont.acting_player_id());
+        if (!testPlayer) {
+            return Response::RespFunctionNotAllowed;
+        }
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            switch (static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)))) {
+                case GameCommand::LEAVE_GAME:
+                case GameCommand::KICK_FROM_GAME:
+                case GameCommand::JUDGE:
+                case GameCommand::ADD_TEST_PLAYER:
+                case GameCommand::REMOVE_TEST_PLAYER:
+                    return Response::RespFunctionNotAllowed;
+                default:
+                    break;
+            }
+        }
+        participant = testPlayer;
     }
 
     resetIdleTimer();
@@ -434,7 +490,10 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             }
 
             if (maxCommandCountPerInterval > 0 && totalCount > maxCommandCountPerInterval) {
-                return Response::RespChatFlood;
+                // Stop here but still send what the commands already run produced: dropping
+                // them would leave the clients out of sync with the server.
+                finalResponseCode = Response::RespChatFlood;
+                break;
             }
         }
 
@@ -897,9 +956,12 @@ Response::ResponseCode Server_ProtocolHandler::cmdGetGamesOfUser(const Command_G
 
     // Do not show games to someone on the ignore list of that user, except for mods
     QString target_user = nameFromStdString(cmd.user_name());
-    Server_AbstractUserInterface *userInterface = server->findUser(target_user);
-    if (!userInterface) {
-        return Response::RespNameNotFound;
+    {
+        // findUser may only be called with clientsLock held.
+        QReadLocker locker(&server->clientsLock);
+        if (!server->findUser(target_user)) {
+            return Response::RespNameNotFound;
+        }
     }
     if (!(userInfo->user_level() & (ServerInfo_User::IsModerator | ServerInfo_User::IsAdmin)) &&
         databaseInterface->isInIgnoreList(target_user, QString::fromStdString(userInfo->name()))) {
@@ -971,6 +1033,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdListRooms(const Command_ListRo
     }
 
     Event_ListRooms event;
+    QReadLocker roomsLocker(&server->roomsLock);
     QMapIterator<int, Server_Room *> roomIterator(server->getRooms());
     while (roomIterator.hasNext()) {
         roomIterator.next().value()->getInfo(*event.add_room_list(), false, false, true, userInfo);
@@ -1185,7 +1248,12 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     QList<int> gameTypes;
     int gameTypeCount = qMin(cmd.game_type_ids().size(), MAX_NAME_LENGTH);
     for (int i = 0; i < gameTypeCount; ++i) { // the client actually only sends one of these
-        gameTypes.append(cmd.game_type_ids(i));
+        // Stored as an int and later used to index the room's game-type list (replays).
+        const int gameTypeId = static_cast<int>(cmd.game_type_ids(i));
+        if (gameTypeId < 0 || gameTypeId >= room->getGameTypes().size()) {
+            return Response::RespInvalidCommand;
+        }
+        gameTypes.append(gameTypeId);
     }
 
     QString description = nameFromStdString(cmd.description());
@@ -1208,7 +1276,48 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         const QString asked = cmd.has_event_resume_code()
                                   ? QString::fromStdString(cmd.event_resume_code()).trimmed().toUpper()
                                   : QString();
-        eventCode = asked.isEmpty() ? Server_PrereleaseStore::generateCode() : asked;
+        if (!asked.isEmpty()) {
+            // Resuming a code a live lobby still uses would fork one event record between two events.
+            if (server->getPrereleasePools().codeInUse(asked)) {
+                return Response::RespContextError;
+            }
+            // The resume code is public (it is in the game list): only the saved host may
+            // reopen the event, since a resumed lobby can read every player's pool.
+            const Server_PrereleaseStore::SavedEvent saved = server->getPrereleaseStore().get(asked);
+            if (!saved.code.isEmpty() &&
+                QString::compare(saved.host, QString::fromStdString(userInfo->name()), Qt::CaseInsensitive) != 0) {
+                return Response::RespContextError;
+            }
+            eventCode = asked;
+        } else {
+            do {
+                eventCode = Server_PrereleaseStore::generateCode();
+            } while (server->getPrereleasePools().codeInUse(eventCode));
+        }
+    }
+    // The Commander limited preset carries the event's deck construction rules.
+    CommanderLimitedConfig commanderLimited;
+    if (sealedCommander) {
+        commanderLimited.maxCommanders = 2; // a partner pair is legal whenever both cards are
+        switch (cmd.commander_preset()) {
+            case COMMANDER_SEALED_60:
+            case COMMANDER_DRAFT_60:
+                commanderLimited.deckSize = 60;
+                commanderLimited.singleton = false;
+                commanderLimited.deckSizeIsMinimum = true;
+                break;
+            case COMMANDER_BOX_LEAGUE:
+                commanderLimited.deckSize = 60;
+                commanderLimited.singleton = false;
+                commanderLimited.deckSizeIsMinimum = true;
+                commanderLimited.ignoreColorIdentity = true;
+                break;
+            case COMMANDER_SEALED_100:
+            case COMMANDER_SEALED_COMMUNITY_100:
+            case COMMANDER_LIMITED_CUSTOM:
+            default:
+                break; // 100 cards, singleton
+        }
     }
     bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
@@ -1217,6 +1326,13 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     const bool automateCardEffects = cmd.has_automate_card_effects() && cmd.automate_card_effects();
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
+    }
+    const QString commanderPartyRuleset = QString::fromStdString(cmd.commander_party_ruleset());
+    if (!commanderPartyRuleset.isEmpty()) {
+        // Commander Party layers onto Commander rules; an unknown id is refused, never ignored.
+        if (!commanderRules || rules::party::findRuleset(commanderPartyRuleset) == nullptr) {
+            return Response::RespInvalidCommand;
+        }
     }
     // A draft event is not Commander by itself: Draft Commander sends Commander rules and 40 life, a regular
     // draft does not (Dan 2026-12-19: group Commander draft with sealed, keep regular draft separate).
@@ -1264,7 +1380,9 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .prereleaseRounds = eventRounds,
                       .prereleasePodSize = eventPodSize,
                       .prereleaseRoundMinutes = eventRoundMinutes,
-                      .prereleaseCode = eventCode};
+                      .prereleaseCode = eventCode,
+                      .commanderLimited = commanderLimited,
+                      .commanderPartyRuleset = commanderPartyRuleset};
 
     auto *game = new Server_Game(config, room);
 
@@ -1273,7 +1391,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     room->addGame(game);
     if (prereleaseEvent) {
         room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()), sealedCommander, eventRounds,
-                                 eventPodSize, eventRoundMinutes, eventCode);
+                                 eventPodSize, eventRoundMinutes, eventCode, commanderLimited);
     }
     if (draftEvent) {
         room->addDraftEvent(gameId, QString::fromStdString(userInfo->name()));
@@ -1497,6 +1615,10 @@ fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status statu
             re->set_status(Response_PrereleasePool::INVALID);
             re->set_message(("The pool was refused: " + why + ".").toStdString());
             return Response::RespContextError;
+        case S::WindowClosed:
+            re->set_status(Response_PrereleasePool::WINDOW_CLOSED);
+            re->set_message("The trading window is closed. The host opens it before pools can be updated.");
+            return Response::RespContextError;
     }
     return Response::RespInternalError;
 }
@@ -1509,6 +1631,28 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Com
     const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
     QString why;
     const auto status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(me.toStdString());
+    if (status == Server_PrereleasePools::Status::Ok) {
+        re->mutable_card()->CopyFrom(cmd.card());
+        const QString code = server->getPrereleasePools().codeOf(cmd.event_id());
+        if (!code.isEmpty()) {
+            server->getPrereleaseStore().savePools(code, server->getPrereleasePools().poolsByCode().value(code));
+        }
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, why);
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolUpdate(const Command_PrereleasePoolUpdate &cmd,
+                                                                       ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
+    QString why;
+    const auto status = server->getPrereleasePools().update(cmd.event_id(), me, cards, &why);
     auto *re = new Response_PrereleasePool;
     re->set_event_id(cmd.event_id());
     re->set_user_name(me.toStdString());

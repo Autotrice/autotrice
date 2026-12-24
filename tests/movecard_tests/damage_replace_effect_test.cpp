@@ -107,6 +107,12 @@ const char *kScripts[][2] = {
      "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
      "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
      "IsPresent$ Creature.YouCtrl+Other | Description$ Prevent all damage to you while you control a creature.\n"},
+    {"aegis", "Name:Test Aegis\nManaCost:1 W\nTypes:Enchantment\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
+              "Description$ Prevent all damage to creatures you control.\n"},
+    {"witness", "Name:Test Witness\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ DamageDone | ValidTarget$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"duet", "Name:Test Duet\nManaCost:2 W\nTypes:Enchantment\n"
              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | CheckSVar$ X | "
              "SVarCompare$ GE2 | Description$ Prevent all damage to you while you control two creatures.\n"
@@ -123,6 +129,21 @@ const char *kScripts[][2] = {
               "IsCombat$ True | ReplaceWith$ DBReplace | PreventionEffect$ True | IsPresent$ Card.Self+untapped | "
               "Description$ While untapped, prevent 1 of that combat damage.\n"
               "SVar:DBReplace:DB$ ReplaceDamage | Amount$ 1\n"},
+    // S2b: `IsCombat$` lines see redirected combat damage as combat (and noncombat damage as noncombat).
+    {"combatward", "Name:Test Combatward\nManaCost:2 W\nTypes:Enchantment\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
+                   "IsCombat$ True | Description$ Prevent all combat damage to creatures you control.\n"},
+    {"peaceward", "Name:Test Peaceward\nManaCost:2 W\nTypes:Enchantment\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
+                  "IsCombat$ False | Description$ Prevent all noncombat damage to creatures you control.\n"},
+    // S2b/RX2: a once-only prevention of the redirected damage that also gains the prevented life.
+    {"lifeshield", "Name:Test Lifeshield\nManaCost:W\nTypes:Instant\n"
+                   "A:SP$ Effect | Name$ Test Lifeshield Shield | ReplacementEffects$ RPrevent\n"
+                   "SVar:RPrevent:Event$ DamageDone | ValidTarget$ Creature.YouCtrl | ReplaceWith$ Gain | "
+                   "PreventionEffect$ True | Description$ Prevent it.\n"
+                   "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile\n"
+                   "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
     // RX3: once-only Effect: "the next time an instant or sorcery would deal damage to you this turn, that damage is
     // dealt to that source's controller instead."
     {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\n"
@@ -151,9 +172,14 @@ std::string makeDeck()
         deck.addCard("Test Guard", "main");
         deck.addCard("Test Warden", "main");
         deck.addCard("Test Ward", "main");
+        deck.addCard("Test Aegis", "main");
+        deck.addCard("Test Witness", "main");
         deck.addCard("Test Duet", "main");
         deck.addCard("Test Shieldx", "main");
         deck.addCard("Test Staff", "main");
+        deck.addCard("Test Combatward", "main");
+        deck.addCard("Test Peaceward", "main");
+        deck.addCard("Test Lifeshield", "main");
         deck.addCard("Test Mirror", "main");
         deck.addCard("Test Turner", "main");
     }
@@ -362,6 +388,83 @@ TEST_F(DamageReplaceEffectTest, BoltAtThePlayerLandsOnTheHolderAndUndoRestores)
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(guard->getDamage(), 0);
+}
+
+// S2b: prevention applies to the redirected damage too (it is an ordinary damage event).
+TEST_F(DamageReplaceEffectTest, PreventionAppliesToTheRedirectedDamage)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Aegis");
+    ASSERT_TRUE(guard);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(guard->getDamage(), 0) << "the aegis prevents it";
+}
+
+// S2b: the redirected damage notes a DamageDone event, so "whenever a creature is dealt damage" triggers see it.
+TEST_F(DamageReplaceEffectTest, RedirectedDamageNotesDamageDoneTriggers)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Witness");
+    ASSERT_TRUE(guard);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(guard->getDamage(), 3);
+    int offers = 0;
+    for (const Server_Card *card : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offers += card->isOfferedTrigger() ? 1 : 0;
+    }
+    EXPECT_EQ(offers, 1) << "the redirected damage must offer the DamageDone trigger";
+}
+
+// S2b: redirected combat damage is still combat for `IsCombat$ True` prevention lines.
+TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsPreventedByACombatOnlyLine)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Combatward");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setPT("2/2");
+    attackPlayerOne(attacker);
+    EXPECT_EQ(guard->getDamage(), 0) << "the combat-only line prevents the redirected combat damage";
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// S2b: and a `IsCombat$ False` line does not stop it.
+TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsNotStoppedByANonCombatLine)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Peaceward");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setPT("2/2");
+    attackPlayerOne(attacker);
+    EXPECT_EQ(guard->getDamage(), 2) << "the noncombat-only line does not apply to combat damage";
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// S2b/RX2: a once-only prevention of the redirected damage also gains its prevented life, and undo takes it back.
+TEST_F(DamageReplaceEffectTest, OnceOnlyPreventionOfRedirectedDamageGainsLifeAndUndoes)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    Server_Card *shield = put(players[1], "Test Lifeshield", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[1], shield, cast), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(guard->getDamage(), 0) << "the once-only line prevents it";
+    EXPECT_EQ(life(players[1]), 43) << "and gains the 3 it prevented";
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(guard->getDamage(), 0);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
 
 TEST_F(DamageReplaceEffectTest, TheRedirectOnlyCoversTheHoldersController)

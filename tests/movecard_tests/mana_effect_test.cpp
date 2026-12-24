@@ -95,6 +95,11 @@ const char *kScripts[][2] = {
     {"gen", "Name:Test Gen\nManaCost:2\nTypes:Artifact\n"
             "A:AB$ PutCounter | Cost$ T | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBMana\n"
             "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ X\nSVar:X:Count$CardCounters.CHARGE\n"},
+    // Molten-Core Maestro's chain: a counter on itself, then mana equal to its power behind a gate.
+    {"maestro", "Name:Test Maestro\nManaCost:1 R\nTypes:Creature Goblin Bard\nPT:2/2\n"
+                "A:AB$ PutCounter | Cost$ T | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBMana\n"
+                "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ Y | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\nSVar:Y:Count$CardPower\n"},
     {"combo", "Name:Test Combo\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo Any | Amount$ 3\n"},
     {"combo1", "Name:Test Combo One\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo R G\n"},
     {"cull",
@@ -113,8 +118,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One",
-                             "Test Cull", "Test Rimebound", "Test Lasting", "Test Bauble", "Test Bauble"}) {
+    for (const char *name :
+         {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One", "Test Maestro",
+          "Test Cull", "Test Rimebound", "Test Lasting", "Test Bauble", "Test Bauble"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -402,6 +408,25 @@ TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
     EXPECT_EQ(pool(players[0], "r"), 0);
 }
 } // namespace
+
+/// #2596: the amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
+TEST_F(ManaEffectTest, ManaEqualToPowerAfterACounterFromTheSameAbilityIsLeftToThePlayer)
+{
+    startGame();
+    Server_Card *maestro = put(players[0], "Test Maestro", ZoneNames::TABLE);
+    ASSERT_NE(maestro, nullptr);
+    maestro->setSummoningSick(false);
+    Command_ActivateAbility act;
+    act.set_card_id(maestro->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_FALSE(maestro->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_TRUE(maestro->getCounters().isEmpty());
+}
 
 TEST_F(ManaEffectTest, RestrictedManaIsAddedAsALot)
 {

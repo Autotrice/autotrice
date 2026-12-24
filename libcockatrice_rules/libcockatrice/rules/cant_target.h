@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CANT_TARGET_H
 #define COCKATRICE_RULES_CANT_TARGET_H
 
@@ -33,7 +35,13 @@ struct CantTargetStatic
     bool hasActivator = false;
     ValidSelector::PlayerWord activator =
         ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
-    QStringList zones;                     ///< AffectedZone$ words, lower case; battlefield when absent
+    bool fromStack = false;                ///< EffectZone$ Stack: the static works while its own spell is on the stack
+    bool sourceIsSpell = false;            ///< ValidSource$ named Spell: a spell source, never an ability's
+    /// SourceCanOnlyTarget$: the targeting spell or ability may target only what this selector names ("can't be
+    /// the target of spells that can target only Walls"). The server reads the targeting object's own target line.
+    bool hasSourceCanOnlyTarget = false;
+    ValidSelector sourceCanOnlyTarget;
+    QStringList zones; ///< AffectedZone$ words, lower case; battlefield when absent
     StaticCondition condition;
     QStringList reasons;
 
@@ -57,6 +65,46 @@ struct CantTargetStatic
     }
 
     static CantTargetStatic parse(const ScriptAbility &ability);
+};
+
+/**
+ * IGNORE-PROTECTION: `Mode$ IgnoreHexproof | IgnoreShroud | Activator$ <who> | ValidEntity$ <sel>[,<player word>]`
+ * hosted by an Effect ("until end of turn, your opponents and creatures they control with hexproof can be the targets
+ * of spells and abilities you control as though they didn't have hexproof"). The targeting check skips the named
+ * keyword on what ValidEntity$ names when the caster is one Activator$ names. Only the Effect-hosted form is read by
+ * the server, so a printed line stays manual. `Card.EffectSource` is the card that made the Effect.
+ */
+struct IgnoreProtectionStatic
+{
+    bool present = false;
+    bool hexproof = false; ///< Mode$ IgnoreHexproof (else IgnoreShroud)
+    ValidSelector card;    ///< the card part of ValidEntity$ (with EffectSource taken out)
+    bool hasCard = false;
+    bool effectSource = false; ///< the card part named `EffectSource`: the card that made the Effect
+    bool hasPlayer = false;    ///< ValidEntity$ lists a player word
+    ValidSelector::PlayerWord players = ValidSelector::PlayerWord::Player;
+    bool hasActivator = false;
+    ValidSelector::PlayerWord activator = ValidSelector::PlayerWord::Player;
+    bool rememberedActivator = false; ///< `Activator$ Player.IsRemembered`: the players the Effect remembered
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    [[nodiscard]] bool activatorMatches(bool casterControls) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return !hasActivator || activator == W::Player || (activator == W::You && casterControls) ||
+               (activator == W::Opponent && !casterControls);
+    }
+    [[nodiscard]] bool playerMatches(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return hasPlayer && (players == W::Player || (players == W::You && playerIsController) ||
+                             (players == W::Opponent && !playerIsController));
+    }
+    static IgnoreProtectionStatic parse(const ScriptAbility &ability);
 };
 
 /**

@@ -47,6 +47,7 @@
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -105,9 +106,10 @@ const char *kScripts[][2] = {
     {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Swamp> | NumCards$ 1\n"},
-    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
-                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
-                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+     "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"limbo", "Name:Test Limbo\nManaCost:3 W\nTypes:Enchantment\n"
               "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
               "ReplaceWith$ Elsewhere\n"},
@@ -126,13 +128,23 @@ const char *kScripts[][2] = {
     {"taptwo", "Name:Test Tap Two\nManaCost:5 U\nTypes:Instant\n"
                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ tapXType<2/Creature> | "
                "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"tapkinds", "Name:Test Tap Kinds\nManaCost:5 U\nTypes:Instant\n"
+                 "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
+                 "tapXType<1/Artifact;Creature/artifact or creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"mayhem", "Name:Test Mayhem\nManaCost:5 R\nTypes:Instant\nK:Mayhem:R\nA:SP$ Draw | NumCards$ 1\n"},
+    // #2289: discard a card that shares a colour with the spell (a bare SharesColorWith names the spell itself).
+    {"dischue",
+     "Name:Test Discard Hue\nManaCost:5 U\nTypes:Instant\n"
+     "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
+     "Discard<1/Card.SharesColorWith/card that shares a color> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit", "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant",
-                             "Test Discard Two", "Test Tap", "Test Tap Two"}) {
+    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit",
+                             "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant", "Test Discard Two",
+                             "Test Tap", "Test Tap Two", "Test Tap Kinds", "Test Mayhem", "Test Discard Hue"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -441,6 +453,36 @@ protected:
         return game->getTurnHistory()->discarded.value(player->getPlayerId());
     }
 
+    /// Casts Test Discard Instant from hand, discards @p name for its alternative cost and answers the prompt;
+    /// returns the discarded card in the graveyard (the discard is noted like any other).
+    Server_Card *discardForAltCost(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        const int id = card->getId();
+        Server_Card *spell = put(player, "Test Discard Instant", ZoneNames::STACK);
+        if (!spell) {
+            return nullptr;
+        }
+        GameEventStorage ges;
+        EXPECT_FALSE(pay(player, spell, ges, Pay{.alt = true}).response.paid());
+        const PendingResolve *prompt = game->getPendingResolve();
+        if (!prompt) {
+            return nullptr;
+        }
+        int index = -1;
+        for (int i = 0; i < prompt->spec.options.size(); ++i) {
+            if (prompt->spec.options[i].cardId == id) {
+                index = i;
+            }
+        }
+        EXPECT_GE(index, 0);
+        answer(player, index);
+        return zone(player, ZoneNames::GRAVE)->getCard(id);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -483,6 +525,35 @@ TEST_F(AltCostDiscardTapTest, DiscardAsksForACardOfTheTypeAndUndoReturnsIt)
     EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
     EXPECT_EQ(discardsThisTurn(p), discards);
     EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(spell->getId()), nullptr);
+}
+
+// #2289: `Discard<1/Card.SharesColorWith>` offers the cards that share a colour with the spell being cast, and only
+// those: the spell is the filter's source.
+TEST_F(AltCostDiscardTapTest, ADiscardThatSharesAColorWithTheSpellIsOffered)
+{
+    startGame();
+    Server_Player *p = players[0];
+    for (const char *name : {"Test Discard", "Test Discard Instant", "Test Discard Two", "Test Tap", "Test Tap Two",
+                             "Test Bear", "Test Discard Hue"}) {
+        emptyHandOf(p, name);
+    }
+    Server_Card *blue = put(p, "Test Discard Instant", ZoneNames::HAND);
+    ASSERT_NE(blue, nullptr);
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::HAND), nullptr); // green: shares no colour with a blue spell
+    const int id = blue->getId();
+    CAST(spell, "Test Discard Hue", p);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges, Pay{.alt = true}).response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "a card sharing a colour can pay, so the player is asked";
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "only the blue card shares a colour with the blue spell";
+    EXPECT_EQ(prompt->spec.options.first().cardId, id);
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
 }
 
 TEST_F(AltCostDiscardTapTest, TheSpellItselfCannotBeDiscardedForIt)
@@ -589,6 +660,34 @@ TEST_F(AltCostDiscardTapTest, TapPaysWithASummoningSickCreatureAndUndoUntapsOnly
     EXPECT_EQ(pool(p, "g"), 1);
 }
 
+TEST_F(AltCostDiscardTapTest, TapOfEitherTypeOffersBothAndNothingElse)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    Server_Card *rock = put(p, "Test Rock");
+    Server_Card *land = put(p, "Forest");
+    ASSERT_TRUE(bear && rock && land);
+    CAST(spell, "Test Tap Kinds", p);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges, Pay{.alt = true}).response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 2);
+    int rockAt = -1;
+    for (int i = 0; i < 2; ++i) {
+        const int id = prompt->spec.options[i].cardId;
+        EXPECT_TRUE(id == bear->getId() || id == rock->getId());
+        rockAt = id == rock->getId() ? i : rockAt;
+    }
+    ASSERT_GE(rockAt, 0);
+    answer(p, rockAt);
+    EXPECT_TRUE(rock->getTapped());
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_FALSE(rock->getTapped());
+}
+
 TEST_F(AltCostDiscardTapTest, TapOfTheWrongTypeOrTooFewIsRefusedAndChangesNothing)
 {
     startGame();
@@ -673,7 +772,7 @@ TEST_F(AltCostDiscardTapTest, UndoIsRefusedWholeWhenATappedCreatureWasUntappedSi
 #define FLOAT_RESTRICTED(bear)                                                                                         \
     Server_Card *cache = put(p, "Test Cache");                                                                         \
     Server_Card *bear = put(p, "Test Bear");                                                                           \
-    ASSERT_TRUE(cache && bear);                                                                                        \
+    ASSERT_TRUE(cache &&bear);                                                                                         \
     bear->setSummoningSick(false);                                                                                     \
     {                                                                                                                  \
         Command_TapForMana tapCmd;                                                                                     \
@@ -730,7 +829,6 @@ TEST_F(AltCostDiscardTapTest, ForceStillPaysAfterTheDiscardOrTapAnswer)
     EXPECT_FALSE(bear->getTapped());
     EXPECT_EQ(pool(p, "g"), 1);
 }
-
 
 TEST_F(AltCostDiscardTapTest, DiscardUnderAnExileInsteadEffectGoesToExileAndStillPays)
 {
@@ -823,6 +921,88 @@ TEST_F(AltCostDiscardTapTest, AbilityCostDiscardFollowsTheSameReplacements)
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(swamp->getId()), nullptr);
     EXPECT_EQ(undoMana(p, payGes), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(swamp->getId()), nullptr);
+}
+
+TEST_F(AltCostDiscardTapTest, MayhemCastsFromTheGraveyardForItsCostAfterADiscard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    emptyHandOf(p, "Test Mayhem");
+    Server_Card *mayhem = discardForAltCost(p, "Test Mayhem");
+    ASSERT_NE(mayhem, nullptr);
+    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
+    move(p, mayhem, ZoneNames::GRAVE, ZoneNames::STACK);
+    setPool(p, "r", 1);
+    GameEventStorage ges;
+    const Paid paid = pay(p, mayhem, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.response.paid()) << "one red mana, not the six of the mana cost";
+    EXPECT_TRUE(paid.response.alt_cost_paid());
+    EXPECT_EQ(pool(p, "r"), 0);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(pool(p, "r"), 1);
+    EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(mayhem->getId()), nullptr) << "the spell stays on the stack";
+}
+
+TEST_F(AltCostDiscardTapTest, AMayhemSpellGoesToTheGraveyardWhenItResolves)
+{
+    startGame();
+    Server_Player *p = players[0];
+    emptyHandOf(p, "Test Mayhem");
+    Server_Card *mayhem = discardForAltCost(p, "Test Mayhem");
+    ASSERT_NE(mayhem, nullptr);
+    move(p, mayhem, ZoneNames::GRAVE, ZoneNames::STACK);
+    setPool(p, "r", 1);
+    GameEventStorage payGes;
+    ASSERT_TRUE(pay(p, mayhem, payGes, Pay{.alt = true}).response.paid());
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, mayhem, resolveGes), Response::RespOk);
+    EXPECT_EQ(mayhem->getZone()->getName(), QString(ZoneNames::GRAVE)) << "no exile rider";
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(mayhem->getId()), nullptr);
+}
+
+TEST_F(AltCostDiscardTapTest, MayhemIsRefusedWithoutADiscardThisTurn)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *mayhem = put(p, "Test Mayhem", ZoneNames::HAND);
+    ASSERT_NE(mayhem, nullptr);
+    move(p, mayhem, ZoneNames::HAND, ZoneNames::GRAVE); // a plain move is no discard
+    move(p, mayhem, ZoneNames::GRAVE, ZoneNames::STACK);
+    setPool(p, "r", 1);
+    GameEventStorage ges;
+    const Paid paid = pay(p, mayhem, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("mayhem")) << "the refusal says why";
+    EXPECT_EQ(pool(p, "r"), 1);
+    EXPECT_EQ(undoMana(p, ges), Response::RespContextError) << "nothing was paid";
+}
+
+TEST_F(AltCostDiscardTapTest, MayhemIsRefusedFromTheHand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *mayhem = put(p, "Test Mayhem", ZoneNames::HAND);
+    ASSERT_NE(mayhem, nullptr);
+    move(p, mayhem, ZoneNames::HAND, ZoneNames::STACK);
+    setPool(p, "r", 1);
+    GameEventStorage ges;
+    const Paid paid = pay(p, mayhem, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid()) << "Mayhem casts from a graveyard only";
+    EXPECT_TRUE(paid.hasIssueContaining("not from this zone"));
+}
+
+TEST_F(AltCostDiscardTapTest, UndoingADiscardForgetsTheMayhemPermission)
+{
+    startGame();
+    Server_Player *p = players[0];
+    emptyHandOf(p, "Test Mayhem");
+    Server_Card *mayhem = discardForAltCost(p, "Test Mayhem");
+    ASSERT_NE(mayhem, nullptr);
+    ASSERT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::HAND)->getCards().contains(mayhem));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
 }
 
 } // namespace

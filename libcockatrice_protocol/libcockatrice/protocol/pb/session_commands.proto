@@ -59,6 +59,7 @@ message SessionCommand {
         GET_PLAYMAT_ART = 1054;
         LIST_MY_PLAYMAT_ART = 1055;
         DELETE_PLAYMAT_ART = 1056;
+        PRERELEASE_POOL_UPDATE = 1057;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
         REPLAY_MODIFY_MATCH = 1102;

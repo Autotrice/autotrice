@@ -33,7 +33,8 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
     using Kind = rules::DefinedSpec::Kind;
     if (!spec.usesParentTarget() && spec.kind != Kind::Self && spec.kind != Kind::Enchanted &&
         spec.kind != Kind::Equipped && spec.kind != Kind::Remembered && spec.kind != Kind::ChosenCard &&
-        spec.kind != Kind::Triggered && spec.kind != Kind::TriggeredAttacker && spec.kind != Kind::TriggeredBlocker) {
+        spec.kind != Kind::ValidCards && spec.kind != Kind::Triggered && spec.kind != Kind::TriggeredAttacker &&
+        spec.kind != Kind::TriggeredBlocker) {
         return false;
     }
     reason = definedresolver::resolveCards(spec, arm.handlerContext, ZoneNames::TABLE, out);
@@ -46,8 +47,11 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     if (who.isEmpty()) {
         return {};
     }
-    const bool remembered = who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature");
-    const bool targeted = who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard");
+    // A `.Creature` suffix names the creatures among the targets: mark only those.
+    const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
+    const bool creaturesOnly = who.section(QLatin1Char('.'), 1).trimmed() == QLatin1String("Creature");
+    const bool remembered = cardSet == QLatin1String("Remembered");
+    const bool targeted = cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard");
     if (!remembered && !targeted) {
         return QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(who);
     }
@@ -77,6 +81,9 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
             if (!each.card || !onBattlefield(each.card) || !each.controller) {
                 continue;
             }
+            if (creaturesOnly && !isCreature(each.card)) {
+                continue;
+            }
             // Remembered holds the creatures the damage reached; Targeted holds the target whether or not it was hurt.
             if (remembered &&
                 !(arm.handlerContext.isDamaged && arm.handlerContext.isDamaged(each.card) && isCreature(each.card))) {
@@ -104,16 +111,30 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     return {};
 }
 
-void rememberDamaged(PlanArmContext &arm, const rules::ScriptAbility &link, const QList<Server_Card *> &damaged)
+void rememberDamaged(PlanArmContext &arm,
+                     const rules::ScriptAbility &link,
+                     const QList<Server_Card *> &damaged,
+                     const QList<Server_Player *> &damagedPlayers)
 {
     if (link.param(QStringLiteral("RememberDamaged")).trimmed() != QLatin1String("True")) {
         return;
     }
     arm.remembered.produced = true;
+    arm.remembered.damageSkipped = false; // a damage link did run after the skipped one
     for (Server_Card *card : damaged) {
         if (!arm.remembered.cards.contains(card)) {
             arm.remembered.cards.append(card);
         }
+    }
+    // A damage link can hurt players too (the Minion of Leshrac's "if it dealt damage to you this way"): Forge's
+    // remembered set holds them, so a later `ConditionPlayerDefined$ Remembered` names them.
+    for (Server_Player *player : damagedPlayers) {
+        if (!arm.remembered.players.contains(player)) {
+            arm.remembered.players.append(player);
+        }
+    }
+    if (!damagedPlayers.isEmpty()) {
+        arm.remembered.playersProduced = true;
     }
 }
 

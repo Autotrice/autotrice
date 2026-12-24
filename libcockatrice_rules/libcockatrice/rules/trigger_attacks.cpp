@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "trigger_attacks.h"
 
 #include "script_support.h"
@@ -9,22 +11,120 @@
 namespace rules
 {
 
-bool AttackTargets::accepts(Kind kind, bool controlledByYou) const
+bool AttackTargets::accepts(const Facts &facts) const
 {
     if (any) {
         return true;
     }
-    if (kind == Kind::Battle) {
-        return battle;
+    for (const Alternative &alt : alternatives) {
+        if (alt.kind != facts.kind) {
+            continue;
+        }
+        if ((alt.who == Alternative::Who::You && !facts.controlledByYou) ||
+            (alt.who == Alternative::Who::Opponent && facts.controlledByYou) ||
+            (alt.who == Alternative::Who::EnchantedBy && !facts.enchantedByYou)) {
+            continue;
+        }
+        bool propsHold = true;
+        for (const QString &prop : alt.props) {
+            propsHold = propsHold && (prop == QLatin1String("isMonarch")            ? facts.isMonarch
+                                      : prop == QLatin1String("withMostLife")       ? facts.hasMostLife
+                                      : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
+                                      : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
+                                      : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
+                                      : prop == QLatin1String("hasInitiative")      ? facts.hasInitiative
+                                                                                    : false);
+        }
+        if (propsHold) {
+            return true;
+        }
     }
-    if (kind == Kind::Player) {
-        return player || (you && controlledByYou) || (opponent && !controlledByYou);
-    }
-    return planeswalker || (pwYouCtrl && controlledByYou) || (pwOppCtrl && !controlledByYou);
+    return false;
 }
 
 namespace
 {
+
+/// One alternative of `Attacked$`: `You`, `Opponent`, a kind word (`Player`, `Planeswalker`, `Battle`,
+/// `Card.EffectSource`) with `.`/`+` properties. False when a property is not one the server can answer.
+bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
+{
+    using Kind = AttackTargets::Kind;
+    using Who = AttackTargets::Alternative::Who;
+    static const QSet<QString> knownProps = {"isMonarch",   "withMostLife", "hasMoreLifeThanYou",
+                                             "EnchantedBy", "IsPoisoned",   "hasInitiative"};
+    QStringList words = term.split(QLatin1Char('+'));
+    const QString base = words.takeFirst().trimmed();
+    out.props = words;
+    for (const QString &prop : out.props) {
+        if (!knownProps.contains(prop)) {
+            return false; // a property the server can't answer: stay manual
+        }
+    }
+    const int dot = base.indexOf(QLatin1Char('.'));
+    const QString head = dot < 0 ? base : base.left(dot);
+    QStringList rest;
+    if (dot >= 0) {
+        rest = base.mid(dot + 1).split(QLatin1Char('.'));
+    }
+    if (base == QLatin1String("You")) {
+        out.kind = Kind::Player;
+        out.who = Who::You;
+        return true;
+    }
+    if (base == QLatin1String("Opponent")) {
+        out.kind = Kind::Player;
+        out.who = Who::Opponent;
+        return true;
+    }
+    if (head == QLatin1String("Player")) {
+        out.kind = Kind::Player;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("You")) {
+                out.who = Who::You;
+            } else if (word == QLatin1String("Opponent") || word == QLatin1String("Other")) {
+                out.who = Who::Opponent;
+            } else if (word != QLatin1String("Active")) {
+                if (!knownProps.contains(word)) {
+                    return false;
+                }
+                out.props.append(word);
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Planeswalker")) {
+        out.kind = Kind::Planeswalker;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("YouCtrl")) {
+                out.who = Who::You;
+            } else if (word == QLatin1String("OppCtrl")) {
+                out.who = Who::Opponent;
+            } else if (word == QLatin1String("EnchantedPlayerCtrl")) {
+                out.who = Who::EnchantedBy;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Battle")) {
+        out.kind = Kind::Battle;
+        for (const QString &word : rest) {
+            if (word == QLatin1String("ProtectedBy You")) {
+                out.who = Who::You;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (head == QLatin1String("Card") && rest == QStringList{QStringLiteral("EffectSource")}) {
+        out.kind = Kind::EffectSource;
+        return true;
+    }
+    return false;
+}
 
 /// False when an alternative is not one of the shapes AttackTargets can answer.
 bool parseTargets(const QString &text, AttackTargets &out)
@@ -35,30 +135,21 @@ bool parseTargets(const QString &text, AttackTargets &out)
     }
     out.any = false;
     for (const QString &raw : text.split(QLatin1Char(','))) {
-        const QString term = raw.trimmed();
-        if (term == QLatin1String("You") || term == QLatin1String("Player.You")) {
-            out.you = true;
-        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
-                   term == QLatin1String("Player.Other")) {
-            out.opponent = true;
-        } else if (term == QLatin1String("Player")) {
-            out.player = true;
-        } else if (term == QLatin1String("Planeswalker")) {
-            out.planeswalker = true;
-        } else if (term == QLatin1String("Planeswalker.YouCtrl")) {
-            out.pwYouCtrl = true;
-        } else if (term == QLatin1String("Planeswalker.OppCtrl")) {
-            out.pwOppCtrl = true;
-        } else if (term == QLatin1String("Battle")) {
-            out.battle = true;
-        } else {
+        AttackTargets::Alternative alt;
+        if (!parseAlternative(raw.trimmed(), alt)) {
             return false;
         }
+        out.alternatives.append(alt);
     }
     return true;
 }
 
 } // namespace
+
+bool AttackTargets::parse(const QString &text, AttackTargets &out)
+{
+    return parseTargets(text, out);
+}
 
 bool AttacksSpec::amountHolds(int count) const
 {
@@ -81,10 +172,13 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     const QString targetKey = spec.declaredBatch ? QStringLiteral("AttackedTarget") : QStringLiteral("Attacked");
 
     static const QSet<QString> common = {"Execute", "OptionalDecider", "TriggerZones", "Alone"};
+    // Mode$ Attacks only: what the declaration looked like (the batch modes have no single attacker to judge).
+    static const QSet<QString> attackOnly = {"FirstAttack", "AttackDifferentPlayers", "DefendingPlayerPoisoned"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
-            common.contains(key) || key == validKey || key == targetKey ||
+            common.contains(key) || key == validKey || key == targetKey || key == QLatin1String("FirstCombat") ||
+            (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
@@ -107,11 +201,11 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         valid = aura.captured(1);
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.attackers = ValidSelector::parse(valid);
-    if (valid.isEmpty() || !spec.attackers.isSupported()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") +
-                                (valid.isEmpty() ? QStringLiteral("(none)") : valid));
-    }
+    // COMBAT-REFS: declared attackers are on the battlefield, so their combat-reference forms are read like any
+    // other attacker property. appendSelectorReasons adds nothing for a readable selector, except a combat form no
+    // server fact fills yet (IsGoaded, enlisted, hadToAttackThisCombat), which keeps its reason (#2426).
+    spec.attackers = ValidSelector::parse(valid, false, false, true);
+    eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
         spec.unsupported.append(prefix + targetKey);
@@ -122,8 +216,11 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
             spec.attackingPlayer = Who::Any;
         } else if (who == QLatin1String("You")) {
             spec.attackingPlayer = Who::You;
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
+                   who == QLatin1String("Player.Other")) {
             spec.attackingPlayer = Who::Opponent;
+        } else if (who == QLatin1String("Player.EnchantedBy")) {
+            spec.attackingPlayer = Who::EnchantedBy;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("AttackingPlayer"));
         }
@@ -145,6 +242,32 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         } else {
             spec.unsupported.append(prefix + QStringLiteral("Alone"));
         }
+    }
+    // FirstCombat$ True: only the turn's first combat phase (both modes; the offer knows the combat count).
+    if (trigger.has(QStringLiteral("FirstCombat"))) {
+        const QString value = trigger.param(QStringLiteral("FirstCombat")).trimmed();
+        if (value == QLatin1String("True")) {
+            spec.firstCombat = true;
+        } else if (value != QLatin1String("False")) {
+            spec.unsupported.append(prefix + QStringLiteral("FirstCombat"));
+        }
+    }
+    if (!spec.declaredBatch) {
+        // Only a literal True/False is answered; any other value (or none) stays manual.
+        auto readFlag = [&](const QString &key, bool &out) {
+            if (!trigger.has(key)) {
+                return;
+            }
+            const QString value = trigger.param(key).trimmed();
+            if (value == QLatin1String("True")) {
+                out = true;
+            } else if (value != QLatin1String("False")) {
+                spec.unsupported.append(prefix + key);
+            }
+        };
+        readFlag(QStringLiteral("FirstAttack"), spec.firstAttack);
+        readFlag(QStringLiteral("AttackDifferentPlayers"), spec.attackDifferentPlayers);
+        readFlag(QStringLiteral("DefendingPlayerPoisoned"), spec.defendingPlayerPoisoned);
     }
     if (trigger.has(QStringLiteral("OptionalDecider"))) {
         if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {

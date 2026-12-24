@@ -40,12 +40,28 @@ TEST(ChangeZoneCondSVar, KickerCountGateOnSecondSearchIsSupported)
     EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
-TEST(ChangeZoneCondSVar, OptionalWithGateStaysManual)
+TEST(ChangeZoneCondSVar, OptionalWithGateIsReadOnTheFirstLink)
 {
+    // #2723: nothing before the link can change the count, so the "may" can be asked beside the gate.
     const QStringList r =
         reasonsOf("Name:Test Opt\nManaCost:2\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
                   "Optional$ True | ConditionCheckSVar$ X\nSVar:X:Count$ValidBattlefield Land.YouCtrl\n");
+    EXPECT_FALSE(r.contains(QStringLiteral("condition:Optional"))) << r.join(',').toStdString();
+}
+
+TEST(ChangeZoneCondSVar, OptionalWithAGateThatCannotBeReadAgainStaysManual)
+{
+    // The first search changes the count, and the ungated draw after the second keeps its gate from being read again
+    // when the step runs.
+    const QStringList r =
+        reasonsOf("Name:Test Opt\nManaCost:2\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | "
+                  "SubAbility$ DBMore\n"
+                  "SVar:DBMore:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
+                  "Optional$ True | ConditionCheckSVar$ X | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"
+                  "SVar:X:Count$ValidBattlefield Land.YouCtrl\n");
     EXPECT_TRUE(r.contains(QStringLiteral("condition:Optional"))) << r.join(',').toStdString();
 }
 
@@ -59,9 +75,18 @@ TEST(ChangeZoneCondSVar, SelfMoveAcceptsMandatory)
 
 TEST(ChangeZoneCondSVar, ActivatedMoveWithGateStaysManual)
 {
+    // #2218: the link resolver measures an activated ChangeZone's gate before the move, so a readable gate is
+    // supported.
     const QStringList r = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
                                     "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "
                                     "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT7\n"
                                     "SVar:X:Count$LifeYouGainedThisTurn\n");
-    EXPECT_FALSE(r.isEmpty());
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
+    // A gate whose count the server can't read keeps the activated move manual.
+    const QStringList unread = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
+                                         "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "
+                                         "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | "
+                                         "ConditionSVarCompare$ LT7\n"
+                                         "SVar:X:Count$Intensity\n");
+    EXPECT_FALSE(unread.isEmpty());
 }

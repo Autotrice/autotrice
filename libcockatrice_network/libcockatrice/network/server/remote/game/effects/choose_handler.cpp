@@ -6,6 +6,7 @@
 // the type as `ChosenType` (rules::CardFacts::sourceChosenType). Planning changes nothing; a stale answer (a value no
 // longer on offer) refuses the resolve. One undo step restores the previous value and annotation.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -15,6 +16,8 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "exiled_with.h"
+#include "vote_expand.h"
 
 #include <QHash>
 #include <QPair>
@@ -26,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -72,6 +76,7 @@ const QString kAfter = QStringLiteral("after");
 const QString kType = QStringLiteral("type");
 const QString kColor = QStringLiteral("color");
 const QString kName = QStringLiteral("name");
+const QString kNames = QStringLiteral("names");
 const QString kPrefix = QStringLiteral("Chosen: ");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
@@ -101,6 +106,7 @@ void store(Server_Player *player,
     card->setChosenType(type);
     card->setChosenColor(color);
     card->setChosenName(name);
+    card->addChosenName(name); // EXCLUDE-CHOSEN: a later NameCard drops the names already chosen
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                               annotationWith(card->getAnnotation(), card->chosenSummary()));
     if (player) {
@@ -197,11 +203,12 @@ public:
             return planNumber(link, ctx, out);
         }
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
+        const QStringList landTypes = ctx.library ? ctx.library->landTypes() : QStringList();
         // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
+        rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
         if (!spec.reasons.isEmpty()) {
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -209,6 +216,13 @@ public:
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
             }
+            return reason;
+        }
+        if (spec.chooserRemembered && spec.chooserId < 0) {
+            // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
+            const QString reason = QStringLiteral("can't tell which player makes this choice; choose by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
             return reason;
         }
         const bool isName = spec.kind == rules::ChooseSpec::Name;
@@ -245,6 +259,34 @@ public:
             return QStringLiteral("the permanent that makes the choice has no controller; choose by hand");
         }
         const bool isColor = spec.kind == rules::ChooseSpec::Color;
+        // Opulent Clomper: `ExcludeColorsFrom$ Valid Card.Self` drops the source's own colours from the options,
+        // read now from the board (colours an earlier animation added count too) before the pick. Nothing left to
+        // pick means the link does nothing.
+        if (isColor && spec.excludeSourceColors) {
+            if (!ctx.library) {
+                return QStringLiteral("the card scripts are not available to read the source's colors; choose by hand");
+            }
+            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, source, true, true);
+            if (!facts.colorsKnown) {
+                return QStringLiteral("the source's colors can't be read; choose by hand");
+            }
+            for (const QString &color : facts.colors) {
+                spec.options.removeAll(color);
+            }
+            if (spec.options.isEmpty()) {
+                return {};
+            }
+        }
+        // EXCLUDE-CHOSEN: the names this permanent has already chosen are not offered again. With none left the
+        // link does nothing and asks nothing (Garth One-Eye after its sixth name).
+        if (isName && spec.excludeChosen) {
+            for (const QString &chosen : source->getChosenNames()) {
+                spec.options.removeAll(chosen);
+            }
+            if (spec.options.isEmpty()) {
+                return {};
+            }
+        }
         QString value;
         const bool randomName = isName && spec.random;
         if (randomName) {
@@ -279,8 +321,11 @@ public:
             if (pool.isEmpty()) {
                 return refuse(QStringLiteral("no card can be named here; choose by hand"));
             }
-            QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
-                            link.param(QStringLiteral("ValidCards"));
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own name while a replan of one invocation reads the kept one.
+            const QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
+                                  link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> rank = ctx.spell->getRolledResult(key);
             if (!rank) {
@@ -289,8 +334,26 @@ public:
             }
             value = pool.at(*rank % int(pool.size()));
         } else if (spec.random) {
-            // The game picks, nobody is asked: one of the options, with the game's own RNG.
-            value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+            // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
+            // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
+            if (!ctx.spell || !rng) {
+                const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own type or colour while a replan of one invocation reads the
+            // kept draw.
+            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            value = spec.options.value(*rank % int(spec.options.size()));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
@@ -299,6 +362,7 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.nameFilter = spec.validCards;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             prompt.text = !spec.promptText.isEmpty() ? spec.promptText
                                                      : QStringLiteral("Choose a card name for %1").arg(nameOf(source));
             if (spec.promptText.isEmpty() && !spec.validDescription.isEmpty()) {
@@ -321,6 +385,7 @@ public:
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = spec.anyNumber ? int(spec.options.size()) : 1;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             prompt.text = isName    ? QStringLiteral("Choose a card name for %1").arg(nameOf(source))
                           : isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
                                     : QStringLiteral("Choose a type for %1").arg(nameOf(source));
@@ -409,6 +474,10 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         };
+        if (spec.chooserRemembered && spec.chooserId < 0) {
+            // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
+            return refuseBounds(QStringLiteral("can't tell which player chooses"));
+        }
         if (!spec.minExpr.isEmpty() && !effectsupport::evalAmount(spec.minExpr, ctx, &spec.min)) {
             return refuseBounds(QStringLiteral("can't work out the lowest number"));
         }
@@ -425,14 +494,62 @@ public:
                     QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
             }
         }
+        if (spec.unbounded && spec.min > rules::ChooseNumberSpec::kMaxFree) {
+            return refuseBounds(QStringLiteral("the lowest number is above the highest free number"));
+        }
+        if (spec.random) {
+            // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
+            // The draw is kept on the spell like the name and type draws, so a replan after another link's
+            // prompt, or an undo and redo, plans the same number again instead of drawing anew.
+            if (spec.unbounded) {
+                // #1925: an unbounded range is kMaxFree, the engine's free-number limit rather than a card rule;
+                // a random draw from it would be arbitrary, so the choice stays manual.
+                return refuseBounds(QStringLiteral("a random number has no bounds to draw from"));
+            }
+            if (!ctx.spell || !rng) {
+                return refuseBounds(QStringLiteral("the server can't draw a random number here"));
+            }
+            // The script's own bounds rather than the evaluated range (a computed bound can change between
+            // plans), plus the link's place in the expanded chain so two identical random links draw separately.
+            const QString shape = link.api + QLatin1Char('|') + link.param(QStringLiteral("Min")) + QLatin1Char('-') +
+                                  link.param(QStringLiteral("Max")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> drawn = ctx.spell->getRolledResult(key);
+            if (!drawn) {
+                drawn = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
+                ctx.spell->setRolledResult(key, *drawn);
+            }
+            const int value = *drawn;
+            ctx.remembered->chosenNumber = value;
+            // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+            // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->amount = value;
+                ctx.remembered->produced = true;
+            }
+            out.counts = false;
+            return {};
+        }
+        if (!spec.chooserDefined.isEmpty()) {
+            // A single named player (the enchanted permanent's controller) chooses; refuse unless exactly one is found.
+            const QList<Server_Player *> choosers =
+                ctx.definedPlayers && ctx.game ? ctx.definedPlayers(spec.chooserDefined) : QList<Server_Player *>();
+            if (choosers.size() != 1 || choosers.first()->getConceded()) {
+                return refuseBounds(QStringLiteral("can't tell which player chooses"));
+            }
+            spec.chooserId = choosers.first()->getPlayerId();
+        }
         int value = spec.min;
         if (spec.unbounded) {
             // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
             // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickAmounts;
-            prompt.min = 0;
+            prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             PromptOption o;
@@ -446,14 +563,16 @@ public:
             }
             bool ok = false;
             value = keys.value(0).toInt(&ok);
-            if (!ok || keys.size() != 1 || value < 0 || value > rules::ChooseNumberSpec::kMaxFree) {
-                return QStringLiteral("the number chosen is not a whole number from 0 up; choose by hand");
+            if (!ok || keys.size() != 1 || value < prompt.min || value > rules::ChooseNumberSpec::kMaxFree) {
+                return QStringLiteral("the number chosen is not a whole number from %1 up; choose by hand")
+                    .arg(prompt.min);
             }
         } else if (spec.max > spec.min) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = 1;
+            prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             for (int n = spec.min; n <= spec.max; ++n) {
@@ -473,6 +592,13 @@ public:
             }
         }
         ctx.remembered->chosenNumber = value;
+        // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+        // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+            link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->amount = value;
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -498,6 +624,7 @@ public:
         card->setChosenType(step.data.value(kType).toString());
         card->setChosenColor(step.data.value(kColor).toString());
         card->setChosenName(step.data.value(kName).toString());
+        card->setChosenNames(step.data.value(kNames).toStringList());
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }
@@ -544,6 +671,61 @@ public:
             return {};
         }
         ctx.remembered->chosenRight = keys.value(0) == right.key;
+        out.counts = false; // a choice alone changes nothing on the board
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
+const QString kEvenOddFamily = QStringLiteral("ChooseEvenOdd");
+
+/// CHOOSE-EVEN-ODD: asks the caster for odd or even and notes it for the later links of this resolve (a mass move or
+/// destroy reading `cmcChosenEvenOdd`). Nothing on the board changes, so there is nothing to undo.
+class ChooseEvenOddHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kEvenOddFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseEvenOdd")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kEvenOddFamily);
+        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+            !ctx.caster || !ctx.remembered) {
+            return QStringLiteral("choose odd or even by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose odd or even");
+        PromptOption odd;
+        odd.key = QStringLiteral("odd");
+        odd.label = QStringLiteral("Odd");
+        PromptOption even;
+        even.key = QStringLiteral("even");
+        even.label = QStringLiteral("Even");
+        prompt.options = {odd, even};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        ctx.remembered->chosenEvenOdd = keys.value(0) == even.key;
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -614,7 +796,8 @@ public:
     {
         Chosen,
         Imprinted,
-        Remembered
+        Remembered,
+        ChosenPlayer
     };
 
     CardStateEffect(Server_Card *_source,
@@ -635,16 +818,48 @@ public:
         if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
             return; // the source left the battlefield: a new object keeps nothing
         }
+        if (kind == ChosenPlayer) {
+            ResolveUndoStep undo;
+            undo.kind = ResolveUndoStep::Handler;
+            undo.handler = kStateFamily;
+            undo.playerId = controller->getPlayerId();
+            undo.cardId = source->getId();
+            undo.data.insert(kKind, static_cast<int>(kind));
+            undo.data.insert(kBeforeKnown, source->getChosenPlayerId());
+            source->setChosenPlayerId(players.value(0, -1));
+            serverrules::invalidateActiveEvalCache(controller->getGame());
+            undoSteps.append(undo);
+            return;
+        }
         const QList<Server_Card *> before = kind == Imprinted    ? source->getImprintedCards()
                                             : kind == Remembered ? source->getRememberedCards()
                                                                  : source->getChosenCards();
         const QList<int> beforePlayers = source->getRememberedPlayers();
         const bool beforeKnown = source->isRememberedKnown();
+        const bool removes = mode == effecthandlers::RememberMode::Remove;
         const bool keepsBefore =
-            kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append);
+            !removes && (kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append));
         QList<Server_Card *> after = keepsBefore ? before : QList<Server_Card *>();
+        QList<int> afterPlayers =
+            !removes && mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
+        bool afterKnown = !removes && mode == effecthandlers::RememberMode::Append ? beforeKnown : true;
+        if (removes) {
+            // ForgetObjects$: the named objects leave the set; the rest stays as it was.
+            after = before;
+            afterPlayers = beforePlayers;
+            afterKnown = beforeKnown;
+            for (Server_Card *card : cards) {
+                after.removeAll(card);
+            }
+            for (int id : players) {
+                afterPlayers.removeAll(id);
+            }
+        }
         bool added = false;
         for (Server_Card *card : cards) {
+            if (removes) {
+                break;
+            }
             if (kind == Remembered && mode == effecthandlers::RememberMode::Clear) {
                 break;
             }
@@ -663,16 +878,14 @@ public:
         if (kind == Imprinted) {
             source->setImprintedCards(after);
         } else if (kind == Remembered) {
-            QList<int> afterPlayers = mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
-            if (mode != effecthandlers::RememberMode::Clear) {
+            if (!removes && mode != effecthandlers::RememberMode::Clear) { // Clear empties the players too
                 for (int id : players) {
                     if (!afterPlayers.contains(id)) {
                         afterPlayers.append(id);
                     }
                 }
             }
-            source->setRemembered(after, afterPlayers,
-                                  mode == effecthandlers::RememberMode::Append ? beforeKnown : true);
+            source->setRemembered(after, afterPlayers, afterKnown);
         } else {
             source->setChosenCards(after);
         }
@@ -695,7 +908,7 @@ public:
 
     void finish() override
     {
-        if (kind == Imprinted && source->getZone()) {
+        if (kind == Imprinted && mode != effecthandlers::RememberMode::Remove && source->getZone()) {
             source->rerecordImprintedCards(cards);
         }
     }
@@ -707,6 +920,34 @@ private:
     bool skipUnmoved = false;
     QList<int> players;
     effecthandlers::RememberMode mode;
+};
+
+/// CHOOSE-REVEAL: `Reveal$ True` on a ChooseCard link: the chosen cards are shown to every player (a pick from a
+/// hidden zone would otherwise stay private). Nothing moves, so there is nothing to undo.
+class RevealChosenEffect : public PlannedEffect
+{
+public:
+    explicit RevealChosenEffect(QList<Server_Card *> _cards) : cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        for (Server_Card *card : cards) {
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!holder) {
+                continue;
+            }
+            // A hidden zone is addressed by position on the wire (as the pick prompt does); a public one by id.
+            const bool hidden = zone->getType() == ServerInfo_Zone::HiddenZone;
+            holder->revealCards(zone, {card}, {hidden ? int(zone->getCards().indexOf(card)) : card->getId()}, false, -1,
+                                false, ges);
+        }
+    }
+
+private:
+    QList<Server_Card *> cards;
 };
 
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
@@ -742,6 +983,11 @@ public:
         rules::ValidSelector selector = rules::ValidSelector::parse(
             spec.choices.isEmpty() ? QStringLiteral("Card") : spec.choices, true, true, false, true);
         const bool fromDefined = !spec.definedCards.isEmpty();
+        // TRIGGER-POOL: `DefinedCards$ TriggeredAttackers|TriggeredBlockers|TriggeredCards|...`: the objects of the
+        // event that set the trigger off, read by the shared Defined resolver from the offer's record.
+        const rules::DefinedSpec definedPool =
+            fromDefined ? rules::DefinedSpec::parse(spec.definedCards) : rules::DefinedSpec();
+        const bool triggerPool = fromDefined && definedPool.isEventObject();
         if (!spec.reasons.isEmpty() || (!fromDefined && !selector.isSupported()) || !ctx.library || !ctx.caster ||
             !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
@@ -754,7 +1000,11 @@ public:
         }
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
-        if (fromDefined && definedFrom.isEmpty()) {
+        if (fromDefined && definedFrom.isEmpty() && !triggerPool) {
+            if (!link.has(QStringLiteral("TargetMin")) ||
+                link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                return {}; // nothing was targeted and none was required: choose nothing
+            }
             const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
@@ -798,7 +1048,17 @@ public:
             if (!ctx.definedPlayers || !ctx.game) {
                 return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
             }
-            choosers = ctx.definedPlayers(spec.chooserDefined);
+            if (spec.chooserDefined == QLatin1String("ParentTarget")) {
+                // H10a: the chain's targeted player, from the parent link's arrows.
+                for (const EffectTarget &each : ctx.parentTargets) {
+                    Server_Player *who = each.card ? each.controller : each.player;
+                    if (who && !who->getConceded() && !choosers.contains(who)) {
+                        choosers.append(who);
+                    }
+                }
+            } else {
+                choosers = ctx.definedPlayers(spec.chooserDefined);
+            }
             const rules::PlayerSpec::Kind chooserKind = rules::PlayerSpec::parse(spec.chooserDefined).kind;
             if (choosers.isEmpty() && chooserKind == rules::PlayerSpec::Kind::TargetedController) {
                 // Q3b2: several targets of one controller ("two target creatures controlled by the same player")
@@ -814,12 +1074,11 @@ public:
                     choosers.append(only);
                 }
             }
-            if (choosers.isEmpty() && (chooserKind == rules::PlayerSpec::Kind::ChosenPlayer ||
-                                       chooserKind == rules::PlayerSpec::Kind::TargetedController ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredPlayer ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardController ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardOwner ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredDefendingPlayer)) {
+            // Every player form but "each player" / "each opponent" needs something the resolve may lack (a
+            // trigger's player, the target's controller, a remembered player...). Asking nobody would silently do
+            // nothing, so refuse instead.
+            if (choosers.isEmpty() && chooserKind != rules::PlayerSpec::Kind::Each &&
+                chooserKind != rules::PlayerSpec::Kind::Opponents) {
                 const QString reason = QStringLiteral("no player was found to choose a card; choose by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
@@ -829,6 +1088,21 @@ public:
                 if (choosers.at(i)->getPlayerId() == ctx.game->getActivePlayer()) {
                     std::rotate(choosers.begin(), choosers.begin() + i, choosers.end());
                     break;
+                }
+            }
+            // StartingWith$: the script names who answers first ("starting with you", "starting with the opponent");
+            // the others follow in turn order. It overrides the active-player order above.
+            if (!spec.startingWith.isEmpty() && choosers.size() > 1) {
+                const bool you = spec.startingWith == QLatin1String("You");
+                int start = -1;
+                for (int i = 0; i < choosers.size(); ++i) {
+                    if ((choosers.at(i) == ctx.caster) == you) {
+                        start = i;
+                        break;
+                    }
+                }
+                if (start > 0) {
+                    std::rotate(choosers.begin(), choosers.begin() + start, choosers.end());
                 }
             }
         } else if (spec.targetedChooser) {
@@ -846,12 +1120,36 @@ public:
         QList<Server_Card *> chosen;
         for (Server_Player *chooserPlayer : choosers) {
             const int chooserId = chooserPlayer ? chooserPlayer->getPlayerId() : spec.chooserId;
+            // `ControlledByPlayer$ Left|Right`: the chooser's neighbour in turn order (the seat after it for Left,
+            // before it for Right), so each chooser reads that player's cards.
+            Server_Player *relative = nullptr;
+            if (!spec.controlledByRelative.isEmpty()) {
+                Server_Player *from = chooserPlayer ? chooserPlayer : ctx.caster;
+                const QList<Server_Player *> seats = from ? voteexpand::votersFrom(from, ctx.players) : ctx.players;
+                const int index = seats.indexOf(from);
+                if (index >= 0 && seats.size() > 1) {
+                    const int step = spec.controlledByRelative == QLatin1String("Left") ? 1 : seats.size() - 1;
+                    relative = seats.at((index + step) % seats.size());
+                } else {
+                    relative = from;
+                }
+            }
             QList<Server_Card *> candidates;
             QList<rules::ValidSelector> categories; // `ChooseEach$`
             for (const QString &category : spec.each) {
                 categories.append(rules::ValidSelector::parse(category));
             }
             QList<QList<Server_Card *>> byCategory(categories.size());
+            // The player answering this pass: the caster, or the RepeatEach player written into the link.
+            Server_Player *passChooser = ctx.caster;
+            if (chooserId >= 0) {
+                passChooser = nullptr;
+                for (Server_Player *player : ctx.players) {
+                    if (player->getPlayerId() == chooserId) {
+                        passChooser = player;
+                    }
+                }
+            }
             // PLAY-EXILE: `ChoiceZone$ Exile` reads face-up exiled cards, or the cards this resolve remembered. Those
             // may still be where an earlier link is about to exile them from, since nothing has moved while the plan is
             // made.
@@ -862,72 +1160,171 @@ public:
                 }
             }
             if (fromDefined) {
-                for (const EffectTarget &each : definedFrom) {
-                    if (each.card && each.card->getZone() &&
-                        each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-                        !pool.contains(each.card)) {
-                        pool.append(each.card);
+                if (spec.definedCards == QLatin1String("ExiledWith")) {
+                    // EXILED-WITH: the cards the source exiled that are still in exile, in zone order (the shared
+                    // reader hands them back as a set).
+                    QSet<const Server_Card *> exiled;
+                    const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiled);
+                    if (!reason.isEmpty()) {
+                        return reason;
                     }
-                }
-            } else if (spec.library) {
-                // Q3b1: the caster's own library: the cards this resolve remembered that are still in it, or
-                // (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options go to the
-                // responder).
-                Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
-                if (!deck) {
-                    const QString reason = QStringLiteral("the chooser's library can't be found; choose by hand");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
-                    return reason;
-                }
-                if (spec.fromRemembered) {
-                    for (Server_Card *card : ctx.remembered->cards) {
-                        if (card && card->getZone() == deck && !pool.contains(card)) {
-                            pool.append(card);
+                    for (Server_Player *player : ctx.players) {
+                        Server_CardZone *zone = player->getZones().value(ZoneNames::EXILE);
+                        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (exiled.contains(card) && !pool.contains(card)) {
+                                pool.append(card);
+                            }
+                        }
+                    }
+                } else if (triggerPool) {
+                    // TRIGGER-POOL: the event's objects, wherever they are now; the resolver applies the form's
+                    // selector (a filtered batch keeps only the matching cards).
+                    QList<EffectTarget> named;
+                    const QString reason = definedresolver::resolveCardsAnywhere(definedPool, ctx, named);
+                    if (!reason.isEmpty()) {
+                        return reason;
+                    }
+                    for (const EffectTarget &each : named) {
+                        if (each.card && !pool.contains(each.card)) {
+                            pool.append(each.card);
                         }
                     }
                 } else {
-                    pool = deck->getCards();
-                }
-            } else if (spec.fromRemembered) {
-                pool = ctx.remembered->cards;
-            } else if (spec.hand) {
-                // the chooser's own hand (the caster, or the RepeatEach player who chooses)
-                Server_Player *chooser = ctx.caster;
-                if (chooserId >= 0) {
-                    chooser = nullptr;
-                    for (Server_Player *player : ctx.players) {
-                        if (player->getPlayerId() == chooserId) {
-                            chooser = player;
+                    // The targeted cards, read in the zones `ChoiceZone$` names (the battlefield by default; a
+                    // graveyard pool reads the targeted cards as they are there), or wherever TgtZone$ says.
+                    const auto inPoolZone = [&spec](const Server_Card *card) {
+                        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+                        if (!zone) {
+                            return false;
+                        }
+                        for (const QString &forge : spec.zones) {
+                            const QString name = forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
+                                                 : forge == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
+                                                 : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
+                                                 : forge == QLatin1String("Library") ? QString(ZoneNames::DECK)
+                                                 : forge == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                                     : QString(ZoneNames::TABLE);
+                            if (zone->getName() == name) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    for (const EffectTarget &each : definedFrom) {
+                        if (each.card && (spec.targetZoneChoice || inPoolZone(each.card)) &&
+                            !pool.contains(each.card)) {
+                            pool.append(each.card);
                         }
                     }
                 }
-                Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
-                if (!zone) {
-                    return QStringLiteral("the chooser's hand can't be found; choose by hand");
-                }
-                pool = zone->getCards();
+            } else if (spec.fromRemembered && !spec.library) {
+                pool = ctx.remembered->cards;
             } else {
-                const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
-                                         : spec.graveyard ? QString(ZoneNames::GRAVE)
-                                                          : QString(ZoneNames::TABLE);
-                for (Server_Player *player : ctx.players) {
-                    if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                // Every `ChoiceZone$` entry of the link, in script order: the battlefield by default, or a list
+                // such as `Hand,Graveyard` or `Command,Battlefield`.
+                for (const QString &zoneName : spec.zones) {
+                    if (zoneName == QLatin1String("Library")) {
+                        // Q3b1: the cards of a library: the ones this resolve remembered that are still there, or
+                        // every card. A random pick is drawn by the server, so nobody is shown the library: it may
+                        // read the library of the player a controller word names (the chooser's own, a neighbour's,
+                        // the remembered one) or every library when the selector's controller words decide
+                        // (`OppCtrl`, `TargetedPlayerOwn`...). Otherwise the selector only matches a revealed subset
+                        // and the caster's library is read.
+                        QList<Server_Player *> holders;
+                        if (!spec.random) {
+                            holders = {ctx.caster};
+                        } else if (relative) {
+                            holders = {relative};
+                        } else if (spec.chooserCards) {
+                            holders = {passChooser};
+                        } else if (spec.ofRememberedPlayer && spec.controllerId >= 0) {
+                            holders = {findLivePlayer(ctx.game, spec.controllerId)};
+                        } else {
+                            holders = ctx.players;
+                        }
+                        for (Server_Player *holder : holders) {
+                            Server_CardZone *deck = holder ? holder->getZones().value(ZoneNames::DECK) : nullptr;
+                            if (!deck) {
+                                const QString reason =
+                                    QStringLiteral("the chooser's library can't be found; choose by hand");
+                                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                                  link.api, reason, QStringLiteral("resolve"));
+                                return reason;
+                            }
+                            if (spec.fromRemembered) {
+                                for (Server_Card *card : ctx.remembered->cards) {
+                                    if (card && card->getZone() == deck && !pool.contains(card)) {
+                                        pool.append(card);
+                                    }
+                                }
+                            } else {
+                                for (Server_Card *card : deck->getCards()) {
+                                    if (!pool.contains(card)) {
+                                        pool.append(card);
+                                    }
+                                }
+                            }
+                        }
                         continue;
                     }
-                    if (spec.chooserCards &&
-                        player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
-                        continue;
-                    }
-                    if (Server_CardZone *zone = player->getZones().value(zoneName)) {
+                    if (zoneName == QLatin1String("Hand")) {
+                        // the chooser's own hand (the caster, or the player who chooses this pass)
+                        Server_CardZone *zone = passChooser ? passChooser->getZones().value(ZoneNames::HAND) : nullptr;
+                        if (!zone) {
+                            return QStringLiteral("the chooser's hand can't be found; choose by hand");
+                        }
                         for (Server_Card *card : zone->getCards()) {
-                            if (!spec.exile || !card->getFaceDown()) {
+                            if (!pool.contains(card)) {
                                 pool.append(card);
+                            }
+                        }
+                        continue;
+                    }
+                    if (zoneName == QLatin1String("Sideboard")) {
+                        // OUTSIDE-THE-GAME: the chooser's own sideboard, shown only to the chooser.
+                        Server_CardZone *zone =
+                            passChooser ? passChooser->getZones().value(ZoneNames::SIDEBOARD) : nullptr;
+                        if (!zone) {
+                            return QStringLiteral("the chooser's sideboard can't be found; choose by hand");
+                        }
+                        for (Server_Card *card : zone->getCards()) {
+                            if (!pool.contains(card)) {
+                                pool.append(card);
+                            }
+                        }
+                        continue;
+                    }
+                    const QString name = zoneName == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
+                                         : zoneName == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
+                                         : zoneName == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                                : QString(ZoneNames::TABLE);
+                    for (Server_Player *player : ctx.players) {
+                        if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                            continue;
+                        }
+                        if (spec.chooserCards &&
+                            player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
+                            continue;
+                        }
+                        if (relative && player != relative) {
+                            continue;
+                        }
+                        if (Server_CardZone *zone = player->getZones().value(name)) {
+                            for (Server_Card *card : zone->getCards()) {
+                                if (zoneName == QLatin1String("Exile") && card->getFaceDown()) {
+                                    continue;
+                                }
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
                             }
                         }
                     }
                 }
             }
+            const bool readsExiledWithSource = spec.choices.contains(QLatin1String("ExiledWithSource"));
+            QSet<const Server_Card *> exiledWithSource;
+            bool exiledWithLoaded = false;
             for (Server_Card *card : pool) {
                 Server_CardZone *zone = card ? card->getZone() : nullptr;
                 auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
@@ -950,18 +1347,40 @@ public:
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 // `Defined$ Player.IsRemembered` / `ChoiceController$ Remembered`: the player an earlier effect
-                // remembered, whose creatures `ControlledBy Remembered` names.
-                const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
+                // remembered, whose creatures `ControlledBy Remembered` names. `ChoiceOwner$` names the same player
+                // for the owner-based words (`RememberedPlayerOwn`).
+                const int rememberedId =
+                    spec.chooserId >= 0 ? spec.chooserId : (spec.ownerId >= 0 ? spec.ownerId : spec.controllerId);
                 if (rememberedId >= 0) {
                     facts.rememberedPlayerKnown = true;
+                    facts.rememberedPlayerIds = {rememberedId};
                     facts.controlledByRememberedPlayer = player->getPlayerId() == rememberedId;
                 }
-                if (spec.exile || spec.graveyard || spec.hand || spec.library) {
+                // `IsRemembered`: the cards this resolve remembered, wherever the candidate is (a battlefield
+                // permanent can be remembered too).
+                facts.rememberedKnown = ctx.remembered->produced;
+                facts.isRemembered = ctx.remembered->cards.contains(card);
+                if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
-                    facts.rememberedKnown = ctx.remembered->produced;
-                    facts.isRemembered = ctx.remembered->cards.contains(card);
+                } else if (card->getOwnerPlayerId() >= 0) {
+                    // OWNED-BY: the owner is recorded on the permanent, and the caster is who "you" is here.
+                    facts.ownerKnown = true;
+                    facts.ownerId = card->getOwnerPlayerId();
+                    facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
+                }
+                // t8-590: `Card.ExiledWithSource` names the cards the source exiled that are still in exile.
+                if (readsExiledWithSource) {
+                    if (!exiledWithLoaded) {
+                        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
+                            !reason.isEmpty()) {
+                            return reason;
+                        }
+                        exiledWithLoaded = true;
+                    }
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = exiledWithSource.contains(card);
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
@@ -969,6 +1388,14 @@ public:
                         .arg(nameOf(card), spec.choices);
                 }
                 if (m == rules::Match::Yes) {
+                    if (spec.ownerId >= 0) {
+                        if (card->getOwnerPlayerId() < 0) {
+                            return QStringLiteral("can't tell who owns %1; choose by hand").arg(nameOf(card));
+                        }
+                        if (card->getOwnerPlayerId() != spec.ownerId) {
+                            continue;
+                        }
+                    }
                     candidates.append(card);
                     for (int i = 0; i < categories.size(); ++i) {
                         const rules::Match in = categories.at(i).matches(facts);
@@ -981,6 +1408,15 @@ public:
                         }
                     }
                 }
+            }
+            if (spec.targetZoneChoice) {
+                // The link's targets already are the choice: nothing is asked again (Command the Dreadhorde).
+                for (Server_Card *card : pool) {
+                    if (!chosen.contains(card)) {
+                        chosen.append(card);
+                    }
+                }
+                continue;
             }
             if (!spec.greatest.isEmpty()) {
                 const bool power = spec.greatest == QLatin1String("Power");
@@ -1152,6 +1588,10 @@ public:
             ctx.remembered->imprinted.append(chosen);
             out.effects.append(std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, chosen));
         }
+        if (link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+            // CHOOSE-REVEAL: the pick is shown to everyone, before a later link moves it.
+            out.effects.append(std::make_shared<RevealChosenEffect>(chosen));
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -1170,6 +1610,11 @@ public:
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *source = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        if (step.data.value(kKind).toInt() == CardStateEffect::ChosenPlayer) {
+            source->setChosenPlayerId(step.data.value(kBeforeKnown).toInt());
+            serverrules::invalidateActiveEvalCache(game);
+            return;
+        }
         const QList<Server_Card *> before = cardsOf(game, step.data.value(kBefore).toStringList());
         switch (step.data.value(kKind).toInt()) {
             case CardStateEffect::Imprinted:
@@ -1278,6 +1723,15 @@ public:
         }
         ctx.remembered->chosen = chosen;
         ctx.remembered->chosenProduced = true;
+        // RememberChosen$: the chosen source is also the resolve's remembered card for the later links.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -1314,6 +1768,7 @@ void applyValue(Server_Card *card,
     const QString oldType = card->getChosenType();
     const QString oldColor = card->getChosenColor();
     const QString oldName = card->getChosenName();
+    const QStringList oldNames = card->getChosenNames();
     const QString oldAnnotation = card->getAnnotation();
     store(controller, ges, card, kind == ChoiceKind::Type ? value : oldType,
           kind == ChoiceKind::Color ? value : oldColor, kind == ChoiceKind::Name ? value : oldName);
@@ -1326,6 +1781,7 @@ void applyValue(Server_Card *card,
     step.data.insert(kType, oldType);
     step.data.insert(kColor, oldColor);
     step.data.insert(kName, oldName);
+    step.data.insert(kNames, oldNames);
     step.data.insert(kBeforeNote, oldAnnotation);
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);
@@ -1384,10 +1840,25 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
     return std::make_shared<ChooseDirectionHandler>();
 }
 
-std::shared_ptr<PlannedEffect>
-effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved)
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseEvenOddHandler()
 {
-    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved);
+    return std::make_shared<ChooseEvenOddHandler>();
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,
+                                                                 const QList<Server_Card *> &cards,
+                                                                 bool skipUnmoved,
+                                                                 RememberMode mode)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved, QList<int>(),
+                                             mode);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeForgetChosenEffect(Server_Card *source,
+                                                                      const QList<Server_Card *> &cards)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Chosen, cards, false, QList<int>(),
+                                             RememberMode::Remove);
 }
 
 std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *source,
@@ -1396,4 +1867,10 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *s
                                                                   RememberMode mode)
 {
     return std::make_shared<CardStateEffect>(source, CardStateEffect::Remembered, cards, false, players, mode);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeChosenPlayerEffect(Server_Card *source, int playerId)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::ChosenPlayer, QList<Server_Card *>(), false,
+                                             QList<int>{playerId}, effecthandlers::RememberMode::Replace);
 }

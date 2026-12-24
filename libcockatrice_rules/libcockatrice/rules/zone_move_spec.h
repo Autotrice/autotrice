@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 #define COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 
@@ -9,6 +11,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -39,15 +42,25 @@ struct ZoneMoveSpec
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
     bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
-    bool tapped = false;    ///< `Tapped$ True`: enters tapped.
-    bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
-    bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: the shuffle after the move is the owner's choice (asked at resolve).
+    /// `Blocking$ <attacker>` (ChangeZone only): the entered creature blocks this object. Only `TriggeredAttacker`
+    /// is read (the ChangeZone shape reader judges it); empty when not given.
+    QString blocking;
+    bool tapped = false;  ///< `Tapped$ True`: enters tapped.
+    bool reorder = false; ///< `Reorder$ True`: the chooser orders the cards put into the library.
+    bool shuffle = false; ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
+    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
+    /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
-    bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    bool gainControl = false; ///< `GainControl$ True` / `You`: the caster controls it on the battlefield.
+    /// `GainControl$ <player>` as written (a player word such as `ChosenPlayer` or `DelayTriggerRemembered` too).
+    /// The shared gainControlReasons() judges which forms a shape's server path reads. Empty when not given.
+    QString gainControlWho;
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
+    /// `AttachAfter$ <selector>` (ChangeZone from a library onto the battlefield only): the found card enters, then
+    /// the searcher chooses a host matching the selector and it is attached there. Empty when not given.
+    QString attachAfter;
     /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
     /// when not given.
     QString attachedToPlayer;
@@ -67,8 +80,8 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
-    /// `ExileFaceDown$ True` (ChangeZone only): the cards are exiled face down, known to their owner alone. Only a
-    /// move into exile reads it.
+    /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
+    /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
@@ -85,18 +98,38 @@ struct ZoneMoveSpec
     bool forgetOtherRemembered = false;
     bool rememberTargets =
         false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
+    /// `RememberLKI$ True` (ChangeZone, ChangeZoneAll): the cards the move really happened to are remembered, by the
+    /// values they had before it (`RememberedLKI`). Kept apart from rememberTargets: a RememberLKI move need not be
+    /// targeted, while RememberTargets only makes sense on one.
+    bool rememberLki = false;
     bool imprint =
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+    /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
+    /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
+    bool imprintLast = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
+    /// this move puts onto the battlefield.
+    bool leaveExile = false;
+    /// `AtEOT$` (ChangeZoneAll): the end-step action left on each moved permanent (a rules::TokenEffect::EndStep the
+    /// duty runner knows). None when absent or unread.
+    TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
     /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
     /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
     QString maxTotalTargetCmc;
+    /// `MaxTotalTargetPower$` (targeted ChangeZone only): the targets' total power may not exceed this; an integer
+    /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
+    QString maxTotalTargetPower;
     /// `TargetsWithDifferentCMC$ True` (targeted ChangeZone only): the targets must all have different mana values.
     bool targetsWithDifferentCmc = false;
+    /// `TargetsWithSameCreatureType$ True` (targeted ChangeZone only): every target must share a creature type.
+    bool targetsWithSameCreatureType = false;
+    /// `TargetsWithDifferentNames$ True` (targeted ChangeZone only): the targets must all have different names.
+    bool targetsWithDifferentNames = false;
     QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
                               ///< with.
     int withCountersAmount =
@@ -108,10 +141,20 @@ struct ZoneMoveSpec
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").
     QString alternativeDecider;
-    bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` and `Graveyard` are accepted).
+    bool hasAlternative =
+        false; ///< `DestinationAlternative$ Library` (with `LibraryPositionAlternative$`) or `Graveyard` (Q6c).
     /// Q6c `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
     bool alternativeGraveyard = false;
     int libraryPositionAlternative = 0;
+    /// T8-131 `DestinationAlternative$ <zone>`: the second destination (set for the legacy Library/Graveyard forms
+    /// too). Unset when not given or not a zone word.
+    std::optional<Zone> alternativeDestination;
+    /// T8-131 `DestAltSVar$ [MANDATORY] <count expression>`: the alternative destination is taken when the
+    /// expression passes destAltSVarCompare (default: not zero). `MANDATORY` means nobody is asked; otherwise the
+    /// player making the move chooses. Empty when not given.
+    QString destAltSVar;
+    bool destAltSVarMandatory = false;
+    ConditionCompare destAltSVarCompare;
     /// `AtRandom$ True` (ChangeZone only): the cards are picked at random from the origin zone instead of by a player.
     bool atRandom = false;
     bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
@@ -131,8 +174,10 @@ struct ZoneMoveSpec
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     /// `ThisDefinedAndTgts$ Self` (a targeted ChangeZone only): the source of the ability moves together with the
-    /// targets. Any other value, or a move parse() can't extend to the source, is refused.
+    /// targets. Any other value, or a move parse() can't extend to the source, is refused. sourceMovesTooForm says
+    /// which form was read: `Self` (the default) or `ParentTarget` (the parent link's target moves instead).
     bool sourceMovesToo = false;
+    QString sourceMovesTooForm = QStringLiteral("Self");
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
@@ -149,7 +194,43 @@ struct ZoneMoveSpec
 
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
+
+    /// The server's zone name (ZoneNames in libcockatrice/utility/zone_names.h) for one Forge zone word, or empty
+    /// when the word names no zone the server has (`Ante`, `Any`/`All`, an unknown word). One shared reader for every
+    /// variant that carries a `Zone$` option.
+    static QString serverZoneName(const QString &forgeZone);
+
+    /// A comma list of Forge zone words as server zone names, in order and without duplicates. False when one word
+    /// has no server zone (@p out is left empty), so the caller can report the whole list as unread.
+    static bool serverZoneNames(const QString &forgeZones, QStringList &out);
 };
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.
+enum class GainControlForms
+{
+    TrueOnly,   ///< only `True`: the shape's resolver reads nobody else.
+    Caster,     ///< `True` / `You` (the caster).
+    Triggered,  ///< Caster plus the parent link's target and the triggered-player forms.
+    NamedTaker, ///< Triggered plus every single-player form the defined resolver reads.
+};
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: who controls the moved card. Only a move onto the battlefield can change
+/// controllers, so any other destination is refused. Empty when the value is one @p forms reads; otherwise one
+/// `param:<api>.GainControl` reason. @p api names the effect (ChangeZone, ChangeZoneAll, DigUntil...).
+QStringList gainControlReasons(const ScriptAbility &ability,
+                               const QString &destination,
+                               const QString &api = QStringLiteral("ChangeZone"),
+                               GainControlForms forms = GainControlForms::Caster);
+
+/// T5A-REVEAL-VISIBILITY: why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
+/// `param:<api>.<key>` reasons. They change who is shown the moved cards, never which cards move:
+/// - `Reveal$ True` shows the moved cards, `Reveal$ False` keeps them private (`All` and other values are not read);
+/// - `NoReveal$ True` keeps them private (it can't say so beside `Reveal$ True`);
+/// - `AlreadyRevealed$ True`: an earlier link already showed them;
+/// - `NoLooking$ True`: the mover already knows the cards and is not shown them again.
+/// `Hidden$` is judged by each shape: a pick needs `Hidden$ True`, a named move reads both values.
+/// Empty when every given value is one the server can read.
+QStringList checkVisibilityParams(const ScriptAbility &ability);
 
 } // namespace rules
 

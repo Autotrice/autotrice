@@ -58,6 +58,7 @@ struct TriggerEvent
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
     bool token = false;         ///< destroyed instead of moved (a created token)
+    bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there (#2269)
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
         false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
@@ -65,17 +66,21 @@ struct TriggerEvent
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
     int rollSides = 0;      ///< RolledDie events: sides of the die
+    int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
+    int firstCardInDrawStep =
+        -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
-    bool spellTargetEvent = false;  ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
-    bool spellPaidEvent = false;    ///< SpellCast events: the cost was paid (`spell` has it); not a cast
-    SpellTargetRecord target;       ///< SpellCast target events: the target just chosen
-    bool spellOnlyTarget = false;   ///< SpellCast target events: the spell can have no target but `target`
-    QList<SpellTargetRecord> priorTargets; ///< SpellCast target events: the spell's earlier targets
+    /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
+    bool spellTargetEvent = false;
+    bool spellPaidEvent = false;           ///< SpellCast events: the cost was paid (`spell` has it); not a cast
+    SpellTargetRecord target;              ///< Target events: the target just chosen
+    bool spellOnlyTarget = false;          ///< Target events: the spell or ability can have no target but `target`
+    QList<SpellTargetRecord> priorTargets; ///< Target events: the spell's or ability's earlier targets
     int eventCmc = -1; ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts>
         castHistory;             ///< SpellCast events: caster's spells cast this turn up to and including this one
@@ -105,14 +110,26 @@ struct TriggerEvent
         int defenderPlayerId = -1; ///< what it attacks, as the event's own fields name it
         int defenderCardId = -1;
         rules::CardFacts facts;
+        bool defenderIsPlaneswalker = false; ///< as the event's own fields of the same name
+        bool defenderIsBattle = false;
     };
     QList<DeclaredAttacker> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
     QPointer<QObject> blockerCard; ///< the blocking Server_Card
     int blockerControllerId = -1;
+    /// AttackerBlocked events: one record per blocker of the attacker, for `ValidBlockerAmount$` (the event itself is
+    /// offered once per pair).
+    struct BlockerRecord
+    {
+        QPointer<QObject> card; ///< the blocking Server_Card
+        rules::CardFacts facts; ///< its facts when the blocks were confirmed
+        int controllerId = -1;
+    };
+    QList<BlockerRecord> blockers;
     // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
+    bool tappedAsAttacker = false; ///< Taps events: the tap came from declaring the permanent an attacker
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
     // controller. attachedTo is the permanent (or player) it attached to.
@@ -134,8 +151,23 @@ struct TriggerEvent
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
-    bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
-    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    /// PayCumulativeUpkeep events: the expanded cumulative upkeep was paid (true) or declined (false).
+    bool upkeepPaid = false;
+    int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
+    // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
+    QPointer<QObject> crewCard;    ///< the crewing Server_Card
+    int crewControllerId = -1;     ///< who controlled it then
+    rules::CardFacts crewFacts;    ///< its facts, captured when the crew cost was paid
+    int crewCount = 0;             ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
+    bool firstTimeCrewed = false;  ///< BecomesCrewed: the first crew of the turn
+    bool firstTimeSaddled = false; ///< BecomesSaddled: the first saddle of the turn
+    // Explores events: the card the exploring creature revealed, captured before it left the library.
+    QPointer<QObject> exploredCard; ///< the revealed Server_Card
+    rules::CardFacts exploredFacts; ///< its facts at event time
+    bool exploredKnown = false;     ///< a card was revealed (false: an empty library)
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP

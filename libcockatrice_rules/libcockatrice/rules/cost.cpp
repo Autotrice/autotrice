@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cost.h"
 
 #include <QSet>
@@ -213,6 +215,13 @@ Cost Cost::parse(const QString &text)
                 part.kind = token;
                 cost.parts.append(part);
                 cost.unknownTokens.append(token);
+                // `XMin<N>` stays an unknown token (a spell or keyword cost that ignores the bound is refused); the
+                // readers that enforce or may ignore it (activated SetState) read xMin and drop the token.
+                bool minOk = false;
+                const int minimum = token.startsWith(QLatin1String("XMin")) ? token.mid(4).toInt(&minOk) : 0;
+                if (minOk && minimum >= 0) {
+                    cost.xMin = qMax(cost.xMin, minimum);
+                }
             }
         }
     }
@@ -346,6 +355,7 @@ Cost Cost::plus(const Cost &extra, int times) const
         out.untap = out.untap || extra.untap;
         out.parts.append(extra.parts);
         out.unknownTokens.append(extra.unknownTokens);
+        out.xMin = qMax(out.xMin, extra.xMin);
     }
     out.empty = out.empty && extra.empty;
     return out;

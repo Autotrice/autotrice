@@ -55,8 +55,8 @@ TEST(TriggeredPlayerDefined, WrongTriggerKeepsTheReason)
               QStringList{"defined:Poison.TriggeredTarget"});
     EXPECT_EQ(check(kEtb, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons,
               QStringList{"defined:Poison.TriggeredDefendingPlayer"});
-    EXPECT_EQ(check(kDamage, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons,
-              QStringList{"defined:Poison.TriggeredDefendingPlayer"});
+    // #2522: a DamageDone record carries the damaged player as its defending player, so this one is read.
+    EXPECT_EQ(check(kDamage, "DB$ Poison | Defined$ TriggeredDefendingPlayer | Num$ 1").reasons, QStringList{});
     EXPECT_EQ(check(kEtb, "DB$ RevealHand | Defined$ TriggeredTarget").reasons,
               QStringList{"defined:RevealHand.TriggeredTarget"});
     EXPECT_EQ(check(kEtb, "DB$ SkipPhase | Defined$ TriggeredTarget | Phase$ BeginCombat").reasons,
@@ -87,18 +87,22 @@ TEST(TriggeredPlayerDefined, OppNonTriggeredTargetStaysManual)
 {
     for (const char *api : {"Poison | Num$ 1", "RevealHand", "SkipPhase | Phase$ BeginCombat"}) {
         const QString link = QStringLiteral("DB$ %1 | Defined$ OppNonTriggeredTarget").arg(QLatin1String(api));
-        const AbilitySupport s = check(kDamage, link.toUtf8().constData());
+        // A damage trigger that names the damaged player reads the other opponents (automated by #1871).
+        EXPECT_TRUE(check(kDamage, link.toUtf8().constData()).supported) << qPrintable(link);
+        // A trigger with no damaged player still stays manual.
+        const AbilitySupport s = check(kEtb, link.toUtf8().constData());
         EXPECT_FALSE(s.supported) << qPrintable(link);
         EXPECT_FALSE(s.reasons.isEmpty()) << qPrintable(link);
     }
 }
 
-TEST(TriggeredPlayerDefined, ValidTgtsLinkKeepsItsReason)
+TEST(TriggeredPlayerDefined, ValidTgtsLinkActsOnItsOwnTarget)
 {
+    // The link's own target is the subject and Defined$ is not read beside it, as in Forge (automated by #1871).
     const AbilitySupport poison = check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1");
-    EXPECT_FALSE(poison.supported);
+    EXPECT_TRUE(poison.supported);
     const AbilitySupport hand = check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget");
-    EXPECT_FALSE(hand.supported);
+    EXPECT_TRUE(hand.supported);
 }
 
 /// The real sample scripts (read from FORGE_CARDSFOLDER; skipped when it is unset).

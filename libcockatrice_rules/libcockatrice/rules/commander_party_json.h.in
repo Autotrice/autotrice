@@ -1,0 +1,12 @@
+// Generated from libcockatrice/rules/commander_party.json at configure time. Do not edit.
+#ifndef COCKATRICE_RULES_COMMANDER_PARTY_JSON_H
+#define COCKATRICE_RULES_COMMANDER_PARTY_JSON_H
+
+namespace rules::party
+{
+
+inline constexpr char kCommanderPartyJson[] = R"PARTY(@COMMANDER_PARTY_JSON@)PARTY";
+
+} // namespace rules::party
+
+#endif

@@ -43,7 +43,7 @@ TEST(ChangezoneCountersAttachedSpecTest, UnsupportedFormsStayManual)
 {
     EXPECT_FALSE(supported(line("WithCountersAmount$ 2").constData()));
     EXPECT_FALSE(supported(line("WithCountersType$ DECAYED").constData()));
-    EXPECT_FALSE(supported(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1").constData()));
+    EXPECT_TRUE(supported(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1").constData()));
     EXPECT_FALSE(
         supported(line("AttachedTo$ TriggeredCardLKICopy | WithCountersType$ P1P1 | Tapped$ True").constData()));
     EXPECT_FALSE(
@@ -73,8 +73,9 @@ TEST(ChangezoneCountersAttachedSpecTest, LibrarySearchOtherAttachedShapesStayMan
         supported("Origin$ Library | Destination$ Hand | ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self"));
     EXPECT_FALSE(supported(
         "Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.YouOwn | ChangeNum$ 2 | AttachedTo$ Self"));
-    EXPECT_FALSE(supported("Origin$ Library | OriginAlternative$ Graveyard | Destination$ Battlefield | "
-                           "ChangeType$ Aura.YouOwn | AttachedTo$ Self"));
+    // A graveyard alternative origin on a library search is read now.
+    EXPECT_TRUE(supported("Origin$ Library | OriginAlternative$ Graveyard | Destination$ Battlefield | "
+                          "ChangeType$ Aura.YouOwn | AttachedTo$ Self"));
 }
 
 TEST(ChangezoneCountersAttachedSpecTest, HandPickToExileWithCountersIsSupported)

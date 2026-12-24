@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "mana_convert_spec.h"
 
 #include "gap_report.h"
@@ -17,12 +19,21 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
     }
     result.present = true;
 
-    static const QSet<QString> allowed = {"ManaConversion", "ValidPlayer", "ValidCard",
-                                          "ValidSA",        "EffectZone",  "Secondary"};
+    static const QSet<QString> allowed = {"ManaConversion", "ValidPlayer", "ValidCard",   "ValidSA",
+                                          "EffectZone",     "Secondary",   "AffectedZone"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!isIgnoredParam(key) && !allowed.contains(key)) {
             result.reasons.append(QStringLiteral("param.") + key);
+        }
+    }
+
+    // AffectedZone$ is the zone the remembered spell is cast from: only the exile zone's `Spell.MayPlaySource` is read
+    // (covers() answers it through `rememberedChecked`); any other zone stays manual.
+    if (ability.has(QStringLiteral("AffectedZone"))) {
+        const QString affectedZone = ability.param(QStringLiteral("AffectedZone")).trimmed();
+        if (affectedZone != QLatin1String("Exile")) {
+            result.reasons.append(QStringLiteral("affected-zone.") + affectedZone);
         }
     }
 
@@ -34,8 +45,10 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("conversion.") + conversion);
     }
 
+    // EffectZone$ is where the line is hosted. The battlefield is the usual place; a conspiracy in the command
+    // zone works from there too (the server's mana-conversion walk reads command-zone statics).
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
+    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
         result.reasons.append(QStringLiteral("effect-zone.") + zone);
     }
 
@@ -54,6 +67,11 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         for (const QString &word : ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','))) {
             if (word.trimmed() == QLatin1String("Spell")) {
                 result.spells = true;
+            } else if (word.trimmed() == QLatin1String("Spell.MayPlaySource")) {
+                // The spell is cast through a play permission; only the cards an Effect remembers have one here (the
+                // server answers it from the Effect's remembered set: see `remembered`).
+                result.spells = true;
+                result.mayPlaySource = true;
             } else if (word.trimmed() == QLatin1String("Activated")) {
                 result.activated = true;
             } else {
@@ -86,6 +104,16 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
             static const QRegularExpression onBattlefield(QStringLiteral("\\+inZoneBattlefield\\b"));
             selector.remove(onBattlefield);
         }
+        // `Card.IsRemembered`: the spell must be one the hosting Effect remembers. The selector reader can't read the
+        // word, so it is taken out and judged by the server against the Effect's remembered cards.
+        static const QRegularExpression rememberedWord(QStringLiteral("[.+]IsRemembered\\b"));
+        if (selector.contains(rememberedWord)) {
+            result.remembered = true;
+            // `Card.IsRemembered+Trait` is `Card.Trait`: the first trait follows a dot, the rest a plus.
+            static const QRegularExpression leadingWord(QStringLiteral("\\.IsRemembered\\+"));
+            selector.replace(leadingWord, QStringLiteral("."));
+            selector.remove(rememberedWord);
+        }
         result.affected = ValidSelector::parse(selector);
         for (const QString &part : result.affected.unsupported) {
             result.reasons.append(QStringLiteral("valid:") + part);
@@ -110,6 +138,10 @@ bool ManaConvertStatic::scopeRead() const
 Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) const
 {
     if (!present || (youOnly && !byController)) {
+        return Match::No;
+    }
+    // A line about the cards an Effect remembers can't be answered from a permanent's own static: no set to read.
+    if ((remembered || mayPlaySource) && !purpose.rememberedChecked) {
         return Match::No;
     }
     if (!isSupported() && !scopeRead()) {

@@ -19,9 +19,14 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEvent>
+#include <QSemaphore>
 #include <QSet>
 #include <QString>
+#include <QTemporaryDir>
+#include <QThread>
+#include <functional>
 #include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
@@ -67,10 +72,24 @@ public:
     Response::ResponseCode lastResponseCode = Response::RespNothing;
     QList<Event_PrereleasePairings> pairings;
     QList<Event_PrereleaseStandings> standings;
+    QList<bool> tradingWindows;
+    /// When set, the next game event container releases @c parked and then waits on this semaphore: it lets a test
+    /// park a host command inside the event's critical section.
+    QSemaphore *parkUntilReleased = nullptr;
+    QSemaphore *parked = nullptr;
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
     {
+        if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
+            if (QSemaphore *release = parkUntilReleased) {
+                parkUntilReleased = nullptr;
+                if (parked) {
+                    parked->release();
+                }
+                release->acquire();
+            }
+        }
         if (item.message_type() == ServerMessage::RESPONSE) {
             lastResponseCode = item.response().response_code();
         } else if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
@@ -80,6 +99,9 @@ protected:
                 }
                 if (event.HasExtension(Event_PrereleaseStandings::ext)) {
                     standings.append(event.GetExtension(Event_PrereleaseStandings::ext));
+                }
+                if (event.HasExtension(Event_PrereleaseTradingWindow::ext)) {
+                    tradingWindows.append(event.GetExtension(Event_PrereleaseTradingWindow::ext).open());
                 }
             }
         }
@@ -188,6 +210,30 @@ protected:
         return send(h, cont);
     }
 
+    Response::ResponseCode leaveGame(EventHandler &h, int gameId)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        cont.set_game_id(gameId);
+        cont.add_game_command()->MutableExtension(Command_LeaveGame::ext);
+        return send(h, cont);
+    }
+
+    /// Empties the lobby and deletes it, so its resume code is free again.
+    void closeLobby(const QList<EventHandler *> &seated, int gameId)
+    {
+        for (EventHandler *h : seated) { // the host last: with no players left the game closes
+            EXPECT_EQ(leaveGame(*h, gameId), Response::RespOk);
+        }
+        // The lobby deletes itself from its event loop, and tests have none: drain it by hand.
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        if (Server_Game *game = room->getGames().value(gameId)) {
+            delete game;
+        }
+        EXPECT_FALSE(room->getGames().contains(gameId));
+    }
+
     Response::ResponseCode nextRound(EventHandler &h, int eventId)
     {
         CommandContainer cont;
@@ -220,6 +266,55 @@ protected:
         }
         names.sort();
         return names;
+    }
+
+    /// Parks a host command inside the event's mutex (the lobby's game event is sent while it is held), then checks
+    /// that @p otherCall waits for the same mutex instead of reading hostName before it.
+    void expectHostCheckUnderTheLock(const QSharedPointer<Server_PrereleaseEvent> &event,
+                                     const std::function<Response::ResponseCode()> &otherCall)
+    {
+        QSemaphore parked;
+        QSemaphore release;
+        players[0]->parkUntilReleased = &release;
+        players[0]->parked = &parked;
+
+        Response::ResponseCode hostCode = Response::RespNothing;
+        QThread *host =
+            QThread::create([&event, &hostCode] { hostCode = event->setTradingWindow(QStringLiteral("host"), true); });
+        host->start();
+        const bool hostParked = parked.tryAcquire(1, 5000);
+        EXPECT_TRUE(hostParked) << "the host command never reached the lobby";
+        if (!hostParked) {
+            release.release();
+            host->wait();
+            delete host;
+            players[0]->parkUntilReleased = nullptr;
+            players[0]->parked = nullptr;
+            return;
+        }
+
+        QSemaphore done;
+        Response::ResponseCode otherCode = Response::RespNothing;
+        QThread *other = QThread::create([&otherCall, &otherCode, &done] {
+            otherCode = otherCall();
+            done.release();
+        });
+        other->start();
+        const bool finishedWhileLocked = done.tryAcquire(1, 200);
+        EXPECT_FALSE(finishedWhileLocked) << "the host check read hostName without the event mutex";
+
+        release.release();
+        if (!finishedWhileLocked) {
+            done.acquire();
+        }
+        host->wait();
+        other->wait();
+        delete host;
+        delete other;
+        players[0]->parked = nullptr;
+
+        EXPECT_EQ(hostCode, Response::RespOk);
+        EXPECT_EQ(otherCode, Response::RespFunctionNotAllowed);
     }
 };
 
@@ -502,6 +597,9 @@ TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
     ASSERT_TRUE(firstEvent);
     ASSERT_TRUE(firstEvent->reportResult({winner, QString::fromStdString(round1.tables(0).player_b()), 2, 0, 0}));
 
+    // The event is gone (server restarted, lobby closed): only then can its code be reopened.
+    closeLobby({players[1].get(), players[0].get()}, first);
+
     // The host reopens the event by its code: pools and standings come back with it.
     const int second = createLobby(false, 0, 0, 0, "RES234");
     QList<PrereleasePoolCard> pool;
@@ -580,6 +678,65 @@ TEST_F(PrereleaseEventTest, TheClockEndsAnOpen1v1RoundAsADraw)
     }
 }
 
+TEST_F(PrereleaseEventTest, TheHostOpensTheTradingWindowForPoolUpdates)
+{
+    const int lobby = createLobby(false, 0, 0, 0, "TRADE1");
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+
+    CommandContainer submitCont;
+    Command_PrereleasePoolSubmit submit;
+    submit.set_event_id(lobby);
+    submit.add_card()->set_name("Grunt");
+    submitCont.add_session_command()->MutableExtension(Command_PrereleasePoolSubmit::ext)->CopyFrom(submit);
+    ASSERT_EQ(send(*players[1], submitCont), Response::RespOk);
+
+    const auto window = [this, lobby](EventHandler &who, bool open) {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_PrereleaseTradingWindow cmd;
+        cmd.set_event_id(lobby);
+        cmd.set_open(open);
+        cont.add_room_command()->MutableExtension(Command_PrereleaseTradingWindow::ext)->CopyFrom(cmd);
+        return send(who, cont);
+    };
+    const auto update = [this, lobby](const QString &card) {
+        CommandContainer cont;
+        Command_PrereleasePoolUpdate cmd;
+        cmd.set_event_id(lobby);
+        cmd.add_card()->set_name(card.toStdString());
+        cont.add_session_command()->MutableExtension(Command_PrereleasePoolUpdate::ext)->CopyFrom(cmd);
+        return send(*players[1], cont);
+    };
+
+    EXPECT_EQ(update("Dragon"), Response::RespContextError);                // the window is closed
+    EXPECT_EQ(window(*players[1], true), Response::RespFunctionNotAllowed); // only the host opens it
+    ASSERT_EQ(window(*players[0], true), Response::RespOk);
+    ASSERT_FALSE(players[1]->tradingWindows.isEmpty());
+    EXPECT_TRUE(players[1]->tradingWindows.last());
+
+    EXPECT_EQ(update("Dragon"), Response::RespOk);
+    QList<PrereleasePoolCard> pool;
+    ASSERT_EQ(server.getPrereleasePools().fetch(lobby, "p2", "p2", pool), Server_PrereleasePools::Status::Ok);
+    ASSERT_EQ(pool.size(), 1);
+    EXPECT_EQ(pool.first().name(), "Dragon");
+
+    ASSERT_EQ(window(*players[0], false), Response::RespOk);
+    EXPECT_FALSE(players[1]->tradingWindows.last());
+    EXPECT_EQ(update("Bear"), Response::RespContextError);
+}
+
+TEST_F(PrereleaseEventTest, ACodeStillInUseCantBeResumed)
+{
+    createLobby(false, 0, 0, 0, "LIVE12"); // that event is still open
+    CommandContainer cont;
+    cont.set_room_id(1);
+    Command_CreateGame cmd;
+    cmd.set_prerelease_event(true);
+    cmd.set_event_resume_code("LIVE12");
+    cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+    EXPECT_EQ(send(*players[0], cont), Response::RespContextError);
+}
+
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)
 {
     const int lobby = fullLobby();
@@ -611,6 +768,45 @@ TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)
         }
     }
     EXPECT_TRUE(sawDrop);
+}
+
+// The lobby's host transfer rewrites hostName under the event's mutex, so every host command must check the host
+// under that mutex too: an unlocked read could race a QString assignment (use-after-free of its buffer).
+
+TEST_F(PrereleaseEventTest, PairingChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk); // a round could be paired if the host check passed
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    expectHostCheckUnderTheLock(event, [&] { return event->startNextRound(QStringLiteral("outsider")); });
+}
+
+TEST_F(PrereleaseEventTest, RecordingAResultChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    ASSERT_EQ(event->startNextRound(QStringLiteral("host")), Response::RespOk);
+    int table = 0;
+    for (const auto &tableInfo : players[1]->pairings.last().tables()) {
+        if (!tableInfo.player_b().empty()) {
+            table = static_cast<int>(tableInfo.table());
+            break;
+        }
+    }
+    ASSERT_GT(table, 0); // a valid round and table: only the host check may refuse the outsider
+    expectHostCheckUnderTheLock(event,
+                                [&] { return event->setResult(QStringLiteral("outsider"), 1, table, 0, 2, 0, false); });
+}
+
+TEST_F(PrereleaseEventTest, TradingWindowChecksTheHostUnderTheLock)
+{
+    const int lobby = createLobby();
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    expectHostCheckUnderTheLock(event, [&] { return event->setTradingWindow(QStringLiteral("outsider"), true); });
 }
 
 } // namespace

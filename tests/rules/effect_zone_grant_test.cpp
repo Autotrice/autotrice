@@ -41,6 +41,6 @@ TEST(EffectZoneGrant, StackAndAllHostsAreSupported)
 TEST(EffectZoneGrant, ZonesTheServerDoesNotReadStayManual)
 {
     for (const char *zone : {"Hand", "Library", "Hand,Graveyard"}) {
-        EXPECT_TRUE(grantIn(zone).unsupported.contains(QStringLiteral("param:EffectZone"))) << zone;
+        EXPECT_TRUE(grantIn(zone).unsupported.contains(QStringLiteral("param:Continuous.EffectZone"))) << zone;
     }
 }

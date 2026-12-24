@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
+
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -34,6 +36,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -124,12 +128,18 @@ const char *kScripts[][2] = {
                 "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
                 "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
                 "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ TriggeredCardController\n"},
+    {"maywatcher", "Name:Test May Watcher\nManaCost:2 U\nTypes:Enchantment\n"
+                   "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
+                   "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                   "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | "
+                   "Controller$ TriggeredCardController | Optional$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin You", "Test Twin Other", "Test Remember", "Test Watcher"}) {
+    for (const char *name : {"Test Bolt", "Test Twin You", "Test Twin Other", "Test Remember", "Test Watcher",
+                                "Test May Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -240,10 +250,20 @@ protected:
         return nullptr;
     }
 
+    Event_PromptRequest lastPrompt; ///< The prompt the last command asked, if any.
+
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        lastPrompt = Event_PromptRequest();
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                lastPrompt = event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
         ges.sendToGame(game);
         return response;
     }
@@ -415,20 +435,50 @@ TEST_F(CopySpellControllerTest, TriggeredCardControllerPutsTheCopyOnTheOriginals
     EXPECT_TRUE(copiesOn(players[1]).isEmpty());
 }
 
+TEST_F(CopySpellControllerTest, OptionalCopyIsAskedOfTheNamedControllerNotTheCaster)
+{
+    startGame();
+    place(players[0], "Test May Watcher", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_TRUE(lastPrompt.has_prompt()) << "the optional copy asks first";
+    EXPECT_EQ(lastPrompt.prompt().responder_player_id(), players[1]->getPlayerId())
+        << "the spell's controller (Controller$ TriggeredCardController) decides";
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty()) << "nothing is copied until answered";
+
+    Command_PromptResponse reply;
+    reply.set_prompt_id(lastPrompt.prompt().prompt_id());
+    reply.add_option(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+    done.sendToGame(game);
+    ASSERT_EQ(copiesOn(players[1]).size(), 1) << "the copy lands on the decider's stack";
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+}
+
 TEST_F(CopySpellControllerTest, OtherControllersAndRememberNewCardStayManual)
 {
     startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    for (const char *name : {"Test Twin Other", "Test Remember"}) {
-        Server_Card *twin = place(players[0], name, ZoneNames::HAND);
-        ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-        ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
-        resolveCmd(players[0], twin);
-        EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << name;
-        EXPECT_TRUE(copiesOn(players[1]).isEmpty()) << name;
-        EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(twin)) << name;
-    }
+    Server_Card *other = place(players[0], "Test Twin Other", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {other}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], other, players[0], bolt), Response::RespOk);
+    resolveCmd(players[0], other);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(other));
+
+    // #2652 reads RememberNewCard$: with no later link reading it, the copy is simply made (see #2660 for the rest).
+    Server_Card *remember = place(players[0], "Test Remember", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {remember}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], remember, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], remember), Response::RespOk);
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    EXPECT_EQ(copiesOn(players[0]).first()->getName(), "Test Bolt");
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
 }
 
 } // namespace

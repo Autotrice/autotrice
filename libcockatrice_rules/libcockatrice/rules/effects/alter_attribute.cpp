@@ -1,10 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // AlterAttribute: the support side. The resolve side is game/effects/alter_attribute_handler.cpp in the network
 // library.
 //
 // "Suspect target creature" (CR 701.60): the permanent becomes suspected, which gives it menace and stops it blocking
 // until it leaves the battlefield. `Attributes$ Suspected` on the source itself, an enchanted permanent, a remembered
-// or targeted permanent. Un-suspecting (`Activate$ False`) and the other attributes (Saddled, Harnessed, Plotted,
-// Solved, Commander) stay manual: each needs state or a rule of its own.
+// or targeted permanent. Un-suspecting (`Activate$ False`) stays manual.
+//
+// t5b-attribute-flags: `Attributes$ Solved`, `Plotted`, `Saddled` and `Harnessed` are the one-way per-card
+// designations the resolve side sets (the shape check accepts them; what reads them is other slices). `Commander` stays
+// manual here: it also changes the player's commander list, its tax counter and its damage counters, and its demote
+// form uses `Defined$ ValidAll`.
 //
 // PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell the prepared designation,
 // `Activate$ False` takes it away. Casting the copy of the prepare spell stays manual (see CardFace::prepareSpell).
@@ -24,10 +30,14 @@ namespace
 
 QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attributes"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attributes", "RememberAltered"};
     const QString attributes = ability.param(QStringLiteral("Attributes")).trimmed();
     // PREPARED-1: only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
     const bool prepared = attributes == QLatin1String("Prepared");
+    // t5b-attribute-flags: one-way per-card designations. `Activate$ False` (un-solving, un-plotting...) is not a rule
+    // of the game, so such a line keeps its attribute reason and its unknown `Activate` parameter.
+    const bool oneWay = attributes == QLatin1String("Solved") || attributes == QLatin1String("Plotted") ||
+                        attributes == QLatin1String("Saddled") || attributes == QLatin1String("Harnessed");
     ScriptAbility rest = ability;
     if (prepared && ability.param(QStringLiteral("Activate")).trimmed() == QLatin1String("False")) {
         rest.params.removeIf(
@@ -35,7 +45,8 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     }
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (attributes != QLatin1String("Suspected") && !prepared) {
+    if (attributes != QLatin1String("Suspected") && !prepared &&
+        !(oneWay && !ability.has(QStringLiteral("Activate")))) {
         reasons.append(QStringLiteral("attribute:") + (attributes.isEmpty() ? QStringLiteral("none") : attributes));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -46,11 +57,14 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
+        // The shared Defined reader owns which forms a link can name: whatever it resolves (a trigger's card,
+        // the card a ChooseCard link chose, a filtered target...) is read by the handler through definedresolver.
+        // A spelling it does not know keeps this API's one reason, so the card still shows as blocked here.
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
-            spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::Equipped &&
-            spec.kind != DefinedSpec::Remembered && !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
+        if (spec.kind == DefinedSpec::Unsupported) {
             reasons.append(QStringLiteral("defined:AlterAttribute"));
+        } else {
+            reasons.append(spec.reasons(ability.api, true));
         }
     }
     return reasons;

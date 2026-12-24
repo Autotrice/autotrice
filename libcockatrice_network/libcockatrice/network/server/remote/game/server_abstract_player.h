@@ -60,9 +60,15 @@ class Server_Game;
 enum CardAttribute : int;
 template <typename T> class QList;
 
+namespace gamestate
+{
+struct Access;
+}
+
 class Server_AbstractPlayer : public Server_AbstractParticipant
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
@@ -70,6 +76,8 @@ private:
     class MoveCardCompareFunctor;
 
     QMap<int, Server_Arrow *> arrows;
+    /// T8-412: the counters the last turn-face-up put on the permanent (getLastFlipCounters), for the undo record.
+    QList<std::pair<QString, int>> lastFlipCounters;
     QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< CAST-OTHERS: what taking such a cast back restores
 
     /// Names the owner in the annotation of @p card, which just moved to another player: @p recordedOwner if the card
@@ -88,13 +96,14 @@ private:
                                             Server_CardZone *startZone,
                                             Server_CardZone *targetZone,
                                             GameEventStorage &ges);
-    /// CAST-OTHERS: the cast this turn that @p cmd takes back (the same spell, from this player's stack to the very
-    /// zone it was cast from), or null.
+    /// CAST-OTHERS: the play that @p cmd takes back (the same spell from this player's stack, or the same land from
+    /// their battlefield, to the very zone it was played from), this turn, or null.
     QSharedPointer<BorrowedCast> borrowedCastTakenBackBy(const Command_MoveCard &cmd,
                                                          Server_CardZone *startZone,
                                                          const Server_CardZone *targetZone) const;
-    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit.
-    /// Refused, changing nothing, while a later payment has to be undone first.
+    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit; a
+    /// land play gives the land play back too. Refused, changing nothing, while a later payment, cast or land play has
+    /// to be undone first, or once something came of a land play (tapped, changed, a trigger it offered taken up).
     Response::ResponseCode takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
                                                 Server_CardZone *startZone,
                                                 Server_CardZone *targetZone,
@@ -105,6 +114,7 @@ private:
     /// Validates the preconditions shared by every reveal and resolves the source zone.
     Response::ResponseCode
     resolveRevealZone(const std::string &zoneName, bool hasRecipient, int recipientId, Server_CardZone *&zone);
+
 public:
     /// Builds the private and public reveal events for an already chosen set of cards and enqueues them.
     Response::ResponseCode revealCards(Server_CardZone *zone,
@@ -225,6 +235,8 @@ public:
     void addArrow(Server_Arrow *arrow);
     void updateArrowId(int id);
     bool deleteArrow(int arrowId);
+    /// Takes the arrow out of this player's list without deleting it (null when there is none), to hand it to another.
+    Server_Arrow *takeArrow(int arrowId);
 
     virtual void setupZones();
     virtual void clearZones();
@@ -334,6 +346,12 @@ public:
     cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// T8-412: the counters the last successful turn-face-up put on the permanent; a caller that records an undo
+    /// takes them off again with it.
+    [[nodiscard]] QList<std::pair<QString, int>> getLastFlipCounters() const
+    {
+        return lastFlipCounters;
+    }
     virtual Response::ResponseCode
     cmdAttachCard(const Command_AttachCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode

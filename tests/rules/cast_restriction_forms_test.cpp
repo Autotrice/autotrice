@@ -72,9 +72,15 @@ TEST(CastRestrictionForms, ActivationActiveFilterAndCombatWindowAreRead)
         "Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat | ValidSA$ Activated.!ManaAbility");
     EXPECT_TRUE(combat.isSupported());
     EXPECT_TRUE(combat.combatOnly);
+    // Overwhelming Splendor: the enchanted player, read since #3031.
+    const CastRestrictionStatic enchanted =
+        parse("Mode$ CantBeActivated | Activator$ Player.EnchantedBy | ValidSA$ Activated");
+    EXPECT_TRUE(enchanted.isSupported());
+    EXPECT_EQ(enchanted.casterSuffix, CastRestrictionStatic::CasterSuffix::EnchantedBy);
     // Still manual.
     EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | Activator$ Player.EnchantedBy | ValidSA$ Activated").isEmpty());
+    EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | Activator$ Player.EnchantedController | ValidSA$ Activated")
+                     .isEmpty());
 }
 
 TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
@@ -82,9 +88,14 @@ TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
     const CostModifier anyone = mod("Mode$ ReduceCost | ValidTarget$ Card.Self | Activator$ Player | Type$ Spell | Amount$ 2");
     EXPECT_EQ(anyone.activator, CostModifier::Activator::Any);
     EXPECT_TRUE(anyone.isSupported());
-    // `ValidSpell$ Spell.Buyback` names spells the server can't tell apart: it must not price every spell.
-    const CostModifier buyback = mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2");
-    EXPECT_FALSE(buyback.isSupported());
-    EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2").isEmpty());
+    // `ValidSpell$ Spell.Buyback` names how the spell is cast: the shared selector reads it and the pricing seam
+    // judges it against the buyback the payer chose.
+    const CostModifier buyback =
+        mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2");
+    EXPECT_TRUE(buyback.isSupported());
+    EXPECT_EQ(buyback.applies, CostModifier::Applies::Spell);
+    EXPECT_TRUE(coverageReasons(
+                    "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2")
+                    .isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
 }

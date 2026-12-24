@@ -1,12 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // PeekAndReveal: the support side. The resolve side is game/effects/peek_reveal_handler.cpp in the network library.
 // Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
 // `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
 // for the links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True`
-// lets the caster keep their own hidden. `ValidTgts$` names one target player and `ImprintRevealed$ True` keeps the
-// revealed cards on the source permanent. Imprinting from a spell (`SP$`) stays manual: `param:PeekAndReveal.<key>`.
+// lets the caster keep their own hidden. `ValidTgts$` names the target players (each one's library) and
+// `ImprintRevealed$ True` keeps the revealed cards on the source permanent (or in the resolve's memory when the
+// source is a spell).
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -57,7 +61,14 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
         if (ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
+            // ACTING-PLAYER: Defined$ may name the libraries looked at too, beside the target that looks
+            // (Phyrexian Portal: "target opponent looks at the top ten cards of your library"; Keen Duelist:
+            // "you and target opponent each reveal"). The handler reads it in place of the target when it
+            // names players; another form stays manual.
+            const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+            if (!PlayerSpec::parse(defined).namesOnePlayer()) {
+                reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
+            }
         }
         if (ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:PeekAndReveal.RevealOptional"));
@@ -75,11 +86,8 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so it stays manual.
-    if (ability.kind == QLatin1String("SP") &&
-        ability.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:PeekAndReveal.ImprintRevealed"));
-    }
+    // ImprintRevealed$ keeps the revealed cards on the source permanent, or in the resolve's memory when the source
+    // is a spell (no permanent to keep them on).
     reasons.removeDuplicates();
     return reasons;
 }
@@ -93,6 +101,7 @@ void registerPeekAndRevealChecks(EffectRegistry &registry)
         return checkPeekAndReveal(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkPeekAndReveal;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }
 

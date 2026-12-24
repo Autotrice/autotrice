@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
 #include "count_expr.h"
@@ -92,50 +94,136 @@ bool readsTokenMemory(const ScriptAbility &link)
 /// resolver (or repeats over them), so with the tokens there it runs like any other link. Anything else stays manual.
 bool readsTokensAfterPause(const ScriptAbility &link)
 {
-    static const QSet<QString> apis = {
-        "Animate",     "Attach",     "ChangeZone", "ChangeZoneAll", "ChooseCard", "CopyPermanent", "DelayedTrigger",
-        "Destroy",     "DestroyAll", "Dig",        "Discard",       "Effect",     "Exile",         "Fight",
-        "GainControl", "Mill",       "Pump",       "PumpAll",       "PutCounter", "PutCounterAll", "RepeatEach",
-        "Sacrifice",   "Suspect",    "Tap",        "TapAll",        "Untap",      "UntapAll",      "Zone"};
+    static const QSet<QString> apis = {"AlterAttribute",
+                                       "Animate",
+                                       "Attach",
+                                       "ChangeZone",
+                                       "ChangeZoneAll",
+                                       "ChooseCard",
+                                       "CopyPermanent",
+                                       "DelayedTrigger",
+                                       "Destroy",
+                                       "DestroyAll",
+                                       "Dig",
+                                       "Discard",
+                                       "Effect",
+                                       "Exile",
+                                       "Fight",
+                                       "GainControl",
+                                       "Goad",
+                                       "ImmediateTrigger",
+                                       "Mill",
+                                       "Pump",
+                                       "PumpAll",
+                                       "PutCounter",
+                                       "PutCounterAll",
+                                       "RepeatEach",
+                                       "Sacrifice",
+                                       "Suspect",
+                                       "Tap",
+                                       "TapAll",
+                                       "Untap",
+                                       "UntapAll",
+                                       "Zone"};
     return apis.contains(link.api);
 }
 
-/// `CheckSVar$` / `IsPresent$` / `PlayerTurn$` and their companions: the generic link gate. Only an activated
-/// ability's gate is measured and enforced by the server (the activation check reads StaticCondition), so only
-/// there is it accepted; a spell or sub-ability gate stays manual.
-bool tokenGateSupported(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+} // namespace
+
+TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
 {
-    if (ability.kind != QLatin1String("AB")) {
+    const QString v = name.trimmed();
+    if (v == QLatin1String("Exile")) {
+        return EndStep::Exile;
+    }
+    if (v == QLatin1String("Sacrifice") || v == QLatin1String("SacrificeCtrl")) {
+        return EndStep::Sacrifice;
+    }
+    if (v == QLatin1String("Destroy")) {
+        return EndStep::Destroy;
+    }
+    if (v == QLatin1String("ExileCombat")) {
+        return EndStep::ExileCombat;
+    }
+    if (v == QLatin1String("SacrificeCombat")) {
+        return EndStep::SacrificeCombat;
+    }
+    if (v == QLatin1String("YourSacrifice")) {
+        return EndStep::YourSacrifice;
+    }
+    if (v == QLatin1String("YourExile")) {
+        return EndStep::YourExile;
+    }
+    if (v == QLatin1String("YourSacrificeUpkeep")) {
+        return EndStep::YourSacrificeUpkeep;
+    }
+    if (v == QLatin1String("YourExileUpkeep")) {
+        return EndStep::YourExileUpkeep;
+    }
+    if (v == QLatin1String("Hand")) {
+        return EndStep::ReturnToHand;
+    }
+    if (v == QLatin1String("SacrificeUpkeep")) {
+        return EndStep::SacrificeUpkeep;
+    }
+    return EndStep::None; // Library, ...: no end-step duty runs them
+}
+
+bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars)
+{
+    const QString value = text.trimmed();
+    if (value.isEmpty()) {
         return false;
     }
-    if (!svars && (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")) ||
-                   ability.has(QStringLiteral("Condition")))) {
-        return false; // an SVar can't be measured without the face's SVars
+    static const QMap<QString, QString> none;
+    const CountExpr expr = CountExpr::parseAmount(value, svars ? *svars : none);
+    if (expr.isSupported() && expr.usesTarget()) {
+        return true;
     }
-    const StaticCondition gate = StaticCondition::parseParams(ability);
-    return gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty());
+    // A selector inside the count names the target too (`Valid Creature.ControlledBy TargetedPlayer`,
+    // `Valid Creature.TargetedPlayerCtrl`, `ValidGraveyard Card.OwnedBy TargetedPlayer`), but CountExpr keeps it
+    // as selector text rather than a target node. A bare SVar name is looked up once.
+    const QString var = svars ? svars->value(value) : QString();
+    return (var.isEmpty() ? value : var).contains(QLatin1String("Targeted"));
 }
-} // namespace
+
+bool tokenSharesParam(const QString &key)
+{
+    // The generic reader's keys: checkParams handles them for every API, so the Token reader must not refuse them
+    // first (a gate or timing it can't read is its reason, named param:Token.<key>, not token-param:<key>).
+    return isIgnoredParam(key) || StaticCondition::isGateKey(key) || key == QLatin1String("Cost") ||
+           key == QLatin1String("SubAbility") || key == QLatin1String("Optional") ||
+           key == QLatin1String("OptionalDecider") || key == QLatin1String("ConditionCheckSVar") ||
+           key == QLatin1String("ConditionSVarCompare") || key == QLatin1String("ActivationZone") ||
+           key == QLatin1String("Activator") || key == QLatin1String("ActivationGameTypes") ||
+           key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+           key == QLatin1String("ValidTgts") || key == QLatin1String("TargetMin") ||
+           key == QLatin1String("TargetMax") || key == QLatin1String("XMin") || key == QLatin1String("XMax");
+}
 
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
     TokenEffect effect;
     bool sawScript = false;
-    bool sawValidTgts = false;
+    const bool sawValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    // The computed amount, power or toughness counts the target (`Count$Valid Creature.TargetedPlayerCtrl`,
+    // `Targeted$CardPower`): the ValidTgts$ is the target that expression reads.
+    bool readsTargetExpr = false;
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
-        if (!seen.contains(reason)) {
-            seen.insert(reason);
-            effect.unsupported.append(reason);
+        // REBLAME: name the API in each tag (`token-param:Token.<key>`) so the coverage dump can blame it.
+        const QString named = attributedParamReason(ability.api, reason);
+        if (!seen.contains(named)) {
+            seen.insert(named);
+            effect.unsupported.append(named);
         }
     };
 
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
-        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility") ||
-            key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare")) {
-            continue; // the resolve loop checks the condition before the link runs, as for every other API
+        if (tokenSharesParam(key)) {
+            continue; // the generic link reader judges it for every API (checkParams)
         }
         if (key == QLatin1String("LockTokenScript")) {
             // Forge's flag that stops a replacement effect swapping the created token for a different one. This
@@ -160,6 +248,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
             if (!ok && expr.isSupported()) {
                 effect.amountExpr = value; // a count of the target also needs an earlier target (checkParams)
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
             } else if (!ok || amount < 1) {
                 refuse(QStringLiteral("expr:Token.TokenAmount"));
             } else {
@@ -174,8 +263,30 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
             if ((ok && fixed >= 0) || (!ok && expr.isSupported())) {
                 (key == QLatin1String("TokenPower") ? effect.powerExpr : effect.toughnessExpr) = value;
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
             } else {
                 refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("WithCountersType")) {
+            // TOKEN-COUNTERS: Forge's counter name as written (`P1P1`, `M1M1`, `CHARGE`), uppercased like CopyPermanent
+            // and Dig read it. What kind it is is judged when the counters are put on the new token.
+            effect.counterType = value.toUpper();
+            if (effect.counterType.isEmpty()) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number or an amount CountExpr can read (as TokenAmount$): the count is worked out when the
+            // tokens are made.
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
+            if (!ok && expr.isSupported()) {
+                effect.counterAmountExpr = value;
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
+            } else if (!ok || amount < 1) {
+                refuse(QStringLiteral("token-param:") + key);
+            } else {
+                effect.counterAmount = amount;
             }
         } else if (key == QLatin1String("TokenOwner")) {
             // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
@@ -209,34 +320,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                effect.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice")) {
-                effect.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                effect.atEot = TokenEffect::EndStep::Destroy;
-            } else if (value == QLatin1String("ExileCombat")) {
-                effect.atEot = TokenEffect::EndStep::ExileCombat;
-            } else if (value == QLatin1String("SacrificeCombat")) {
-                effect.atEot = TokenEffect::EndStep::SacrificeCombat;
-            } else if (value == QLatin1String("YourSacrifice")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrifice;
-            } else if (value == QLatin1String("YourExile")) {
-                effect.atEot = TokenEffect::EndStep::YourExile;
-            } else if (value == QLatin1String("YourSacrificeUpkeep")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrificeUpkeep;
-            } else {
+            // The shared end-step reader names the action and its moment.
+            effect.atEot = TokenEffect::endStepFromName(value);
+            if (effect.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("token-param:") + key);
-            }
-        } else if (key == QLatin1String("ActivationZone")) {
-            // TOKEN-TAIL: where the ability may be activated from; the server's activation check reads it
-            // (activationZoneAllows). Only the zones that check knows are accepted.
-            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const QString zone = part.trimmed();
-                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand") &&
-                    zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile")) {
-                    refuse(QStringLiteral("token-param:") + key);
-                }
             }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
             if (value == QLatin1String("True")) {
@@ -292,6 +379,15 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("RememberSource")) {
+            // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
+            // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
+            // token when it enters (the token handler), not merged into this resolve's remembered set.
+            if (value == QLatin1String("True")) {
+                effect.rememberSource = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("ImprintTokens")) {
             // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
             // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).
@@ -318,17 +414,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
-        } else if (key == QLatin1String("ValidTgts")) {
-            sawValidTgts = true; // judged below: only AttachedTo$ Targeted reads the target
         } else if (key == QLatin1String("TargetUnique")) {
             // "Each mode must target a different player": the resolver leaves out what an earlier link already
             // targets (wantsUniqueTargets), as for every other targeting link.
             if (value != QLatin1String("True") || !ability.has(QStringLiteral("ValidTgts"))) {
-                refuse(QStringLiteral("token-param:") + key);
-            }
-        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (key == QLatin1String("TargetMax") ? value != QLatin1String("1")
-                                                  : (value != QLatin1String("0") && value != QLatin1String("1"))) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenAttacking")) {
@@ -354,14 +443,17 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
-        } else if (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
-                   key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                   key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-                   key == QLatin1String("OpponentTurn")) {
-            // The generic link gate of an activated ability ("Activate only if ..."): the activation check
-            // measures it through StaticCondition and refuses the activation when it fails. Anywhere else it is
-            // a cast or resolve condition the server doesn't read, so it stays manual.
-            if (!tokenGateSupported(ability, svars)) {
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The token enters blocking the creature the trigger's event named. The other forms (a target, an
+            // imprinted card) stay manual.
+            if (value == QLatin1String("TriggeredAttacker")) {
+                effect.blockingTriggeredAttacker = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) {
+            // AG1/Z6: text markers (the line's text is printed elsewhere); they change nothing about the token.
+            if (value != QLatin1String("True")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else {
@@ -373,7 +465,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou &&
+        // `TokenOwner$ NonTargeted` is every player but this link's target, so the target is its subject: the
+        // Token owner check in script_support requires it to be a player target.
+        effect.owner.kind != PlayerSpec::Kind::NotTargetedPlayer && !readsTargetExpr) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
@@ -394,9 +489,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
          effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
-    if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
-        refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower")
-                                          : QStringLiteral("token-param:TokenToughness"));
+    // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it
+    // from the script when the tokens are made (a script that prints no plain number there stays manual).
+    // TOKEN-COUNTERS: `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
+    if (!effect.counterType.isEmpty() && effect.counterAmount == 0 && effect.counterAmountExpr.isEmpty()) {
+        effect.counterAmount = 1;
+    }
+    if (effect.counterType.isEmpty() && (effect.counterAmount > 0 || !effect.counterAmountExpr.isEmpty())) {
+        refuse(QStringLiteral("token-param:WithCountersAmount"));
     }
     return effect;
 }

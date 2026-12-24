@@ -18,6 +18,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 
@@ -110,13 +111,20 @@ public:
     ProliferateEffect(QList<Round> _rounds,
                       Server_Player *_caster,
                       const rules::CardScriptLibrary *_library,
-                      QList<Server_Player *> _players)
-        : rounds(std::move(_rounds)), caster(_caster), library(_library), players(std::move(_players))
+                      QList<Server_Player *> _players,
+                      int _times)
+        : rounds(std::move(_rounds)), caster(_caster), library(_library), players(std::move(_players)), times(_times)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // P5d: Mode$ Proliferate triggers fire once per proliferate action, whatever it changes (CR 701.34).
+        if (caster) {
+            for (int i = 0; i < times; ++i) {
+                caster->getGame()->notePlayerEvent(rules::TriggerSpec::Event::Proliferate, caster->getPlayerId());
+            }
+        }
         // One undo step for all rounds: undo checks every step against the final board, so each counter is listed
         // once, with its total change.
         QMap<std::tuple<int, int, int>, std::pair<int, int>> cardTotals; // (player, card, counter) -> (delta, after)
@@ -202,6 +210,7 @@ private:
     Server_Player *caster;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
+    int times; ///< how many proliferate actions this effect stands for (Amount$)
 };
 
 class ProliferateHandler : public EffectHandler
@@ -335,8 +344,10 @@ public:
                 }
             }
         }
-        if (!rounds.isEmpty()) {
-            out.effects.append(std::make_shared<ProliferateEffect>(rounds, ctx.caster, ctx.library, ctx.players));
+        if (times > 0) {
+            // Even with no picks: proliferating is an action (CR 701.34), so its triggers still fire.
+            out.effects.append(
+                std::make_shared<ProliferateEffect>(rounds, ctx.caster, ctx.library, ctx.players, times));
         }
         return {};
     }

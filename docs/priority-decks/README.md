@@ -99,9 +99,9 @@ page shows them.
    `# notes:`, then `N Card Name` lines; never a `# tier:` header).
 5. **`scripts/sync_priority_decks.py --from-branch commander/priority-deck-submissions --repo-dir <clone>`** (add
    `--apply`; `--no-issues` skips the GitHub issues) folds the files that branch adds relative to `--base-ref` (default
-   `commander/commander-rules`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
+   `commander/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
    card multiset) bumps its `# votes:` once per submission file instead of adding a copy; a file already folded is
-   skipped. Review the result in a normal PR to `commander-rules`.
+   skipped. Review the result in a normal PR to `develop`.
 
 ## Triage gap reports
 

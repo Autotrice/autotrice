@@ -1,10 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RemoveFromCombat and ChangeCombatants: the support side. The resolve side is
 // game/effects/remove_from_combat_handler.cpp in the network library.
 //
 // The creatures are the ability's own permanent (no Defined$ or `Self`), the link's target (`ValidTgts$`, usually
 // `Creature.attacking,Creature.blocking`) or a card-valued `Defined$` (Targeted, Enchanted, TriggeredAttackerLKICopy,
 // `Valid ...`). `UnblockCreaturesBlockedOnlyBy$` (attackers that only the removed creature blocked become unblocked)
-// reads Self, Targeted or a card-valued form of the same creatures. RememberRemovedFromCombat$ stays manual.
+// reads Self, Targeted or a card-valued form of the same creatures. `RememberRemovedFromCombat$ True` keeps the
+// creatures actually removed for the later links (Illusionist's Gambit untaps them and makes a delayed trigger).
 //
 // ChangeCombatants (rule 508.4-style reselect of what an attacker attacks): the attacker is the ability's own permanent
 // (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
@@ -25,13 +28,18 @@ namespace
 
 QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "UnblockCreaturesBlockedOnlyBy"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "UnblockCreaturesBlockedOnlyBy",
+                                          "RememberRemovedFromCombat"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnblockCreaturesBlockedOnlyBy");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     const QString api = QStringLiteral("RemoveFromCombat");
+    if (ability.has(QStringLiteral("RememberRemovedFromCombat")) &&
+        ability.param(QStringLiteral("RememberRemovedFromCombat")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:RemoveFromCombat.RememberRemovedFromCombat"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
@@ -50,7 +58,18 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
         // target.
         const bool own = who == QLatin1String("Self") && (defined.isEmpty() || defined == QLatin1String("Self"));
         const bool targeted = who == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
-        if (!own && !targeted) {
+        // A triggered card's LKI copy is the same creature as the triggered card itself: Forge spells the
+        // removed creature one way and the unblock rule the other (TriggeredBlockerLKICopy / TriggeredBlocker).
+        const auto withoutLkiCopy = [](QString text) {
+            if (text.endsWith(QLatin1String("LKICopy"))) {
+                text.chop(7);
+            }
+            return text;
+        };
+        const bool sameTriggered = who.contains(QLatin1String("Triggered")) &&
+                                   defined.contains(QLatin1String("Triggered")) &&
+                                   withoutLkiCopy(who) == withoutLkiCopy(defined);
+        if (!own && !targeted && !sameTriggered) {
             reasons.append(QStringLiteral("param:RemoveFromCombat.UnblockCreaturesBlockedOnlyBy"));
         }
     }
@@ -90,10 +109,17 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
     EffectCheck change;
     change.check = checkChangeCombatants;
+    // #2283: the handler reads only the source or the link's target (planChange), never another Defined$ form.
+    change.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = checkRemoveFromCombat;
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
+    // reason.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
+    };
     check.changesBoard = true;
     registry.add(QStringLiteral("RemoveFromCombat"), check);
 }

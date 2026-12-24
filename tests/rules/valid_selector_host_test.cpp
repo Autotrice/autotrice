@@ -79,13 +79,19 @@ TEST(ValidSelectorHost, IsMonstrous)
     EXPECT_EQ(test("Card.IsMonstrous", c), Match::Yes);
 }
 
+TEST(ValidSelectorHost, NestedHostSelectorsAreSupported)
+{
+    for (const char *text : {"Aura.AttachedTo Creature.YouCtrl", "Aura.AttachedTo Permanent.YouCtrl",
+                             "Aura.AttachedTo Creature.EquippedBy", "Aura.AttachedTo Creature.EnchantedBy",
+                             "Aura.AttachedTo Targeted", "Aura.AttachedTo Player", "Aura.AttachedTo You",
+                             "Aura.AttachedTo Creature.IsRemembered", "Aura.AttachedTo  Creature"}) {
+        EXPECT_TRUE(ValidSelector::parse(text).isSupported()) << text;
+    }
+}
+
 TEST(ValidSelectorHost, FurtherHostPropertiesStayRefused)
 {
-    for (const char *text :
-         {"Aura.AttachedTo Creature.YouCtrl", "Aura.AttachedTo Permanent.YouCtrl",
-          "Aura.AttachedTo Creature.EquippedBy", "Aura.AttachedTo Creature.EnchantedBy", "Aura.AttachedTo Targeted",
-          "Aura.AttachedTo Player", "Aura.AttachedTo You", "Aura.AttachedTo Creature.IsRemembered", "Aura.AttachedTo",
-          "Aura.AttachedTo  Creature", "Aura.IsMonstrousNow"}) {
+    for (const char *text : {"Aura.AttachedTo", "Aura.IsMonstrousNow", "Aura.AttachedTo Creature.bogusProp"}) {
         EXPECT_FALSE(ValidSelector::parse(text).isSupported()) << text;
     }
 }

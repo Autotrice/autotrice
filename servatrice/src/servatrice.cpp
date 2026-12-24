@@ -72,6 +72,7 @@
 #include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <libcockatrice/protocol/pb/event_server_shutdown.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_room_channel.pb.h>
+#include <libcockatrice/rules/commander_party.h>
 #include <new>
 #include <optional>
 #include <qlogging.h>
@@ -281,7 +282,9 @@ Servatrice::~Servatrice()
     }
 
     // we are destroying the clients outside their thread!
-    for (auto *client : clients) {
+    // Iterate a copy: prepareDestroy() removes each client from `clients`.
+    const QList<Server_ProtocolHandler *> clientsToDestroy = clients;
+    for (auto *client : clientsToDestroy) {
         client->prepareDestroy();
     }
 
@@ -355,6 +358,20 @@ bool Servatrice::initServer()
         } else {
             qWarning() << "No Forge token scripts found, spells that create tokens stay manual:" << tokensFolder;
         }
+        // Commander Party pieces that carry an automation script are indexed like tokens, under
+        // their own keys, so a party emblem resolves its script through the same lookup.
+        for (const rules::party::PartyRulesetDef &ruleset : rules::party::rulesets()) {
+            for (const rules::party::PartyCardDef &card : ruleset.cards) {
+                if (!card.scriptKey.isEmpty() && !card.script.isEmpty()) {
+                    library->addTokenScript(card.scriptKey, card.script);
+                }
+            }
+            for (const rules::party::PartySpaceDef &space : ruleset.spaces) {
+                if (!space.scriptKey.isEmpty() && !space.script.isEmpty()) {
+                    library->addTokenScript(space.scriptKey, space.script);
+                }
+            }
+        }
         if (scripts > 0) {
             qDebug() << "Forge card scripts:" << scripts << "from" << cardsFolder;
             cardScripts = std::move(library);
@@ -418,6 +435,11 @@ bool Servatrice::initServer()
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
     triggerMemberLimit = qMax(1, settingsCache->value("game/trigger_member_limit", 1000).toInt());
     shortcutIterationLimit = qMax(1, settingsCache->value("game/shortcut_iteration_limit", 1000).toInt());
+    allowTestPlayers = settingsCache->value("game/allow_test_players", false).toBool();
+    if (allowTestPlayers) {
+        qWarning() << "Test players are enabled ([game] allow_test_players): admins may seat sessionless players."
+                   << "Turn this off outside development deployments.";
+    }
 
     // METRICS (always active. Slow-command logging and stall watchdogs are
     // controlled by their respective thresholds below). Read up front so the
@@ -1347,12 +1369,12 @@ bool Servatrice::getRegistrationEnabled() const
 
 bool Servatrice::getRequireEmailForRegistrationEnabled() const
 {
-    return settingsCache->value("registration/requireemail", true).toBool();
+    return settingsCache->value("registration/requireemail", false).toBool();
 }
 
 bool Servatrice::getRequireEmailActivationEnabled() const
 {
-    return settingsCache->value("registration/requireemailactivation", true).toBool();
+    return settingsCache->value("registration/requireemailactivation", false).toBool();
 }
 
 QString Servatrice::getRequiredFeatures() const

@@ -1,13 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
 // "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,
-// one target, an earlier link's target, or the attacker of a trigger) loses combat keywords until end of turn or until
-// the controller's next turn. Only keywords the server reads through its combat
-// keyword list are supported; keywords it reads from the printed face alone (Indestructible, Hexproof) stay manual.
+// one target, an earlier link's target, or the attacker of a trigger) loses keywords until end of turn, until the
+// controller's next turn, or, with `Duration$ Permanent`, until it leaves the battlefield. Every reader of a
+// battlefield permanent's keywords goes through the effective keyword list (combatKeywordsOf / keywordsSoFar), which
+// drops a Debuff's removeKeywords after every grant, so a keyword the server names can be lost even when it is read
+// outside combat (Indestructible, Hexproof, protection, banding). The parameterised families keep the parameter their
+// readers parse.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../protection_spec.h"
 #include "../target_spec.h"
+
+#include <algorithm>
 
 namespace rules
 {
@@ -24,17 +32,64 @@ QStringList debuffKeywords(const QString &text)
     return keywords;
 }
 
-const QSet<QString> &supportedKeywords()
+/// Whether the server applies the loss of @p keyword. A keyword with a reader of its own is removable; a family is
+/// removable when its readers parse the parameter (a landwalk type text, a protection quality, a hexproof quality,
+/// "bands with other").
+bool keywordCanBeLost(const QString &keyword)
 {
-    static const QSet<QString> keywords = {"Flying",    "Reach",  "Defender",   "First Strike", "Double Strike",
-                                           "Trample",   "Shadow", "Deathtouch", "Lifelink",     "Menace",
-                                           "Vigilance", "Haste",  "Infect"};
+    static const QSet<QString> named = {
+        // Combat keywords (combatKeywordsOf, server_combat.cpp).
+        "Flying", "Reach", "Defender", "First Strike", "Double Strike", "Trample", "Shadow", "Deathtouch", "Lifelink",
+        "Menace", "Vigilance", "Haste", "Infect",
+        // Read outside combat: Indestructible (isIndestructible), Hexproof (targetKeywordVerdict), Banding
+        // (hasBandingKeyword), Flanking (combat advisory).
+        "Indestructible", "Banding", "Flanking",
+        // A Pump's prevention keyword, read by effectPreventsDamage, which honors the loss.
+        "Prevent all damage that would be dealt to CARDNAME.", "Prevent all damage that would be dealt by CARDNAME.",
+        "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+        "Prevent all combat damage that would be dealt to CARDNAME.",
+        "Prevent all combat damage that would be dealt by CARDNAME.",
+        "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    if (named.contains(keyword)) {
+        return true;
+    }
+    // `Landwalk:<ValidLand>`: the combat advisory matches the type text against the defender's lands.
+    if (keyword.startsWith(QLatin1String("Landwalk:"))) {
+        return !keyword.mid(9).trimmed().isEmpty();
+    }
+    // `Protection from <quality>` / `Protection:<ValidCard>`: protectedFrom reads the parsed quality.
+    if (ProtectionSpec::parse(keyword).present) {
+        return true;
+    }
+    // `Hexproof[:<quality>]`: the targeting check reads the quality with the ValidSelector code.
+    if (keyword == QLatin1String("Hexproof") || keyword.startsWith(QLatin1String("Hexproof:"))) {
+        return true;
+    }
+    // `Bands with other[:<type>]`: hasBandingKeyword reads the family.
+    return keyword == QLatin1String("Bands with other") || keyword.startsWith(QLatin1String("Bands with other:"));
+}
+
+/// The prefix a `AllSuffixKeywords$ <suffix>` loss is stored under: the shared keyword-removal matcher
+/// (rules::keywordRemovalMatches) takes every keyword ending with the suffix.
+const QString kAllSuffixKeywords = QStringLiteral("AllSuffixKeywords:");
+
+QStringList debuffKeywordList(const ScriptAbility &ability)
+{
+    QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    for (const QString &raw :
+         ability.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString suffix = raw.trimmed();
+        if (!suffix.isEmpty()) {
+            keywords.append(kAllSuffixKeywords + suffix);
+        }
+    }
     return keywords;
 }
 
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Keywords", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",         "TargetMax",
+                                          "Keywords",  "AllSuffixKeywords", "Duration"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -45,24 +100,59 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
-        const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind;
-        if (kind != DefinedSpec::Self && kind != DefinedSpec::Targeted && kind != DefinedSpec::TriggeredAttacker) {
+        // The server resolves every card-valued memory form for Debuff (Remembered, Enchanted, ChosenCard,
+        // Sacrificed, Imprinted, Triggered*...): only a form it can't read, or one naming players, stays manual.
+        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed());
+        if (!spec.isSupported() || spec.hasPlayerPart() || !spec.reasons(QStringLiteral("Debuff"), false).isEmpty()) {
             reasons.append(QStringLiteral("defined:Debuff"));
         }
     }
-    const QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
+    const QStringList keywords = debuffKeywordList(ability);
     if (keywords.isEmpty()) {
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
+    if (ability.has(QStringLiteral("AllSuffixKeywords")) &&
+        std::none_of(keywords.cbegin(), keywords.cend(),
+                     [](const QString &keyword) { return keyword.startsWith(kAllSuffixKeywords); })) {
+        reasons.append(QStringLiteral("param:Debuff.AllSuffixKeywords"));
+    }
     for (const QString &keyword : keywords) {
-        if (!supportedKeywords().contains(keyword)) {
+        // An AllSuffixKeywords marker is matched against the target's live keywords by the shared removal matcher.
+        if (!keyword.startsWith(kAllSuffixKeywords) && !keywordCanBeLost(keyword)) {
             reasons.append(QStringLiteral("keyword:Debuff.%1").arg(keyword));
         }
     }
     const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
     if (!duration.isEmpty() && duration != QLatin1String("UntilEndOfTurn") &&
-        duration != QLatin1String("UntilYourNextTurn")) {
+        duration != QLatin1String("UntilYourNextTurn") && duration != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("duration:Debuff.%1").arg(duration));
+    }
+    return reasons;
+}
+
+/// ExchangePower: the source permanent and one target permanent swap powers (CR 701.12) until end of combat. The
+/// server runs only the one-target form with a known duration: no second target, no `BasePower$`, no other duration.
+QStringList checkExchangePower(const ScriptAbility &ability, bool playerChosen)
+{
+    const QSet<QString> allowed = {"ValidTgts", "Defined", "Duration"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Defined"));
+    }
+    if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilEndOfCombat")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Duration"));
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("param:ExchangePower.ValidTgts"));
+    } else {
+        // `Creature.blockedBySource` (the creature this one blocks) reads the source's combat entry.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true);
+        if (spec.players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        for (const QString &part : spec.unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
     }
     return reasons;
 }
@@ -75,6 +165,10 @@ void registerDebuffChecks(EffectRegistry &registry)
     check.check = checkDebuff;
     check.changesBoard = true;
     registry.add(QStringLiteral("Debuff"), check);
+    EffectCheck power;
+    power.check = checkExchangePower;
+    power.changesBoard = true;
+    registry.add(QStringLiteral("ExchangePower"), power);
 }
 
 } // namespace rules

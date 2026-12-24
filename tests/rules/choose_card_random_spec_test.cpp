@@ -41,16 +41,24 @@ TEST(ChooseCardRandomSpecTest, RandomSpecFlagIsSet)
 TEST(ChooseCardRandomSpecTest, OtherRandomFormsStayManual)
 {
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ False"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | ChoiceZone$ Library"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.OppCtrl | AtRandom$ True | ChoiceZone$ Library"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | Amount$ Random"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Permanent | AtRandom$ True | IncludeSpellsOnStack$ True"));
     EXPECT_FALSE(supported("ChooseCard | ChooseEach$ Creature & Land | Choices$ Permanent | AtRandom$ True"));
 }
 
-TEST(ChooseCardRandomSpecTest, TgtZoneStaysManual)
+TEST(ChooseCardRandomSpecTest, ARandomPickReadsAnyLibrary)
 {
-    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Graveyard | DefinedCards$ Targeted"));
+    // Nobody is shown the pool: the server draws it, so the library and the selector's controller words are read.
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | ChoiceZone$ Library"));
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.OppCtrl | AtRandom$ True | ChoiceZone$ Library"));
+}
+
+TEST(ChooseCardRandomSpecTest, TgtZoneReadsTheGraveyardOnly)
+{
+    // #2552: the handler takes a graveyard target as the choice (resolved in a game by TgtZoneStackTest's
+    // ChooseCardTakesEachGraveyardTargetAndUndoes); a zone it doesn't read stays manual.
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Graveyard | DefinedCards$ Targeted"));
+    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Hand | DefinedCards$ Targeted"));
 }
 
 // Q3b1: ChooseCard from the chooser's library or graveyard.
@@ -77,23 +85,35 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     const auto reasonsOf = [](const char *text) {
         return ChooseCardSpec::parse(ScriptAbility::parse(QString::fromLatin1(text))).reasons;
     };
-    // the whole library, an alternative that is not remembered, a negated remembered, and an unscoped random pick
+    // the whole library, an alternative that is not remembered, a negated remembered
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature.IsRemembered,Land | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.YouOwn+!IsRemembered | ChoiceZone$ Library").contains(zone));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Land | ChoiceZone$ Library | AtRandom$ True").contains(zone));
-    // another player choosing, or reading another player's library
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
-                    .contains(zone));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
-                    .contains(zone));
+    // a random pick reveals nothing: any library is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | Choices$ Land | ChoiceZone$ Library | AtRandom$ True").contains(zone));
+    // an opponent, named or targeted, chooses from the caster's remembered cards (Thran Tome), so that shape is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
+                     .contains(zone));
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
+                     .contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Library | ChoiceController$ "
                           "Remembered")
                     .contains(zone));
-    // a reveal of the pick is not emitted, and the other zones stay refused
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));
+    // another chooser is offered every remembered card, so a line that keeps one player's cards is refused
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
+    // the pick is revealed since #2989, but a reveal doesn't open the rest of the library
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
+                          "Reveal$ True"));
+    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | ChoiceZone$ Library | Reveal$ True"));
+    // The sideboard (outside the game) is a readable choice zone now, like the command zone.
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));
 }
 
 TEST(ChooseCardRandomSpecTest, CasterPicksFromAGraveyardWithoutAController)
@@ -107,17 +127,17 @@ TEST(ChooseCardRandomSpecTest, CasterPicksFromAGraveyardWithoutAController)
                     .graveyard);
 }
 
-TEST(ChooseCardRandomSpecTest, OtherGraveyardChoosersStayManual)
+TEST(ChooseCardRandomSpecTest, GraveyardChooserForms)
 {
     const auto graveyard = [](const char *text) {
         const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse(QString::fromLatin1(text)));
         return spec.graveyard && spec.reasons.isEmpty();
     };
-    // several choosers each reading the whole graveyard, and a chooser the script does not name
-    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Player | Choices$ Card | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Opponent | Choices$ Card | ChoiceZone$ Graveyard"));
+    // A named chooser and a whole-graveyard choice are read now; a multi-zone pool is not.
+    EXPECT_TRUE(graveyard("DB$ ChooseCard | Defined$ Player | Choices$ Card | ChoiceZone$ Graveyard"));
+    EXPECT_TRUE(graveyard("DB$ ChooseCard | Defined$ Opponent | Choices$ Card | ChoiceZone$ Graveyard"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Card | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Exile"));
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Exile"));
 }
 
 TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
@@ -134,7 +154,8 @@ TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
     const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | DefinedCards$ Targeted"));
     EXPECT_EQ(spec.definedCards, QStringLiteral("Targeted"));
     EXPECT_TRUE(spec.reasons.isEmpty());
-    EXPECT_FALSE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
+    // Q8b: without Choices$ every card in the zone is on offer (Forge's fallback), so a bare ChooseCard is read.
+    EXPECT_TRUE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
 }
 
 TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
@@ -161,7 +182,7 @@ TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
     ASSERT_FALSE(trig.faces[0].triggers.isEmpty());
     const QStringList reasons = checkTriggerLine(trig.faces[0], trig.faces[0].triggers[0]);
     EXPECT_TRUE(reasons.isEmpty());
-    EXPECT_FALSE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
     // the controller or owner of the triggering card chooses too
     for (const char *who : {"TriggeredCardController", "TriggeredCardOwner"}) {
         const CardScript dies = CardScript::parse(
@@ -196,5 +217,5 @@ TEST(ChooseNumberSpecTest, NoBoundsMeansAnyNonNegativeNumber)
     EXPECT_TRUE(spec("SP$ ChooseNumber").unbounded);
     EXPECT_TRUE(spec("SP$ ChooseNumber | ChooseAnyNumber$ True").unbounded);
     EXPECT_FALSE(spec("SP$ ChooseNumber | Max$ 3").unbounded);
-    EXPECT_FALSE(spec("SP$ ChooseNumber | Min$ 2").reasons.isEmpty()) << "a lone Min stays manual";
+    EXPECT_TRUE(spec("SP$ ChooseNumber | Min$ 2").reasons.isEmpty()) << "a lone Min is bounded below only";
 }

@@ -24,6 +24,7 @@ namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
+struct EtbCopySpec;
 } // namespace rules
 
 /**
@@ -66,6 +67,7 @@ struct EnterPlan
     {
         QList<QPointer<QObject>> targets;
         int perCreature = 1;
+        bool reveal = false; ///< Amplify: @ref targets are hand cards to reveal, not permanents to sacrifice
     };
     struct DeferredNotice
     {
@@ -81,7 +83,9 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
-    QString chosenName; ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
+    QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;

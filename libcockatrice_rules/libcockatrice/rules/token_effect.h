@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TOKEN_EFFECT_H
 #define COCKATRICE_RULES_TOKEN_EFFECT_H
 
@@ -23,9 +25,10 @@ struct TokenEffect
     bool tapped = false;
     /// `AtEOT$`: what happens to the tokens, and when. Exile, Sacrifice and Destroy are at the beginning of the next
     /// end step (any player's). ExileCombat and SacrificeCombat are at the beginning of the next end of combat step.
+    /// ReturnToHand is at the beginning of the next end step too (the permanent goes to its owner's hand).
     /// The Your* forms are the token owner's own: YourSacrifice and YourExile at the beginning of that player's next
     /// end step, YourSacrificeUpkeep at the beginning of that player's next upkeep (accepted only for `TokenOwner$
-    /// You`).
+    /// You`). SacrificeUpkeep is at the beginning of the next upkeep, whoever's it is.
     enum class EndStep
     {
         None,
@@ -36,8 +39,14 @@ struct TokenEffect
         SacrificeCombat,
         YourSacrifice,
         YourExile,
-        YourSacrificeUpkeep
+        YourSacrificeUpkeep,
+        YourExileUpkeep,
+        ReturnToHand,   ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
+        SacrificeUpkeep ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
     } atEot = EndStep::None;
+    /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
+    /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
+    static EndStep endStepFromName(const QString &name);
     /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
     /// replacement, so the original token is the token made): later links of the chain read the new tokens as
     /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run
@@ -46,6 +55,10 @@ struct TokenEffect
     /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
     /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
     bool imprintTokens = false;
+    /// `RememberSource$ True`: each new token remembers the permanent that made it, so the token's own static can
+    /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
+    /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.
+    bool rememberSource = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
@@ -57,6 +70,8 @@ struct TokenEffect
         TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
         TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
     } attacking = Attacking::None;
+    /// `TokenBlocking$ TriggeredAttacker`: the tokens enter blocking the attacker of the trigger's event (Brimaz).
+    bool blockingTriggeredAttacker = false;
     int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.
@@ -68,6 +83,12 @@ struct TokenEffect
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: the counters the tokens enter with, in Forge's
+    /// naming uppercased (`P1P1`, `CHARGE`). Without an amount the token gets one counter. `counterAmountExpr` is a
+    /// `Count$...` or SVar amount the server works out at resolve; `counterAmount` is then unused.
+    QString counterType;
+    int counterAmount = 0;
+    QString counterAmountExpr;
     /// W11-TOKEN-PUMP: `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
     /// `PumpDuration$` (or with `Permanent`) they keep them; `EOT` / `EndOfTurn` ends them with the turn.
     QStringList pumpKeywords;
@@ -81,6 +102,17 @@ struct TokenEffect
     /// integers parse.
     static TokenEffect parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// Whether @p text (a `TokenAmount$`, `TokenPower$` or `TokenToughness$` value, with a bare SVar name looked up in
+/// @p svars) counts the link's target: `Count$Valid Creature.ControlledBy TargetedPlayer`, `Targeted$CardPower`, ...
+/// The Token reader and the server's target gate share it, so what parses is what resolves.
+bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars = nullptr);
+
+/// Whether @p key is a parameter the generic link reader (checkParams) judges for every API: the gate keys
+/// (`Condition$`, `IsPresent$`, `CheckSVar$`, ...), the activation keys (`ActivationZone$`, `Activator$`, ...), the
+/// target keys (`ValidTgts$`, `TargetMin$`, `TargetMax$`) and the X bounds (`XMin$`, `XMax$`). TokenEffect::parse
+/// leaves them to it, so a Token is judged like any other link instead of refusing them first.
+bool tokenSharesParam(const QString &key);
 
 /// How a token made from a token script looks on the table.
 struct TokenAppearance

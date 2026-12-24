@@ -89,11 +89,12 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"feral", "Name:Feral Lightning\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ "
+    {"feral", "Name:Test Sorcery Alpha\nManaCost:3 R R R\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 3 | TokenScript$ "
               "r_3_1_elemental_haste | AtEOT$ Exile\n"},
-    {"angelic", "Name:Angelic Favor\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | "
-                "AtEOT$ Sacrifice\n"},
-    {"body", "Name:Body of Research\nManaCost:G G G U U U\nTypes:Sorcery\n"
+    {"angelic",
+     "Name:Test Instant Bravo\nManaCost:3 W W\nTypes:Instant\nA:SP$ Token | TokenScript$ w_4_4_angel_flying | "
+     "AtEOT$ Sacrifice\n"},
+    {"body", "Name:Test Sorcery Charlie\nManaCost:G G G U U U\nTypes:Sorcery\n"
              "A:SP$ Token | TokenScript$ gu_0_0_fractal | RememberTokens$ True | SubAbility$ DBCounters\n"
              "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ "
              "DBCleanup\n"
@@ -112,7 +113,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Feral Lightning", "Angelic Favor", "Body of Research", "Test Token Delay"}) {
+    for (const char *name : {"Test Sorcery Alpha", "Test Instant Bravo", "Test Sorcery Charlie", "Test Token Delay"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -267,7 +268,7 @@ protected:
 TEST_F(TokenAteotTest, FeralLightningExilesItsTokensAtTheNextEndStep)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Feral Lightning", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 3);
     EXPECT_EQ(game->getEndStepDuties().size(), 3);
@@ -279,7 +280,7 @@ TEST_F(TokenAteotTest, FeralLightningExilesItsTokensAtTheNextEndStep)
 TEST_F(TokenAteotTest, AngelicFavorSacrificesItsToken)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Angelic Favor", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Bravo", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 1);
     game->setActivePhase(10);
@@ -289,7 +290,7 @@ TEST_F(TokenAteotTest, AngelicFavorSacrificesItsToken)
 TEST_F(TokenAteotTest, UndoTakesTheDutyBackWithTheTokens)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Feral Lightning", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
@@ -300,7 +301,7 @@ TEST_F(TokenAteotTest, UndoTakesTheDutyBackWithTheTokens)
 TEST_F(TokenAteotTest, ATokenThatLeftIsLeftAlone)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Angelic Favor", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Bravo", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     Server_Card *token = only(players[0]);
     CardToMove move;
@@ -316,7 +317,7 @@ TEST_F(TokenAteotTest, ATokenThatLeftIsLeftAlone)
 TEST_F(TokenAteotTest, RememberedTokenGetsTheCounters)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Body of Research", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Charlie", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     Server_Card *token = only(players[0]);
     ASSERT_NE(token, nullptr);
@@ -359,7 +360,7 @@ TEST_F(TokenAteotTest, AutomationOffLeavesEverythingManual)
 {
     automate = false;
     startGame();
-    Server_Card *spell = put(players[0], "Feral Lightning", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
     resolve(players[0], spell);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -369,7 +370,7 @@ TEST_F(TokenAteotTest, AutomationOffLeavesEverythingManual)
 TEST_F(TokenAteotTest, UndoOfTheEndStepMoveBringsTheTokenBack)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Angelic Favor", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Bravo", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     Server_Card *token = only(players[0]);
     ASSERT_NE(token, nullptr);

@@ -6,6 +6,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "replacement_body.h"
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -27,7 +28,13 @@ int countersOn(const Server_Card *card, const QString &type)
     return id < 0 ? 0 : card->getCounter(id);
 }
 
-std::optional<Removal> activeLine(const rules::CardScriptLibrary &library, const Server_Card *card, int alreadyRemoved)
+struct Active
+{
+    rules::ReplacementSpec spec;
+    const rules::CardFace *face = nullptr;
+};
+
+std::optional<Active> activeLine(const rules::CardScriptLibrary &library, const Server_Card *card, int alreadyRemoved)
 {
     if (!card || card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
         return std::nullopt;
@@ -38,7 +45,7 @@ std::optional<Removal> activeLine(const rules::CardScriptLibrary &library, const
         if (spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine &&
             (!spec.damageRemoval.needsCounter ||
              countersOn(card, spec.damageRemoval.counterType) - alreadyRemoved > 0)) {
-            return spec.damageRemoval;
+            return Active{spec, face};
         }
     }
     return std::nullopt;
@@ -62,10 +69,11 @@ Outcome decide(Server_Game *game,
                const std::function<bool(const PromptSpec &, QStringList &)> &ask)
 {
     Outcome out;
-    const std::optional<Removal> line = activeLine(library, card, alreadyRemoved);
-    if (!line) {
+    const std::optional<Active> active = activeLine(library, card, alreadyRemoved);
+    if (!active) {
         return out;
     }
+    const Removal &line = active->spec.damageRemoval;
     int preventable = 0;   // what the other lines leave for this one to prevent
     int unpreventable = 0; // what is dealt whatever it says
     int afterShield = 0;   // the preventable part when the shield goes first
@@ -92,7 +100,7 @@ Outcome decide(Server_Game *game,
     if (preventable + unpreventable <= 0) {
         return out; // the other lines stop it all, so this one has nothing to replace
     }
-    if (line->thatMany && amountDependsOnOrder) {
+    if (line.thatMany && amountDependsOnOrder) {
         out.refusal =
             QStringLiteral("how many counters %1 loses depends on what else changes the damage; resolve it by "
                            "hand")
@@ -100,13 +108,43 @@ Outcome decide(Server_Game *game,
         return out;
     }
     out.applies = true;
-    out.counterType = line->counterType;
-    const int held = qMax(0, countersOn(card, line->counterType) - alreadyRemoved);
-    auto lost = [&](int damage) { return damage <= 0 ? 0 : qMin(held, line->thatMany ? damage : line->count); };
+    out.counterType = line.counterType;
+    const int held = qMax(0, countersOn(card, line.counterType) - alreadyRemoved);
+    auto lost = [&](int damage) { return damage <= 0 ? 0 : qMin(held, line.thatMany ? damage : line.count); };
     out.removed = lost(preventable + unpreventable);
     const int lostWithShield = lost(afterShield + unpreventable);
+    // The tail runs after the counters come off and reads the removed count; it waits for the shield choice.
+    const auto planTail = [&]() -> bool {
+        if (!line.tail.isValid()) {
+            return true;
+        }
+        EffectPlanContext outer;
+        outer.game = game;
+        outer.library = &library;
+        outer.players = serverrules::livePlayers(game);
+        outer.ask = ask;
+        rules::ReplacementSpec tailSpec;
+        tailSpec.runChain = rules::ReplacementSpec::RunChain{QStringLiteral("SubAbility"), line.tail, false};
+        effecthandlers::ReplacementBodyRequest request{outer,
+                                                       const_cast<Server_Card *>(card),
+                                                       const_cast<Server_Player *>(victim),
+                                                       const_cast<Server_Player *>(victim),
+                                                       *active->face,
+                                                       tailSpec};
+        request.replacedAmount = preventable + unpreventable;
+        request.seededRememberedAmount = out.removed;
+        request.enforceAllowList = false; // the line's parser judged the tail with damageChainOk
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        if (const QString reason = effecthandlers::planReplacementBody(request, effects); !reason.isEmpty()) {
+            out.refusal = reason;
+            return false;
+        }
+        out.followUp = effects;
+        return true;
+    };
     if (shield <= 0 || lostWithShield >= out.removed) {
-        return out; // nothing to spend the shield on (or it would be spent for nothing): remove the counters
+        planTail(); // nothing to spend the shield on (or it would be spent for nothing): remove the counters
+        return out;
     }
 
     const QString name = effecthandlers::nameOf(card);
@@ -142,6 +180,7 @@ Outcome decide(Server_Game *game,
         out.useShield = true;
         out.removed = lostWithShield;
     }
+    planTail();
     return out;
 }
 

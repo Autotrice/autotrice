@@ -73,6 +73,13 @@ public:
         return {QStringLiteral("PeekAndReveal")};
     }
 
+    /// T8-474: plan() looks at or reveals from every arrowed player's library ("two target players each reveal
+    /// the top card of their library").
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
@@ -98,20 +105,34 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("the caster's library is unavailable");
         }
-        // A target is one player whose library is looked at, instead of Defined$.
+        // Defined$ names the players whose libraries are looked at; without it, the target is the one player
+        // (several arrows name several players). ACTING-PLAYER: Defined$ wins over the arrow when it names players
+        // (Phyrexian Portal looks at the caster's library, the target only looks; Keen Duelist names the target
+        // and the caster).
         const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
-        if (hasTarget && (!ctx.targeted || !ctx.targetPlayer)) {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (hasTarget && !ctx.targeted && defined.isEmpty()) {
             return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
         }
-        const QString who = hasTarget ? QStringLiteral("Targeted")
-                                      : link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         QList<Server_Player *> players;
-        if (hasTarget) {
-            players.append(ctx.targetPlayer);
-        } else if (who == QLatin1String("You")) {
+        if (!defined.isEmpty()) {
+            if (defined == QLatin1String("You")) {
+                players.append(ctx.caster);
+            } else if (ctx.definedPlayers) {
+                players = ctx.definedPlayers(defined);
+            }
+        } else if (hasTarget) {
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player) {
+                    return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
+                }
+                players.append(each.player);
+            }
+        } else {
             players.append(ctx.caster);
-        } else if (ctx.definedPlayers) {
-            players = ctx.definedPlayers(who);
         }
         if (players.isEmpty()) {
             const QString reason =
@@ -126,17 +147,19 @@ public:
         if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
             return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
-        const bool rememberPeeked = peek && isTrue(link, QStringLiteral("RememberPeeked"));
+        // Forge remembers the looked-at cards even when they are not shown (NoPeek$): later links read them.
+        const bool rememberPeeked = isTrue(link, QStringLiteral("RememberPeeked"));
         const bool rememberRevealed = reveal && isTrue(link, QStringLiteral("RememberRevealed"));
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
-        // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so that stays manual.
+        // ImprintRevealed$ keeps the revealed cards on the source permanent, or in this resolve's memory when the
+        // source is a spell (no permanent to keep them on).
         const bool imprintRevealed = reveal && isTrue(link, QStringLiteral("ImprintRevealed"));
         const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                    ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
-        if (imprintRevealed && (!sourceOnTable || !ctx.remembered)) {
-            return QStringLiteral("this imprints cards and has no permanent to keep them on; resolve it by hand");
+        if (imprintRevealed && !ctx.remembered) {
+            return QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
         }
         // Kept back until every prompt is answered: an unanswered one stops planning with nothing recorded.
         QList<Server_Card *> toRemember;
@@ -155,8 +178,8 @@ public:
                 return why;
             }
             // "Each player reveals" needs no private look first: the notice shows everyone the same cards.
-            const bool publicAnyway =
-                (hasTarget || who != QLatin1String("You")) && reveal && !optional && revealed.size() == looked.size();
+            const bool publicAnyway = (hasTarget || (!defined.isEmpty() && defined != QLatin1String("You"))) &&
+                                      reveal && !optional && revealed.size() == looked.size();
             if (peek && n > 0 && !publicAnyway) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;
@@ -230,7 +253,9 @@ public:
         out.effects.append(effects);
         if (imprintRevealed && !toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint));
+            if (sourceOnTable) {
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint));
+            }
         }
         return {};
     }

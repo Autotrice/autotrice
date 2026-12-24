@@ -7,6 +7,7 @@
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -14,6 +15,7 @@
 #include "../server_player.h"
 
 #include <QVariant>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -23,6 +25,7 @@
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <random>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -31,6 +34,9 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("MakeCard");
+
+/// Draft offers this many cards from the spellbook.
+constexpr int kDraftOffered = 3;
 
 /// The card with id @p id in @p zone. A library addresses cards by position, so it is searched by id.
 Server_Card *findById(Server_CardZone *zone, int id)
@@ -46,10 +52,26 @@ Server_Card *findById(Server_CardZone *zone, int id)
 class MakeCardEffect : public PlannedEffect
 {
 public:
-    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount, int _gridRow, bool _onTop)
+    MakeCardEffect(Server_Player *_player,
+                   QString _name,
+                   QString _zone,
+                   int _amount,
+                   int _gridRow,
+                   bool _onTop,
+                   bool _tapped)
         : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount), gridRow(_gridRow),
-          onTop(_onTop)
+          onTop(_onTop), tapped(_tapped)
     {
+    }
+
+    bool foldConjureMove(const QString &zone, bool _tapped) override
+    {
+        if (!player->getZones().value(zone)) {
+            return false;
+        }
+        zoneName = zone;
+        tapped = _tapped;
+        return true;
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -70,6 +92,12 @@ public:
                                   : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
             Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
                                                         false, ges, hidden);
+            if (onTable && tapped) {
+                // TAPPED: a conjured permanent that enters tapped. The undo step deletes it, so the tap needs no
+                // undo of its own.
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                          QStringLiteral("1"));
+            }
             if (library) {
                 card->setFaceDown(false); // nobody sees a library card, so there is no flip to announce
             } else if (hidden) {
@@ -102,6 +130,7 @@ private:
     int amount;
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
     bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
+    bool tapped; ///< Battlefield only: the conjured permanents enter tapped.
 };
 
 class MakeCardHandler : public EffectHandler
@@ -114,11 +143,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("MakeCard")};
+        return {QStringLiteral("MakeCard"), QStringLiteral("Draft")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Draft")) {
+            return planDraft(link, ctx, out);
+        }
         const QString manual = QStringLiteral("this MakeCard is not resolved by the server yet");
         if (ctx.targeted || !ctx.caster ||
             link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
@@ -166,7 +198,84 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop));
+        out.effects.append(
+            std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
+                                             link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
+        return {};
+    }
+
+    /// Draft: the caster picks one of up to three spellbook cards and conjures it into their hand. Planning asks the
+    /// same question again on every pass, so the three cards come from a generator seeded by the game's state at this
+    /// resolve (not from the shared rng, which would offer different cards each pass and turn the answer stale).
+    QString planDraft(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const QString manual = QStringLiteral("this Draft is not resolved by the server yet");
+        if (ctx.targeted || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return manual;
+        }
+        Server_CardZone *hand = ctx.caster->getZones().value(ZoneNames::HAND);
+        if (!hand) {
+            return QStringLiteral("the zone is unavailable");
+        }
+        QStringList pool;
+        for (const QString &name : rules::draftSpellbook(link.param(QStringLiteral("Spellbook")))) {
+            if (ctx.library->find(name)) {
+                pool.append(name);
+            }
+        }
+        if (pool.isEmpty()) {
+            const QString reason = QStringLiteral("the card database has none of the spellbook's cards; draft by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;
+        for (const int part :
+             {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
+              ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
+              int(ctx.caster->getZones().value(ZoneNames::GRAVE)
+                      ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()
+                      : 0)}) {
+            seed = seed * 31ull + static_cast<quint64>(part);
+        }
+        std::mt19937_64 gen(static_cast<std::uint64_t>(seed));
+        std::shuffle(pool.begin(), pool.end(), gen);
+        pool = pool.mid(0, kDraftOffered);
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = ctx.caster->getPlayerId();
+        spec.min = 1;
+        spec.max = 1;
+        spec.text = QStringLiteral("Draft a card from %1's spellbook").arg(nameOf(ctx.spell));
+        for (const QString &name : pool) {
+            PromptOption option;
+            option.key = name;
+            option.label = name;
+            spec.options.append(option);
+        }
+        QStringList keys;
+        if (!ctx.ask(spec, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        const QString name = keys.value(0);
+        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
+        if (!found) {
+            return QStringLiteral("the card database has no card named %1; draft by hand").arg(name);
+        }
+        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+        const int gridRow = found.script->faces.isEmpty()
+                                ? 0
+                                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+        auto effect =
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false);
+        if (link.param(QStringLiteral("RememberDrafted")).trimmed() == QLatin1String("True")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("Draft can't remember its card here yet");
+            }
+            ctx.remembered->pendingConjure = effect.get();
+        }
+        out.effects.append(effect);
         return {};
     }
 
@@ -200,7 +309,7 @@ public:
             event.set_zone_name(zone->getName().toStdString());
             event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
             ges.enqueueGameEvent(event, p->getPlayerId());
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
         }
     }
 };

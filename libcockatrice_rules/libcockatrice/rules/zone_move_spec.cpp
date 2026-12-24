@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "zone_move_spec.h"
 
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -34,6 +37,54 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
         }
     }
     return false;
+}
+
+QString ZoneMoveSpec::serverZoneName(const QString &forgeZone)
+{
+    Zone zone;
+    if (!zoneFromName(forgeZone.trimmed(), zone)) {
+        return {};
+    }
+    // The zone names of the protocol (ZoneNames): the rules library has no dependency on the utility library, so
+    // they are spelled here once instead of in each effect's if-chain.
+    switch (zone) {
+        case Zone::Battlefield:
+            return QStringLiteral("table");
+        case Zone::Hand:
+            return QStringLiteral("hand");
+        case Zone::Graveyard:
+            return QStringLiteral("grave");
+        case Zone::Library:
+            return QStringLiteral("deck");
+        case Zone::Exile:
+            return QStringLiteral("rfg");
+        case Zone::Stack:
+            return QStringLiteral("stack");
+        case Zone::Command:
+            return QStringLiteral("command");
+        case Zone::Sideboard:
+            return QStringLiteral("sb");
+        case Zone::Ante:
+        case Zone::Any: // `Any` / `All`: no single server zone
+            return {};
+    }
+    return {};
+}
+
+bool ZoneMoveSpec::serverZoneNames(const QString &forgeZones, QStringList &out)
+{
+    QStringList names;
+    for (const QString &part : forgeZones.split(QLatin1Char(','))) {
+        const QString name = serverZoneName(part);
+        if (name.isEmpty()) {
+            return false;
+        }
+        if (!names.contains(name)) {
+            names.append(name);
+        }
+    }
+    out = names;
+    return !out.isEmpty();
 }
 
 /// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
@@ -115,7 +166,7 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
         } else if (key == QLatin1String("AddReplacementEffect") && isExileInsteadOfLeaving(value, svars)) {
             exileIfLeaves = true;
         } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
-                   key == QLatin1String("RemoveCreatureTypes")) {
+                   key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveAllAbilities")) {
             animate.params.append({key, value});
         } else {
             reasons.append(bad); // static abilities, other replacements, RemoveAllAbilities, names...: stay manual
@@ -167,7 +218,15 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
         QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
         QStringLiteral("ConditionSVarCompare"),
+        QStringLiteral("OrOtherConditionSVarCompare"),
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
+        // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards
+        // move. The support side judges their values (checkVisibilityParams); a library search's handler reads
+        // Reveal / NoReveal / NoLooking itself.
+        QStringLiteral("Reveal"),
+        QStringLiteral("NoReveal"),
+        QStringLiteral("AlreadyRevealed"),
+        QStringLiteral("NoLooking"),
     };
 
     // An activated ability's activation gate: the support check accepts only the readable ones, and the server enforces
@@ -220,32 +279,58 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
-        } else if (key == QLatin1String("ForgetChanged") && !spec.all) {
+        } else if (key == QLatin1String("RememberSearcher")) {
+            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
         } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {
             spec.chooseFromDefined = value; // the cards to pick among, named by a Defined$ value
-        } else if (key == QLatin1String("ForgetOtherRemembered") && !spec.all) {
+        } else if (key == QLatin1String("ForgetOtherRemembered")) {
             isTrue(key, value, spec.forgetOtherRemembered);
         } else if (key == QLatin1String("ForgetOtherTargets") && !spec.all) {
             isTrue(key, value, spec.forgetOtherRemembered); // the targeted move's name for the same flag
-        } else if ((key == QLatin1String("RememberTargets") || key == QLatin1String("RememberLKI")) && !spec.all) {
+        } else if (key == QLatin1String("RememberTargets") && !spec.all) {
             isTrue(key, value, spec.rememberTargets);
+        } else if (key == QLatin1String("RememberLKI")) {
+            isTrue(key, value, spec.rememberLki);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
-        } else if (key == QLatin1String("Shuffle") && !spec.all) {
+        } else if (key == QLatin1String("Shuffle")) {
+            // ZONE-MOVE-OPTIONS: every variant reads it (ChangeZoneAll shuffles after the batch too).
             isTrue(key, value, spec.shuffle);
-        } else if (key == QLatin1String("ShuffleNonMandatory") && !spec.all) {
+        } else if (key == QLatin1String("ShuffleNonMandatory")) {
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
-        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+        } else if (key == QLatin1String("NoShuffle")) {
+            // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
+        } else if (key == QLatin1String("Blocking") && !spec.all) {
+            // The attacker the entered creature blocks; the ChangeZone shape reader judges which values it reads.
+            spec.blocking = value;
         } else if (key == QLatin1String("GainControl")) {
-            isTrue(key, value, spec.gainControl);
+            // ZONE-MOVE-OPTIONS: the value names who controls the moved card; it is carried here and judged by
+            // gainControlReasons() in each shape's reader.
+            if (value == QLatin1String("True") || value == QLatin1String("You")) {
+                spec.gainControl = true;
+                spec.gainControlWho = value;
+            } else if (value != QLatin1String("False") && !value.isEmpty()) {
+                spec.gainControlWho = value;
+            } else if (value.isEmpty()) {
+                refuse(QStringLiteral("zone-param:GainControl"));
+            }
         } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
             spec.attachedTo = value;
+        } else if (key == QLatin1String("AttachAfter") && !spec.all) {
+            // The host is chosen after the found card is picked (library_search_handler); an empty value names nothing.
+            if (value.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.AttachAfter"));
+            } else {
+                spec.attachAfter = value;
+            }
         } else if (key == QLatin1String("AttachedToPlayer") && !spec.all && !value.isEmpty()) {
             spec.attachedToPlayer = value;
         } else if (key == QLatin1String("Transformed") && !spec.all) {
@@ -277,10 +362,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
-        } else if (key == QLatin1String("ExileFaceDown") && !spec.all) {
-            isTrue(key, value, spec.exileFaceDown); // the exiled cards are face down
-        } else if (key == QLatin1String("StaticEffect") && !spec.all) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC
+        } else if (key == QLatin1String("ExileFaceDown")) {
+            // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
+            // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
+            isTrue(key, value, spec.exileFaceDown);
+        } else if (key == QLatin1String("StaticEffect")) {
+            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
@@ -288,20 +375,43 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 !spec.staticEffectCompare.operandSVar.isEmpty()) {
                 refuse(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
             }
-        } else if (key == QLatin1String("Imprint") && !spec.all) {
+        } else if (key == QLatin1String("Imprint")) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+        } else if (key == QLatin1String("ImprintLast") && !spec.all) {
+            isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("LeaveBattlefield")) {
+            // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
+            if (value == QLatin1String("Exile") && !spec.all) {
+                spec.leaveExile = true;
+            } else {
+                refuse(QStringLiteral("param:%1.LeaveBattlefield").arg(ability.api));
+            }
+        } else if (key == QLatin1String("AtEOT")) {
+            // The end-step duty on the moved permanents, shared with Token/Animate/Pump: only actions the duty
+            // runner knows.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(ability.api));
+            }
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
             spec.targetsController = value;
         } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
             spec.maxTotalTargetCmc = value.trimmed();
+        } else if (key == QLatin1String("MaxTotalTargetPower") && !spec.all && !value.trimmed().isEmpty()) {
+            spec.maxTotalTargetPower = value.trimmed();
         } else if (key == QLatin1String("TargetsWithDifferentCMC") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentCmc);
-        } else if (key == QLatin1String("WithCountersType") && !spec.all) {
+        } else if (key == QLatin1String("TargetsWithSameCreatureType") && !spec.all) {
+            isTrue(key, value, spec.targetsWithSameCreatureType);
+        } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
+            isTrue(key, value, spec.targetsWithDifferentNames);
+        } else if (key == QLatin1String("WithCountersType")) {
+            // ZONE-MOVE-OPTIONS: every variant reads the counters the moved cards land with (ChangeZoneAll too).
             spec.withCountersType = value.toUpper();
-        } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
+        } else if (key == QLatin1String("WithCountersAmount")) {
             bool ok = false;
             const int n = value.toInt(&ok);
             if (ok && n >= 1) {
@@ -314,19 +424,48 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
         } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
-            spec.alternativeDecider = value;
-        } else if (key == QLatin1String("DestinationAlternative") && !spec.all &&
-                   (value == QLatin1String("Library") || value == QLatin1String("Graveyard"))) {
-            spec.hasAlternative = true;
-            spec.alternativeGraveyard = value == QLatin1String("Graveyard");
+            spec.alternativeDecider =
+                value.trimmed() == QLatin1String("ThisTargetedOwner") ? QStringLiteral("TargetedOwner") : value;
+        } else if (key == QLatin1String("DestinationAlternative") && !spec.all) {
+            Zone zone;
+            if (!ZoneMoveSpec::zoneFromName(value, zone)) {
+                refuse(QStringLiteral("zone-param:DestinationAlternative"));
+            } else {
+                spec.alternativeDestination = zone;
+                if (value == QLatin1String("Library") || value == QLatin1String("Graveyard")) {
+                    spec.hasAlternative = true;
+                    spec.alternativeGraveyard = value == QLatin1String("Graveyard");
+                }
+            }
+        } else if (key == QLatin1String("DestAltSVar") && !spec.all) {
+            // T8-131: `[MANDATORY] <count expression>`; the expression picks the alternative destination.
+            QString text = value.trimmed();
+            if (text.startsWith(QLatin1String("MANDATORY "))) {
+                spec.destAltSVarMandatory = true;
+                text = text.mid(10).trimmed();
+            }
+            if (text.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.DestAltSVar"));
+            } else {
+                spec.destAltSVar = text;
+            }
+        } else if (key == QLatin1String("DestAltSVarCompare") && !spec.all) {
+            ConditionCompare compare;
+            if (!ConditionCompare::parse(value, compare) || !compare.operandSVar.isEmpty()) {
+                refuse(QStringLiteral("expr:ChangeZone.DestAltSVarCompare"));
+            } else {
+                spec.destAltSVarCompare = compare;
+            }
         } else if (key == QLatin1String("LibraryPositionAlternative") && !spec.all) {
             bool ok = false;
             spec.libraryPositionAlternative = value.toInt(&ok);
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
-        } else if (key == QLatin1String("ThisDefinedAndTgts") && value == QLatin1String("Self") && !spec.all) {
-            spec.sourceMovesToo = true; // the shape is checked below, once everything is read
+        } else if (key == QLatin1String("ThisDefinedAndTgts") && !spec.all &&
+                   (value == QLatin1String("Self") || value == QLatin1String("ParentTarget"))) {
+            spec.sourceMovesToo = true;      // the shape is checked below, once everything is read
+            spec.sourceMovesTooForm = value; // Self: the ability's source; ParentTarget: the parent link's target
         } else if (key == QLatin1String("AtRandom") && !spec.all) {
             isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
@@ -369,28 +508,27 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
     }
-    // Only a library search reads these two; any other origin leaves them as an unsupported parameter.
+    // Only a library search reads NoShuffle; any other origin leaves it as an unsupported parameter. DifferentNames
+    // is read by a library search and by the untargeted graveyard pick (planChosen), so it is kept for both.
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
-    if (spec.differentNames && !fromLibrary) {
-        refuse(QStringLiteral("zone-param:DifferentNames"));
-    }
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }
     if (spec.sourceMovesToo) {
-        // Read only for a plain targeted move of an ability's source. With no target the resolver stops before the
-        // move, so at least one target must be required (`TargetMin$ 0` stays manual). Two cards put into a library
-        // without a shuffle would need an order.
+        // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs
+        // the link for the source alone when no target was chosen (namesItselfBesideTargets in
+        // server_card_effects.cpp). Two cards put into a library without a shuffle would need an order.
         static const QSet<QString> plain = {
-            QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
-            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped")};
-        auto atLeastOne = [&](const QString &key) {
+            QStringLiteral("Origin"),         QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
+            QStringLiteral("Shuffle"),        QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped"),
+            QStringLiteral("RememberChanged")};
+        auto atLeast = [&](const QString &key, int least) {
             bool ok = false;
             const int n = ability.param(key).trimmed().toInt(&ok);
-            return !ability.has(key) || (ok && n >= 1);
+            return !ability.has(key) || (ok && n >= least);
         };
         bool supported = ability.kind != QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts")) &&
-                         atLeastOne(QStringLiteral("TargetMin")) && atLeastOne(QStringLiteral("TargetMax")) &&
+                         atLeast(QStringLiteral("TargetMin"), 0) && atLeast(QStringLiteral("TargetMax"), 1) &&
                          spec.origins.size() == 1 &&
                          (spec.origins.first() == Zone::Battlefield || spec.origins.first() == Zone::Graveyard) &&
                          (spec.destination != Zone::Library || spec.shuffle);
@@ -411,6 +549,22 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (!spec.alternativeDecider.isEmpty() && !spec.hasAlternative) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
     }
+    // T8-131: the SVar choice needs a second destination. A second destination nobody chooses between stays
+    // manual (only the Library/Graveyard forms above are read without a DestAltSVar).
+    if (!spec.destAltSVar.isEmpty()) {
+        if (!spec.alternativeDestination || *spec.alternativeDestination == spec.destination) {
+            refuse(QStringLiteral("param:ChangeZone.DestAltSVar"));
+        }
+        if (!ability.has(QStringLiteral("DestAltSVarCompare"))) {
+            spec.destAltSVarCompare.op = ConditionCompare::NE; // Forge's default: "not zero"
+            spec.destAltSVarCompare.value = 0;
+        }
+    } else if (spec.alternativeDestination && !spec.hasAlternative) {
+        refuse(QStringLiteral("zone-param:DestinationAlternative"));
+    }
+    if (ability.has(QStringLiteral("DestAltSVarCompare")) && spec.destAltSVar.isEmpty()) {
+        refuse(QStringLiteral("param:ChangeZone.DestAltSVarCompare"));
+    }
     if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
         refuse(QStringLiteral("param:ChangeZone.FaceDownPower"));
     }
@@ -418,9 +572,100 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
     }
     if (spec.exileFaceDown && spec.destination != Zone::Exile) {
-        refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
+        // only an exile can be face down
+        refuse(QStringLiteral("param:%1.ExileFaceDown").arg(ability.api));
     }
     return spec;
+}
+
+/// GainControl: true when @p spec names exactly one player (the server's named-taker path takes one).
+static bool namesOnePlayer(const PlayerSpec &spec)
+{
+    using K = PlayerSpec::Kind;
+    switch (spec.kind) {
+        case K::Unsupported:
+        case K::Each:
+        case K::Opponents:
+        case K::RememberedPlayers:
+        case K::TargetedAndYou:
+        case K::ChosenAndYou:
+        case K::TriggeredCardOpponent:
+        case K::NonTriggeredCardController:
+        case K::NonTriggeredCardOwner:
+        case K::TriggeredTargets:
+        case K::OppNonTriggeredTarget:
+        case K::IsRemembered:
+        case K::IsCorrupted:
+        case K::AtMaxSpeed:
+        case K::NotAtMaxSpeed:
+        case K::ControlsCreature:
+        case K::ControlsPermanent:
+        case K::MostOfType:
+        case K::MostCardsInHand:
+        case K::HandCount:
+        case K::LostLifeThisTurn:
+        case K::LifeEquals:
+        case K::HighestLife:
+        case K::OpponentOf:
+        case K::Combined:
+            return false;
+        default:
+            return true;
+    }
+}
+
+QStringList
+gainControlReasons(const ScriptAbility &ability, const QString &destination, const QString &api, GainControlForms forms)
+{
+    if (!ability.has(QStringLiteral("GainControl"))) {
+        return {};
+    }
+    const QString who = ability.param(QStringLiteral("GainControl")).trimmed();
+    const PlayerSpec player = PlayerSpec::parse(who);
+    bool ok = destination == QLatin1String("Battlefield") && !who.isEmpty() && who != QLatin1String("False");
+    switch (forms) {
+        case GainControlForms::TrueOnly:
+            ok = ok && who == QLatin1String("True");
+            break;
+        case GainControlForms::Caster:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You"));
+            break;
+        case GainControlForms::Triggered:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered());
+            break;
+        case GainControlForms::NamedTaker:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+            break;
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};
+}
+
+QStringList checkVisibilityParams(const ScriptAbility &ability)
+{
+    QStringList reasons;
+    auto refuse = [&](const QString &key) { reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); };
+    const QString reveal = ability.param(QStringLiteral("Reveal")).trimmed();
+    // Reveal$ True shows the moved cards, False keeps them private. The resolvers read no other value (`All` is
+    // treated as absent), so it stays manual.
+    if (ability.has(QStringLiteral("Reveal")) && reveal != QLatin1String("True") && reveal != QLatin1String("False")) {
+        refuse(QStringLiteral("Reveal"));
+    }
+    // NoReveal$ True keeps them private; it contradicts Reveal$ True.
+    if (ability.has(QStringLiteral("NoReveal")) &&
+        (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True") ||
+         reveal == QLatin1String("True"))) {
+        refuse(QStringLiteral("NoReveal"));
+    }
+    // AlreadyRevealed$ True says an earlier link showed them, NoLooking$ True that the mover already knows them:
+    // both only suppress a display the server does not do again.
+    for (const char *key : {"AlreadyRevealed", "NoLooking"}) {
+        if (ability.has(QLatin1String(key)) && ability.param(QLatin1String(key)).trimmed() != QLatin1String("True")) {
+            refuse(QLatin1String(key));
+        }
+    }
+    return reasons;
 }
 
 } // namespace rules

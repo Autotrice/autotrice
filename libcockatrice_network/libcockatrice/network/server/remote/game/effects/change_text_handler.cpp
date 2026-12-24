@@ -1,10 +1,10 @@
 // ChangeText (CHANGE-TEXT): the resolve side. The support side is libcockatrice/rules/effects/change_text.cpp.
 //
 // "Change the text of target spell or permanent by replacing all instances of one colour word with another" (or one
-// basic land type with another), lasting indefinitely. The caster picks the word to replace, then the word that takes
-// its place; the change is recorded as a "Text change: A -> B" line in the card's annotation (replicated to every
-// client through the ordinary annotation event, and kept as long as the object stays where it is). The server does not
-// rewrite the card's own keywords or selectors: the annotation tells the players what to read differently.
+// basic land type, or one creature type), lasting indefinitely. The caster picks the word to replace, then the word
+// that takes its place; the change is recorded as a "Text change: A -> B" line in the card's annotation (replicated to
+// every client through the ordinary annotation event, and kept as long as the object stays where it is). The server
+// does not rewrite the card's own keywords or selectors: the annotation tells the players what to read differently.
 // Undo puts the annotation back as it was.
 
 #include "../effect_handler.h"
@@ -14,7 +14,9 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -114,12 +116,15 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         };
-        if (!ctx.targeted || !ctx.targetCard || ctx.targets.size() > 1) {
+        // The link's own ValidTgts$ target, or the target of the link just before it (`Defined$ ParentTarget`).
+        Server_Card *target = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
+        if (!target || ctx.targets.size() > 1) {
             return refuse(
                 QStringLiteral("this effect needs one spell or permanent as its target; change the text by hand"));
         }
-        Server_Card *target = ctx.targetCard;
-        if (!target->getZone() || (ctx.targetZone != ZoneNames::TABLE && ctx.targetZone != ZoneNames::STACK)) {
+        const QString zone =
+            ctx.targetCard ? ctx.targetZone : (target->getZone() ? target->getZone()->getName() : QString());
+        if (!target->getZone() || (zone != ZoneNames::TABLE && zone != ZoneNames::STACK)) {
             return refuse(
                 QStringLiteral("%1 is not on the stack or battlefield; change its text by hand").arg(nameOf(target)));
         }
@@ -127,33 +132,60 @@ public:
             return refuse(QStringLiteral("%1 is leaving the battlefield; change its text by hand").arg(nameOf(target)));
         }
         const bool isColor = link.has(QStringLiteral("ChangeColorWord"));
-        const QStringList words = isColor ? kColors : kLandTypes;
-        const QString kind = isColor ? QStringLiteral("color") : QStringLiteral("basic land type");
-
-        QStringList keys;
-        if (!ctx.ask(
-                wordPrompt(
-                    QStringLiteral("Change the text of %1: choose the %2 word to replace").arg(nameOf(target), kind),
-                    words),
-                keys)) {
-            return {};
+        const QString typeWordsText = link.param(QStringLiteral("ChangeTypeWord")).trimmed();
+        // The creature types come from the card scripts; the colour and basic land type words are fixed.
+        const bool isCreatureType = !isColor && typeWordsText.contains(QLatin1String("ChooseCreatureType"));
+        const QStringList words = isColor          ? kColors
+                                  : isCreatureType ? (ctx.library ? ctx.library->creatureTypes() : QStringList())
+                                                   : kLandTypes;
+        const QString kind = isColor          ? QStringLiteral("color")
+                             : isCreatureType ? QStringLiteral("creature type")
+                                              : QStringLiteral("basic land type");
+        // Each word of the script is a chosen one (`Choose`, `ChooseBasicLandType`, `ChooseCreatureType`) or a fixed
+        // one the script names ("Vampire").
+        const QStringList scriptWords = (isColor ? link.param(QStringLiteral("ChangeColorWord")) : typeWordsText)
+                                            .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const auto chosenWord = [](const QString &word) {
+            return word == QLatin1String("Choose") || word == QLatin1String("ChooseCreatureType") ||
+                   word == QLatin1String("ChooseBasicLandType");
+        };
+        if (words.isEmpty()) {
+            return refuse(QStringLiteral("no %1 words are known here; change the text by hand").arg(kind));
         }
-        const QString from = keys.value(0);
-        if (!words.contains(from)) {
-            return refuse(QStringLiteral("no word was chosen to replace; change the text by hand"));
+        QString from = scriptWords.value(0);
+        if (chosenWord(from)) {
+            QStringList keys;
+            if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word to replace")
+                                        .arg(nameOf(target), kind),
+                                    words),
+                         keys)) {
+                return {};
+            }
+            from = keys.value(0);
+            if (!words.contains(from)) {
+                return refuse(QStringLiteral("no word was chosen to replace; change the text by hand"));
+            }
+        } else if (!words.contains(from)) {
+            return refuse(QStringLiteral("%1 is not a %2 this server knows; change the text by hand").arg(from, kind));
         }
-        QStringList others = words;
-        others.removeAll(from);
-        keys.clear();
-        if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word that replaces %3")
-                                    .arg(nameOf(target), kind, from),
-                                others),
-                     keys)) {
-            return {};
-        }
-        const QString to = keys.value(0);
-        if (!others.contains(to)) {
-            return refuse(QStringLiteral("no replacement word was chosen; change the text by hand"));
+        QString to = scriptWords.value(1);
+        if (chosenWord(to)) {
+            QStringList others = words;
+            others.removeAll(from);
+            QStringList keys;
+            if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word that replaces %3")
+                                        .arg(nameOf(target), kind, from),
+                                    others),
+                         keys)) {
+                return {};
+            }
+            to = keys.value(0);
+            if (!others.contains(to)) {
+                return refuse(QStringLiteral("no replacement word was chosen; change the text by hand"));
+            }
+        } else if (!words.contains(to) || to == from) {
+            return refuse(
+                QStringLiteral("%1 is not a different %2 this server knows; change the text by hand").arg(to, kind));
         }
         out.effects.append(std::make_shared<ChangeTextEffect>(target, from, to));
         return {};

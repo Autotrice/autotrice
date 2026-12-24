@@ -82,7 +82,7 @@ TEST(CountTriggerRememberedSpecTest, TriggeredTargetHalfUpRoundsTheLifeTotal)
 
 TEST(CountTriggerRememberedSpecTest, UnsupportedTriggeredTargetPropertiesStayRefused)
 {
-    EXPECT_FALSE(parse("TriggeredTarget$Counters.Poison").isSupported());
+    EXPECT_TRUE(parse("TriggeredTarget$Counters.Poison").isSupported());
     EXPECT_FALSE(parse("TriggeredTarget$LifeLostThisTurn").isSupported());
 }
 

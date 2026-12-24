@@ -25,9 +25,15 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:X` lets creatures with
-/// @p keyword (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it.
-bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword)
+/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
+/// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
+/// `Landwalk` every landwalk, and no ValidKeyword at all every landwalk too (Staff of the Ages). A `ValidBlocker$`
+/// line (Street Savvy) only helps the blocking creature it names: it applies when @p blocker is given and matches,
+/// and not at all for the attacker-only advisory checks.
+bool landwalkIgnored(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const QString &keyword,
+                     const Server_Card *blocker)
 {
     QString type = rules::landwalkSelectorText(keyword);
     if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
@@ -40,12 +46,33 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("IgnoreLandWalk")) {
+                    continue;
+                }
                 const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
                 if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
                     continue;
                 }
-                if (ability.api == QLatin1String("IgnoreLandWalk") &&
-                    ability.param(QStringLiteral("ValidKeyword")).trimmed() == QStringLiteral("Landwalk:") + type) {
+                const QString validKeyword = ability.param(QStringLiteral("ValidKeyword")).trimmed();
+                if (!validKeyword.isEmpty() && validKeyword != QLatin1String("Landwalk") &&
+                    validKeyword != QStringLiteral("Landwalk:") + type) {
+                    continue;
+                }
+                const QString validBlocker = ability.param(QStringLiteral("ValidBlocker")).trimmed();
+                if (validBlocker.isEmpty()) {
+                    return true;
+                }
+                if (!blocker) {
+                    continue; // no block to judge: a blocker-scoped line changes no attacker-only verdict
+                }
+                const Server_Player *sourceController =
+                    source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+                const Server_Player *blockerController =
+                    blocker->getZone() ? qobject_cast<Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, blocker, sourceController && sourceController == blockerController,
+                                         blocker == source, source->getParentCard() == blocker, source, false);
+                if (rules::ValidSelector::parse(validBlocker).matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -201,9 +228,11 @@ QString evasionReason(Server_Game *game,
                       const Server_Card *attacker,
                       const Server_Card *blocker)
 {
-    bool unknown = false;
-    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &unknown);
-    const QStringList keywords = combatKeywordsOf(library, blocker, &unknown);
+    bool attackerUnknown = false;
+    const QStringList attackerKeywords = combatKeywordsOf(library, attacker, &attackerUnknown);
+    bool blockerUnknown = false;
+    const QStringList keywords = combatKeywordsOf(library, blocker, &blockerUnknown);
+    const bool unknown = attackerUnknown || blockerUnknown;
     if (attackerKeywords.contains(QStringLiteral("Flying")) && !keywords.contains(QStringLiteral("Flying")) &&
         !keywords.contains(QStringLiteral("Reach"))) {
         return QStringLiteral("%1 has flying; %2 needs flying or reach to block it")
@@ -260,7 +289,10 @@ QString evasionReason(Server_Game *game,
     }
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
-    if (defender) {
+    // ILLEGAL-BLOCKS refuses only a certainly illegal block. A type-changing static the server doesn't model (Blood
+    // Moon) can take land types away from the attacker's lands (Landwalk:YourBasic) and from the defender's, so the
+    // printed types prove no landwalk then; grantedKeywordsFor() leaves Landwalk:YourBasic raw for the same reason.
+    if (defender && !serverrules::anyTypeChangingStatic(serverrules::livePlayers(defender->getGame()), library)) {
         for (const QString &keyword : attackerKeywords) {
             // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`;
             // `Landwalk:ChosenType` and `Landwalk:YourBasic` are resolved from the board first.
@@ -294,7 +326,7 @@ QString evasionReason(Server_Game *game,
             for (const QString &typeText : types) {
                 const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
                 if (!selector.isSupported() ||
-                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText)) {
+                    landwalkIgnored(defender->getGame(), library, QStringLiteral("Landwalk:") + typeText, blocker)) {
                     continue;
                 }
                 for (const Server_Card *land : serverrules::permanentsOf(defender)) {
@@ -532,6 +564,35 @@ bool passesCardTests(Context &ctx,
                 holds = facts.cmcKnown && facts.cmc % 2 == 0;
                 break;
             }
+            case T::IsGoaded:
+                if (cardPlayer) {
+                    for (const auto &goaded : goadedCreatures(ctx, cardPlayer->getPlayerId())) {
+                        if (goaded.first == card->getId()) {
+                            holds = true;
+                            break;
+                        }
+                    }
+                }
+                break;
+            case T::ControllerCastSpell: {
+                // An unrecorded cast (a truncated history) is never taken as "none": the creature may still go.
+                const auto history = ctx.game->getTurnHistory();
+                if (!cardPlayer || !history ||
+                    (test.value == QLatin1String("Opponent") && cardPlayer->getPlayerId() == controllerId) ||
+                    (test.value == QLatin1String("You") && cardPlayer->getPlayerId() != controllerId)) {
+                    return false;
+                }
+                for (const rules::TurnCast &cast : history->casts) {
+                    if (cast.casterId == cardPlayer->getPlayerId()) {
+                        holds = true;
+                        break;
+                    }
+                }
+                if (!holds && history->castsTruncated) {
+                    return false;
+                }
+                break;
+            }
             case T::NoName:
                 holds = card->getFaceDown() || card->getName().isEmpty();
                 break;
@@ -631,7 +692,19 @@ bool defenderMatches(Context &ctx,
         return true;
     }
     if (attack.defenderCardId < 0) {
-        return attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0;
+        if (attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0) {
+            return true;
+        }
+        if (!effect) {
+            return false;
+        }
+        // A player the Effect stored: `Target$ Player.IsRemembered` / `MustAttack$ ChosenPlayer`.
+        if ((restriction.defenderMask & R::RememberedPlayer) != 0 &&
+            effect->rememberedPlayers.contains(attack.defenderPlayerId)) {
+            return true;
+        }
+        return (restriction.defenderMask & R::ChosenPlayer) != 0 && effect->chosenPlayerId &&
+               *effect->chosenPlayerId == attack.defenderPlayerId;
     }
     if (restriction.defenderSelectors.isEmpty()) {
         return false;
@@ -668,7 +741,8 @@ bool missesRequiredDefender(Context &ctx,
                             const rules::CombatRestriction &restriction,
                             const CombatAttack &attack,
                             int controllerId,
-                            const Server_Card *source)
+                            const Server_Card *source,
+                            const serverrules::EffectStaticSource *effect)
 {
     using R = rules::CombatRestriction;
     const int attackerId = attack.attackerPlayerId;
@@ -681,6 +755,12 @@ bool missesRequiredDefender(Context &ctx,
                std::any_of(players.begin(), players.end(), [&](const Server_Player *other) {
                    return other->getPlayerId() != attackerId && other->getPlayerId() != controllerId;
                });
+    }
+    if (restriction.defenderMask == R::RememberedPlayer) {
+        return !effect || !effect->rememberedPlayers.contains(attack.defenderPlayerId);
+    }
+    if (restriction.defenderMask == R::ChosenPlayer) {
+        return !effect || !effect->chosenPlayerId || *effect->chosenPlayerId != attack.defenderPlayerId;
     }
     if (restriction.defenderMask == R::SourcePermanent || restriction.defenderMask == R::EnchantedController) {
         const int wanted = requiredDefender(ctx, restriction, source);
@@ -701,6 +781,10 @@ QString mustAttackReason(const rules::CombatRestriction &restriction)
             return QStringLiteral("%1 must attack %2 if able");
         case R::EnchantedController:
             return QStringLiteral("%1 must attack the controller of what %2 enchants if able");
+        case R::RememberedPlayer:
+            return QStringLiteral("%1 must attack the remembered player if able");
+        case R::ChosenPlayer:
+            return QStringLiteral("%1 must attack the chosen player if able");
         default:
             return QStringLiteral("%1 must attack %2's controller if able");
     }
@@ -842,6 +926,15 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // Attackers a static gives "must be blocked if able" / "all creatures able to block it do so" (player, card).
     QSet<QPair<int, int>> staticMustBeBlocked;
     QSet<QPair<int, int>> staticAllMustBlock;
+    // `MustBeBlockedByAll:<valid>`: only the creatures the filter selects must block that attacker.
+    struct BlockFilter
+    {
+        rules::ValidSelector selector;
+        const Server_Card *source;
+        int controllerId;
+        const serverrules::EffectStaticSource *effect;
+    };
+    QHash<QPair<int, int>, QList<BlockFilter>> filteredAllMustBlock;
 
     // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
     // combat abilities may be incomplete, so say so once per creature.
@@ -937,12 +1030,40 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             if (!cap.isSupported()) {
                 continue;
             }
-            const int left = cap.max - int(blockingNow.size());
+            const int controllerId = holder.controller->getPlayerId();
+            const auto blockersOf = [&](int playerId) {
+                int count = 0;
+                for (const auto &[blockerPlayerId, blockerCardId] : blockingNow) {
+                    count += blockerPlayerId == playerId ? 1 : 0;
+                }
+                return count;
+            };
+            if (cap.defender == rules::BlockRestrict::Opponent) {
+                // "Each opponent can't block with more than N creatures": one cap per opponent.
+                for (const Server_Player *player : serverrules::livePlayers(game)) {
+                    const int playerId = player->getPlayerId();
+                    if (playerId == controllerId) {
+                        continue;
+                    }
+                    const int count = blockersOf(playerId);
+                    if (count > cap.max) {
+                        ctx.add(playerId, holder.source->getId(),
+                                QStringLiteral("%1 creatures block but %2 lets no more than %3 block")
+                                    .arg(count)
+                                    .arg(nameOf(holder.source))
+                                    .arg(cap.max));
+                    }
+                }
+                continue;
+            }
+            const int count =
+                cap.defender == rules::BlockRestrict::Controller ? blockersOf(controllerId) : int(blockingNow.size());
+            const int left = cap.max - count;
             placesLeft = placesLeft ? qMin(*placesLeft, left) : left;
             if (left < 0) {
-                ctx.add(holder.controller->getPlayerId(), holder.source->getId(),
+                ctx.add(controllerId, holder.source->getId(),
                         QStringLiteral("%1 creatures are blocking but %2 lets no more than %3 block")
-                            .arg(blockingNow.size())
+                            .arg(count)
                             .arg(nameOf(holder.source))
                             .arg(cap.max));
             }
@@ -969,6 +1090,23 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     if (!cap.isSupported()) {
                         continue;
                     }
+                    if (cap.condition.conditional) {
+                        // "As long as CARDNAME is tapped ...": judged now, from the board.
+                        const rules::CardFace *gateFace =
+                            holder.face ? holder.face : serverrules::faceOf(library, source);
+                        if (!gateFace || !cap.condition.unmeasurable(gateFace->svars).isEmpty()) {
+                            continue;
+                        }
+                        if (!typesMutable) {
+                            typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                        }
+                        const rules::BoardView board =
+                            serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                        if (cap.condition.evaluate(cap.condition.measure(board, gateFace->svars)) !=
+                            rules::Match::Yes) {
+                            continue;
+                        }
+                    }
                     int counted = 0;
                     for (const CombatAttack &attack : attacks) {
                         const bool counts =
@@ -987,6 +1125,82 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                         .arg(nameOf(attacker), nameOf(source))
                                         .arg(cap.max));
                         }
+                    }
+                    continue;
+                }
+                if (ability.api == QLatin1String("AttackRequirement")) {
+                    // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks
+                    // if able" (Ekundu Cyclops, Magnetic Web, Viashino Bey). Advisory like MustAttack: the declared
+                    // attacks are checked and the missing creature is reported.
+                    const rules::AttackRequirement requirement = rules::AttackRequirement::parse(ability);
+                    if (ctx.judge || attacks.isEmpty()) {
+                        continue;
+                    }
+                    if (!requirement.isSupported()) {
+                        ctx.unsure = true;
+                        ctx.add(controllerId, source->getId(),
+                                QStringLiteral("%1 has an AttackRequirement static the server can't evaluate; apply "
+                                               "it by hand")
+                                    .arg(nameOf(source)));
+                        continue;
+                    }
+                    if (controllerId != activePlayer) {
+                        continue; // only the attacking player's own creatures can be made to attack
+                    }
+                    if (requirement.condition.conditional) {
+                        const rules::CardFace *sourceFace =
+                            holder.face ? holder.face : serverrules::faceOf(library, source);
+                        if (!typesMutable) {
+                            typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                        }
+                        const rules::BoardView board =
+                            serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                        const rules::Match gate = requirement.condition.evaluate(requirement.condition.measure(
+                            board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
+                        if (gate == rules::Match::Unknown) {
+                            ctx.unsure = true;
+                            ctx.add(controllerId, source->getId(),
+                                    QStringLiteral("%1 has an AttackRequirement static whose condition can't be "
+                                                   "evaluated now; apply it by hand")
+                                        .arg(nameOf(source)));
+                            continue;
+                        }
+                        if (gate == rules::Match::No) {
+                            continue;
+                        }
+                    }
+                    QSet<QPair<int, int>> declared;
+                    bool triggered = false;
+                    for (const CombatAttack &attack : attacks) {
+                        declared.insert({attack.attackerPlayerId, attack.attackerCardId});
+                        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                        triggered =
+                            triggered || (attacker && matches(ctx, requirement.ifAttacks, attacker, source,
+                                                              attack.attackerPlayerId, controllerId, holder.effect));
+                    }
+                    if (!triggered) {
+                        continue;
+                    }
+                    const Server_Player *candidatePlayer =
+                        qobject_cast<Server_Player *>(game->getPlayers().value(activePlayer, nullptr));
+                    const Server_CardZone *candidateTable =
+                        candidatePlayer ? candidatePlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+                    if (!candidateTable) {
+                        continue;
+                    }
+                    for (const Server_Card *candidate : candidateTable->getCards()) {
+                        if (candidate->getTapped() || candidate->getFaceDown() ||
+                            combatKeywordsOf(library, candidate)
+                                .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+                            declared.contains({activePlayer, candidate->getId()}) ||
+                            !matches(ctx, requirement.mustAttack, candidate, source, activePlayer, controllerId,
+                                     holder.effect) ||
+                            attackBarredEverywhere(game, library, candidate)) {
+                            continue;
+                        }
+                        ctx.add(activePlayer, candidate->getId(),
+                                QStringLiteral("%1 must also attack if able because of %2")
+                                    .arg(nameOf(candidate), nameOf(source)));
                     }
                     continue;
                 }
@@ -1071,6 +1285,13 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         ctx.xValue = rules::CountExpr::parseAmount(xName, xFace->svars)
                                          .evaluate(serverrules::buildBoard(livePlayers, library, controller, source,
                                                                            *typesMutable));
+                    } else if (xName == QLatin1String("ChosenNumber") ||
+                               xFace->svars.value(xName).trimmed() == QLatin1String("Count$ChosenNumber")) {
+                        // `X:Count$ChosenNumber` / `cmcEQChosen`: the number the Effect stamped with
+                        // `SetChosenNumber$`.
+                        if (holder.fromEffect && holder.effect && holder.effect->chosenNumber) {
+                            ctx.xValue = *holder.effect->chosenNumber;
+                        }
                     } else if (const rules::CardFacts own =
                                    serverrules::factsOf(library, source, true, true, false, source);
                                own.powerKnown) {
@@ -1079,7 +1300,14 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 }
                 // A counted cost (`Cost$ Y`): how much mana it comes to now. Zero asks for nothing.
                 QString costText = describeCost(restriction.cost);
-                if (!restriction.costVar.isEmpty() && costFace) {
+                if (!restriction.costVar.isEmpty() && holder.fromEffect && holder.effect &&
+                    holder.effect->chosenNumber) {
+                    // `Cost$ XChosen`: the number the Effect stamped with `SetChosenNumber$`.
+                    if (*holder.effect->chosenNumber <= 0) {
+                        continue;
+                    }
+                    costText = QStringLiteral("{%1}").arg(*holder.effect->chosenNumber);
+                } else if (!restriction.costVar.isEmpty() && costFace && !restriction.costFromAttacker) {
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
@@ -1105,6 +1333,36 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     declaredAttackers.insert({attack.attackerPlayerId, attack.attackerCardId});
                 }
                 const int attackerCount = int(declaredAttackers.size());
+                QSet<QPair<int, int>> declaredBlockers; // distinct creatures blocking, for "can't block alone"
+                for (const CombatAttack &attack : attacks) {
+                    for (const auto &blocker : attack.blockers) {
+                        declaredBlockers.insert(blocker);
+                    }
+                }
+                QSet<QPair<int, int>> companionReported;
+                // Whether the creatures declared with @p self (attacking or blocking) satisfy a NeedsCompanions
+                // restriction: enough others matching its selector, one of them with greater power if it says so.
+                const auto companionsMet = [&](const Server_Card *self, int selfPlayerId,
+                                               const QSet<QPair<int, int>> &declared) {
+                    int others = 0;
+                    bool greater = !restriction.greaterPower;
+                    const rules::CardFacts selfFacts = serverrules::factsOf(library, self, true, true);
+                    for (const auto &[otherPlayerId, otherCardId] : declared) {
+                        // Only creatures declared by the same player count (CR 509.1a / 802.4a).
+                        const Server_Card *other =
+                            otherPlayerId == selfPlayerId ? cardOf(game, otherPlayerId, otherCardId) : nullptr;
+                        if (!other || other == self ||
+                            !matches(ctx, restriction.companionSelector, other, source, otherPlayerId, controllerId,
+                                     holder.effect)) {
+                            continue;
+                        }
+                        ++others;
+                        const rules::CardFacts otherFacts = serverrules::factsOf(library, other, true, false);
+                        greater = greater || !selfFacts.powerKnown || !otherFacts.powerKnown ||
+                                  otherFacts.power > selfFacts.power;
+                    }
+                    return others >= restriction.companionCount && greater;
+                };
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches = attacker && restriction.kind != R::CantBlock &&
@@ -1141,10 +1399,37 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::AttackCost:
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect)) {
+                                QString text = costText;
+                                if (restriction.costFromAttacker) {
+                                    // `RememberingAttacker$ True`: each attacker pays for its own counters.
+                                    const rules::CardFacts own = serverrules::factsOf(library, attacker, true, true);
+                                    QString kind =
+                                        costFace ? costFace->svars.value(restriction.costVar).trimmed() : QString();
+                                    kind = kind.mid(kind.lastIndexOf(QLatin1Char('.')) + 1).toUpper();
+                                    if (kind == QLatin1String("+1/+1")) {
+                                        kind = QStringLiteral("P1P1");
+                                    } else if (kind == QLatin1String("-1/-1")) {
+                                        kind = QStringLiteral("M1M1");
+                                    }
+                                    int amount = 0;
+                                    if (own.countersKnown) {
+                                        if (kind == QLatin1String("ALL")) {
+                                            for (int n : own.counters) {
+                                                amount += n;
+                                            }
+                                        } else {
+                                            amount = own.counters.value(kind, 0);
+                                        }
+                                    }
+                                    if (amount <= 0) {
+                                        break; // zero asks for nothing
+                                    }
+                                    text = QStringLiteral("{%1}").arg(amount);
+                                }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
-                                            .arg(costText, nameOf(attacker), nameOf(source)));
+                                            .arg(text, nameOf(attacker), nameOf(source)));
                             }
                             break;
                         case R::BlockCost:
@@ -1172,9 +1457,42 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                             .arg(nameOf(attacker), nameOf(source)));
                             }
                             break;
+                        case R::NeedsCompanions:
+                            // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless
+                            // a creature with greater power also attacks": the others declared in the same declaration.
+                            if (restriction.needsAttackCompanions && attackerMatches &&
+                                !companionsMet(attacker, attack.attackerPlayerId, declaredAttackers)) {
+                                ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("%1 can't attack without enough other attackers because of %2")
+                                            .arg(nameOf(attacker), nameOf(source)));
+                            }
+                            if (restriction.needsBlockCompanions) {
+                                for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    if (blocker && !companionReported.contains({blockerPlayerId, blockerCardId}) &&
+                                        matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                controllerId, holder.effect) &&
+                                        !companionsMet(blocker, blockerPlayerId, declaredBlockers)) {
+                                        companionReported.insert({blockerPlayerId, blockerCardId});
+                                        // Advisory only: judging one block (judgeBlock) sees a lone blocker, so
+                                        // this must not make the block illegal (declareBlocker validates one at a
+                                        // time).
+                                        ctx.add(blockerPlayerId, blockerCardId,
+                                                QStringLiteral("%1 can't block without enough other blockers "
+                                                               "because of %2")
+                                                    .arg(nameOf(blocker), nameOf(source)));
+                                    }
+                                }
+                            }
+                            break;
                         case R::MustBeBlocked:
                         case R::AllMustBlock:
-                            if (attackerMatches) {
+                            if (attackerMatches && restriction.kind == R::AllMustBlock &&
+                                restriction.hasBlockerFilter) {
+                                filteredAllMustBlock[{attack.attackerPlayerId, attack.attackerCardId}].append(
+                                    {restriction.blocker, source, controllerId, holder.effect});
+                            } else if (attackerMatches) {
                                 (restriction.kind == R::AllMustBlock ? staticAllMustBlock : staticMustBeBlocked)
                                     .insert({attack.attackerPlayerId, attack.attackerCardId});
                             }
@@ -1314,8 +1632,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     for (const CombatAttack &attack : attacks) {
                         declared.insert({attack.attackerPlayerId, attack.attackerCardId});
                         // "attacks you if able": a matching attacker declared against anything else is reported.
-                        const bool elsewhere = attack.attackerPlayerId == activePlayer &&
-                                               missesRequiredDefender(ctx, restriction, attack, controllerId, source);
+                        const bool elsewhere =
+                            attack.attackerPlayerId == activePlayer &&
+                            missesRequiredDefender(ctx, restriction, attack, controllerId, source, holder.effect);
                         const Server_Card *attacker =
                             elsewhere ? cardOf(game, activePlayer, attack.attackerCardId) : nullptr;
                         if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
@@ -1556,9 +1875,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
                 bool excused = false;
                 for (const CombatAttack &other : attacks) {
-                    excused = excused ||
-                              (&other != &attack && required.contains({other.attackerPlayerId, other.attackerCardId}) &&
-                               other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                    excused =
+                        excused || (&other != &attack &&
+                                    (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                     filteredAllMustBlock.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                    other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                 }
                 if (excused || !hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) ||
                     !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
@@ -1574,6 +1895,46 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             if (anyAble && attack.blockers.isEmpty() && !wantsAll.contains(key)) {
                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                         QStringLiteral("%1 must be blocked if able").arg(nameOf(attacker)));
+            }
+        }
+        // `MustBeBlockedByAll:<valid>`: each creature that matches the filter and is able to block the attacker does.
+        for (const CombatAttack &attack : attacks) {
+            const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
+            const auto filters = filteredAllMustBlock.constFind(key);
+            const Server_Card *attacker = filters != filteredAllMustBlock.constEnd() && !wantsAll.contains(key)
+                                              ? cardOf(game, key.first, key.second)
+                                              : nullptr;
+            auto *defender =
+                attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
+                         : nullptr;
+            if (!defender) {
+                continue;
+            }
+            for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                // CR 509.1c: a creature already blocking another attacker with a blocking requirement is excused.
+                bool excused = false;
+                for (const CombatAttack &other : attacks) {
+                    const QPair<int, int> otherKey{other.attackerPlayerId, other.attackerCardId};
+                    excused = excused || (&other != &attack &&
+                                          (required.contains(otherKey) || filteredAllMustBlock.contains(otherKey)) &&
+                                          other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                }
+                if (excused) {
+                    continue;
+                }
+                bool selected = false;
+                for (const BlockFilter &filter : *filters) {
+                    selected = selected || matches(ctx, filter.selector, blocker, filter.source,
+                                                   attack.defenderPlayerId, filter.controllerId, filter.effect);
+                }
+                if (!selected || attack.blockers.contains({attack.defenderPlayerId, blocker->getId()}) ||
+                    !hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) ||
+                    !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
+                    continue;
+                }
+                ctx.add(attack.defenderPlayerId, blocker->getId(),
+                        QStringLiteral("%1 must block %2 if able (every such creature able to block it does)")
+                            .arg(nameOf(blocker), nameOf(attacker)));
             }
         }
     }

@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -498,7 +499,10 @@ TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
     game->setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
-    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    // #1577 (CY2): the Win body replaces the draw, so the monarch's draw is offered on the stack instead of refused.
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
 }
 
 TEST_F(DrawReplaceTest, LearnDrawIsReplaced)
@@ -561,6 +565,21 @@ TEST_F(DrawReplaceTest, LearnFetchWorksWithDredgeInGraveyard)
     GameEventStorage third;
     ASSERT_EQ(players[0]->cmdPromptResponse(choose, rc, third), Response::RespOk);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+    bool revealed = false;
+    for (const auto *item : third.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_RevealCards::ext)) {
+            continue;
+        }
+        const auto &reveal = event.GetExtension(Event_RevealCards::ext);
+        if (reveal.zone_name() != ZoneNames::SIDEBOARD) {
+            continue;
+        }
+        for (const auto &card : reveal.cards()) {
+            revealed = revealed || card.name() == "Test Lesson";
+        }
+    }
+    EXPECT_TRUE(revealed) << "the fetched Lesson is revealed to everyone";
 }
 
 TEST_F(DrawReplaceTest, LearnDiscardingDredgeCardLeavesDrawManual)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // LosesGame, WinsGame, SetLife, Poison and ExchangeLife: the support side. The resolve side is
 // game/effects/life_end_handler.cpp in the network library.
 //
@@ -42,14 +44,56 @@ QStringList checkRedistribute(const ScriptAbility &ability, bool playerChosen, c
     return reasons;
 }
 
+/// ExchangeLifeVariant: one player's life total and the source permanent's power (Mode$ Power) or toughness (Mode$
+/// Toughness) are exchanged. The server reads one player and one permanent, so only `Defined$ You` (no target) or one
+/// player target is read.
+QStringList checkExchangeVariant(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Mode"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    if (mode != QLatin1String("Power") && mode != QLatin1String("Toughness")) {
+        reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
+    }
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        if (!defined.isEmpty()) {
+            // The generic settling drops a `defined:<api>.<v>` reason for any player form the shared reader
+            // supports, but the resolve reads the target's player and ignores Defined$ here, so name the clash.
+            reasons.append(QStringLiteral("defined:ExchangeLifeVariant.with-ValidTgts"));
+        }
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty()) {
+            reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+        const QString min = ability.param(QStringLiteral("TargetMin")).trimmed();
+        const QString max = ability.param(QStringLiteral("TargetMax")).trimmed();
+        if ((!min.isEmpty() && min != QLatin1String("1")) || (!max.isEmpty() && max != QLatin1String("1"))) {
+            reasons.append(QStringLiteral("targets:ExchangeLifeVariant"));
+        }
+    } else if (defined != QLatin1String("You")) {
+        // Not a `defined:` reason: the generic settling drops those for player forms the shared reader supports,
+        // and the resolve exchanges with the caster's life whatever Defined$ names.
+        reasons.append(QStringLiteral("param:ExchangeLifeVariant.Defined"));
+    }
+    return reasons;
+}
+
 QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     if (isRedistribute(ability)) {
         return checkRedistribute(ability, playerChosen, svars);
     }
+    if (ability.api == QLatin1String("ExchangeLifeVariant")) {
+        return checkExchangeVariant(ability, playerChosen, svars);
+    }
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
+        // REMEMBER-LIFE: the difference the exchange made, or how much the caster lost, for
+        // `Count$RememberedNumber` in the next link. Both are flags the handler fills.
+        allowed.insert(QStringLiteral("RememberDifference"));
+        allowed.insert(QStringLiteral("RememberOwnLoss"));
     }
     QString amountKey;
     if (ability.api == QLatin1String("SetLife")) {
@@ -69,6 +113,22 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
             (min.isEmpty() || min == QLatin1String("1")) && (max.isEmpty() || max == QLatin1String("1"));
         if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) || !(pair || single)) {
             reasons.append(QStringLiteral("targets:many"));
+        }
+        // REMEMBER-LIFE: both flags are plain True/False, and one remembered number can't be two values.
+        const bool difference = ability.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True");
+        const bool ownLoss = ability.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True");
+        const QString differenceText = ability.param(QStringLiteral("RememberDifference")).trimmed();
+        const QString ownLossText = ability.param(QStringLiteral("RememberOwnLoss")).trimmed();
+        if (ability.has(QStringLiteral("RememberDifference")) && differenceText != QLatin1String("True") &&
+            differenceText != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberDifference"));
+        }
+        if (ability.has(QStringLiteral("RememberOwnLoss")) && ownLossText != QLatin1String("True") &&
+            ownLossText != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberOwnLoss"));
+        }
+        if (difference && ownLoss) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberOwnLoss"));
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -104,7 +164,8 @@ void registerLifeEndChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkLifeEnd;
     check.changesBoard = false;
-    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison", "ExchangeLife"}) {
+    check.definedNamesPlayers = true; // #2283: Defined$ is the player; a damaged permanent names nobody
+    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison", "ExchangeLife", "ExchangeLifeVariant"}) {
         registry.add(QString::fromLatin1(api), check);
     }
 }

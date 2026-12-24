@@ -1,6 +1,6 @@
 name: Bump webatrice submodule
 
-# When the protocol changes on commander-rules, open (or update) a PR on
+# When the protocol changes on develop, open (or update) a PR on
 # Autotrice/autotrice-web that moves vendor/cockatrice to this commit.
 # Needs the WEBATRICE_TOKEN secret: a token that can push branches and open PRs
 # on that repository. The PR is opened with that token, not GITHUB_TOKEN, so
@@ -8,7 +8,7 @@ name: Bump webatrice submodule
 
 on:
   push:
-    branches: [commander-rules]
+    branches: [develop]
     paths: ['libcockatrice_protocol/**']
   workflow_dispatch:
 

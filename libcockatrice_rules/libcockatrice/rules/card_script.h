@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CARD_SCRIPT_H
 #define COCKATRICE_RULES_CARD_SCRIPT_H
 
@@ -121,6 +123,15 @@ struct CardFace
 /// Whether the spell @p face is cast as can have one target at most, so the first target chosen is its only one. False
 /// when it could take more (TargetMax$, a second targeted step, modes) or the script does not settle it.
 bool spellTakesOneTarget(const CardFace &face);
+
+/// The same for activated ability @p abilityIndex of @p face (an `A:` line and its SubAbility chain): whether it can
+/// have one target at most, so the first target chosen is its only one.
+bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
+
+/// KW-FIREBENDING: the amount of a `K:Firebending` line: `Firebending:<N>` (a plain positive integer), `Firebending:X`
+/// or `Firebending:X:, where X is ...` (the text is for the reader only). X counts only when @p svars define it as a
+/// count the server reads. Returns `N` or `X`, or an empty string when the amount can't be read.
+QString firebendingAmount(const QString &line, const QMap<QString, QString> &svars);
 
 struct CardScript
 {

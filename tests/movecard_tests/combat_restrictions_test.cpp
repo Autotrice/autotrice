@@ -179,6 +179,8 @@ const char *kScripts[][2] = {
                  "Description$ Untap during each other player's untap step.\n"},
     {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ "
                   "Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
+    {"emblemhost", "Name:Test Emblem Host\nManaCost:2\nTypes:Artifact\nSVar:S1:Mode$ UntapOtherPlayer | ValidCard$ "
+                   "Permanent.YouCtrl | ValidPlayer$ Opponent\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // COMBAT-RESTRICT-2: combined modes
     {"stasis",
@@ -211,6 +213,8 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Player | DeclaresBlockers$ AttackingPlayer\n"},
     {"evenward", "Name:Test Even Ward\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
                  "Creature.YouCtrl | ValidBlocker$ Creature.cmcEven\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ AttackRequirement | ValidCard$ "
+              "Creature.YouCtrl | ValidAttacker$ Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -232,7 +236,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward",
                              "Test Leash", "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer",
-                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward"}) {
+                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward", "Test Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -333,6 +337,9 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            // A permanent a test puts onto the battlefield counts as having been there since the
+                            // turn began (CR 302.6); the summoning-sickness issue has its own test.
+                            moved->setSummoningSick(false);
                             return moved;
                         }
                     }
@@ -444,6 +451,25 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_EQ(result[0].playerId, 0);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(result[0].reason.contains("Test Rage"));
+    EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
+    EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
+}
+
+// ATTACK-REQUIREMENT: "if a creature you control attacks, each creature you control attacks if able".
+TEST_F(RestrictionTest, AttackRequirementNamesTheCreatureThatStayedHome)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *home = put(players[0], "Test Bear");
+    Server_Card *tapped = put(players[0], "Test Bear");
+    put(players[0], "Test Rally");
+    GameEventStorage ges;
+    players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, tapped->getId(), AttrTapped, "1");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 0);
+    EXPECT_EQ(result[0].cardId, home->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Rally"));
     EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
     EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
 }
@@ -718,7 +744,7 @@ TEST_F(RestrictionTest, HandSizeUnlimitedSuppressesCleanupNotice)
     ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
     p1->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // Affected$ Player | SetMaxHandSize$ Unlimited suppresses notice for everyone.
@@ -742,7 +768,7 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
     GameEventStorage ges;
     p0->drawCards(ges, 3); // 3 > 2 -> exceeds effective max hand size of 2
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // P1 is not affected by either static -> 6 cards (<= 7) is fine.
@@ -763,10 +789,15 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
         UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
                                     "Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent")))
             .isSupported());
-    EXPECT_FALSE(
-        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")))
-            .isSupported());
+    // An IsPresent$ gate is read and measured in the untap step; one with a property the server can't read is refused.
+    const UntapOtherStatic gated = UntapOtherStatic::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")));
+    EXPECT_TRUE(gated.isSupported());
+    EXPECT_TRUE(gated.condition.conditional);
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                             "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ "
+                                             "Card.NotAProperty")))
+                     .isSupported());
     EXPECT_FALSE(
         UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
                                     "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command")))
@@ -776,23 +807,24 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
                      .isSupported());
 }
 
-TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
+TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
 {
     startGame();
     Server_Card *muse = put(players[1], "Test Muse");
     Server_Card *mine = put(players[1], "Test Bear");
-    Server_Card *theirs = put(players[2], "Test Bear");
+    // Neither the Muse's controller nor the active player on player 2's turn, so only the Muse could untap it.
+    Server_Card *theirs = put(players[0], "Test Bear");
     Server_Card *rock = put(players[1], "Test Self Rock");
     Server_Card *gated = put(players[1], "Test Gated Muse");
+    ASSERT_EQ(game->getActivePlayer(), 0);
+
+    // #2013: the server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
+    // tap the cards once that turn has started. Player 1's own turn is no longer a case the Muse can be seen in.
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
     for (Server_Card *c : {muse, mine, theirs, rock, gated}) {
         c->setTapped(true);
     }
-    ASSERT_EQ(game->getActivePlayer(), 0);
-
-    game->nextTurn(); // player 1's own turn: its Muse does nothing for it
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_TRUE(muse->getTapped());
-    EXPECT_TRUE(mine->getTapped());
 
     game->nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
     ASSERT_EQ(game->getActivePlayer(), 2);
@@ -800,7 +832,50 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
     EXPECT_FALSE(mine->getTapped());
     EXPECT_FALSE(rock->getTapped());
     EXPECT_TRUE(theirs->getTapped()); // not YouCtrl for the source
-    EXPECT_TRUE(gated->getTapped());  // the gate is unsupported, so the line does nothing
+    EXPECT_TRUE(gated->getTapped());  // its IsPresent$ gate does not hold, so the line does nothing
+}
+
+TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
+{
+    startGame();
+    // The host is put on the battlefield directly: adding it to the shared deck would reshuffle every other test's
+    // draws.
+    Server_Card *host = new Server_Card({QStringLiteral("Test Emblem Host"), QStringLiteral("emblemhost")},
+                                        players[0]->newCardId(), 0, 0);
+    zone(players[0], ZoneNames::TABLE)->insertCard(host, 0, 0);
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    game->nextTurn(); // player 1's turn has begun
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    mine->setTapped(true);
+    theirs->setTapped(true);
+
+    // An emblem (a permanent Effect) hosting the untap-step static: it untaps player 0's permanents during each
+    // other player's untap step.
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = host->getId();
+    effect.statics = {"S1"};
+    effect.duration = serverrules::Duration::permanent(); // an emblem: kept past the end of the turn
+    const int effectId = game->addEffectStatic(effect);
+
+    game->nextTurn(); // player 2's untap step
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_TRUE(theirs->getTapped());
+
+    // Without the effect player 0's bear stays tapped through the next player's untap step.
+    game->removeEffectStaticById(effectId);
+    mine->setTapped(true);
+    game->nextTurn(); // player 0's own untap step: untaps it for its owner, so tap it again on player 1's turn
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    EXPECT_FALSE(mine->getTapped());
+    mine->setTapped(true);
+    game->nextTurn(); // player 2's untap step: no effect covers it now
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_TRUE(mine->getTapped());
 }
 
 TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)

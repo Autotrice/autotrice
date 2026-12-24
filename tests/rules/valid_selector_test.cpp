@@ -71,7 +71,7 @@ TEST(ValidSelectorKeyword, WithAndWithout)
 TEST(ValidSelectorKeyword, CounterFormsStayUnsupported)
 {
     EXPECT_FALSE(ValidSelector::parse("Creature.withCounterP1P1").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcNE3").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcZZ3").isSupported());
 }
 
 TEST(ValidSelectorState, AttackingBlockingTokenTapped)
@@ -677,9 +677,11 @@ TEST(ValidSelectorJ5d, KeywordNamesWithASpace)
     EXPECT_EQ(ValidSelector::parse("Creature.withFirst Strike,Creature.withDouble Strike").keywordsRead(),
               (QStringList{"First Strike", "Double Strike"}));
     // Player and card-set tests that share the prefix are not keywords.
-    for (const char *sel : {"Creature.withMostLife", "Land.withTypeCycling", "Creature.withSharedCardType"}) {
+    for (const char *sel : {"Creature.withMostLife", "Creature.withSharedCardType"}) {
         EXPECT_FALSE(ValidSelector::parse(sel).isSupported()) << sel;
     }
+    // Type cycling is a keyword (`K:TypeCycling:Basic:2`), like Cycling.
+    EXPECT_TRUE(ValidSelector::parse("Land.withTypeCycling").isSupported());
 }
 
 TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
@@ -709,10 +711,11 @@ Match gate(const QString &selector, const CardFacts &card)
 }
 } // namespace
 
-TEST(ValidSelectorJ5e, SpellBaseIsOnlyReadWhereTheCallerAsksForIt)
+TEST(ValidSelectorJ5e, SpellBaseIsReadByEveryCaller)
 {
-    // A cost modifier or static judges a card that may still be in hand, so it keeps refusing `Spell`.
-    EXPECT_FALSE(ValidSelector::parse("Spell.Blue").isSupported());
+    // T6-SEL-SPELL-BASE: a cost modifier or static may judge a card that is still in hand, but `Spell` is still
+    // meaningful there (Forge writes it for an instant or sorcery card away from the stack), so it parses everywhere.
+    EXPECT_TRUE(ValidSelector::parse("Spell.Blue").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Spell.Blue", true, false, false, false, true).isSupported());
 }
 
@@ -791,10 +794,11 @@ TEST(ValidSelectorJ5e, AnyTargetsWithNegatedCommanderKeepPlayers)
 
 TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
 {
-    // Players can't be asked "was dealt damage this turn", so keeping them would silently drop them.
-    const TargetSpec spec = TargetSpec::parse("Any.wasDealtDamageThisTurn");
+    // `dealtDamageThisTurn` (damage the card dealt) is only a card's record, so keeping the players would
+    // silently drop them.
+    const TargetSpec spec = TargetSpec::parse("Any.dealtDamageThisTurn");
     EXPECT_FALSE(spec.isSupported());
-    EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
+    EXPECT_EQ(spec.unsupported, QStringList{"ValidTgts.Any.dealtDamageThisTurn"});
     EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
 }
 

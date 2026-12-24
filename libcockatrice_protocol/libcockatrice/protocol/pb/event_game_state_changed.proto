@@ -3,11 +3,19 @@ import "game_event.proto";
 import "serverinfo_combat.proto";
 import "serverinfo_player.proto";
 import "serverinfo_prompt.proto";
+import "serverinfo_commander_party.proto";
 import "event_stack_changed.proto";
+import "event_resolve_history_changed.proto";
 
 // Signals that the game state has changed.
 // If a field is present in this message, it will overwrite the client's game state.
 // Also used to provide the entire game state when joining a game.
+message HandSizeHold {
+    optional sint32 player_id = 1 [default = -1];
+    optional sint32 hand_size = 2;
+    optional sint32 limit = 3;
+}
+
 message Event_GameStateChanged {
     extend GameEvent {
         optional Event_GameStateChanged ext = 1005;
@@ -66,4 +74,16 @@ message Event_GameStateChanged {
 
     // TURN-NUMBER: how many turns the game has had, counting the current one (1 on the first turn); 0 before it.
     optional uint32 turn_number = 36;
+
+    // The undoable resolves (oldest first, at most 50), for a client joining mid-game; later changes arrive as
+    // Event_ResolveHistoryChanged. Empty when there is nothing to undo.
+    repeated ServerInfo_ResolveHistoryEntry resolve_history = 41;
+
+    // Commander Party: the ruleset and the table's state (party cards, play aid position, counters,
+    // statuses). Absent when the game is not a Commander Party.
+    optional ServerInfo_CommanderParty commander_party = 40;
+
+    // HAND-SIZE-HOLD: set while the active player's cleanup is held for a hand over their limit (they discard down or send
+    // Command_KeepHandSize); absent otherwise. Lets a reconnecting client show the prompt again.
+    optional HandSizeHold hand_size_hold = 42;
 }

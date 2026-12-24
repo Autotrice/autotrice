@@ -47,7 +47,7 @@ bool readSheet(const QJsonValue &value,
         }
         PackRecipeSheetCard card;
         card.cardIndex = pair.at(0).toInt(-1);
-        card.weight = pair.at(1).toInt(0);
+        card.weight = pair.at(1).toInteger(0);
         if (card.cardIndex < 0 || card.cardIndex >= cardCount || card.weight < 1) {
             return fail(error, path, QStringLiteral("sheet %1 has an out-of-range card or weight").arg(sheetName));
         }
@@ -122,10 +122,15 @@ bool Server_PackRecipes::loadDirectory(const QString &directory, QString *error)
         return false;
     }
     const QStringList files = dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+    // Parse into a fresh object first: a bad file must leave the previously loaded sets untouched.
+    Server_PackRecipes loaded;
     for (const QString &file : files) {
-        if (!loadFile(dir.filePath(file), error)) {
+        if (!loaded.loadFile(dir.filePath(file), error)) {
             return false;
         }
+    }
+    for (auto it = loaded.sets.constBegin(); it != loaded.sets.constEnd(); ++it) {
+        sets.insert(it.key(), it.value());
     }
     return true;
 }

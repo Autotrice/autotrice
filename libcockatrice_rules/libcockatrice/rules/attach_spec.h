@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ATTACH_SPEC_H
 #define COCKATRICE_RULES_ATTACH_SPEC_H
 
@@ -52,6 +54,7 @@ struct AttachSpec
         QString extras;             ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
         QStringList trailing;       ///< fields after the extras (reminder text, flavour name)
         int activationLimit = 0;    ///< from `ActivationLimit$ N` in extras, 0 = none
+        bool fortify = false;       ///< a `K:Fortify` line: the same ability aimed at a land you control
         bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
 
         [[nodiscard]] bool isSupported() const
@@ -80,11 +83,13 @@ struct AttachSpec
         int activationLimit = 0;   ///< `ActivationLimit$`
         bool isCurse = false;      ///< `IsCurse$ True`
 
-        /// Attaches the source card to one target chosen by the controller, nothing else.
+        /// Attaches the source card to one target chosen by the controller, nothing else. `TargetMin$ 0` /
+        /// `TargetMax$ 1` ("up to one target") is the same one-arrow form: the handler reads it.
         [[nodiscard]] bool isSimple() const
         {
+            const bool oneTargetAtMost = (targetMin < 0 || targetMin == 0) && (targetMax < 0 || targetMax == 1);
             return !validTgts.isEmpty() && tgts.isSupported() && object.isEmpty() && choices.isEmpty() && !move &&
-                   !optional && targetMin < 0 && targetMax < 0;
+                   !optional && oneTargetAtMost;
         }
     };
 

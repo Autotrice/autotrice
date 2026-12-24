@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Attach: the support side. The resolve side is game/effects/attach_handler.cpp in the network library.
 // The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
 // as one by AttachSpec::equipAsAbility) are automated here. CURSE-ATTACH: a plain single-target Attach whose
@@ -10,8 +12,9 @@
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
 // up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
-// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, a
-// player host for `DB$ Attach`/`Choices$` and another player choosing stay manual. ATTACH-REMEMBER: a step's
+// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. ATTACH-CHOOSER: a
+// `Chooser$` naming one player (Kudzu's TriggeredCardController) has that player answer the pick instead. Several
+// targets and a player host for `DB$ Attach`/`Choices$` stay manual. ATTACH-REMEMBER: a step's
 // `RememberAttached$ True` remembers the attached permanent (not the host) for the later links. SorcerySpeed$
 // and ActivationLimit$ are advisory and never enforced.
 
@@ -19,6 +22,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -80,12 +84,23 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     // ATTACH-CHOICES: `Choices$` is picked by the caster from a battlefield selector: the host when `Object$` (default
     // Self) is attached, the Aura or Equipment when only `Defined$` names the host.
     if (choosing) {
+        // ATTACH-CHOOSER: the picking player, resolved by the server's chooser reader. A form that names one
+        // player is asked (the shared reader, which reads Opponent as the one opponent or the one picked); a set of
+        // players (or an unreadable form) can't answer as one.
         const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
+        if (!chooser.isEmpty() && !chooserNamesOnePlayer(chooser)) {
             reasons.append(QStringLiteral("attach:chooser"));
         }
         if (ability.has(QStringLiteral("Choices"))) {
-            const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+            // ATTACH-CHOICES: `<selector>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+            // selector plus a reference to the card the Aura is attached to. The Attach handler judges the
+            // reference (it has the Aura and its host); only the selector part is checked here.
+            static const QString sharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
+            const bool sameControllerAsHost = choices.endsWith(sharesControllerWithHost);
+            if (sameControllerAsHost) {
+                choices.chop(sharesControllerWithHost.size());
+            }
             if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }
@@ -140,7 +155,16 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec host = DefinedSpec::parse(defined);
-        reasons.append(host.reasons(QStringLiteral("Attach"), false));
+        // A `Valid <selector>` host is read like any other card set: the one card it names is attached to, and the
+        // handler refuses when it names more than one.
+        reasons.append(host.reasons(QStringLiteral("Attach"), true));
+        // ATTACH-SELF (#2285): the host is Self and `Object$` is absent (the handler defaults it to Self) or also
+        // Self: the step would attach the permanent to itself, which the handler can only refuse. A `Choices$` host
+        // is the chosen card (Defined$ Self is then the object), so it is not this shape.
+        if (host.kind == DefinedSpec::Self && !choosing &&
+            (!ability.has(QStringLiteral("Object")) || DefinedSpec::parse(objectForm).kind == DefinedSpec::Self)) {
+            reasons.append(QStringLiteral("defined:Attach.") + defined);
+        }
         if (host.kind == DefinedSpec::Combined) {
             reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
         }
@@ -178,7 +202,8 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
     if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices")) || untargetedAbility) {
         return checkAttachStep(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
+    // ATTACH-PARAMS: `TargetMin$ 0` / `TargetMax$ 1` is "up to one target", which the handler reads.
+    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit", "TargetMin", "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
         reasons.append(QStringLiteral("attach:not-a-spell"));
@@ -200,7 +225,9 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         // (game/effects/attach_handler.cpp AttachToPlayerEffect). Anything shaped differently stays manual.
         reasons.append(QStringLiteral("attach:player"));
     }
-    if (parsed.isCurse) {
+    if (parsed.isCurse && TargetSpec::parse(valid).players != TargetSpec::None) {
+        // A curse that targets a player without naming its host: which player (and whether the Aura
+        // enchants one) is not known here. IsCurse$ alone is only an AI hint, so a card host clears it.
         reasons.append(QStringLiteral("attach:curse"));
     }
     if (valid.contains(QLatin1String("inZone"))) {
@@ -212,18 +239,32 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
-/// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self`, the source permanent comes off what it is attached to. Only the
-/// source itself is detached; the timing and gate keys are read by the activation.
+/// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$` step
+/// also detaches the card `Defined$` names (an Aura's host, a card an earlier link chose). Only the forms the
+/// handler resolves are read: Enchanted and ChosenCard. A `Valid` selector is left manual (it also reads the
+/// link's target, which the handler does not supply here), and an activated ability only detaches itself.
 QStringList checkUnattach(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"SorcerySpeed", "ActivationLimit"};
-    ScriptAbility rest = ability; // Defined$ is read here: only Self is the source permanent
+    static const QSet<QString> allowed = {"SorcerySpeed", "ActivationLimit", "ValidTgts"};
+    ScriptAbility rest = ability; // Defined$ is read here
     rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.kind != QLatin1String("AB")) {
-        reasons.append(QStringLiteral("unattach:not-an-ability"));
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.kind == QLatin1String("AB")) {
+        if (defined != QLatin1String("Self")) {
+            reasons.append(QStringLiteral("unattach:defined"));
+        }
+        return reasons;
     }
-    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+    if (ability.kind != QLatin1String("DB") && ability.kind != QLatin1String("SP")) {
+        reasons.append(QStringLiteral("unattach:not-an-ability"));
+        return reasons;
+    }
+    // UNATTACH-DEFINED: every card form the shared resolver reads is detached by the handler (an Aura's host, a
+    // card an earlier link chose or remembered, a delayed trigger's last known information, a Valid selector over
+    // this link's target). A player form or a form no resolver reads stays manual.
+    const DefinedSpec spec = DefinedSpec::parse(defined);
+    if (!spec.reasons(QStringLiteral("Unattach"), true).isEmpty()) {
         reasons.append(QStringLiteral("unattach:defined"));
     }
     return reasons;

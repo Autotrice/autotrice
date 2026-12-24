@@ -247,6 +247,12 @@ public:
     {
         return 1000;
     }
+    /// #2325: admins may seat test players (Command_AddTestPlayer) and act for them. Off unless the server's config
+    /// turns it on ([game] allow_test_players); meant for development deployments only.
+    virtual bool getAllowTestPlayers() const
+    {
+        return false;
+    }
     /// L1: the most repeats one Command_ProposeShortcut may run.
     virtual int getShortcutIterationLimit() const
     {
@@ -331,6 +337,8 @@ private:
     mutable QReadWriteLock persistentPlayersLock;
     int nextLocalGameId, tcpUserCount, webSocketUserCount;
     QMutex nextLocalGameIdMutex;
+    /// Disconnects a remote (ISL) user from every game it was in; the caller has already taken it out of the maps.
+    void disconnectExternalUserGames(Server_AbstractUserInterface *user);
 
 protected slots:
     void externalUserJoined(const ServerInfo_User &userInfo);

@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 #include <QtMath>
+#include <cmath>
 #include <libcockatrice/utility/expression.h>
 #include <string>
 
@@ -22,6 +23,21 @@ TEST_EXPR(Fn, "2*cos(1)", 2 * qCos(1))
 TEST_EXPR(Variable, "x / 2", 4)
 TEST_EXPR(Negative, "-2 * 2", -4)
 TEST_EXPR(UnknownFnReturnsZero, "blah(22)", 0)
+
+TEST(ExpressionTest, Log10IsBaseTen)
+{
+    Expression exp(8);
+    EXPECT_NEAR(exp.parse("log10(1000)"), 3, 1e-9) << "log10 must be base 10, not the natural log";
+}
+
+TEST(ExpressionTest, HugeNumberSaturatesInsteadOfThrowing)
+{
+    Expression exp(8);
+    const QString huge = QString(400, QLatin1Char('9'));
+    double parsed = 0;
+    ASSERT_NO_THROW(parsed = exp.parse(huge));
+    EXPECT_TRUE(std::isinf(parsed));
+}
 
 } // namespace
 

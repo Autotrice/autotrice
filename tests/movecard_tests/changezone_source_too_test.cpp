@@ -38,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -248,6 +249,15 @@ protected:
         return n;
     }
 
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -318,17 +328,16 @@ TEST_F(ChangeZoneSourceTooTest, SupportCheckAndSpecRefuseTheSameShapes)
     };
     for (const QString &good : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self"),
                                 QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | TargetMax$ 2"),
+                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ 0"),
+                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                 QStringLiteral("Destination$ Library | Shuffle$ True | ThisDefinedAndTgts$ Self")}) {
         EXPECT_FALSE(refused(base + good)) << good.toStdString();
         EXPECT_EQ(rules::checkAbilityLink(ScriptAbility::parse(base + good)), QStringList{}) << good.toStdString();
     }
-    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ ParentTarget"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ TopOfLibrary"),
-                               QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ 0"),
+    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ TopOfLibrary"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ X"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMax$ X"),
                                QStringLiteral("Destination$ Library | ThisDefinedAndTgts$ Self"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | "
                                               "Duration$ UntilHostLeavesPlay")}) {
         EXPECT_TRUE(refused(base + bad)) << bad.toStdString();
@@ -367,13 +376,15 @@ TEST_F(ChangeZoneSourceTooTest, BothReturnToHandAndUndoPutsBothBack)
     };
     expectBothBack();
 
-    // The ability that came back no longer knows its source (a limit of the resolver's undo). Resolving it again is
-    // refused instead of moving the target alone.
+    // #2124: the undo restores the whole game state, so the ability that came back still knows its source. Resolving
+    // it again moves both again (never the target alone), and a second undo puts both back.
     ASSERT_FALSE(me->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
     token = me->getZones().value(ZoneNames::STACK)->getCards().last();
     GameEventStorage again;
-    EXPECT_NE(resolve(me, token, again), Response::RespOk);
-    EXPECT_TRUE(refusalOf(again).contains(QStringLiteral("lost track"))) << refusalOf(again).toStdString();
+    ASSERT_EQ(resolve(me, token, again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::HAND, "Test Wizard"), 1);
+    EXPECT_EQ(count(other, ZoneNames::HAND, "Test Bear"), bears + 1);
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
     expectBothBack();
 }
 
@@ -435,6 +446,8 @@ TEST_F(ChangeZoneSourceTooTest, BothOwnersShuffle)
     Server_Card *bear = put(other, "Test Bear", ZoneNames::TABLE);
     const int mine = me->getZones().value(ZoneNames::DECK)->getCards().size();
     const int theirs = other->getZones().value(ZoneNames::DECK)->getCards().size();
+    const QList<int> mineOrder = libraryIds(me);
+    const QList<int> theirsOrder = libraryIds(other);
     Server_Card *token = activate(me, stalker);
     ASSERT_NE(token, nullptr);
     ASSERT_EQ(arrow(me, token, bear), Response::RespOk);
@@ -445,7 +458,11 @@ TEST_F(ChangeZoneSourceTooTest, BothOwnersShuffle)
     EXPECT_EQ(other->getZones().value(ZoneNames::DECK)->getCards().size(), theirs + 1);
     EXPECT_EQ(count(me, ZoneNames::DECK, "Test Stalker"), 1);
     EXPECT_GE(testRng.calls - draws, mine + theirs) << "both libraries were shuffled";
-    EXPECT_EQ(undoResolve(me), Response::RespContextError) << "a shuffle can't be undone";
+    ASSERT_EQ(undoResolve(me), Response::RespOk) << "both shuffles are taken back";
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Stalker"), 1);
+    EXPECT_EQ(count(other, ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(libraryIds(me), mineOrder) << "the order the shuffle replaced is back";
+    EXPECT_EQ(libraryIds(other), theirsOrder) << "the order the shuffle replaced is back";
 }
 
 TEST_F(ChangeZoneSourceTooTest, GraveyardSourceReturnsWithItsTarget)
@@ -485,16 +502,19 @@ TEST_F(ChangeZoneSourceTooTest, GraveyardSourceGoneOnlyTheTargetReturns)
     EXPECT_EQ(count(me, ZoneNames::EXILE, "Test Sand"), 1);
 }
 
-// "Up to one target" from the graveyard: with no target the resolver stops before the move, so the source would stay.
-// The whole shape is left to the players.
-TEST_F(ChangeZoneSourceTooTest, UpToOneTargetStaysManual)
+// "Up to one target" from the graveyard: with no target chosen the source still moves (the resolver runs the link
+// for its source alone).
+TEST_F(ChangeZoneSourceTooTest, UpToOneTargetReturnsOnlyTheSource)
 {
     startGame();
     Server_Player *me = players[0];
     Server_Card *squee = put(me, "Test Squee", ZoneNames::GRAVE);
-    EXPECT_EQ(activate(me, squee), nullptr);
-    EXPECT_EQ(count(me, ZoneNames::GRAVE, "Test Squee"), 1);
-    EXPECT_TRUE(me->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+    Server_Card *token = activate(me, squee);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(me, token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Squee"), 1);
+    EXPECT_EQ(count(me, ZoneNames::GRAVE, "Test Squee"), 0);
 }
 
 } // namespace

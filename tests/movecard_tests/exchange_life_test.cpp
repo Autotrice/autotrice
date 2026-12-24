@@ -21,6 +21,7 @@
 #include <QCoreApplication>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -40,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -104,13 +106,19 @@ const char *kScripts[][2] = {
     {"nolose", "Name:Test NoLose\nManaCost:2\nTypes:Artifact\nS:Mode$ CantLoseLife | ValidPlayer$ Player.Opponent\n"},
     {"drain", "Name:Test Drain\nManaCost:2\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 7\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"tree", "Name:Test Tree\nManaCost:0\nTypes:Artifact Creature Plant\nPT:0/13\n"
+             "A:AB$ ExchangeLifeVariant | Cost$ T | Defined$ You | Mode$ Toughness\n"},
+    {"evra", "Name:Test Evra\nManaCost:0\nTypes:Creature Angel\nPT:4/4\n"
+             "A:AB$ ExchangeLifeVariant | Cost$ 0 | Defined$ You | Mode$ Power\n"},
+    {"perdition", "Name:Test Perdition\nManaCost:0\nTypes:Artifact Creature Tree\nPT:0/13\n"
+                  "A:AB$ ExchangeLifeVariant | Cost$ 0 | ValidTgts$ Opponent | Mode$ Toughness\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Swap", "Test Pair", "Test Close", "Test Lock", "Test NoGain", "Test NoLose", "Test Drain"}) {
+    for (const char *name : {"Test Swap", "Test Pair", "Test Close", "Test Lock", "Test NoGain", "Test NoLose",
+                             "Test Drain", "Test Tree", "Test Evra", "Test Perdition"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -228,6 +236,21 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    /// Activates ability @p index of @p card; @p spell is the ability waiting on the stack.
+    static Response::ResponseCode
+    activate(Server_Player *player, Server_Card *card, int index, Server_Card *&spell, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        if (code == Response::RespOk) {
+            spell = player->getZones().value(ZoneNames::STACK)->getCards().last();
+        }
+        return code;
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -289,8 +312,18 @@ TEST_F(ExchangeLifeTest, SupportCheck)
     EXPECT_FALSE(link("DB$ ExchangeLife").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 1 | TargetMax$ 2").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 3").isEmpty());
-    EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True").isEmpty());
-    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
+    // The remembered numbers are flags the handler fills (REMEMBER-LIFE).
+    EXPECT_EQ(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True"), QStringList{});
+    // The variant exchanges one of the source permanent's stats with a player's life total.
+    EXPECT_TRUE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
+    EXPECT_TRUE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Toughness").isEmpty());
+    EXPECT_TRUE(link("DB$ ExchangeLifeVariant | ValidTgts$ Opponent | Mode$ Toughness").isEmpty());
+    // Shapes the server can't run stay refused with their own reason.
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ Opponent | Mode$ Power").isEmpty());
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Life").isEmpty());
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Mode$ Power").isEmpty());
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | ValidTgts$ Opponent | Mode$ Power").isEmpty());
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | ValidTgts$ Creature | Mode$ Power").isEmpty());
 }
 
 TEST_F(ExchangeLifeTest, CasterAndTargetSwapAndUndoRestores)
@@ -418,4 +451,75 @@ TEST_F(ExchangeLifeTest, ATwoTargetSpellWithOneTargetIsRefused)
     EXPECT_EQ(life(players[0]), 30);
     EXPECT_EQ(life(players[1]), 12);
     EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(ExchangeLifeTest, ExchangeLifeVariantSwapsLifeAndToughnessAndUndoRestores)
+{
+    startGame();
+    setLife(20, 12, 40);
+    Server_Card *tree = put(players[0], "Test Tree", ZoneNames::TABLE);
+    ASSERT_NE(tree, nullptr);
+    GameEventStorage ges;
+    Server_Card *spell = nullptr;
+    ASSERT_EQ(activate(players[0], tree, 0, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[0]), 13);
+    EXPECT_EQ(tree->getPT(), QStringLiteral("0/20")); // power untouched, toughness is the old life
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[0]), 20);
+    EXPECT_EQ(tree->getPT(), QStringLiteral("0/13"));
+}
+
+TEST_F(ExchangeLifeTest, ExchangeLifeVariantSwapsLifeAndPower)
+{
+    startGame();
+    setLife(20, 12, 40);
+    Server_Card *angel = put(players[0], "Test Evra", ZoneNames::TABLE);
+    ASSERT_NE(angel, nullptr);
+    GameEventStorage ges;
+    Server_Card *spell = nullptr;
+    ASSERT_EQ(activate(players[0], angel, 0, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[0]), 4);
+    EXPECT_EQ(angel->getPT(), QStringLiteral("20/4")); // toughness untouched, power is the old life
+}
+
+TEST_F(ExchangeLifeTest, ExchangeLifeVariantTargetsAPlayer)
+{
+    startGame();
+    setLife(20, 17, 40);
+    Server_Card *tree = put(players[0], "Test Perdition", ZoneNames::TABLE);
+    ASSERT_NE(tree, nullptr);
+    GameEventStorage ges;
+    Server_Card *spell = nullptr;
+    ASSERT_EQ(activate(players[0], tree, 0, spell, ges), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[0]), 20);
+    EXPECT_EQ(life(players[1]), 13);
+    EXPECT_EQ(tree->getPT(), QStringLiteral("0/17"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[1]), 17);
+    EXPECT_EQ(tree->getPT(), QStringLiteral("0/13"));
+}
+
+TEST_F(ExchangeLifeTest, ExchangeLifeVariantDoesNothingWhenLifeIsLocked)
+{
+    startGame();
+    setLife(20, 12, 40);
+    put(players[0], "Test Lock", ZoneNames::TABLE); // player 0 can neither gain nor lose life
+    Server_Card *tree = put(players[0], "Test Tree", ZoneNames::TABLE);
+    ASSERT_NE(tree, nullptr);
+    GameEventStorage ges;
+    Server_Card *spell = nullptr;
+    ASSERT_EQ(activate(players[0], tree, 0, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(life(players[0]), 20);
+    EXPECT_EQ(tree->getPT(), QStringLiteral("0/13"));
 }

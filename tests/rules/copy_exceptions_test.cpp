@@ -44,9 +44,11 @@ TEST(CopyNewName, NearMissesStayManual)
     EXPECT_EQ(parseLine("DB$ Clone | Choices$ Creature | NewName$ Foo | GainThisAbility$ True").unsupported,
               (QStringList{"param:Clone.GainThisAbility"}));
     EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | GainThisAbility$ True").isEmpty());
-    // A Clone that ends later than this turn must go back to what it was: that Duration$ stays manual with a reason
-    // (UntilEndOfTurn reverts at cleanup since #1160).
-    EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilYourNextTurn").isEmpty());
+    // A Clone that ends later than this turn must go back to what it was: a Duration$ the server can't end stays
+    // manual with a reason (UntilEndOfTurn reverts at cleanup since #1160; UntilYourNextTurn is automated by #1550).
+    EXPECT_TRUE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilYourNextTurn").isEmpty());
+    EXPECT_FALSE(
+        checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilHostLeavesPlay").isEmpty());
     // CopyPermanent keeps a literal NewName$ as a copy exception too.
     EXPECT_TRUE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NewName$ Foo").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NewName$ ChosenName").isSupported());
@@ -91,11 +93,24 @@ TEST(CopyRememberTokens, ALaterLinkThatReadsThemStaysManual)
                                                         "CounterNum$ 2 | SubAbility$ DBCleanup"},
                                           {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
     const QString head = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCounter";
-    EXPECT_EQ(parseLine(head, counters).unsupported, (QStringList{"param:CopyPermanent.RememberTokens"}));
-    EXPECT_FALSE(checkLine(head, counters).isEmpty());
+    // Counters put on the remembered tokens are read through a token group (automated by #1654).
+    const CopySpec countersRead = parseLine(head, counters);
+    EXPECT_TRUE(countersRead.unsupported.isEmpty()) << countersRead.unsupported.join(",").toStdString();
+    EXPECT_TRUE(countersRead.tokensReadLater);
+    EXPECT_TRUE(checkLine(head, counters).isEmpty());
+    // So is a goad on them (#3035).
+    const QMap<QString, QString> goad{{"DBGoad", "DB$ Goad | Defined$ Remembered"}};
+    const QString goadHead = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBGoad";
+    EXPECT_TRUE(parseLine(goadHead, goad).tokensReadLater);
+    EXPECT_EQ(checkLine(goadHead, goad), QStringList{});
+    // Any other link reading them stays manual.
+    const QMap<QString, QString> tap{{"DBTap", "DB$ Tap | Defined$ Remembered"}};
+    const QString tapHead = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap";
+    EXPECT_EQ(parseLine(tapHead, tap).unsupported, (QStringList{"param:CopyPermanent.RememberTokens"}));
+    EXPECT_FALSE(checkLine(tapHead, tap).isEmpty());
     // The reader may sit deeper in the chain, behind a link that reads nothing.
-    const QMap<QString, QString> deep{{"DBDraw", "DB$ Draw | NumCards$ 1 | SubAbility$ DBGoad"},
-                                      {"DBGoad", "DB$ Goad | Defined$ Remembered"}};
+    const QMap<QString, QString> deep{{"DBDraw", "DB$ Draw | NumCards$ 1 | SubAbility$ DBTap"},
+                                      {"DBTap", "DB$ Tap | Defined$ Remembered"}};
     EXPECT_FALSE(
         parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", deep).isSupported());
     // A condition on the remembered tokens, a delayed trigger that remembers them, or a link the check can't read.

@@ -104,6 +104,15 @@ const char *kScripts[][2] = {
      "reveal it, put it into your hand, then shuffle.\n"},
     {"anytutor", "Name:Test Any Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                  "Hand | ChangeType$ Card | ChangeNum$ 1\n"},
+    // #1916: "search your library for a card" can't fail to find (701.19b); Forge marks it Mandatory.
+    {"musttutor", "Name:Test Must Tutor\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                  "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
+    // A search naming a quality may still fail to find, Mandatory or not.
+    {"mustland", "Name:Test Must Land\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                 "Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | Mandatory$ True\n"},
+    // #2287: an explicit `Mandatory$ False` asks for no more than the handler does by default.
+    {"maytutor", "Name:Test May Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                 "Hand | ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ False\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
              "ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
@@ -177,11 +186,37 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
     {"walkersearch", "Name:Test Walker Tutor\nManaCost:2 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                      "Destination$ Battlefield | ChangeType$ Planeswalker | ChangeNum$ 1\n"},
+    {"optgrave",
+     "Name:Test Optional Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ "
+     "Graveyard | Destination$ Exile | ChangeType$ Card.TargetedPlayerCtrl | ChangeNum$ 1 | Hidden$ True | "
+     "Chooser$ Targeted | Optional$ Targeted\n"},
+    {"opttable", "Name:Test Optional Table\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | "
+                 "Destination$ Hand | ChangeType$ Creature.YouCtrl | ChangeNum$ 1 | Hidden$ True | Optional$ You\n"},
+    {"maylook", "Name:Test May Look\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | "
+                "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True | WithMayLook$ True\n"},
+    {"nolook", "Name:Test No Look\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | "
+               "ChangeType$ Card | ChangeNum$ 1 | ExileFaceDown$ True\n"},
+    {"optmove", "Name:Test Optional Move\nManaCost:W\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                "Destination$ Hand | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Optional$ You\n"},
+    {"alttrue", "Name:Test Alt True\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | ChangeType$ Land.Basic\n"
+                "SVar:X:1\n"},
+    {"altfalse", "Name:Test Alt False\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                 "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | ChangeType$ Land.Basic\n"
+                 "SVar:X:0\n"},
+    {"altmay", "Name:Test Alt May\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+               "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X | ChangeType$ Land.Basic\n"
+               "SVar:X:1\n"},
 };
 
-std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false)
+std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
 {
     DeckList deck;
+    if (altCards) {
+        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
+            deck.addCard(name, "main");
+        }
+    }
     if (split) {
         deck.addCard("Test Instant Tutor", "main");
         deck.addCard("Test Left // Test Right", "main");
@@ -193,14 +228,14 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name : {"Test Ramp",          "Test Tutor",       "Test Quiet Tutor",
-                             "Test Trinket Tutor", "Test Any Tutor",   "Test Nothing",
-                             "Test Two",           "Test Mill Tutor",  "Test Path",
-                             "Test Path",          "Test Each Search", "Test Each Hand",
-                             "Test Cultivate",     "Test Passage",     "Test Worldly",
-                             "Test Capped Tutor",  "Test Gem",         "Test Gem",
-                             "Test Idol",          "Test Idol",        "Test Different Names",
-                             "Test No Shuffle",    "Test Explore"}) {
+    for (const char *name :
+         {"Test Ramp",          "Test Tutor",          "Test Quiet Tutor",    "Test Trinket Tutor",   "Test Any Tutor",
+          "Test Must Tutor",    "Test Must Land",      "Test May Tutor",      "Test Nothing",         "Test Two",
+          "Test Mill Tutor",    "Test Path",           "Test Path",           "Test Each Search",     "Test Each Hand",
+          "Test Cultivate",     "Test Passage",        "Test Worldly",        "Test Capped Tutor",    "Test Gem",
+          "Test Gem",           "Test Idol",           "Test Idol",           "Test Different Names", "Test No Shuffle",
+          "Test Explore",       "Test Optional Grave", "Test Optional Table", "Test May Look",        "Test No Look",
+          "Test Optional Move", "Test Optional Move"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -250,6 +285,7 @@ protected:
     int unscriptedCards = 0;    ///< copies of a card with no script in every deck
     bool splitCard = false;     ///< a split card and a tutor for instants in every deck
     bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
+    bool altCards = false;      ///< the DestAltSVar cards in every deck
 
     void SetUp() override
     {
@@ -302,7 +338,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker));
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -369,8 +405,21 @@ protected:
         cmd.set_start_zone(ZoneNames::STACK);
         cmd.set_start_card_id(spell->getId());
         cmd.set_target_player_id(to->getPlayerId());
-        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
         cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// An arrow from @p spell to @p to themself (no target zone: a player target).
+    static void pointAtPlayer(Server_Player *from, Server_Card *spell, Server_Player *to)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(to->getPlayerId());
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
@@ -420,6 +469,25 @@ bool hasShuffle(const GameEventStorage &ges)
     return false;
 }
 
+TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+
+    const Event_PromptRequest full = requestOf(ges);
+    const Event_PromptRequest stripped = requestOf(ges, true);
+    ASSERT_GT(full.prompt().options_size(), 0);
+    EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
+    EXPECT_EQ(full.prompt().max(), 1);
+
+    // The other players get the question, but not how many matching cards are hidden in the library (#3131).
+    EXPECT_EQ(stripped.prompt().options_size(), 0);
+    EXPECT_FALSE(stripped.prompt().has_total());
+    EXPECT_FALSE(stripped.prompt().has_max());
+}
+
 TEST_F(LibrarySearchTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -433,10 +501,24 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
-    // What stays manual, and why.
+    // A search is always declinable, so `Mandatory$ False` is the handler's default pick (#2287).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
                                                     "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
               QStringList{});
+    // Other ChangeZone moves still refuse it, and Mandatory$ can't sit beside Optional$.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Optional$ True | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    // A move of remembered library cards still refuses it: its handler moves every remembered card.
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered | ConditionPresent$ "
+                "Card | Mandatory$ False"))
+            .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
               QStringList{});
@@ -473,12 +555,17 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
             .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
+    // #2731: a found card may stay in the library; it can't enter tapped there.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | "
+                                                      "ChangeType$ Land | Tapped$ True"))
                     .contains(QStringLiteral("zone:ChangeZone.Destination.Library")));
+    // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `Shuffle$ False`, so it no longer needs a later shuffle link.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
-            .contains(QStringLiteral("zone:ChangeZone.Shuffle")));
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Targeted"))
                      .isEmpty());
@@ -487,7 +574,7 @@ TEST_F(LibrarySearchTest, SupportCheck)
             .isEmpty());
 }
 
-TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndRefusesUndo)
+TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndUndoRestores)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Ramp");
@@ -518,9 +605,11 @@ TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndRefusesUndo)
     EXPECT_EQ(notices[0].card_id(), pickedId); // on the battlefield, so public
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
 
-    // The shuffle can't be taken back.
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(table->getCards().size(), 1);
+    // #1830: undo restores the library order the shuffle replaced and puts the picked card back.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty());
+    EXPECT_EQ(library(players[0]).size(), before.size());
+    EXPECT_TRUE(library(players[0]).contains(pickedId));
 }
 
 TEST_F(LibrarySearchTest, FailingToFindStillShuffles)
@@ -677,13 +766,10 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
 
     GameEventStorage accept;
     ASSERT_EQ(answer(players[1], pendingId(), {0}, accept), Response::RespOk);
-    // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
-    GameEventStorage searchReq;
-    ASSERT_EQ(answer(players[1], pendingId(), {0}, searchReq), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
-    const Event_PromptRequest full = requestOf(searchReq, false);
-    const Event_PromptRequest redacted = requestOf(searchReq, true);
+    const Event_PromptRequest full = requestOf(accept, false);
+    const Event_PromptRequest redacted = requestOf(accept, true);
     EXPECT_EQ(full.prompt().options_size(), 10) << "opponent sees their 10 basic lands";
     EXPECT_EQ(redacted.prompt().options_size(), 0) << "caster does not see opponent's library";
 
@@ -716,17 +802,12 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
         const unsigned id = pendingId();
         ASSERT_EQ(answer(players[i], id, {0}, step), Response::RespOk);
         if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
-            // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
-            GameEventStorage shuffled;
-            ASSERT_EQ(answer(players[i], pendingId(), {0}, shuffled), Response::RespOk);
-            if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
-                const Event_PromptRequest full = requestOf(shuffled, false);
-                EXPECT_EQ(full.prompt().options_size(), 10);
-                GameEventStorage picked;
-                ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
-                if (i == 2) {
-                    EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
-                }
+            const Event_PromptRequest full = requestOf(step, false);
+            EXPECT_EQ(full.prompt().options_size(), 10);
+            GameEventStorage picked;
+            ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
+            if (i == 2) {
+                EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
             }
         }
     }
@@ -957,7 +1038,7 @@ TEST_F(LibrarySearchTest, FindingNothingAsksNothingMoreAndShuffles)
     EXPECT_TRUE(hasShuffle(done));
 }
 
-TEST_F(LibrarySearchTest, ASplitSearchNeedsALinkThatAlwaysShuffles)
+TEST_F(LibrarySearchTest, ASplitSearchSettlesItsOwnShuffleWithoutALaterLink)
 {
     const auto reasonsOf = [](const QString &last) {
         const rules::CardScript card = rules::CardScript::parse(
@@ -969,11 +1050,12 @@ TEST_F(LibrarySearchTest, ASplitSearchNeedsALinkThatAlwaysShuffles)
         return rules::checkSupport(card.faces.at(0)).abilities.first().reasons;
     };
     EXPECT_EQ(reasonsOf(" | Shuffle$ True"), QStringList{});
-    EXPECT_TRUE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
-    // A link that may be skipped may skip the shuffle.
-    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
-    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | ConditionDefined$ Remembered | ConditionPresent$ Land")
-                    .contains("zone:ChangeZone.Shuffle"));
+    // T6-LIBPOS-SHUFFLE (#2159): `Shuffle$ False` on the search is read by the handler, so the shuffle no longer has
+    // to come from a later link - not even when that link may be skipped or not run at all.
+    EXPECT_FALSE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
+    EXPECT_FALSE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
+    EXPECT_FALSE(reasonsOf(" | Shuffle$ True | ConditionDefined$ Remembered | ConditionPresent$ Land")
+                     .contains("zone:ChangeZone.Shuffle"));
 }
 
 } // namespace
@@ -1058,7 +1140,8 @@ TEST_F(LibrarySearchTest, RampSearchSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
             "SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")),
         QStringList{});
-    EXPECT_FALSE(
+    // T6-LIBPOS-SHUFFLE (#2159): `Shuffle$ False` is read by the search handler, so it is supported on its own.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
             .isEmpty());
 }
@@ -1077,15 +1160,19 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand "
                                               "| ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
             .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
-    // A search of another zone doesn't read DifferentNames or NoShuffle.
+    // #2778: a graveyard pick reads DifferentNames too; a pick from the hand doesn't.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")),
+        QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(
             ScriptAbility::parse(
-                "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True"))
+                "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | DifferentNames$ True"))
             .isEmpty());
-    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays
-    // manual.
-    EXPECT_FALSE(
+    // T6-LIBPOS-SHUFFLE (#2159): the search handler reads `NoShuffle$ True`, so the shuffle no longer has to come
+    // from a later link - neither alone nor chained with another NoShuffle$ True link.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True"))
             .isEmpty());
     {
@@ -1094,12 +1181,11 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
              QStringLiteral(
                  "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
         };
-        EXPECT_TRUE(
-            checkAbilityLink(
-                ScriptAbility::parse(
-                    "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
-                false, &chainNoShuffle)
-                .contains(QStringLiteral("zone:ChangeZone.NoShuffle")));
+        EXPECT_EQ(checkAbilityLink(
+                      ScriptAbility::parse(
+                          "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
+                      false, &chainNoShuffle),
+                  QStringList{});
         const QMap<QString, QString> chainShuffle = {
             {QStringLiteral("Next"), QStringLiteral("DB$ Shuffle")},
         };
@@ -1114,10 +1200,14 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.differentNames);
     EXPECT_TRUE(spec.noShuffle);
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         rules::ZoneMoveSpec::parse(
             ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
             .unsupported.isEmpty());
+    // Only a library search reads NoShuffle.
+    EXPECT_TRUE(rules::ZoneMoveSpec::parse(
+                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | NoShuffle$ True"))
+                    .unsupported.contains(QStringLiteral("zone-param:NoShuffle")));
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)
@@ -1199,8 +1289,8 @@ TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles
     EXPECT_EQ(idols, 1);
     EXPECT_EQ(library(players[0]).size(), before.size() - 2);
     EXPECT_TRUE(hasShuffle(done));
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // the shuffle can't be taken back
-    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_EQ(library(players[0]).size(), before.size());
 }
 
 TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
@@ -1217,7 +1307,7 @@ TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
     }
     EXPECT_EQ(shuffles, 1); // only the DB$ Shuffle link, not the search itself
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() >= 1, true);
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
 }
 
 TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNotice)
@@ -1251,8 +1341,8 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
         }
     }
     EXPECT_TRUE(foundNotice);
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // library search shuffles and cannot be undone
-    EXPECT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
+    EXPECT_TRUE(table->getCards().isEmpty());
 }
 
 // #1249 (Trinket Mage): "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
@@ -1282,4 +1372,328 @@ TEST_F(LibrarySearchTest, UnrestrictedTutorStaysPrivate)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].card_id(), -1);
+}
+
+// #1916: a Mandatory unqualified tutor must find a card; one naming a quality may still find nothing.
+TEST_F(LibrarySearchTest, AMandatoryTutorForAnyCardMustFindOne)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Must Tutor");
+    const int librarySize = library(players[0]).size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().min(), 1u);
+    EXPECT_EQ(request.prompt().max(), 1u);
+    EXPECT_EQ(request.prompt().options_size(), librarySize);
+    // Picking nothing is refused; the prompt stays open.
+    GameEventStorage none;
+    EXPECT_NE(answer(players[0], request.prompt().prompt_id(), {}, none), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), librarySize - 1);
+
+    Server_Card *land = cast(players[0], "Test Must Land");
+    GameEventStorage landGes;
+    ASSERT_EQ(resolve(players[0], land, landGes), Response::RespOk);
+    EXPECT_EQ(requestOf(landGes).prompt().min(), 0u); // a quality: failing to find stays allowed
+}
+
+// #2287: `Mandatory$ False` is the pick the search handler already makes by default: none may be taken.
+TEST_F(LibrarySearchTest, ALibrarySearchWithMandatoryFalseMayTakeNone)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test May Tutor");
+    const int librarySize = library(players[0]).size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(request.prompt().min(), 0u);
+    EXPECT_EQ(request.prompt().max(), 1u);
+    // Taking none is a legal answer: nothing leaves the library, and the search still shuffles it.
+    GameEventStorage none;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, none), Response::RespOk);
+    EXPECT_TRUE(hasShuffle(none));
+    EXPECT_EQ(library(players[0]).size(), librarySize);
+    const auto notices = noticesOf(none, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), -1);
+    EXPECT_EQ(notices[0].value(), 0);
+}
+
+// Z6 tail: `Optional$` on the untargeted picks the server asks about (planChosen / planPickFromBattlefield /
+// planLibrarySearch), and the outer-line markers that change no rule.
+TEST_F(LibrarySearchTest, OptionalPickShapesAreReadWhenTheServerAsks)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // A graveyard pick of the targeted opponent's cards: that opponent may decline.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Graveyard | Destination$ Exile | ChangeType$ "
+                  "Card.TargetedPlayerCtrl | ChangeNum$ 1 | Hidden$ True | Chooser$ Targeted | Optional$ Targeted")),
+              QStringList{});
+    // A battlefield pick: the caster may decline.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl | ChangeNum$ "
+            "1 | Hidden$ True | Optional$ You")),
+        QStringList{});
+    // A search is always optional (failing to find is allowed), so Optional$ You adds nothing.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Optional$ You")),
+              QStringList{});
+    // Optional$ Targeted needs the targeted player as the chooser; nobody else can decline for them.
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card | Hidden$ True | "
+                        "Optional$ Targeted"))
+                    .contains(QStringLiteral("param:ChangeZone.Optional")));
+    // A targeted move may be declined after targeting: the resolver asks once (planCards).
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | TargetMin$ 0 | "
+            "TargetMax$ 1 | Optional$ You")),
+        QStringList{});
+}
+
+TEST_F(LibrarySearchTest, HarmlessOuterLineMarkersAreRead)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                                                    "Secondary$ True")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card.White+YouOwn | TargetMin$ 0 "
+            "| TargetMax$ 1 | LockInText$ True")),
+        QStringList{});
+    // `SelectPrompt$` is the pick's display text and `Mandatory$ True` the default (no may question).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn+cmcLE2 | "
+                  "SelectPrompt$ Select up to two target creature cards | TargetMin$ 0 | TargetMax$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | Defined$ Remembered | "
+                  "ConditionPresent$ Card | Mandatory$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Play | CopyFromChosenName$ True | Mandatory$ True | WithoutManaCost$ True")),
+              QStringList{});
+}
+
+TEST_F(LibrarySearchTest, AnOptionalGraveyardPickLetsTheTargetedOpponentDecline)
+{
+    startGame();
+    Server_CardZone *deck = players[1]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
+    Server_Card *bear = nullptr;
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size() && !bear; ++i) {
+        if (cards[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            ASSERT_EQ(players[1]->moveCard(ges, deck, {&move}, grave, 0, 0), Response::RespOk);
+            bear = grave->getCards().last();
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = cast(players[0], "Test Optional Grave");
+    pointAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pendingId(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(grave->getCards().contains(bear)) << "declining moves nothing";
+}
+
+TEST_F(LibrarySearchTest, AnOptionalBattlefieldPickLetsTheCasterDecline)
+{
+    startGame();
+    Server_Card *bear = putOnTable(players[0], "Test Bear");
+    Server_Card *spell = cast(players[0], "Test Optional Table");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear)) << "declining moves nothing";
+}
+
+// Z6: `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
+// hidden like any other face-down exile.
+TEST_F(LibrarySearchTest, AHandCardExiledFaceDownIsLookableOnlyWithWithMayLook)
+{
+    startGame();
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage moved;
+            ASSERT_EQ(players[0]->moveCard(moved, deck, {&move}, hand, 0, 0), Response::RespOk);
+            break;
+        }
+    }
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test May Look"), ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+    Server_Card *lookable = exile->getCards().first();
+    EXPECT_TRUE(lookable->getFaceDown());
+    EXPECT_TRUE(lookable->mayLookFaceDown(players[0]->getPlayerId()));
+    EXPECT_FALSE(lookable->mayLookFaceDown(players[1]->getPlayerId()));
+
+    GameEventStorage ges2;
+    const QList<Server_Card *> rest = deck->getCards();
+    for (int i = 0; i < rest.size(); ++i) {
+        if (rest[i]->getName() == QLatin1String("Test Bear")) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage moved;
+            ASSERT_EQ(players[0]->moveCard(moved, deck, {&move}, hand, 0, 0), Response::RespOk);
+            break;
+        }
+    }
+    ASSERT_FALSE(hand->getCards().isEmpty());
+    ASSERT_EQ(resolve(players[0], cast(players[0], "Test No Look"), ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done2), Response::RespOk);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    Server_Card *plain = nullptr;
+    for (Server_Card *each : exile->getCards()) {
+        if (each != lookable) {
+            plain = each;
+        }
+    }
+    ASSERT_NE(plain, nullptr);
+    EXPECT_FALSE(plain->mayLookFaceDown(players[0]->getPlayerId()));
+}
+
+TEST_F(LibrarySearchTest, WithMayLookNeedsAFaceDownExile)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ExileFaceDown$ True | "
+                  "WithMayLook$ True")),
+              QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Hand | WithMayLook$ True"))
+            .contains(QStringLiteral("param:ChangeZone.WithMayLook")));
+}
+
+// Z6: `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
+TEST_F(LibrarySearchTest, AnOptionalTargetedMoveAsksAndMayBeDeclined)
+{
+    startGame();
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    auto toGrave = [&]() -> Server_Card * {
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == QLatin1String("Test Bear")) {
+                Server_Card *bear = cards[i];
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, grave, 0, 0), Response::RespOk);
+                return bear;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *first = toGrave();
+    ASSERT_NE(first, nullptr);
+    Server_Card *decline = cast(players[0], "Test Optional Move");
+    pointAt(players[0], decline, players[0], first);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], decline, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[0], pendingId(), {1}, no), Response::RespOk); // the second option: No
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(grave->getCards().contains(first)) << "declining moves nothing";
+
+    Server_Card *second = toGrave();
+    ASSERT_NE(second, nullptr);
+    const int handBefore = int(hand->getCards().size());
+    Server_Card *accept = cast(players[0], "Test Optional Move");
+    pointAt(players[0], accept, players[0], second);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], accept, ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, yes), Response::RespOk); // Yes
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(hand->getCards().contains(second));
+}
+
+TEST_F(LibrarySearchTest, DestAltSVarPicksTheAlternativeDestination)
+{
+    altCards = true;
+    startGame();
+    // X is 1: the found card goes onto the battlefield.
+    Server_Card *spell = cast(players[0], "Test Alt True");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    ASSERT_FALSE(requestOf(ges).prompt().options().empty());
+    const int pickedId = requestOf(ges).prompt().options(0).card().id();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getId(), pickedId);
+
+    // X is 0: the found card goes to the hand.
+    Server_Card *second = cast(players[0], "Test Alt False");
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handBefore = int(hand->getCards().size());
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done2), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(LibrarySearchTest, DestAltSVarMayAsksTheMover)
+{
+    altCards = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Alt May");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(ges.getGameEventList().size() > 0, true);
+    // The question comes first; the search's pick follows once it is answered.
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[0], pendingId(), {1}, no), Response::RespOk); // No: keep the hand
+    ASSERT_NE(pendingId(), 0u);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handBefore = int(hand->getCards().size());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 }

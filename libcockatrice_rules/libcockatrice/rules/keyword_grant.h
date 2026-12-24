@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_KEYWORD_GRANT_H
 #define COCKATRICE_RULES_KEYWORD_GRANT_H
 
@@ -11,6 +13,21 @@
 
 namespace rules
 {
+
+/**
+ * SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>` on a Continuous grant or a Pump /
+ * PumpAll: a keyword is given only while some card in those zones matching the restriction has it. The library is
+ * hidden and stays unsupported. Shared by KeywordGrant::parse and the Pump / PumpAll reader.
+ */
+struct SharedKeywordSpec
+{
+    bool present = false;
+    QStringList zones;          ///< the zones named (All expanded), canonical capitalisation
+    ValidSelector restrictions; ///< which cards in those zones share their keywords
+    QStringList unsupported;    ///< `param:<Api>.SharedKeywordsZone` / `param:<Api>.SharedRestrictions`
+
+    static SharedKeywordSpec parse(const ScriptAbility &ability);
+};
 
 /**
  * What one `S:Mode$ Continuous | AddKeyword$ ...` line grants, as far as the server understands it.
@@ -49,9 +66,9 @@ struct KeywordGrant
     }
 
     /// @p svars resolves `CheckSVar$ X` (the face's SVars); without them a gated grant is unsupported.
-    /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
-    /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
-    /// the plain-keyword rule.
+    /// @p battlefieldStatic: the grant lands on a battlefield permanent (a permanent's own `S:` line, or the buff
+    /// Animate's `Keywords$` applies), so the parameterised keywords the server reads live from the board
+    /// (isGrantableParamKeyword) are accepted. An Effect's statics keep the plain-keyword rule.
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
     static KeywordGrant parse(const ScriptAbility &ability,
                               const QMap<QString, QString> &svars = {},
@@ -84,6 +101,12 @@ struct KeywordRemoval
     }
     static KeywordRemoval parse(const ScriptAbility &ability);
 };
+
+/// CONT-REMOVE-KEYWORD: whether a `RemoveKeywords$` / Debuff entry @p lost takes @p keyword away. An exact name does;
+/// a bare `Protection` or `Ward` also takes every parameterised form (`Protection from black`, `Ward:2`), because
+/// Forge writes the family name when the whole family goes. `AllSuffixKeywords:<suffix>` takes every keyword ending
+/// with the suffix (`AllSuffixKeywords:walk` takes `Forestwalk` and `Landwalk:Forest`).
+bool keywordRemovalMatches(const QString &lost, const QString &keyword);
 
 /**
  * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
@@ -127,6 +150,10 @@ struct ZoneKeywordGrant
     bool graveyard = false; ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected; ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;   ///< each keyword as written, e.g. "Cycling:2 W"
+    /// GRAVE-HIDDEN-KW: the hidden keywords a graveyard grant adds as text (`AddHiddenKeyword$ CARDNAME count as
+    /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
+    /// `hasKeyword<text>` can match, and nothing else runs them.
+    QStringList hiddenKeywords;
     /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
     /// one.
     StaticCondition condition;
@@ -134,7 +161,7 @@ struct ZoneKeywordGrant
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !keywords.isEmpty();
+        return present && unsupported.isEmpty() && (!keywords.isEmpty() || !hiddenKeywords.isEmpty());
     }
     /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
     /// refused.
@@ -162,10 +189,12 @@ bool effectZonesWalked(const ScriptAbility &ability);
  * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
  * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf),
  * `Protection:<selector with ChosenType>[:<text>]` (the grantor's chosen type),
- * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<land type|ChosenType|YourBasic>`, `Ward:PayLife<N>`,
- * and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<ValidLand>[:<text>]`, `MustBeBlockedBy <ValidCard>`,
+ * the numbered families shown on the card (`Annihilator`, `Bushido`, `Bloodthirst`, `Firebending`, `Fabricate`, ...),
+ * `Ward:PayLife<N>`, and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * @p svars resolves an `X` amount (`Annihilator:X`, `Bushido:X`): without the SVar the amount is unreadable.
  */
-bool isGrantableParamKeyword(const QString &keyword);
+bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
 bool isChosenColorProtection(const QString &keyword);

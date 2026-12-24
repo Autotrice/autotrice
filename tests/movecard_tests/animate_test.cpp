@@ -125,6 +125,8 @@ const char *kScripts[][2] = {
               "SVar:DBAttach:DB$ Attach | ValidTgts$ Creature | AILogic$ Pump\n"
               "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddKeyword$ Flanking\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:0\nTypes:Artifact Creature Golem\nPT:1/1\n"
+               "A:AB$ ExchangePower | Cost$ 0 | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat\n"},
     {"schemer", "Name:Test Schemer\nManaCost:W U B\nTypes:Creature Wizard\nPT:1/4\nA:AB$ Animate | Cost$ 0 | "
                 "ValidTgts$ Enchantment.nonAura+YouCtrl | Power$ X | Toughness$ X | Types$ Creature | Duration$ "
                 "Permanent\nSVar:X:Targeted$CardManaCost\n"},
@@ -164,7 +166,8 @@ std::string makeDeck()
           "Test Rally Forever",  "Test Hostly",    "Test Stay",        "Test Forest",     "Test Terra",
           "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
           "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim", "Test Licid"}) {
+          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim", "Test Licid",
+          "Test Mirror"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1026,4 +1029,50 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
         EXPECT_NE(combatNoticeReason(ges).indexOf(QLatin1String("is not a creature")), -1)
             << combatNoticeReason(ges).toStdString();
     }
+}
+
+TEST_F(AnimateTest, ExchangePowerSupportCheck)
+{
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) {
+        return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
+    };
+    EXPECT_TRUE(
+        reasons("SP$ ExchangePower | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat").isEmpty());
+    // Shapes the server can't run stay refused.
+    EXPECT_TRUE(reasons("SP$ ExchangePower | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat | "
+                        "TargetMin$ 2 | TargetMax$ 2")
+                    .contains(QStringLiteral("param:ExchangePower.TargetMin")));
+    EXPECT_TRUE(reasons("SP$ ExchangePower | ValidTgts$ Creature | Defined$ Self | Duration$ Perpetual")
+                    .contains(QStringLiteral("param:ExchangePower.Duration")));
+    EXPECT_TRUE(reasons("SP$ ExchangePower | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat | "
+                        "BasePower$ True")
+                    .contains(QStringLiteral("param:ExchangePower.BasePower")));
+    EXPECT_TRUE(reasons("SP$ ExchangePower | ValidTgts$ Creature | Duration$ UntilEndOfCombat")
+                    .contains(QStringLiteral("param:ExchangePower.Defined")));
+}
+
+TEST_F(AnimateTest, ExchangePowerSwapsPowersAndUndoRestores)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Mirror", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(golem, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(golem->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *spell = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(golem->getPT(), QStringLiteral("2/1"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("1/2"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(golem->getPT(), QStringLiteral("1/1"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }

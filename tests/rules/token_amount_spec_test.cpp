@@ -85,13 +85,23 @@ TEST(TokenAmountSpecTest, RememberedTokensSpareThemselvesInACounterSweep)
     EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep).isEmpty());
 }
 
-TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenASweepCountsThemIn)
+TEST(TokenAmountSpecTest, RememberedTokensAreReadWhenASweepCountsThemIn)
 {
+    // The resolve pauses after the Token link and plans the sweep on the real tokens (readsTokensAfterPause;
+    // automated by #1776).
     const char *sweep =
         "SVar:S:DB$ PutCounterAll | ValidCards$ Wizard.IsRemembered | CounterType$ P1P1 | CounterNum$ 1 | "
         "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True";
-    EXPECT_EQ(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep),
-              QStringList{QStringLiteral("token-param:RememberTokens")});
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep).isEmpty());
+}
+
+TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenALinkThatCannotPauseReadsThem)
+{
+    // DealDamage is not among the links planned after the tokens are made, so it can't read them (#1878 names the
+    // API in the tag).
+    const char *tail = "SVar:S:DB$ DealDamage | Defined$ Remembered | NumDmg$ 1";
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", tail)
+                    .contains(QStringLiteral("token-param:Token.RememberTokens")));
 }
 
 TEST(TokenAmountSpecTest, TokenSizeReadsTheCreatureAnEarlierLinkTargeted)
@@ -108,19 +118,23 @@ TEST(TokenAmountSpecTest, TokenSizeFromACountStillWorks)
             .isEmpty());
 }
 
-TEST(TokenAmountSpecTest, TokenSizeReadingItsOwnTargetStaysRefused)
+// Inscription of Insight: the size reads the link's own target since #3032. Without a target it stays refused, below.
+TEST(TokenAmountSpecTest, TokenSizeReadsItsOwnTarget)
 {
-    const QStringList reasons =
-        reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
-                  "TokenToughness$ Z",
-                  "SVar:Z:TargetedPlayer$CardsInHand");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenPower")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:TokenToughness")));
+    EXPECT_EQ(reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
+                        "TokenToughness$ Z",
+                        "SVar:Z:TargetedPlayer$CardsInHand"),
+              QStringList{});
+    EXPECT_EQ(
+        reasonsOf("Token | TokenScript$ a | TokenPower$ Z | TokenToughness$ Z", "SVar:Z:TargetedPlayer$CardsInHand"),
+        (QStringList{QStringLiteral("token-param:Token.TokenPower"),
+                     QStringLiteral("token-param:Token.TokenToughness")}));
 }
 
 TEST(TokenAmountSpecTest, TokenSizeReadingATargetWithNoneStaysRefused)
 {
     const char *tail = "SVar:dX:Targeted$CardPower\nSVar:dY:Targeted$CardToughness";
     EXPECT_EQ(reasonsOf("Token | TokenScript$ b_x_x_spirit | TokenPower$ dX | TokenToughness$ dY", tail),
-              (QStringList{QStringLiteral("token-param:TokenPower"), QStringLiteral("token-param:TokenToughness")}));
+              (QStringList{QStringLiteral("token-param:Token.TokenPower"),
+                           QStringLiteral("token-param:Token.TokenToughness")}));
 }

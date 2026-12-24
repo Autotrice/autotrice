@@ -18,6 +18,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -38,6 +39,7 @@
 #include "server_prerelease_deck_validation.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -55,6 +57,7 @@
 #include <libcockatrice/deck_list/tree/inner_deck_list_node.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -103,12 +106,14 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/commander_pairing.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 #include <qalgorithms.h>
 #include <string>
 
@@ -174,9 +179,8 @@ void Server_Player::setupZones()
     speedCounterId = -1;
     speedRaisedTurn = -1;
     speedRaisedTo = 0;
-    if (game->getCommanderRules()) {
-        poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
-    }
+    // Every player has a poison counter in every format (CR 122.1f, 704.5c), not only under Commander rules.
+    poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
 
     // ------------------------------------------------------------------
 
@@ -185,6 +189,7 @@ void Server_Player::setupZones()
         for (auto card : cards) {
             for (int k = 0; k < card->getNumber(); ++k) {
                 auto *gameCard = new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone);
+                gameCard->setOwnerPlayerId(getPlayerId());
                 gameCard->setFoil(card->getFoil());
                 zone->insertCard(gameCard, -1, 0);
             }
@@ -469,9 +474,8 @@ void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
         commanderDamageCounters.insert(commander, detachedId);
         return;
     }
-    Server_Counter *c =
-        createCounter(QString("Cmdr dmg: %1 (%2)").arg(commander->getName(), owner->getPlayerName()),
-                      makeColor(255, 120, 120), 0, ges);
+    Server_Counter *c = createCounter(QString("Cmdr dmg: %1 (%2)").arg(commander->getName(), owner->getPlayerName()),
+                                      makeColor(255, 120, 120), 0, ges);
     commanderDamageCounters.insert(commander, c->getId());
 }
 
@@ -491,6 +495,17 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; }) ||
            std::any_of(detachedCommanderDamage.cbegin(), detachedCommanderDamage.cend(),
                        [counterId](int id) { return id == counterId; });
+}
+
+bool Server_Player::isGameCounter(int counterId) const
+{
+    if (counterId == LIFE_COUNTER_ID || counterId == speedCounterId || manaTypeForCounter(counterId) >= 0 ||
+        isCommanderDamageCounter(counterId) || commanderTaxCounters.values().contains(counterId)) {
+        return false;
+    }
+    // The storm tally kept beside the mana counters is a display number, not a counter (CR 122.1).
+    const Server_Counter *counter = counters.value(counterId, nullptr);
+    return counter && counter->getName() != QStringLiteral("storm");
 }
 
 void Server_Player::syncRestrictedMana()
@@ -517,10 +532,30 @@ void Server_Player::addPersistentMana(int type, int delta)
         return;
     }
     persistentMana.at(type) = qMax(0, persistentMana.at(type) + delta);
+    combatMana.at(type) = qMin(combatMana.at(type), persistentMana.at(type));
 }
 
-int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
+void Server_Player::addCombatMana(int type, int delta)
 {
+    if (type < 0 || type >= rules::ManaPool::TypeCount) {
+        return;
+    }
+    combatMana.at(type) = qBound(0, combatMana.at(type) + delta, qMax(0, persistentMana.at(type)));
+}
+
+void Server_Player::endCombatMana()
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        persistentMana.at(i) = qMax(0, persistentMana.at(i) - combatMana.at(i));
+    }
+    combatMana = rules::ManaPool{};
+}
+
+int Server_Player::takePersistentMana(int type, int spent, int counterBefore, int *combatSpent)
+{
+    if (combatSpent) {
+        *combatSpent = 0;
+    }
     if (type < 0 || type >= rules::ManaPool::TypeCount || spent <= 0) {
         return 0;
     }
@@ -528,6 +563,12 @@ int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
     const int nonPersistent = qMax(0, counterBefore - keep);
     const int fromPersistent = qMin(keep, qMax(0, spent - nonPersistent));
     persistentMana.at(type) = keep - fromPersistent;
+    // The combat-bound mana is spent first: it is the part that would expire soonest.
+    const int fromCombat = qMin(qMax(0, combatMana.at(type)), fromPersistent);
+    combatMana.at(type) -= fromCombat;
+    if (combatSpent) {
+        *combatSpent = fromCombat;
+    }
     return fromPersistent;
 }
 
@@ -536,12 +577,14 @@ void Server_Player::syncPersistentMana()
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const Server_Counter *counter = counters.value(ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)));
         persistentMana.at(i) = qMin(persistentMana.at(i), counter ? qMax(0, counter->getCount()) : 0);
+        combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
     }
 }
 
 void Server_Player::clearPersistentMana()
 {
     persistentMana = rules::ManaPool{};
+    combatMana = rules::ManaPool{};
 }
 
 bool Server_Player::hasManaToEmpty(int retainedMask) const
@@ -611,6 +654,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         // The dropped lots are gone (the counters win); a conversion puts them back under the target type below.
         restrictedLots.clamp(i, keep);
         persistentMana.at(i) = qMin(persistentMana.at(i), keep);
+        combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
         deltas[counterId] -= drop;
         const int targetId = converts ? ManaTapper::counterIdFor(this, rules::ManaPool::letter(convertTo)) : -1;
         if (converts && counters.value(targetId, nullptr)) {
@@ -642,8 +686,10 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     record.lotsAdded = convertedLots;
     if (manaBurn && lost > 0) {
         // ManaBurn: the life loss belongs to the same undoable record, so undoing the emptying also gives it back.
-        record.lifePaid = lost;
+        const int lifeBefore = getLifeTotal();
         mutators::changeLife(this, ges, -lost);
+        record.lifePaid =
+            qMax(0, lifeBefore - getLifeTotal()); // #1976: what it really cost (Bloodletter may double it)
     }
     if (!record.counterDeltas.isEmpty()) {
         recordManaAction(record);
@@ -658,9 +704,14 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
             restrictedLots.clamp(i, newValue);
             persistentMana.at(i) = qMin(persistentMana.at(i), qMax(0, newValue));
+            combatMana.at(i) = qMin(combatMana.at(i), persistentMana.at(i));
         }
     }
     if (!game->getCommanderRules()) {
+        // The poison loss (CR 704.5c) holds in every format; the life and commander-damage notices stay Commander's.
+        if (counterId == poisonCounterId) {
+            checkLossThresholds(counterId, oldValue, newValue, ges);
+        }
         return;
     }
     if (!isCommanderDamageCounter(counterId)) {
@@ -750,7 +801,9 @@ void Server_Player::clearZones()
     counters.clear();
 
     lastDrawList.clear();
+    drawOffers.clear();
     miracleCasts.clear();
+    deferredMiracles.clear();
 }
 
 void Server_Player::addCounter(Server_Counter *counter)
@@ -837,9 +890,12 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     eventOthers.set_number(number);
     Event_DrawCards eventPrivate(eventOthers);
 
+    // DRAW-FROM-BOTTOM: a DrawFromBottom static naming this player (Lantern of Undersight, River Song) draws from the
+    // bottom of the library instead of the top.
+    const bool fromBottom = serverrules::drawsFromBottom(this);
     QList<const Server_Card *> drawnCommanders;
     for (int i = 0; i < number; ++i) {
-        Server_Card *card = deckZone->getCard(0, nullptr, true);
+        Server_Card *card = deckZone->getCard(fromBottom ? deckZone->getCards().size() - 1 : 0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
         game->noteCardDrawn(card);
@@ -862,13 +918,171 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
 
     game->noteCardsDrawn(playerId, number);
     if (number > 0) {
-        revealTopCardIfNeeded(deckZone, ges);
+        if (!fromBottom) {
+            revealTopCardIfNeeded(deckZone, ges); // the card that left is the top one; a bottom draw reveals nothing
+        }
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
         deckZone->setCardsBeingLookedAt(currentKnownCards - number);
     }
 
     return Response::RespOk;
 }
+
+namespace
+{
+/// KW-FORETELL: what the board's foretell statics say for @p player foretelling a card.
+/// `Mode$ ForetellAnyTurn | ValidPlayer$ You` lets them foretell on any turn (Cosmos Charger), and a
+/// `Mode$ ReduceCost|RaiseCost` static naming `Static.Foretelling` (ValidSpell) or `Type$ Foretell` changes the {2}.
+struct ForetellStatics
+{
+    bool anyTurn = false;
+    int reduce = 0;       ///< generic mana taken off the {2}
+    int raise = 0;        ///< generic mana added
+    bool unknown = false; ///< a matching static the server can't price: pay the cost by hand
+};
+
+ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player)
+{
+    ForetellStatics out;
+    for (Server_Player *participant : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *permanent : table->getCards()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &st : face->statics) {
+                // Only a static working on the battlefield (or everywhere) applies while its source is there.
+                const QString effectZone = st.param(QStringLiteral("EffectZone")).trimmed();
+                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield") &&
+                    effectZone != QLatin1String("All")) {
+                    continue;
+                }
+                if (st.api == QLatin1String("ForetellAnyTurn")) {
+                    const QString who = st.param(QStringLiteral("ValidPlayer")).trimmed();
+                    if (who.isEmpty() || who == QLatin1String("Player")) {
+                        out.anyTurn = true;
+                    } else if (who == QLatin1String("You")) {
+                        out.anyTurn = out.anyTurn || participant == player;
+                    }
+                    continue; // any other player form is not read: the foretell stays on its own turn
+                }
+                if (st.api != QLatin1String("ReduceCost") && st.api != QLatin1String("RaiseCost")) {
+                    continue;
+                }
+                const bool typeForetell = st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Foretell");
+                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
+                // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
+                // foretelling. Only a static that names that special action does: a plain "spells cost less" (Helm of
+                // Awakening, no ValidSpell or `Spell`) is a spell cost and must not touch the foretell {2}.
+                rules::SpellAbilityFacts foretelling;
+                foretelling.isSpecialAction = true;
+                foretelling.specialAction = rules::SpellAbilityFacts::SpecialAction::Foretell;
+                const bool spellForetelling = mod.applies == rules::CostModifier::Applies::SpecialAction &&
+                                              mod.validSpellSelector.matches(foretelling) == rules::Match::Yes;
+                if (!typeForetell && !spellForetelling) {
+                    continue;
+                }
+                const bool activatorApplies =
+                    mod.activator == rules::CostModifier::Activator::Any ||
+                    (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
+                    (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
+                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                    out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
+                    continue;
+                }
+                if (!activatorApplies) {
+                    continue;
+                }
+                if (st.param(QStringLiteral("FirstForetell")).trimmed() == QLatin1String("True")) {
+                    // `FirstForetell$ True`: only the first card foretold each turn. A card already foretold this
+                    // turn (its foretell epoch is this turn's) means this is a later one.
+                    int already = 0;
+                    if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr)) {
+                        for (const Server_Card *foretold : exile->getCards()) {
+                            if (foretold->getForetoldEpoch() == game->getTurnEpoch()) {
+                                ++already;
+                            }
+                        }
+                    }
+                    if (already > 0) {
+                        continue;
+                    }
+                }
+                bool unreadable = mod.activator == rules::CostModifier::Activator::Other || mod.condition.conditional ||
+                                  mod.counted || mod.tally != rules::CostModifier::Tally::None ||
+                                  !mod.colors.isEmpty() || !mod.addMana.isEmpty() || !mod.extraParts.isEmpty() ||
+                                  (!mod.validCardText.isEmpty() && mod.validCardText != QLatin1String("Card"));
+                for (const QString &reason : mod.reasons) {
+                    // The foretelling filter itself is what this scan reads; everything else is still unread.
+                    unreadable = unreadable || (!reason.startsWith(QLatin1String("validSpell:")) &&
+                                                !reason.startsWith(QLatin1String("type:")));
+                }
+                if (unreadable) {
+                    out.unknown = true;
+                } else if (mod.kind == rules::CostModifier::Kind::Reduce) {
+                    out.reduce += mod.amount;
+                } else {
+                    out.raise += mod.amount;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/// KW-FORETELL: the foretell cost a hand grant gives @p face (Dream Devourer / Edgin, Larcenous Lutenist: "its foretell
+/// cost is equal to its mana cost reduced by {2}"), nothing when no static grants Foretell. A grant that names a cost
+/// is read as written. A reduced cost of {0} (a {1} or {2} card) is a cost too: it is written `0`, because an empty
+/// string means no grant.
+std::optional<QString> grantedForetellCostText(const GrantedKeywords &granted, const rules::CardFace &face)
+{
+    for (const QString &line : granted.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind != rules::AltCastSpec::Foretell) {
+            continue;
+        }
+        rules::ManaCost mana;
+        if (line.section(QLatin1Char(':'), 1).trimmed().isEmpty()) {
+            // A bare `Foretell`: the mana cost reduced by {2}. Only generic mana is reduced (CR 118.7a).
+            mana = rules::ManaCost::parse(face.manaCost);
+            if (mana.noCost || !mana.valid || mana.shards.isEmpty()) {
+                return std::nullopt;
+            }
+            int left = 2;
+            for (rules::ManaShard &shard : mana.shards) {
+                if (shard.kind != rules::ManaShard::Generic || left <= 0) {
+                    continue;
+                }
+                const int take = qMin(shard.generic, left);
+                shard.generic -= take;
+                shard.text = QString::number(shard.generic);
+                left -= take;
+            }
+            mana.shards.removeIf([](const rules::ManaShard &shard) {
+                return shard.kind == rules::ManaShard::Generic && shard.generic == 0;
+            });
+        } else {
+            if (!spec.isSupported()) {
+                continue;
+            }
+            mana = spec.cost.mana;
+        }
+        QStringList parts;
+        for (const rules::ManaShard &shard : mana.shards) {
+            parts << shard.text;
+        }
+        return parts.isEmpty() ? QStringLiteral("0") : parts.join(QLatin1Char(' '));
+    }
+    return std::nullopt;
+}
+} // namespace
 
 void Server_Player::onCardsMoved(GameEventStorage &ges,
                                  const QList<Server_Card *> &movedCards,
@@ -881,8 +1095,7 @@ void Server_Player::onCardsMoved(GameEventStorage &ges,
     // A commander going to a graveyard, exile, hand or library may return to the command zone instead
     // (rule 903.9). Emitted after the full batch so every card's move event has landed and library
     // positions are final.
-    static const QSet<QString> returnableZones = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND,
-                                                  ZoneNames::DECK};
+    static const QSet<QString> returnableZones = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND, ZoneNames::DECK};
     if (!returnableZones.contains(targetzone->getName())) {
         return;
     }
@@ -908,70 +1121,142 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
 
     // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
-    // during their own turn (CR 702.143a) is foretold; cast from exile on a later turn it is priced with its foretell
-    // cost (CostPayer). FORETELL-PAY: the {2} that foretelling costs is spent from the pool when it can be paid one
-    // way; otherwise a notice says to pay it by hand (the move is never refused). Command_UndoMana refunds it and
-    // returns the card to hand. Any other move of the card ends it (CardRulesState::resetOnZoneChange).
-    if (game->getAutomateCardEffects() && game->getActivePlayer() == playerId &&
-        startzone->getName() == ZoneNames::HAND && targetzone->getName() == ZoneNames::EXILE &&
-        startzone->getPlayer() == this && targetzone->getPlayer() == this && card->getFaceDown() &&
-        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+    // during their own turn (CR 702.143a, or any turn with a ForetellAnyTurn static such as Cosmos Charger) is
+    // foretold; cast from exile on a later turn it is priced with its foretell cost (CostPayer). FORETELL-PAY: the
+    // {2} that foretelling costs, reduced by the ReduceCost statics that name Static.Foretelling, is spent from the
+    // pool when it can be paid one way; otherwise a notice says to pay it by hand (the move is never refused).
+    // Command_UndoMana refunds it and returns the card to hand. Any other move of the card ends it
+    // (CardRulesState::resetOnZoneChange).
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
+        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
+        targetzone->getPlayer() == this && card->getFaceDown() && !card->getDestroyOnZoneChange() &&
+        !card->isOfferedTrigger()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face],
-                                                             rules::AltCastSpec::Foretell)
-                                  .kind != rules::AltCastSpec::None) {
-                card->setForetoldEpoch(game->getTurnEpoch());
-                // A foretelling cost changer (ReduceCost `Type$ Foretell` or `ValidSpell$ ...Foretelling`) is left to
-                // the player: the server does not price it.
-                bool changed = false;
-                for (Server_AbstractPlayer *participant : game->getPlayers()) {
-                    Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
-                    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                        const rules::CardFace *face =
-                            permanent->getFaceDown() ? nullptr : serverrules::faceOf(*library, permanent);
-                        for (const rules::ScriptAbility &st : face ? face->statics : QList<rules::ScriptAbility>()) {
-                            changed |= st.param(QStringLiteral("Type")) == QLatin1String("Foretell") ||
-                                       st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Foretelling"));
+            if (choice) {
+                const rules::CardFace &spellFace = choice.script->faces[choice.face];
+                std::optional<QString> grantedCost;
+                if (rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind ==
+                    rules::AltCastSpec::None) {
+                    // The move already exiled the card face down: for this one look it is read as it was in hand,
+                    // where the grant applied.
+                    const bool faceDown = card->getFaceDown();
+                    card->setFaceDown(false);
+                    const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card, startzone);
+                    card->setFaceDown(faceDown);
+                    grantedCost = grantedForetellCostText(granted, spellFace);
+                }
+                const bool foretellable =
+                    rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind !=
+                        rules::AltCastSpec::None ||
+                    grantedCost.has_value();
+                if (foretellable) {
+                    const ForetellStatics statics = foretellStaticsFor(game, *library, this);
+                    // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
+                    if (game->getActivePlayer() == playerId || statics.anyTurn) {
+                        card->setForetoldEpoch(game->getTurnEpoch());
+                        card->setForetoldGrantedCost(grantedCost.value_or(QString()));
+                        const int amount = qMax(0, 2 + statics.raise - statics.reduce);
+                        CostPayRequest request;
+                        request.hasCost = true;
+                        request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
+                        request.cost = rules::Cost::parse(QString::number(amount));
+                        const CostPayResult paid =
+                            statics.unknown ? CostPayResult()
+                                            : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                        Event_GameLogNotice notice; // the card is face down: no notice names it
+                        notice.set_card_id(card->getId());
+                        notice.set_zone_name(ZoneNames::EXILE);
+                        if (paid.outcome == CostPayResult::Paid) {
+                            ManaRecord record = paid.record;
+                            record.cardId = card->getId();
+                            record.cardName.clear();
+                            record.foretoldRecorded = true;
+                            recordManaAction(record);
+                            notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                            notice.set_value(paid.spend.spend.total());
+                            notice.set_reason(
+                                QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
+                        } else {
+                            QStringList why = paid.issues;
+                            if (!paid.reason.isEmpty()) {
+                                why.prepend(paid.reason);
+                            }
+                            if (statics.unknown) {
+                                why << QStringLiteral("a foretelling cost change applies");
+                                // The server does not price every foretelling cost changer: a coverage gap. Too little
+                                // mana is the player's own state, not a gap.
+                                gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
+                                                  QStringLiteral("foretell"), {}, why.last(),
+                                                  QStringLiteral("activate"));
+                            }
+                            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                            notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
+                                                  .arg(amount)
+                                                  .arg(why.join(QStringLiteral("; ")))
+                                                  .toStdString());
                         }
+                        ges.enqueueGameEvent(notice, playerId);
+                        // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
+                        // was taken from the pool or the notice asked the player to pay it by hand.
+                        game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                     }
                 }
-                CostPayRequest request;
-                request.hasCost = true;
-                request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
-                request.cost = rules::Cost::parse(QStringLiteral("2"));
-                const CostPayResult paid =
-                    changed ? CostPayResult() : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
-                Event_GameLogNotice notice; // the card is face down: no notice names it
-                notice.set_card_id(card->getId());
-                notice.set_zone_name(ZoneNames::EXILE);
-                if (paid.outcome == CostPayResult::Paid) {
-                    ManaRecord record = paid.record;
-                    record.cardId = card->getId();
-                    record.cardName.clear();
-                    record.foretoldRecorded = true;
-                    recordManaAction(record);
-                    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-                    notice.set_value(paid.spend.spend.total());
-                    notice.set_reason(QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
-                } else {
-                    QStringList why = paid.issues;
-                    if (!paid.reason.isEmpty()) {
-                        why.prepend(paid.reason);
+            }
+        }
+    }
+
+    // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
+    // their own main phase with an empty stack (a special action at sorcery speed), is plotted: the plot cost is
+    // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
+    // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
+    // the cost and returns the card to hand. Any other move of the card ends it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
+        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
+        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
+        !card->isOfferedTrigger()) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (choice) {
+                const rules::AltCastSpec plot =
+                    rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
+                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
+                    card->setPlottedEpoch(game->getTurnEpoch());
+                    card->setPlotted(true);
+                    CostPayRequest request;
+                    request.hasCost = true;
+                    request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
+                    request.cost = plot.cost;
+                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    Event_GameLogNotice notice;
+                    notice.set_card_id(card->getId());
+                    notice.set_zone_name(ZoneNames::EXILE);
+                    if (paid.outcome == CostPayResult::Paid) {
+                        ManaRecord record = paid.record;
+                        record.cardId = card->getId();
+                        record.cardName.clear();
+                        record.plotRecorded = true;
+                        recordManaAction(record);
+                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                        notice.set_value(paid.spend.spend.total());
+                        notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
+                    } else {
+                        QStringList why = paid.issues;
+                        if (!paid.reason.isEmpty()) {
+                            why.prepend(paid.reason);
+                        }
+                        gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
+                                          QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
+                                          QStringLiteral("activate"));
+                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                        notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
+                                              .arg(why.join(QStringLiteral("; ")))
+                                              .toStdString());
                     }
-                    if (changed) {
-                        why << QStringLiteral("a foretelling cost change applies");
-                        // The server does not price foretelling cost changers: a coverage gap. Too little mana is
-                        // the player's own state, not a gap.
-                        gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
-                                          QStringLiteral("foretell"), {}, why.last(), QStringLiteral("activate"));
-                    }
-                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                    notice.set_reason(QStringLiteral("foretold: pay {2} by hand (%1)")
-                                          .arg(why.join(QStringLiteral("; ")))
-                                          .toStdString());
+                    ges.enqueueGameEvent(notice, playerId);
                 }
-                ges.enqueueGameEvent(notice, playerId);
             }
         }
     }
@@ -991,7 +1276,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         auto *taxOwner = qobject_cast<Server_Player *>(startzone->getPlayer());
         if (game->getCommanderRules() && card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
             taxOwner) {
-            if (const Server_Counter *tax = taxOwner->counters.value(taxOwner->getCommanderTaxCounterId(card), nullptr)) {
+            if (const Server_Counter *tax =
+                    taxOwner->counters.value(taxOwner->getCommanderTaxCounterId(card), nullptr)) {
                 taxOwed = tax->getCount();
             }
         }
@@ -1013,11 +1299,12 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         // anything a script does not describe, offers nothing that names it.
         const QString origin = startzone->getName();
         const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
-                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
-                                  origin == ZoneNames::EXILE;
+                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK || origin == ZoneNames::EXILE;
         // CAST-OTHERS: the caster is the player whose stack it lands on, not the owner of the zone it came from.
+        // A face-down cast (morph, disguise) is a cast too (CR 702.37c): the event carries the public face-down facts,
+        // and the offer side skips the hidden face's own triggers.
         if (game->getAutomateCardEffects() && !restoringSpell && targetzone->getPlayer() == this && isCastOrigin &&
-            !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+            !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                 if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
                     !why.isEmpty()) {
@@ -1025,21 +1312,27 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
                     notice.set_card_id(card->getId());
-                    notice.set_card_name(card->getName().toStdString());
+                    if (!card->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                        notice.set_card_name(card->getName().toStdString());
+                    }
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
                 { // SPELLCAST-ORIGINS: a cast from exile (foretell, madness, cascade, discover, adventure), the
                   // graveyard or the library is a cast just like one from hand or the command zone.
-                    // MODES-AT-CAST: asked once the command is done
-                    game->noteCastForChoice(getPlayerId(), card->getId());
+                    // MODES-AT-CAST: asked once the command is done. A face-down spell has no modes to choose.
+                    if (!card->getFaceDown()) {
+                        game->noteCastForChoice(getPlayerId(), card->getId());
+                    }
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
                     event.originZone = origin; // F3-10: where the spell was cast from
-                    event.name = card->getName();
-                    event.activeFace = card->getActiveFace();
-                    event.providerId = card->getProviderId();
+                    // A face-down spell has no name, text or face to show (CR 708.2): nothing is named.
+                    event.faceDown = card->getFaceDown();
+                    event.name = event.faceDown ? QString() : card->getName();
+                    event.activeFace = event.faceDown ? QString() : card->getActiveFace();
+                    event.providerId = event.faceDown ? QString() : card->getProviderId();
                     event.controllerId = getPlayerId();
                     event.turnPlayerId = game->getActivePlayer();
                     event.spell = serverrules::spellFactsOf(*library, card, true);
@@ -1083,6 +1376,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     if (startzone->getName() == ZoneNames::HAND && targetzone->getName() != ZoneNames::HAND && !undoingDraw) {
         int index = lastDrawList.lastIndexOf(card->getId());
         if (index != -1) {
+            for (int i = 0; i < index; ++i) {
+                drawOffers.remove(lastDrawList.at(i)); // their draws can no longer be undone
+            }
             lastDrawList.erase(lastDrawList.begin(), lastDrawList.begin() + index);
         }
     }
@@ -1099,7 +1395,7 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (cmd.has_deck_id()) {
         try {
             newDeck = game->getRoom()->getServer()->getDatabaseInterface()->getDeckFromDatabase(cmd.deck_id(),
-                                                                                                userInfo->id());
+                                                                                                deckOwnerUserId());
         } catch (Response::ResponseCode &r) {
             return r;
         }
@@ -1110,12 +1406,32 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (!newDeck) {
         return Response::RespInternalError;
     }
-    const Response::ResponseCode verdict = game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+    const Response::ResponseCode verdict = validateDeck(newDeck, rc);
     if (verdict != Response::RespOk) {
         delete newDeck;
         return verdict;
     }
+    installDeck(newDeck, ges);
 
+    auto *re = new Response_DeckDownload;
+    re->set_deck(deck->writeToString_Native().toStdString());
+
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+int Server_Player::deckOwnerUserId() const
+{
+    return isTestPlayer() ? getTestPlayerDeckOwnerId() : userInfo->id();
+}
+
+Response::ResponseCode Server_Player::validateDeck(DeckList *newDeck, ResponseContainer &rc)
+{
+    return game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+}
+
+void Server_Player::installDeck(DeckList *newDeck, GameEventStorage &ges)
+{
     // Card art rules apply to playmats as well: never broadcast a DENY-listed
     // printing as a playmat. Stripping keeps the deck selectable while hiding
     // the banned art from all clients.
@@ -1153,12 +1469,6 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
         context.set_deck_list(deck->writeToString_Native().toStdString());
     }
     ges.setGameEventContext(context);
-
-    auto *re = new Response_DeckDownload;
-    re->set_deck(deck->writeToString_Native().toStdString());
-
-    rc.setResponseExtension(re);
-    return Response::RespOk;
 }
 
 Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd,
@@ -1248,6 +1558,7 @@ Server_Player::cmdShuffle(const Command_Shuffle &cmd, ResponseContainer & /*rc*/
     }
 
     zone->shuffle(cmd.start(), cmd.end());
+    game->notePlayerEvent(rules::TriggerSpec::Event::Shuffled, playerId); // Mode$ Shuffled
 
     Event_Shuffle event;
     event.set_zone_name(zone->getName().toStdString());
@@ -1331,8 +1642,13 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     // per-player draw count the turn history keeps; the history is off (and the triggers too) with automation.
     const auto history = game->getTurnHistory();
     const int drawnThisTurn = history ? history->drawn.value(playerId, 0) : 0;
+    // FirstCardInDrawStep$: the ordinal within the draw step, from the count snapshotted as it began.
+    const bool inDrawStep = history && game->getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
+    const int stepStart = inDrawStep ? history->drawnAtDrawStepStart.value(playerId) : 0;
     for (int i = 0; i < drawn && i < 25; ++i) {
-        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId, drawnThisTurn - drawn + i + 1);
+        const int ordinal = drawnThisTurn - drawn + i + 1;
+        const int firstInStep = inDrawStep ? (ordinal == stepStart + 1 ? 1 : 0) : -1;
+        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId, ordinal, firstInStep);
     }
     // The cards drawn are one batch from the library to the hand; hidden, so only who drew is known.
     if (drawn > 0 && game->getAutomateCardEffects()) {
@@ -1364,15 +1680,37 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     QString why;
     if (keyword.isEmpty()) {
         why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
-    } else if (!miracleGes) {
-        why = QStringLiteral("drawn by an effect: cast it for its miracle cost by hand");
-    } else if (!openMiraclePrompt(first, keyword, *miracleGes)) {
-        why = QStringLiteral("another question is open: cast it for its miracle cost by hand");
+    } else if (!miracleGes || !openMiraclePrompt(first, keyword, *miracleGes)) {
+        // A draw during a resolve (or another question) can't interrupt it: the offer waits for it to finish.
+        deferMiracle(first, keyword);
+        return;
     }
     if (!why.isEmpty()) {
         gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
                           QStringLiteral("noteDrawEvents"));
     }
+}
+
+void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
+{
+    if (card && !keyword.isEmpty()) {
+        deferredMiracles.append({card->getId(), keyword});
+    }
+}
+
+void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
+{
+    if (conceded || game->getPendingResolve() || deferredMiracles.isEmpty()) {
+        return;
+    }
+    const DeferredMiracle next = deferredMiracles.takeFirst();
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *card = hand ? hand->getCard(next.cardId) : nullptr;
+    if (!card) {
+        openDeferredMiraclePrompt(ges); // it left the hand meanwhile (discarded, played): the next one
+        return;
+    }
+    openMiraclePrompt(card, next.keyword, ges);
 }
 
 bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges)
@@ -1401,7 +1739,9 @@ bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword,
     pending.spec.responderId = playerId;
     pending.spec.min = 1;
     pending.spec.max = 1;
-    pending.spec.text = QStringLiteral("Reveal %1 and cast it for its miracle cost (%2)?").arg(card->getName(), cost);
+    // A card in hand is hidden: the others are told neither which card was drawn nor its cost (the options name it).
+    pending.spec.hidesSource = true;
+    pending.spec.text = QStringLiteral("Reveal the card you drew and cast it for its miracle cost?");
     pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
                             {QStringLiteral("decline"), QStringLiteral("Keep it in hand")}};
     pending.deadline = game->promptDeadline();
@@ -1494,17 +1834,20 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
+    const int cardId = lastDrawList.takeLast();
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
-    cardToMove->set_card_id(lastDrawList.takeLast());
+    cardToMove->set_card_id(cardId);
     if (const Server_Card *undrawn = zones.value(ZoneNames::HAND)->getCard(cardToMove->card_id())) {
         game->noteCardDrawn(undrawn, true);
     }
     retVal = mutators::moveCard(this, ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
-                      zones.value(ZoneNames::DECK), 0, 0, false, true);
+                                zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;
     if (retVal == Response::RespOk) {
         game->noteCardsDrawn(playerId, 1, true);
+        // The trigger the draw offered goes with the undone draw (CR 603.2).
+        effectsupport::withdrawOffers(game, takeDrawOffers(cardId), ges);
     }
 
     return retVal;
@@ -1663,7 +2006,7 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    game->passTurn();
+    game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
     return Response::RespOk;
 }
 
@@ -1685,14 +2028,18 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
         }
     }
 
+    // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
+    if (cmd.phase() > 10) {
+        return Response::RespInvalidData;
+    }
+
     game->setActivePhase(cmd.phase());
 
     return Response::RespOk;
 }
 
-Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd,
-                                                        ResponseContainer & /*rc*/,
-                                                        GameEventStorage &ges)
+Response::ResponseCode
+Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
         if (!game->getCommanderRules() && !game->getAutomateCardEffects()) {
@@ -1725,7 +2072,82 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         }
         return Response::RespOk;
     }
+    const int previous = game->getDesignationHolder(cmd.designation());
     game->setDesignationHolder(cmd.designation(), target, ges);
+    if (cmd.designation() == Command_SetDesignation::MONARCH && target >= 0 && target != previous) {
+        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
+        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, target);
+    }
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdCommanderParty(const Command_CommanderParty &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded && !isJudge()) {
+        return Response::RespContextError;
+    }
+    Server_CommanderParty &party = game->getCommanderParty();
+    if (!party.active()) {
+        return Response::RespFunctionNotAllowed;
+    }
+
+    bool changed = false;
+    switch (cmd.action()) {
+        case Command_CommanderParty::CHOOSE_CARD:
+            changed = party.chooseCard(this, QString::fromStdString(cmd.card_id()), ges);
+            break;
+        case Command_CommanderParty::SET_POSITION:
+            if (cmd.player_id() != -1 && cmd.player_id() != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.setPosition(cmd.amount(), cmd.player_id(), ges);
+            break;
+        case Command_CommanderParty::ADVANCE_POSITION:
+            if (cmd.player_id() != -1 && cmd.player_id() != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.advancePosition(cmd.amount(), cmd.player_id(), ges);
+            break;
+        case Command_CommanderParty::SET_COUNTER:
+            changed = party.changeCounter(QString::fromStdString(cmd.counter_key()), cmd.amount(), ges);
+            break;
+        case Command_CommanderParty::SET_PLAYER_COUNTER: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.changePlayerCounter(target, QString::fromStdString(cmd.counter_key()), cmd.amount(), ges);
+            break;
+        }
+        case Command_CommanderParty::SET_STATUS: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.setStatus(target, QString::fromStdString(cmd.status_id()), ges);
+            break;
+        }
+        case Command_CommanderParty::MOVE_COUNTERS: {
+            const int target = cmd.player_id();
+            if (target != playerId && !isJudge()) {
+                return Response::RespFunctionNotAllowed;
+            }
+            changed = party.moveCounters(QString::fromStdString(cmd.counter_key()),
+                                         QString::fromStdString(cmd.target_counter_key()), target, cmd.amount(), ges);
+            break;
+        }
+        default:
+            return Response::RespContextError;
+    }
+    if (!changed) {
+        return Response::RespContextError;
+    }
+    // The party state travels in the game state event, so every client refreshes from one place.
+    game->sendGameStateToPlayers();
     return Response::RespOk;
 }
 
@@ -1742,6 +2164,27 @@ bool Server_Player::hasLifeCounter() const
 void Server_Player::forgetDrawnCard(int cardId)
 {
     lastDrawList.removeAll(cardId);
+    drawOffers.remove(cardId);
+}
+
+const QList<int> &Server_Player::getLastDrawList() const
+{
+    return lastDrawList;
+}
+
+void Server_Player::rememberDrawOffers(int cardId, const QList<QPair<int, int>> &offers)
+{
+    drawOffers.insert(cardId, offers);
+}
+
+QList<QPair<int, int>> Server_Player::takeDrawOffers(int cardId)
+{
+    return drawOffers.take(cardId);
+}
+
+void Server_Player::clearDrawOffers()
+{
+    drawOffers.clear();
 }
 
 int Server_Player::getSpeed() const
@@ -1814,7 +2257,8 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
             if (c->getCount() < oldValue) {
                 noteLifeLost(oldValue - c->getCount(), ges);
             } else {
-                game->noteLifeGained(playerId, c->getCount() - oldValue); // history only: no gain trigger is offered from here
+                game->noteLifeGained(playerId,
+                                     c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }
             Event_SetCounter event;
             event.set_counter_id(c->getId());
@@ -1866,6 +2310,19 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.merge()) {
+        // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
+        return mergeOfferGroup(card, *library, ges);
+    }
+    if (game->spliceOfferFor(playerId, card->getId())) {
+        // Told to the caster alone: the others must not learn that there is an offer.
+        Event_GameLogNotice event;
+        event.set_card_name(card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason("answer the splice offer first");
+        ges.enqueuePrivateAside(event, playerId, playerId);
+        return Response::RespContextError;
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -1879,7 +2336,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         if (pending->crewNeeded >= 0) {
-            // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel it.
+            // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel
+            // it.
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
@@ -1891,7 +2349,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {}, QStringLiteral("resolve")); // GAP-LOG-2
+            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {},
+                              QStringLiteral("resolve")); // GAP-LOG-2
             event.set_reason("another spell is waiting for an answer");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -1901,7 +2360,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            event.set_reason("choose the spell's modes first");
+            event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
+                                                                                  : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
@@ -2007,31 +2467,306 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     return resolved > 0 ? Response::RespOk : first;
 }
 
+Response::ResponseCode
+Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    // #1748: a player asks for the repeated offers on their stack to become one group; nothing merges on its own.
+    const auto refuse = [&](const QString &reason) {
+        gaplog::recordGap(game, QStringLiteral("refused:merge"), card->getName(), {}, {}, reason,
+                          QStringLiteral("resolve"));
+        Event_GameLogNotice event;
+        event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    };
+    if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
+        return refuse(QStringLiteral("only a trigger offer merges with other offers"));
+    }
+    // #2018: an undo still in reach that resolved a member of an offer token (its spellCardId, or a folded member's)
+    // would look for that token, so the token is never taken in by a merge, nor is it the survivor, until that undo is
+    // out of reach. Offers a reachable resolve put on the stack may merge: undoing it withdraws them through the group
+    // they are in now (withdrawOffers).
+    const auto undoReaches = [this](const Server_Card *offer) {
+        const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
+            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+                return true;
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (names(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (names(game->resolveRecordAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // #2018: a member paused on a question stays where it is; the merge is refused if it would be the survivor.
+    const PendingResolve *pending = game->getPendingResolve();
+    const auto isPending = [pending, this](const Server_Card *offer) {
+        return pending && pending->casterId == playerId && pending->cardId == offer->getId();
+    };
+    if (isPending(card)) {
+        return refuse(QStringLiteral("this offer is waiting on an answer; merge it once that is settled"));
+    }
+    if (undoReaches(card)) {
+        return refuse(QStringLiteral("an undo can still reach this offer; merge it once that is settled"));
+    }
+    QString heldReason; // why a neighbouring offer of this group was held back, if one was
+    const auto keepApart = [&](const Server_Card *offer) {
+        if (isPending(offer)) {
+            heldReason = QStringLiteral("the next offer of this trigger is waiting on an answer; merge once that is "
+                                        "settled");
+            return true;
+        }
+        if (undoReaches(offer)) {
+            heldReason = QStringLiteral("an undo can still reach the next offer of this trigger; merge once that is "
+                                        "settled");
+            return true;
+        }
+        return false;
+    };
+    const QString name = card->getName();
+    const int tokenId = card->getId();
+    const int merged = effectsupport::mergeOffers(
+        this, card, library, game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges, keepApart);
+    if (merged == 0) {
+        return refuse(heldReason.isEmpty()
+                          ? QStringLiteral("there is no other offer of this trigger next to it on the stack to merge")
+                          : heldReason);
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
+    event.set_card_id(tokenId);
+    event.set_card_name(name.toStdString());
+    event.set_value(merged);
+    event.set_remaining(card->getOfferCount());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
 void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     if (!library || !stack || conceded || !game->getAutomateCardEffects() || game->getPendingResolve() ||
-        spell->getFaceDown() || spell->getCastModesChosen() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        spell->getFaceDown() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
         return; // a question is already open, or nothing to ask: modes are asked when the spell resolves, as before
     }
-    ResolveRecord record;
-    PromptCursor cursor;
-    cursor.castProbe = true;
-    const QString reason = CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
-    if (!reason.isEmpty() || !cursor.needed.valid || !cursor.needed.charmMode) {
+    // 17b: `K:AlternateAdditionalCost` is a required additional cost with a choice. It is asked first: a Charm mode
+    // cost may read it (CharmNum$), so the extra-cost question must close before the mode probe runs.
+    if (spell->getExtraCostChoice() < 0) {
+        const serverrules::FaceChoice chosen = serverrules::chooseFace(*library, spell);
+        const rules::ExtraCostChoice extra =
+            chosen ? rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]) : rules::ExtraCostChoice();
+        if (extra.isSupported()) {
+            PendingResolve pending;
+            pending.promptId = game->newPromptId();
+            pending.casterId = playerId;
+            pending.responderId = playerId;
+            pending.cardId = spell->getId();
+            pending.cardName = spell->getName();
+            pending.spec.kind = PromptSpec::PickMode;
+            pending.spec.valid = true;
+            pending.spec.min = 1;
+            pending.spec.max = 1;
+            pending.spec.text = QStringLiteral("Choose the additional cost for %1").arg(spell->getName());
+            for (int i = 0; i < extra.options.size(); ++i) {
+                pending.spec.options.append({QString::number(i), extra.texts.value(i)});
+            }
+            pending.deadline = game->promptDeadline();
+            pending.castChoice = PendingResolve::CastExtraCost;
+            game->openPrompt(pending, ges);
+            return;
+        }
+    }
+    if (!spell->getCastModesChosen()) {
+        ResolveRecord record;
+        PromptCursor cursor;
+        cursor.castProbe = true;
+        const QString reason =
+            CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+        if (reason.isEmpty() && cursor.needed.valid && cursor.needed.charmMode) {
+            PendingResolve pending;
+            pending.promptId = game->newPromptId();
+            pending.casterId = playerId;
+            pending.responderId = playerId;
+            pending.cardId = spell->getId();
+            pending.cardName = spell->getName();
+            pending.spec = cursor.needed;
+            // 20: an Entwine spell may take every mode at once by paying its entwine cost. The option is offered
+            // only when all modes are legal and the spell could not already choose them all; the answer records
+            // the marker.
+            const serverrules::FaceChoice faceChoice = serverrules::chooseFace(*library, spell);
+            if (faceChoice) {
+                const rules::CardFace &face = faceChoice.script->faces[faceChoice.face];
+                const rules::ModeOrTargetCost entwine =
+                    rules::ModeOrTargetCost::firstSupported(face, rules::ModeOrTargetCost::Entwine);
+                if (entwine.kind != rules::ModeOrTargetCost::None) {
+                    QStringList allModes;
+                    for (const rules::ScriptAbility &ability : face.abilities) {
+                        if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
+                            allModes =
+                                ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                            break;
+                        }
+                    }
+                    bool everyModeLegal = !allModes.isEmpty();
+                    for (const QString &mode : std::as_const(allModes)) {
+                        bool offered = false;
+                        for (const PromptOption &option : pending.spec.options) {
+                            offered = offered || option.key == mode.trimmed();
+                        }
+                        everyModeLegal = everyModeLegal && offered;
+                    }
+                    if (everyModeLegal && pending.spec.max < pending.spec.options.size()) {
+                        QStringList shards;
+                        for (const rules::ManaShard &shard : entwine.cost.mana.shards) {
+                            shards << shard.text;
+                        }
+                        for (const rules::CostPart &part : entwine.cost.parts) {
+                            shards << part.raw;
+                        }
+                        PromptOption option;
+                        option.key = rules::kEntwineModeKey;
+                        option.label = QStringLiteral("All modes (entwine %1)")
+                                           .arg(shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' ')));
+                        pending.spec.options.append(option);
+                    }
+                }
+            }
+            pending.deadline = game->promptDeadline();
+            pending.castChoice = PendingResolve::CastModes;
+            game->openPrompt(pending, ges);
+            return;
+        }
+    }
+    if (spell->getSpliceChosen() || game->spliceOfferFor(playerId, spell->getId())) {
         return;
     }
-    PendingResolve pending;
-    pending.promptId = game->newPromptId();
-    pending.casterId = playerId;
-    pending.responderId = playerId;
-    pending.cardId = spell->getId();
-    pending.cardName = spell->getName();
-    pending.spec = cursor.needed;
-    pending.deadline = game->promptDeadline();
-    pending.castChoice = PendingResolve::CastModes;
-    game->openPrompt(pending, ges);
+    // SPLICE (CR 702.47): as the spell is cast, its caster may reveal cards from their hand with a Splice line that
+    // matches the spell's types and pay each one's cost; the spell gains their effects. The cards stay in hand. Only
+    // the caster is asked and told: what they could splice is hidden, and so is that they could.
+    const serverrules::FaceChoice spliceFace = serverrules::chooseFace(*library, spell);
+    const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    if (!spliceFace || !spellFacts.typesKnown || !hand) {
+        return;
+    }
+    // A permanent spell with no spell effect is put onto the battlefield by Resolve: there is no chain to add a
+    // spliced effect to, so it is not offered (a permanent with an effect resolves through the chain and is).
+    bool hostHasEffect = false;
+    for (const rules::ScriptAbility &ability : spliceFace.script->faces[spliceFace.face].abilities) {
+        hostHasEffect = hostHasEffect || ability.kind == QLatin1String("SP");
+    }
+    if (!hostHasEffect) {
+        return;
+    }
+    const QList<Server_Card *> handCards = hand->getCards();
+    QList<Server_Card *> candidates;
+    QMap<int, rules::Cost> costs; // card id -> the splice cost it would add
+    for (Server_Card *card : handCards) {
+        if (card == spell || card->getFaceDown()) {
+            continue;
+        }
+        const serverrules::FaceChoice cardFace = serverrules::chooseFace(*library, card);
+        if (!cardFace) {
+            continue;
+        }
+        const rules::AltCastSpec spec =
+            rules::AltCastSpec::firstSpliceFor(cardFace.script->faces[cardFace.face], spellFacts.types);
+        if (spec.kind != rules::AltCastSpec::Splice) {
+            continue;
+        }
+        candidates.append(card);
+        costs.insert(card->getId(), spec.cost);
+    }
+    if (candidates.isEmpty()) {
+        return;
+    }
+    const auto costText = [](const rules::Cost &cost) {
+        QStringList words;
+        for (const rules::ManaShard &shard : cost.mana.shards) {
+            words << shard.text;
+        }
+        for (const rules::CostPart &part : cost.parts) {
+            words << part.raw;
+        }
+        return words.isEmpty() ? QStringLiteral("0") : words.join(QLatin1Char(' '));
+    };
+    PendingResolve splicePending;
+    splicePending.casterId = playerId;
+    splicePending.responderId = playerId;
+    splicePending.cardId = spell->getId();
+    splicePending.cardName = spell->getName();
+    splicePending.spec.kind = PromptSpec::PickCards;
+    splicePending.spec.valid = true;
+    splicePending.spec.min = 0; // any number, none included
+    splicePending.spec.max = int(candidates.size());
+    splicePending.spec.text = QStringLiteral("Splice cards onto %1?").arg(spell->getName());
+    for (Server_Card *card : candidates) {
+        PromptOption option;
+        option.key = QStringLiteral("c%1").arg(card->getId());
+        option.label = QStringLiteral("%1 (%2)").arg(card->getName(), costText(costs.value(card->getId())));
+        option.playerId = playerId;
+        option.zoneName = ZoneNames::HAND;
+        option.cardId = card->getId();
+        splicePending.spec.options.append(option);
+    }
+    splicePending.deadline = game->promptDeadline();
+    game->openSpliceOffer(splicePending, ges);
+}
+
+Response::ResponseCode
+Server_Player::answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges)
+{
+    // SPLICE (CR 702.47a): the chosen cards are revealed and stay in hand; the spell records them so the payment
+    // charges their costs and the resolve adds their effects. Choosing none tells the others nothing.
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *spell = stack ? stack->getCard(offer.cardId) : nullptr;
+    if (!spell || !hand || conceded) {
+        game->closeSpliceOffer(offer.promptId, Event_PromptClosed::STALE,
+                               QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    QList<int> ids;
+    QStringList names;
+    for (const QString &key : keys) {
+        for (const PromptOption &option : offer.spec.options) {
+            if (option.key != key) {
+                continue;
+            }
+            const Server_Card *card = hand->getCard(option.cardId);
+            if (!card) {
+                return Response::RespContextError; // keep the question open: the card is gone
+            }
+            ids.append(card->getId());
+            names.append(card->getName());
+        }
+    }
+    game->closeSpliceOffer(offer.promptId, Event_PromptClosed::ANSWERED, QString(), ges);
+    spell->setSplicedCardIds(ids);
+    if (ids.isEmpty()) {
+        return Response::RespOk;
+    }
+    effectsupport::showHand(this, hand, ids, true, playerId, ges);
+    static const QString splicePrefix = QStringLiteral("Spliced: ");
+    QStringList lines;
+    for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+        if (!line.isEmpty() && !line.startsWith(splicePrefix)) {
+            lines.append(line);
+        }
+    }
+    lines.append(splicePrefix + names.join(QStringLiteral(", ")));
+    setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    return Response::RespOk;
 }
 
 Response::ResponseCode
@@ -2043,16 +2778,64 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
         return Response::RespContextError;
     }
+    QStringList chosenKeys = keys;
+    if (keys.contains(rules::kEntwineModeKey)) {
+        // 20: the entwine option takes every mode. The marker stays last in the list: the resolver reads only the real
+        // mode names, the payment reads the marker and charges the entwine cost.
+        QStringList all;
+        for (const PromptOption &option : pending.spec.options) {
+            if (option.key != rules::kEntwineModeKey) {
+                all.append(option.key);
+            }
+        }
+        if (!all.isEmpty()) {
+            all.append(rules::kEntwineModeKey);
+            chosenKeys = all;
+        }
+    }
     QStringList texts;
-    for (const QString &key : keys) { // in the order picked, so a repeated mode is listed each time
+    for (const QString &key : chosenKeys) { // in the order picked, so a repeated mode is listed each time
         for (const PromptOption &option : pending.spec.options) {
             if (option.key == key) {
                 texts.append(option.label);
             }
         }
     }
+    if (pending.castChoice == PendingResolve::CastExtraCost) {
+        // 17b: the additional cost is recorded on the spell; the payment reads it. Then the modes are asked, if any.
+        bool ok = false;
+        const int index = keys.isEmpty() ? -1 : keys.first().toInt(&ok);
+        if (!ok || index < 0 || index >= pending.spec.options.size()) {
+            return Response::RespContextError; // keep the question open
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        spell->setExtraCostChoice(index);
+        if (const serverrules::FaceChoice chosenFace =
+                serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
+            // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
+            const rules::ExtraCostChoice answered =
+                rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
+            if (answered.teamworkPower > 0) {
+                spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
+            } else if (answered.optional) {
+                spell->setBargained(index == 0 ? 1 : 0);
+            }
+        }
+        static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
+        QStringList extraLines;
+        for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+            if (!line.isEmpty() && !line.startsWith(extraPrefix)) {
+                extraLines.append(line);
+            }
+        }
+        extraLines.append(extraPrefix + texts.value(0, pending.spec.options.at(index).label));
+        setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
+                          extraLines.join(QLatin1Char('\n')));
+        openCastChoice(spell, ges);
+        return Response::RespOk;
+    }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setCastModes(keys);
+    spell->setCastModes(chosenKeys);
     // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
     // it leaves the stack).
     static const QString prefix = QStringLiteral("Chosen mode: ");
@@ -2064,6 +2847,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
     }
     lines.append(prefix + (texts.isEmpty() ? QStringLiteral("(none)") : texts.join(QStringLiteral(" / "))));
     setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    openCastChoice(spell, ges); // the splice offer, if any, is asked next
     return Response::RespOk;
 }
 
@@ -2073,6 +2857,7 @@ enum class ChainManaPersistence
 {
     None,
     All,
+    Combat,
     Mixed,
 };
 
@@ -2115,7 +2900,8 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
         }
     }
     bool anyPersistent = false;
-    bool anyNonPersistent = false;
+    bool anyCombat = false;
+    bool anyPlain = false;
     QSet<QString> visited;
     constexpr int kMaxLinks = 64;
     for (int i = 0; i < queue.size() && i < kMaxLinks; ++i) {
@@ -2126,8 +2912,10 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
         if (link.api == QLatin1String("Mana")) {
             if (link.param(QStringLiteral("PersistentMana")).trimmed() == QLatin1String("True")) {
                 anyPersistent = true;
+            } else if (link.param(QStringLiteral("CombatMana")).trimmed() == QLatin1String("True")) {
+                anyCombat = true;
             } else {
-                anyNonPersistent = true;
+                anyPlain = true;
             }
         }
         for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
@@ -2146,22 +2934,31 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
             }
         }
     }
-    if (!anyPersistent) {
-        return ChainManaPersistence::None;
+    if (anyPlain || (anyPersistent && anyCombat)) {
+        // A pool that mixes kept and unkept mana, or two kinds of keeping, can't be told apart in the one record:
+        // nothing is kept (as before).
+        return anyPersistent || anyCombat ? ChainManaPersistence::Mixed : ChainManaPersistence::None;
     }
-    return anyNonPersistent ? ChainManaPersistence::Mixed : ChainManaPersistence::All;
+    if (anyCombat) {
+        return ChainManaPersistence::Combat;
+    }
+    return anyPersistent ? ChainManaPersistence::All : ChainManaPersistence::None;
 }
 
 void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, ChainManaPersistence persistence)
 {
-    if (persistence != ChainManaPersistence::All) {
+    if (persistence != ChainManaPersistence::All && persistence != ChainManaPersistence::Combat) {
         return;
     }
+    const bool combat = persistence == ChainManaPersistence::Combat;
     for (ResolveUndoStep &step : record.steps) {
         if (step.kind != ResolveUndoStep::Handler || step.handler != QLatin1String("Mana")) {
             continue;
         }
         step.data.insert(QStringLiteral("persistent"), true);
+        if (combat) {
+            step.data.insert(QStringLiteral("combat"), true);
+        }
         auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
         if (!receiver) {
             continue;
@@ -2171,6 +2968,9 @@ void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, C
             const int type = receiver->manaTypeForCounter(flat[i].toInt());
             if (type >= 0) {
                 receiver->addPersistentMana(type, flat[i + 1].toInt());
+                if (combat) {
+                    receiver->addCombatMana(type, flat[i + 1].toInt());
+                }
             }
         }
         receiver->syncPersistentMana();
@@ -2202,7 +3002,8 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     }
     recordPersistentManaFromResolve(game, record, persistence);
     game->pushResolveRecord(record);
-    gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why, QStringLiteral("resolve")); // GAP-LOG-2
+    gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why,
+                      QStringLiteral("resolve")); // GAP-LOG-2
     Event_GameLogNotice event;
     event.set_card_name(pending.cardName.toStdString());
     event.set_card_id(card->getId());
@@ -2244,7 +3045,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             return Response::RespContextError;
         }
         if (game->gapRecorder().total() == gapsBefore) { // GAP-LOG-3: the resolve wrapper records; never leave one out
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, reason, QStringLiteral("resolve"));
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, reason,
+                              QStringLiteral("resolve"));
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
@@ -2258,7 +3060,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
-        if (!cursor.needed.valid) {
+        if (!cursor.needed.valid && !cursor.paused) { // a paused resolve asks its own question first
             askNextMadness(ges);
         }
     }
@@ -2322,8 +3124,8 @@ Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryVa
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    const QString zoneName = cmd.has_zone() && !cmd.zone().empty() ? QString::fromStdString(cmd.zone())
-                                                                    : QString(ZoneNames::STACK);
+    const QString zoneName =
+        cmd.has_zone() && !cmd.zone().empty() ? QString::fromStdString(cmd.zone()) : QString(ZoneNames::STACK);
     if (zoneName != QLatin1String(ZoneNames::STACK) && zoneName != QLatin1String(ZoneNames::HAND)) {
         return Response::RespInvalidData;
     }
@@ -2348,7 +3150,14 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
     }
-    const PendingResolve *current = game->getPendingResolve();
+    const PendingResolve *current = game->spliceOfferById(int(cmd.prompt_id()));
+    const bool spliceOffer = current != nullptr;
+    if (spliceOffer && current->responderId != playerId && !isJudge()) {
+        return Response::RespContextError; // the same answer as for a prompt that does not exist
+    }
+    if (!spliceOffer) {
+        current = game->getPendingResolve();
+    }
     if (conceded || !current || static_cast<quint32>(current->promptId) != cmd.prompt_id()) {
         return Response::RespContextError;
     }
@@ -2359,6 +3168,10 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
     const PendingResolve pending = *current;
+    if (cmd.cancel() && spliceOffer) {
+        game->closeSpliceOffer(pending.promptId, Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        return Response::RespOk;
+    }
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
         if (pending.spec.declinesOffer) {
@@ -2422,7 +3235,8 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     } else {
         for (const quint32 index : cmd.option()) {
-            if (index >= quint32(pending.spec.options.size()) || (!pending.spec.repeatable && keys.contains(pending.spec.options[index].key))) {
+            if (index >= quint32(pending.spec.options.size()) ||
+                (!pending.spec.repeatable && keys.contains(pending.spec.options[index].key))) {
                 return Response::RespContextError;
             }
             keys.append(pending.spec.options[index].key);
@@ -2432,6 +3246,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (spliceOffer) {
+        return answerSpliceOffer(pending, keys, ges);
+    }
     if (pending.paused) {
         return resolvepause::answerPausedPick(game, pending, keys, ges);
     }
@@ -2469,7 +3286,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 }
 
 Response::ResponseCode
-Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
+Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
@@ -2480,46 +3297,92 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     if (conceded) {
         return Response::RespContextError;
     }
+    const auto fail = [&](const QString &spellName, const QString &why) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        if (!spellName.isEmpty()) {
+            event.set_card_name(spellName.toStdString());
+        }
+        event.set_reason(why.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    };
+    // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
+    // placeholder, and the named copy never leaves the private event.
+    const auto enqueueNotice = [&](Event_GameLogNotice event, const ResolveRecord &record, bool maySeeName) {
+        if (!record.spellNameHidden || !maySeeName) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        event.set_card_name(QStringLiteral("a face-down spell").toStdString());
+        ges.enqueueGameEvent(event, -1, GameEventStorageItem::SendToOthers);
+    };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
-    if (!paused && !game->hasResolveHistory()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_reason("there is no resolved spell to undo");
-        ges.enqueueGameEvent(event, playerId);
+    if (!paused && !game->hasUndoEntries()) {
+        fail({}, QStringLiteral("there is no resolved spell to undo"));
         return Response::RespContextError;
     }
+    // UNDO-S4: a rewind that ran after every asked player approved it skips the caster checks below.
+    const bool approved = rewindvote::approvedRunActive(game);
+    // True when the rewind from history index @p firstIndex holds other players' entries: it is not run, a request
+    // asks them instead (@p gateResponse is the answer). An own-only rewind runs, and cancels a pending request.
+    Response::ResponseCode gateResponse = Response::RespOk;
+    const auto askOthers = [&](int firstIndex, int targetId) {
+        if (approved || paused) {
+            return false;
+        }
+        const QMap<int, int> owners =
+            isJudge() ? QMap<int, int>() : rewindvote::otherOwners(game, playerId, firstIndex);
+        if (owners.isEmpty()) {
+            rewindvote::cancelOnAction(game, playerId, ges);
+            return false;
+        }
+        gateResponse = rewindvote::open(game, playerId, targetId, firstIndex, owners, ges);
+        return true;
+    };
 
-    const std::shared_ptr<resolvepause::PausedResolve> pausedState =
-        paused ? game->getPendingResolve()->paused : nullptr;
-    const ResolveRecord &record = pausedState ? pausedState->record : game->lastResolveRecord();
-    if (record.casterPlayerId != playerId && !isJudge()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_card_name(record.spellName.toStdString());
-        event.set_reason("only the caster or a judge can undo the last resolve");
-        ges.enqueueGameEvent(event, playerId);
-        return Response::RespFunctionNotAllowed;
-    }
-
-    const QString spellName = record.spellName;
-    const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-    QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
-                     : combatDamage ? CombatResolver::undo(game, record, ges)
-                                    : CardEffectResolver::undo(game, record, ges);
-    // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
-    for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
-        reason = CardEffectResolver::undo(game, *member, ges);
-    }
-    Event_GameLogNotice event;
-    event.set_card_name(spellName.toStdString());
-    if (!reason.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
-                          QStringLiteral("undo")); // GAP-LOG-3
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
-        return Response::RespContextError;
+    // QOL-UNDO-TO-POINT: how many records, newest first, this command takes back.
+    int count = 1;
+    if (cmd.has_to_record_id()) {
+        if (paused) {
+            fail({}, QStringLiteral("answer or undo the resolve that is waiting first"));
+            return Response::RespContextError;
+        }
+        const int index = game->findResolveRecord(cmd.to_record_id());
+        if (index < 0) {
+            fail({}, QStringLiteral("that resolve is not in the history"));
+            return Response::RespContextError;
+        }
+        count = game->resolveRecordCount() - index;
+        if (askOthers(index, cmd.to_record_id())) {
+            return gateResponse;
+        }
+        // All or nothing: everyone in the range must be allowed before anything changes.
+        bool onlySnapshots = true;
+        for (int i = index; i < game->resolveRecordCount(); ++i) {
+            const ResolveRecord &queued = game->resolveRecordAt(i);
+            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge() && !approved) {
+                fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
+                return Response::RespFunctionNotAllowed;
+            }
+            onlySnapshots = onlySnapshots && queued.kind == ResolveRecord::Snapshot;
+        }
+        // A long rewind over Snapshot entries only: the keyframe taken before the oldest one is the state to go back
+        // to.
+        if (onlySnapshots && count > 1 && undoentries::restoreKeyframeBefore(game, game->resolveRecordAt(index).id)) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+            event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            for (int done = 0; done < count; ++done) {
+                game->popResolveRecord();
+            }
+            ges.enqueueGameEvent(event, playerId);
+            game->markRewindResync();
+            return Response::RespOk;
+        }
+    } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
+        return gateResponse;
     }
 
     const auto takeBackPersistentMana = [this](const ResolveRecord &undone) {
@@ -2528,10 +3391,14 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
                 step.data.value(QStringLiteral("persistent")).toBool()) {
                 if (auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr))) {
                     const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+                    const bool combat = step.data.value(QStringLiteral("combat")).toBool();
                     for (int i = 0; i + 1 < flat.size(); i += 2) {
                         const int type = receiver->manaTypeForCounter(flat[i].toInt());
                         if (type >= 0) {
                             receiver->addPersistentMana(type, -flat[i + 1].toInt());
+                            if (combat) {
+                                receiver->addCombatMana(type, -flat[i + 1].toInt());
+                            }
                         }
                     }
                     receiver->syncPersistentMana();
@@ -2539,16 +3406,57 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
             }
         }
     };
-    takeBackPersistentMana(record);
-    for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
-        takeBackPersistentMana(*member);
-    }
 
-    if (!paused) {
-        game->popResolveRecord();
+    for (int done = 0; done < count; ++done) {
+        const std::shared_ptr<resolvepause::PausedResolve> pausedState =
+            paused ? game->getPendingResolve()->paused : nullptr;
+        // A copy: popping the record below must not leave this dangling.
+        const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
+        const bool maySeeName = record.casterPlayerId == playerId || isJudge();
+        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
+            fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
+            return Response::RespFunctionNotAllowed;
+        }
+
+        const QString spellName = record.displayName(maySeeName);
+        const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
+        // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
+        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
+                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
+                                                                  : CardEffectResolver::undo(game, record, ges);
+        // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
+        for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
+            reason = CardEffectResolver::undo(game, *member, ges);
+        }
+        if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
+            game->markRewindResync();
+        }
+        Event_GameLogNotice event;
+        event.set_card_name(spellName.toStdString());
+        if (!reason.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
+                              QStringLiteral("undo")); // GAP-LOG-3
+            // An undo to a point stops at the blocking record; what was already taken back stays undone.
+            event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+            event.set_reason(reason.toStdString());
+            enqueueNotice(event, record, maySeeName);
+            return Response::RespContextError;
+        }
+
+        takeBackPersistentMana(record);
+        for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
+            takeBackPersistentMana(*member);
+        }
+
+        if (!paused) {
+            game->popResolveRecord();
+        }
+        event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
+                                           : Event_GameLogNotice::RESOLVE_UNDONE);
+        enqueueNotice(event, record, maySeeName);
     }
-    event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE : Event_GameLogNotice::RESOLVE_UNDONE);
-    ges.enqueueGameEvent(event, playerId);
+    undoentries::noteRewind(game);
     return Response::RespOk;
 }
 
@@ -2575,6 +3483,19 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         ges.enqueueGameEvent(event, playerId);
         return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
+    // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
+    {
+        static const rules::ScriptAbility cyclingAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Cycling"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:cycling"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
 
     QStringList issues;
     if (cmd.pay_cost()) {
@@ -2593,7 +3514,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             if (why.isEmpty()) {
                 why << QStringLiteral("the cycling cost was not paid");
             }
-            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {}, why.join(QStringLiteral("; ")),
+            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
+                              why.join(QStringLiteral("; ")),
                               QStringLiteral("cost")); // GAP-LOG-3
             event.set_reason(why.join(QStringLiteral("; ")).toStdString());
             ges.enqueueGameEvent(event, playerId);
@@ -2605,7 +3527,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
 
-    noteAbilityActivated(this, *library, card, nullptr, activationKindsOfCost(check.cost)); // CS10: AbilityCast
+    QStringList cyclingKinds = activationKindsOfCost(check.cost);
+    cyclingKinds.append(QStringLiteral("Cycling"));
+    noteAbilityActivated(this, *library, card, nullptr, cyclingKinds); // CS10: AbilityCast
     // What a "when you cycle" trigger needs is read now: the card is a new object in the graveyard afterwards.
     TriggerEvent cycled;
     cycled.kind = rules::TriggerSpec::Event::Cycled;
@@ -2657,16 +3581,17 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         // TypeCycling: the search is an ability on the stack, resolved (and its pick asked) like any other.
         Server_CardZone *stack = zones.value(ZoneNames::STACK);
         if (stack) {
-            const QString annotation = QStringLiteral("Ability: %1cycling: search your library for a %1 card. Resolve to "
-                                                      "run it, or move it away to decline.")
-                                           .arg(check.cardType)
-                                           .left(MAX_TEXT_LENGTH);
+            const QString annotation =
+                QStringLiteral("Ability: %1cycling: search your library for a %1 card. Resolve to "
+                               "run it, or move it away to decline.")
+                    .arg(check.cardType)
+                    .left(MAX_TEXT_LENGTH);
             Server_Card *source = grave->getCards().isEmpty() || toMadness ? nullptr : grave->getCards().last();
-            Server_Card *token = createTokenCard(
-                stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
-                QString(),
-                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
-                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            Server_Card *token =
+                createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges,
+                                false, QString(), QString(),
+                                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                                 rules::kTypeCyclingOfferBase + check.searchIndex});
             token->setActiveFace(activeFace);
             token->setOfferedTriggerSvar(check.grantedLine);
         }
@@ -2710,6 +3635,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             const int before = zones.value(ZoneNames::HAND)->getCards().size();
             drawCards(ges, draws);
             drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+            noteDrawEvents(drawn); // a cycling draw is a draw like any other (CR 121.1)
         }
         if (loseLife > 0) {
             mutators::changeLife(this, ges, -loseLife);
@@ -2777,6 +3703,19 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         ges.enqueueGameEvent(event, playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
+    // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
+    {
+        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
 
     QStringList issues;
     bool paidNow = false;
@@ -2795,7 +3734,8 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             if (why.isEmpty()) {
                 why << QStringLiteral("the unearth cost was not paid");
             }
-            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {}, why.join(QStringLiteral("; ")),
+            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
+                              why.join(QStringLiteral("; ")),
                               QStringLiteral("cost")); // GAP-LOG-3
             event.set_reason(why.join(QStringLiteral("; ")).toStdString());
             ges.enqueueGameEvent(event, playerId);
@@ -3101,11 +4041,10 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
-    const AbilityActivation result = cmd.has_ability_key() && !cmd.ability_key().empty()
-                                         ? activateGrantedAbility(this, *library, card,
-                                                                  QString::fromStdString(cmd.ability_key()), ges)
-                                         : activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges,
-                                                           cmd.pay_cost());
+    const AbilityActivation result =
+        cmd.has_ability_key() && !cmd.ability_key().empty()
+            ? activateGrantedAbility(this, *library, card, QString::fromStdString(cmd.ability_key()), ges)
+            : activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges, cmd.pay_cost());
     Event_GameLogNotice event;
     event.set_card_name(result.cardName.toStdString());
     if (!result.token) {
@@ -3214,8 +4153,8 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         const ServerInfo_ManaPool &p = cmd.spend();
         tapper.setSpendChoice(rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()});
     }
-    const ManaTapResult result = tapper.tap(card, cmd.ability_index(), choice, ges,
-                                                                       QString::fromStdString(cmd.ability_key()));
+    const ManaTapResult result =
+        tapper.tap(card, cmd.ability_index(), choice, ges, QString::fromStdString(cmd.ability_key()));
 
     auto *re = new Response_TapForMana;
     re->set_ability_index(result.abilityIndex);
@@ -3337,14 +4276,9 @@ void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
 class ScopedPreviewCastInfo
 {
 public:
-    ScopedPreviewCastInfo(Server_Card *card,
-                          const QString &previewZone,
-                          int taxOwed,
-                          const QString &previewActiveFace)
-        : card(card), active(card && !previewZone.isEmpty()),
-          savedZone(card ? card->getCastFromZone() : QString()),
-          savedTax(card ? card->getCastTaxOwed() : 0),
-          savedFace(card ? card->getActiveFace() : QString())
+    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
+        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
+          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
     {
         if (!active) {
             return;
@@ -3415,6 +4349,33 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (!spell) {
         return Response::RespNameNotFound;
     }
+    // MODES-AT-CAST / SPLICE: the cast's questions come before its payment; paying early would miss a cost the
+    // answer adds (a splice, an extra mode). A preview is still answered with what is known.
+    if (!cmd.preview()) {
+        if (game->spliceOfferFor(playerId, spell->getId())) {
+            auto *re = new Response_PayCost;
+            re->set_status(Response_PayCost::UNSUPPORTED);
+            re->add_reasons("cost:splice");
+            re->add_issues("choose the splice alternative first");
+            rc.setResponseExtension(re);
+            return Response::RespContextError;
+        }
+        if (const PendingResolve *pending = game->getPendingResolve()) {
+            if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
+                auto *re = new Response_PayCost;
+                re->set_status(Response_PayCost::UNSUPPORTED);
+                if (pending->castChoice == PendingResolve::CastModes) {
+                    re->add_reasons("cost:modes");
+                    re->add_issues("choose the modes first");
+                } else if (pending->castChoice == PendingResolve::CastExtraCost) {
+                    re->add_reasons("cost:extra-choice");
+                    re->add_issues("choose the additional cost first");
+                }
+                rc.setResponseExtension(re);
+                return Response::RespContextError;
+            }
+        }
+    }
     int previewTax = 0;
     if (!previewZone.isEmpty() && game->getCommanderRules() && spell->isCommander() &&
         previewZone == QLatin1String(ZoneNames::COMMAND)) {
@@ -3463,15 +4424,23 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell); // FLASH-TIMING
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
+                                                 request.hasX ? request.x : -1); // FLASH-TIMING
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
             refusal.set_card_id(spell->getId());
-            refusal.set_card_name(spell->getName().toStdString());
+            if (!spell->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                refusal.set_card_name(spell->getName().toStdString());
+            }
             refusal.set_reason(why.toStdString());
             ges.enqueueGameEvent(refusal, playerId);
+            // The reason also rides the response, so a caller that reads only it (not the game log) is told why.
+            auto *refused = new Response_PayCost;
+            refused->set_paid(false);
+            refused->add_issues(why.toStdString());
+            rc.setResponseExtension(refused);
             return Response::RespContextError;
         }
     }
@@ -3577,7 +4546,10 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     return Response::RespOk;
 }
 
-bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges)
+bool Server_Player::openCostPrompt(Server_Card *spell,
+                                   const CostPayResult &result,
+                                   CostPayRequest request,
+                                   GameEventStorage &ges)
 {
     if (game->getPendingResolve()) {
         return false;
@@ -3589,7 +4561,9 @@ bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &resu
     pending.cardId = spell->getId();
     pending.cardName = result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-    pending.spec.min = result.altPick.convoke ? 0 : result.altPick.count; // convoke: any number, none included
+    pending.spec.min = result.altPick.convoke
+                           ? 0
+                           : (result.altPick.anyCount ? 1 : result.altPick.count); // convoke: any number, none included
     pending.spec.max = result.altPick.count;
     pending.spec.text = result.altPick.text;
     for (const CostPayResult::AltPickOption &option : result.altPick.options) {
@@ -3787,7 +4761,8 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     Server_Card *token = stack ? stack->getCard(pending.cardId) : nullptr;
     Server_Card *vehicle = table ? table->getCard(pending.crewVehicleId) : nullptr;
     if (!token || !vehicle || conceded || !library || vehicle->getName() != pending.cardName) {
-        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the Vehicle is no longer on the battlefield"), ges);
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the Vehicle is no longer on the battlefield"),
+                          ges);
         return Response::RespContextError;
     }
     // Judge the answer against the board as it is now; nothing changes until it is a complete payment.
@@ -3833,13 +4808,36 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     record.cardId = token->getId();
     record.cardName = token->getName();
     record.crewRecorded = true;
+    // Crew and Saddle share this payment, so the action is the source's: a Mount is saddled, anything else crewed
+    // (the same test crewCandidates makes). One kind of event per action, never both: a card may carry a Mode$ Crewed
+    // and a Mode$ Saddled line, and both must not fire from one payment.
+    const bool saddling = serverrules::factsOf(*library, vehicle, true, false).types.contains(QStringLiteral("Mount"));
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
+        // P5d: each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
+        // saddled a Mount instead. The Mount or Vehicle is the event's subject (so Defined$ TriggeredCard* names
+        // it); ValidCrew$ judges the creature.
+        TriggerEvent action;
+        action.kind = saddling ? rules::TriggerSpec::Event::Saddled : rules::TriggerSpec::Event::Crewed;
+        action.subject = vehicle;
+        action.subjectZoneChanges = vehicle->getZoneChanges();
+        action.controllerId = playerId; // the Vehicle is on the activating player's battlefield
+        action.name = vehicle->getName();
+        action.activeFace = vehicle->getActiveFace();
+        action.providerId = vehicle->getProviderId();
+        action.crewCard = member;
+        action.crewControllerId = playerId; // only the activating player's creatures can crew
+        action.crewCount = int(crew.size());
+        action.crewFacts = serverrules::factsOf(*library, member, true, false);
+        action.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(action);
     }
+    // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
+    vehicle->setPendingCrewCount(int(crew.size()));
     recordManaAction(record);
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::COST_PAID);
@@ -3929,16 +4927,18 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         recordPayment(spell, result, ges);
         return Response::RespOk;
     }
-    if (result.outcome == CostPayResult::NotPaid && result.altPick.needed && openCostPrompt(spell, result, request, ges)) {
-        return Response::RespOk; // the next question of the same payment (an alternative-cost pick, then the convoke creatures)
+    if (result.outcome == CostPayResult::NotPaid && result.altPick.needed &&
+        openCostPrompt(spell, result, request, ges)) {
+        return Response::RespOk; // the next question of the same payment (an alternative-cost pick, then the convoke
+                                 // creatures)
     }
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_id(spell->getId());
     notice.set_card_name(result.cardName.toStdString());
-    notice.set_reason(QStringLiteral("the alternative cost was not paid: %1")
-                          .arg(result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; ")))
-                          .toStdString());
+    const QString notPaid =
+        result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
+    notice.set_reason(QStringLiteral("the alternative cost was not paid: %1").arg(notPaid).toStdString());
     ges.enqueueGameEvent(notice, playerId);
     return Response::RespContextError;
 }

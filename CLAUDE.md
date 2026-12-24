@@ -1,13 +1,15 @@
 # Autotrice (server + rules engine)
 
-Fork of Cockatrice (`Autotrice/autotrice`). Default branch: `commander-rules` (see [README.md](README.md) and [docs/code-walkthrough.md](docs/code-walkthrough.md)).
+Fork of Cockatrice (`Autotrice/autotrice`). Default branch: `develop` (see [README.md](README.md) and [docs/code-walkthrough.md](docs/code-walkthrough.md)).
 Work here = Forge-script rules automation for Servatrice; the web client is the sibling repo
 `../webatrice` (`Autotrice/autotrice-web`).
 
 ## Read only what the task needs
 - Principles + slice checklist: `docs/rules-design-approach.md` (short; read before a new slice).
 - Rules status/plan: `docs/forge-rules.md` — grep the heading or API you need, don't read all 470 lines.
-- What to build next: `docs/forge-coverage.md` "Sole blockers" tables (generated; never hand-edit).
+- What to build next: open issues by priority label first (`p0:urgent` drops everything; see `docs/labels.md`,
+  which also says how to label untagged issues), then `docs/forge-coverage.md` "Sole blockers" tables (generated;
+  never hand-edit).
 - Protocol numbers: `docs/proto-registry.md`; `proto_numbers_test` enforces no collisions.
 
 ## Code map
@@ -26,7 +28,7 @@ tools/claude/check.sh                                # build everything, no test
 Format with `./format.sh` on touched files only.
 
 ## Conventions
-- One slice = one PR from `commander-rules`; no stacked branches. Parser slice, then server slice, then
+- One slice = one PR from `develop`; no stacked branches. Parser slice, then server slice, then
   webatrice slice. Branch names are the slice tag (e.g. `mana-sub`), PR titles `TAG: summary`.
 - Rules are generic: never branch on a card name. Unsupported → stay manual with a coverage reason.
 - Every automated action undoable as one unit; refusals change nothing.

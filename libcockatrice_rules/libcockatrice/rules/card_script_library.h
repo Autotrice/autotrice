@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CARD_SCRIPT_LIBRARY_H
 #define COCKATRICE_RULES_CARD_SCRIPT_LIBRARY_H
 
@@ -84,6 +86,10 @@ public:
     /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty
     /// when no such script was indexed (no cardsfolder).
     [[nodiscard]] QStringList creatureTypes() const;
+    /// Every land subtype on a `Types:` line of a Land face indexed so far (Forest, Gate, Desert, ...), sorted, and
+    /// only the words that never appear as a subtype off a land line (Dryad Arbor's Dryad is not a land type).
+    /// Empty when no such script was indexed (no cardsfolder).
+    [[nodiscard]] QStringList landTypes() const;
     /// Q3c: the type line and mana cost the index read for one card (its front face; a split card has none).
     struct FaceStub
     {
@@ -123,6 +129,8 @@ private:
     QStringList allPaths;
     QList<FaceStub> frontFaces; ///< Q3c: one per indexed card, read by namesWhere().
     QSet<QString> creatureTypeSet;
+    QSet<QString> landTypeSet;
+    QSet<QString> nonLandSubtypeSet; ///< subtypes seen on a type line without Land, to tell a land type from e.g. Dryad
     mutable QHash<QString, std::shared_ptr<const CardScript>> cache;
 };
 

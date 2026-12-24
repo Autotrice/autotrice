@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cant_action_static.h"
 
 #include "script_support.h"
@@ -59,16 +61,9 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"ValidPlayer", "DrawLimit", "EffectZone"};
     noteUnknownParams(ability, allowed, out.reasons);
 
-    for (const QString &zone : zoneWords(ability, QStringLiteral("EffectZone"))) {
-        if (zone == QLatin1String("battlefield")) {
-            continue;
-        }
-        if (zone == QLatin1String("command")) {
-            out.commandZone = true;
-        } else {
-            out.reasons.append(QStringLiteral("zone:") + zone);
-        }
-    }
+    // ZONE-WORDS: the battlefield and the command zone (an emblem or effect) are read; any other zone is refused.
+    staticZoneOk(ability, {QStringLiteral("Battlefield"), QStringLiteral("Command")}, out.reasons,
+                 QStringLiteral("EffectZone"), nullptr, &out.commandZone);
 
     const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
     out.who = ValidSelector::parsePlayerWord(who);
@@ -86,6 +81,28 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
         } else {
             out.drawLimit = limit;
         }
+    }
+
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+DrawFromBottomStatic DrawFromBottomStatic::parse(const ScriptAbility &ability)
+{
+    DrawFromBottomStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("DrawFromBottom")) {
+        return out;
+    }
+    out.present = true;
+    noteUnknownParams(ability, {QStringLiteral("ValidPlayer")}, out.reasons);
+
+    const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
+    out.who = ValidSelector::parsePlayerWord(who);
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("valid:") + who);
+        out.who = ValidSelector::PlayerWord::Player;
     }
 
     out.condition = StaticCondition::parseParams(ability);
@@ -141,10 +158,45 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 if (out.cause == Cause::Any) {
                     out.cause = Cause::ForCost;
                 }
+            } else if (cause == QLatin1String("SpellAbility.OppCtrl")) {
+                // Only a spell or ability an opponent controls: judged against the causing player, not a cost kind.
+                out.causeOpponent = true;
             } else {
                 out.reasons.append(QStringLiteral("cause:") + cause);
             }
         }
+    }
+
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+CantPhaseStatic CantPhaseStatic::parse(const ScriptAbility &ability)
+{
+    CantPhaseStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (ability.api != QLatin1String("CantPhaseIn") && ability.api != QLatin1String("CantPhaseOut"))) {
+        return out;
+    }
+    out.present = true;
+    out.phaseOut = ability.api == QLatin1String("CantPhaseOut");
+    static const QSet<QString> allowed = {"ValidCard"};
+    noteUnknownParams(ability, allowed, out.reasons);
+
+    QString valid = ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")).trimmed();
+    out.hasCard = ability.has(QStringLiteral("ValidCard"));
+    // A card being phased in is already phased out, so these words say nothing extra; the remembered set is the one
+    // fact the server can check.
+    valid.replace(QLatin1String(".phasedOutIsRemembered"), QLatin1String(".IsRemembered"));
+    valid.replace(QLatin1String(".phasedOutPermanent"), QString());
+    if (valid.isEmpty()) {
+        valid = QStringLiteral("Card");
+    }
+    out.card = ValidSelector::parse(valid);
+    for (const QString &why : out.card.unsupported) {
+        out.reasons.append(QStringLiteral("selector:") + why);
     }
 
     out.condition = StaticCondition::parseParams(ability);
@@ -196,9 +248,15 @@ CantPutCounterStatic CantPutCounterStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidPlayer"))) {
         out.hasPlayer = true;
         const QString who = ability.param(QStringLiteral("ValidPlayer")).trimmed();
-        out.who = ValidSelector::parsePlayerWord(who);
-        if (out.who == ValidSelector::PlayerWord::None) {
-            out.reasons.append(QStringLiteral("valid:") + who);
+        if (who == QLatin1String("Player.IsRemembered")) {
+            // The players an Effect remembered: the server judges it from the Effect's held set.
+            out.rememberedPlayer = true;
+            out.who = ValidSelector::PlayerWord::Player;
+        } else {
+            out.who = ValidSelector::parsePlayerWord(who);
+            if (out.who == ValidSelector::PlayerWord::None) {
+                out.reasons.append(QStringLiteral("valid:") + who);
+            }
         }
     }
 

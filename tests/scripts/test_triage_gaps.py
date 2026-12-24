@@ -205,7 +205,7 @@ class Filing(Base):
         self.assertEqual(len(creates), 1)
         c = creates[0]
         self.assertIn("Unautomated: new:big (3 games)", c)
-        self.assertEqual([c[i + 1] for i, x in enumerate(c) if x == "--label"], ["gap-report", "needs-triage"])
+        self.assertEqual([c[i + 1] for i, x in enumerate(c) if x == "--label"], ["gap-report", "needs-triage", "p2:medium"])
         body = c[c.index("--body") + 1]
         self.assertIn("<!-- gap-key: new:big|C -->", body)
 

@@ -1,5 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cast_restriction.h"
 
+#include "keyword_grant.h"
+#include "script_support.h"
+
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -22,12 +28,20 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     CastRestrictionStatic out;
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     const bool combined = modes.size() > 1;
+    // COMBINED-STATIC: a `Continuous`-led line hosts one static per mode; the Continuous part's Affected$ keys
+    // belong to it, not to this reader.
+    const bool hosted = combined && modes.contains(QLatin1String("Continuous"));
+    // The CantPlayLand part of the same line reads Player$ itself.
+    const bool landPart = combined && modes.contains(QLatin1String("CantPlayLand"));
     if (combined) {
-        // Only `CantAttack,CantBlock,CantBeActivated` is read: the combat part belongs to CombatRestriction.
-        if (!modes.contains(QLatin1String("CantBeActivated"))) {
+        // `...CantBeCast` and `...CantBeActivated` are read; the combat part belongs to CombatRestriction.
+        if (modes.contains(QLatin1String("CantBeCast"))) {
+            out.kind = CantBeCast;
+        } else if (modes.contains(QLatin1String("CantBeActivated"))) {
+            out.kind = CantBeActivated;
+        } else {
             return out;
         }
-        out.kind = CantBeActivated;
     } else if (ability.api == QLatin1String("CantBeCast")) {
         out.kind = CantBeCast;
     } else if (ability.api == QLatin1String("CantBeActivated")) {
@@ -40,27 +54,71 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         return out;
     }
 
-    static const QSet<QString> plain = {"Description",      "Secondary",    "EffectZone", "ValidCard",
-                                        "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
-                                        "Origin",           "AffectedZone", "Mode",       "Phases",
-                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
-    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
-                                                "PresentZone"};
+    static const QSet<QString> plain = {"Description", "Secondary",     "EffectZone",       "ValidCard", "ValidSA",
+                                        "Caster",      "Activator",     "NumLimitEachTurn", "Origin",    "AffectedZone",
+                                        "Mode",        "Phases",        "OnlySorcerySpeed", "Twice",     "Additional",
+                                        "cmcGT",       "OnlySourceAbs", "PlayerTurn"};
+    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
+                                                "IsPresent", "PresentCompare", "PresentZone"};
+    if (hosted && (ability.has(QStringLiteral("Affected")) || ability.has(QStringLiteral("AffectedDefined")))) {
+        continuousAffectedSelector(ability, out.reasons); // the Continuous part's affected set must be nameable
+    }
     for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key)) {
-            out.reasons.append(QStringLiteral("param:") + key);
+            if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("AffectedDefined"))) {
+                continue; // judged above
+            }
+            if (landPart && key == QLatin1String("Player")) {
+                continue; // the CantPlayLand part's player
+            }
+            if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+                // The optional payment to ignore the static is not offered; only its shape is judged.
+                if (!ignoreEffectCostReadable(value)) {
+                    out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+                }
+                continue;
+            }
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
 
-    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (effectZone == QLatin1String("All")) {
-        out.everyZone = true;
-    } else if (effectZone == QLatin1String("Command") && out.kind == CastWithFlash) {
-        out.commandZone = true;
-    } else if (effectZone != QLatin1String("Battlefield")) {
-        out.reasons.append(QStringLiteral("zone:") + effectZone);
+    // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
+    // effect in the command zone is read; `All` (every zone) is kept as a flag.
+    QSet<QString> activeZones = {QStringLiteral("Battlefield")};
+    if (out.kind == CastWithFlash || out.kind == CantBeCast) {
+        activeZones.insert(QStringLiteral("Command"));
     }
+    bool commandZone = false;
+    // SPLIT-SECOND: `EffectZone$ Stack` on a cast or activation restriction is active while the card is on the stack.
+    if (out.kind == CantBeCast || out.kind == CantBeActivated) {
+        const QStringList zoneWords =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &zone : zoneWords) {
+            if (zone.trimmed().compare(QLatin1String("Stack"), Qt::CaseInsensitive) == 0) {
+                out.stackZone = true;
+                activeZones.insert(QStringLiteral("Stack"));
+            }
+        }
+    }
+    // A `Card.Self` CantBeCast on a list of off-battlefield zones (Haakon: `EffectZone$ Graveyard,Hand,Library,Command,
+    // Stack`) restricts the card itself wherever it is cast from, so it reads as the every-zone self static.
+    bool selfZoneList = false;
+    if (out.kind == CantBeCast && ability.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+        ability.has(QStringLiteral("EffectZone"))) {
+        static const QSet<QString> offBattlefield = {"graveyard", "hand", "library", "stack", "command", "exile"};
+        const QStringList zones =
+            ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        selfZoneList = !zones.isEmpty();
+        for (const QString &zone : zones) {
+            selfZoneList = selfZoneList && offBattlefield.contains(zone.trimmed().toLower());
+        }
+    }
+    if (selfZoneList) {
+        out.everyZone = true;
+    } else {
+        staticZoneOk(ability, activeZones, out.reasons, QStringLiteral("EffectZone"), &out.everyZone, &commandZone);
+    }
+    out.commandZone = out.commandZone || commandZone;
 
     if (ability.has(QStringLiteral("ValidCard"))) {
         QString validCard = ability.param(QStringLiteral("ValidCard"));
@@ -74,6 +132,24 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             validCard.remove(QLatin1Char('+') + notFromHand);
             out.notFromCasterHand = true;
         }
+        // NumLoyaltyAct `Card.EffectSource` (Comet, Kaito): the card the hosting Effect came from. The plain
+        // selector is matched against it and the server compares the result with the line's source. `!EffectSource`
+        // is the negation, which nothing would enforce.
+        if (out.kind == NumLoyaltyAct) {
+            static const QRegularExpression effectSource(QStringLiteral("(^|[.+])(!?)EffectSource\\b"));
+            const QRegularExpressionMatch match = effectSource.match(validCard);
+            if (match.hasMatch() && match.captured(2).isEmpty()) {
+                out.effectSource = true;
+                validCard.remove(match.capturedStart(), match.capturedLength());
+                if (validCard.isEmpty()) {
+                    validCard = QStringLiteral("Card");
+                } else if (validCard.startsWith(QLatin1Char('.')) || validCard.startsWith(QLatin1Char('+'))) {
+                    validCard = QStringLiteral("Card") + validCard;
+                }
+            } else if (match.hasMatch()) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
+            }
+        }
         out.card = ValidSelector::parse(validCard);
         out.hasCard = true;
         for (const QString &why : out.card.unsupported) {
@@ -86,7 +162,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         if (ability.has(QStringLiteral("Twice"))) {
             out.loyaltyTwice = ability.param(QStringLiteral("Twice")).trimmed() == QLatin1String("True");
             if (!out.loyaltyTwice) {
-                out.reasons.append(QStringLiteral("param:Twice"));
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice")));
             }
         }
         if (ability.has(QStringLiteral("Additional"))) {
@@ -94,31 +170,39 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.loyaltyAdditional = ability.param(QStringLiteral("Additional")).trimmed().toInt(&ok);
             if (!ok || out.loyaltyAdditional < 1) {
                 out.loyaltyAdditional = 0;
-                out.reasons.append(QStringLiteral("param:Additional"));
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Additional")));
             }
         }
         if (out.loyaltyTwice == (out.loyaltyAdditional > 0)) {
-            out.reasons.append(QStringLiteral("param:Twice|Additional"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
+        }
+        if (ability.has(QStringLiteral("OnlySourceAbs"))) {
+            // The extra activations are the source's alone. Only the explicit True is read.
+            out.onlySourceAbs = ability.param(QStringLiteral("OnlySourceAbs")).trimmed() == QLatin1String("True");
+            if (!out.onlySourceAbs) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:OnlySourceAbs")));
+            }
         }
         if (!out.hasCard) {
-            out.reasons.append(QStringLiteral("param:ValidCard"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
         }
     } else if (ability.has(QStringLiteral("Twice")) || ability.has(QStringLiteral("Additional"))) {
-        out.reasons.append(QStringLiteral("param:Twice|Additional"));
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
     }
     if (ability.has(QStringLiteral("cmcGT"))) {
         const QString cmc = ability.param(QStringLiteral("cmcGT")).trimmed();
         bool ok = false;
         const int fixed = cmc.toInt(&ok);
         if (out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:cmcGT"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:cmcGT")));
         } else if (cmc == QLatin1String("Land")) {
             out.cmcGreater = CmcGreater::CasterLands;
         } else if (ok && fixed >= 0) {
             out.cmcGreater = CmcGreater::Fixed;
             out.cmcFixed = fixed;
         } else {
-            out.reasons.append(QStringLiteral("param:cmcGT")); // `Turns` and other counts stay manual
+            out.reasons.append(attributedParamReason(
+                ability.api, QStringLiteral("param:cmcGT"))); // `Turns` and other counts stay manual
         }
     }
 
@@ -131,18 +215,22 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.who = ValidSelector::parsePlayerWord(pieces.first());
             for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
                 const QString &word = pieces[i];
-                if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
+                if (out.casterSuffix != CasterSuffix::None) {
+                    // One source-relative suffix only: a further property would not be enforced.
+                    out.who = ValidSelector::PlayerWord::None;
+                } else if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::Active;
                 } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::NotActive;
-                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Opponent")) {
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("Opponent")) {
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Other")) {
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
                     out.who = ValidSelector::PlayerWord::You;
-                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
-                           word == QLatin1String("IsRemembered")) {
+                } else if (i == 1 && (out.kind == CantBeCast || out.kind == CantBeActivated) &&
+                           out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("IsRemembered")) {
                     // Only an Effect that remembered players can read this; a printed static has none, so the reason
                     // stays until the Effect reader (effectOnlyReasons) takes it off.
                     out.rememberedCaster = true;
@@ -160,13 +248,25 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                             out.who == ValidSelector::PlayerWord::You) &&
                            word == QLatin1String("attackedWithCreaturesThisTurn")) {
                     out.casterAttackedThisTurn = true;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("withMostPermanentInPlay")) {
+                    out.casterMostPermanents = true;
+                } else if (i == 1 && (out.kind == CantBeCast || out.kind == CantBeActivated) &&
+                           out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("EnchantedBy")) {
+                    out.casterSuffix = CasterSuffix::EnchantedBy;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("EnchantedController")) {
+                    out.casterSuffix = CasterSuffix::EnchantedController;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("attackedBySourceThisCombat")) {
+                    out.casterSuffix = CasterSuffix::AttackedBySourceThisCombat;
                 } else {
                     out.who = ValidSelector::PlayerWord::None;
                 }
             }
         }
         if (out.who == ValidSelector::PlayerWord::None) {
-            out.reasons.append(QStringLiteral("param:") + playerKey);
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + playerKey));
         } else if (out.rememberedCaster) {
             out.reasons.append(QStringLiteral("param:Caster.IsRemembered"));
         }
@@ -184,8 +284,31 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.sa = SaKind::Loyalty;
         } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
             out.sa = SaKind::ActivatedTapCost;
+        } else if (sa == QLatin1String("Activated.Equip") && out.kind == CastWithFlash) {
+            // Leonin Shikari: equip abilities at instant speed. The server asks activationHasFlash when an equip is
+            // activated, exactly as it does for loyalty abilities.
+            out.sa = SaKind::Equip;
         } else {
-            out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            // The shared spell/ability selector: a CastWithFlash naming spell properties is judged when the
+            // spell is cast, and a CantBeActivated naming activated-ability kinds the activation check reads is
+            // judged when the ability is activated (CastRestrictionStatic::saSelector). The other kinds keep
+            // their own server check, which the enum above is, so a form it does not name stays a reason.
+            SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
+            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost", "PowerUp"};
+            bool withinActivationKinds = true;
+            for (const QString &kind : selector.namedActivatedKinds()) {
+                withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);
+            }
+            const bool activationReadable =
+                selector.isSupported() && selector.namesActivated() && !selector.namesSpell() && withinActivationKinds;
+            if (out.kind == CastWithFlash && selector.isSupported() && selector.namesSpell() &&
+                !selector.namesActivated()) {
+                out.saSelector = selector;
+            } else if (out.kind == CantBeActivated && activationReadable) {
+                out.saSelector = selector;
+            } else {
+                out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            }
         }
     }
 
@@ -194,23 +317,43 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         out.numLimit = ability.param(QStringLiteral("NumLimitEachTurn")).trimmed().toInt(&ok);
         // W23-1: ValidCard$ may be a selector (`Card.nonCreature`): only the caster's earlier matching spells count.
         if (!ok || out.numLimit < 1 || out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:NumLimitEachTurn"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:NumLimitEachTurn")));
         }
     }
     if (ability.has(QStringLiteral("Phases"))) {
         // Only the whole-combat window is read: a spell cast, or (not in a combined mode line) an ability activated,
         // during combat.
-        if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) && ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
+        if (out.kind == CastWithFlash &&
+            ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("End of Turn")) {
+            out.flashPhase = 10; // checked with the spell's timing; loyalty and equip flash reads stay below
+        } else if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) &&
+                   ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
             out.combatOnly = true;
         } else {
-            out.reasons.append(QStringLiteral("param:Phases"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Phases")));
         }
     }
+    if (ability.has(QStringLiteral("PlayerTurn"))) {
+        const QString turn = ability.param(QStringLiteral("PlayerTurn")).trimmed();
+        if (out.kind == CastWithFlash && turn == QLatin1String("Opponent")) {
+            out.turnOwner = CastRestrictionStatic::TurnOwner::Opponent;
+        } else if (out.kind == CastWithFlash && turn == QLatin1String("You")) {
+            out.turnOwner = CastRestrictionStatic::TurnOwner::You;
+        } else {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn")));
+        }
+    }
+    if ((out.flashPhase >= 0 || out.turnOwner != CastRestrictionStatic::TurnOwner::Any) && out.sa != SaKind::Spell &&
+        out.sa != SaKind::Any) {
+        // Only the spell-timing check reads the phase and turn; loyalty and equip flash would ignore them.
+        out.reasons.append(QStringLiteral("flash:phase-turn"));
+    }
     if (ability.has(QStringLiteral("OnlySorcerySpeed"))) {
-        if (out.kind == CantBeCast && ability.param(QStringLiteral("OnlySorcerySpeed")).trimmed() == QLatin1String("True")) {
+        if (out.kind == CantBeCast &&
+            ability.param(QStringLiteral("OnlySorcerySpeed")).trimmed() == QLatin1String("True")) {
             out.sorcerySpeedOnly = true;
         } else {
-            out.reasons.append(QStringLiteral("param:OnlySorcerySpeed"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:OnlySorcerySpeed")));
         }
     }
     if (ability.has(QStringLiteral("Origin"))) {
@@ -222,10 +365,16 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             }
         }
         if (out.kind != CantBeCast) {
-            out.reasons.append(QStringLiteral("param:Origin"));
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Origin")));
         }
     }
-    out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")));
+    // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$) applies in every zone.
+    const bool allZones = out.kind == CantBeActivated && ability.has(QStringLiteral("Activator")) && !ability.has(QStringLiteral("ValidCard"));
+    if (!ability.has(QStringLiteral("AffectedZone"))) {
+        out.affectedZones = allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
+    } else {
+        out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone")));
+    }
     static const QSet<QString> activationZones = {"battlefield", "hand", "graveyard", "exile"};
     for (const QString &zone : out.affectedZones) {
         if (!activationZones.contains(zone)) {

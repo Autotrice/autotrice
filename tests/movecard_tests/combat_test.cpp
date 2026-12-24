@@ -114,9 +114,9 @@ const char *kScripts[][2] = {
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
     {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
                      "Landwalk:Forest\n"},
-    // Real Forge scripts: Saga Creatures (webatrice #133).
+    // Forge-syntax scripts: Saga Creatures (webatrice #133).
     {"summon_bahamut",
-     "Name:Summon: Bahamut\n"
+     "Name:Test Saga Alpha\n"
      "ManaCost:9\n"
      "Types:Enchantment Creature Saga Dragon\n"
      "PT:9/9\n"
@@ -128,7 +128,7 @@ const char *kScripts[][2] = {
      "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.\n"
      "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost\n"},
     {"summon_choco_mog",
-     "Name:Summon: Choco/Mog\n"
+     "Name:Test Saga Bravo\n"
      "ManaCost:2 W\n"
      "Types:Enchantment Creature Saga Bird Moogle\n"
      "PT:3/3\n"
@@ -151,7 +151,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre",
           "Test Shade", "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Awakener", "Test Tapper",
-          "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
+          "Test Vigil Tapper", "Test Saga Alpha", "Test Saga Bravo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -266,8 +266,9 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield.
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    /// Moves the first card called @p name from hand or library to the battlefield. A permanent a test puts there
+    /// counts as having been on the battlefield since the turn began (CR 302.6) unless @p sick is set.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, bool sick = false)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -281,6 +282,7 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            moved->setSummoningSick(sick);
                             return moved;
                         }
                     }
@@ -378,10 +380,10 @@ protected:
 TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
 {
     startGame();
-    Server_Card *bahamut = put(players[0], "Summon: Bahamut");
-    Server_Card *choco = put(players[0], "Summon: Choco/Mog");
-    Server_Card *theirBahamut = put(players[1], "Summon: Bahamut");
-    Server_Card *theirChoco = put(players[1], "Summon: Choco/Mog");
+    Server_Card *bahamut = put(players[0], "Test Saga Alpha");
+    Server_Card *choco = put(players[0], "Test Saga Bravo");
+    Server_Card *theirBahamut = put(players[1], "Test Saga Alpha");
+    Server_Card *theirChoco = put(players[1], "Test Saga Bravo");
     ASSERT_NE(bahamut, nullptr);
     ASSERT_NE(choco, nullptr);
     ASSERT_NE(theirBahamut, nullptr);
@@ -525,6 +527,23 @@ TEST_F(CombatTest, ForceDeclaresWhenACheckFails)
     EXPECT_TRUE(wall->getAttacking());
     EXPECT_EQ(attackCount(), 1);
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
+}
+
+// CR 302.6: a creature that entered this turn (or changed controller) can't attack without haste. It is reported as
+// an advisory issue, never a refusal: the client warns and the player may still declare it.
+TEST_F(CombatTest, SummoningSickCreatureIsAnIssueNotARefusal)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE, true);
+    ASSERT_TRUE(bear->getSummoningSick());
+    game->setActivePhase(kDeclareAttackers);
+    GameEventStorage ges;
+    EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespOk);
+    EXPECT_TRUE(bear->getAttacking());
+    const auto changed = combatEventsOf(ges);
+    ASSERT_EQ(changed.size(), 1);
+    ASSERT_GT(changed.first().combat().issue_size(), 0);
+    EXPECT_NE(QString::fromStdString(changed.first().combat().issue(0).reason()).indexOf("summoning sick"), -1);
 }
 
 TEST_F(CombatTest, PlaneswalkerCanBeAttackedAndRetargeted)
@@ -709,18 +728,19 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
     EXPECT_EQ(attackCount(), 1);
     EXPECT_FALSE(combatEventsOf(ges).isEmpty());
 
-    // An attacked planeswalker that leaves drops the attack on it; the creature stops attacking.
+    // An attacked planeswalker that leaves keeps the creature attacking (CR 506.4c): nothing is left to damage.
     GameEventStorage ges2;
     CardToMove walkerMove;
     walkerMove.set_card_id(walker->getId());
     ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&walkerMove},
                                    zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(other->getAttacking());
+    EXPECT_EQ(attackCount(), 1);
+    EXPECT_TRUE(other->getAttacking());
 }
 
-TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
+// CR 506.4c / 510.1b: an attacker whose planeswalker left is still an attacking creature; it assigns no damage.
+TEST_F(CombatTest, AttackerStaysAttackingWhenItsPlaneswalkerLeaves)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -733,8 +753,8 @@ TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
     ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(bear->getAttacking());
+    EXPECT_EQ(attackCount(), 1) << "the attack is kept, it just has nothing to damage";
+    EXPECT_TRUE(bear->getAttacking());
 }
 
 TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsDefenderConcedes)

@@ -452,7 +452,8 @@ face is read).
   tapping are fine).
 - Triggers stay manual (no offer is made) for: unsupported shapes and chains (selectors the server can't judge,
   such as `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
-  conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
+  conditions, `Static$ True` lines whose chain the server cannot run at the end of the command, other trigger modes),
+  face-down and morph entries and turning a card face
   up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
   split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
   and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move is
@@ -465,7 +466,10 @@ face is read).
   counts the leftovers. A trigger with an `ActivationLimit$` or `ResolvedLimit$` groups only members of one
   watcher permanent (each member counts a use on offer; withdrawing the offer gives them all back), and a granted
   (`AddTrigger$`) trigger groups by its granting card and SVar. Wards, attack costs, effect-made triggers and state
-  triggers never group.
+  triggers never group. Nor does an optional (`OptionalDecider$`) enters trigger whose effect reads the card that
+  entered (`TriggeredCard`): each gets its own token, whose annotation starts with that card and the number read from
+  it (`Trigger: [Big Lizard, toughness 7] ...`, kept up to date; a card that entered face down is not named). More than
+  ten for one watcher's trigger, or a command whose offers could reach a flood cap, still group.
 - Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
   tokens and to render `TRIGGER_OFFERED` (separate PR).
 - Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without

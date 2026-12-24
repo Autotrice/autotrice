@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_ATTACKS_H
 #define COCKATRICE_RULES_TRIGGER_ATTACKS_H
 
@@ -11,28 +13,64 @@ namespace rules
 {
 
 /// Who or what an attack was declared against, as a trigger's `Attacked$` / `AttackedTarget$` lists it:
-/// comma-separated alternatives of `You`, `Opponent` (or `Player.Opponent`), `Player`, `Planeswalker`,
-/// `Planeswalker.YouCtrl` and `Planeswalker.OppCtrl` and `Battle`. An empty list accepts any target.
+/// comma-separated alternatives of `You`, `Opponent` (or `Player.Opponent` / `Player.Other`), `Player`, `Planeswalker`,
+/// `Planeswalker.YouCtrl` / `Planeswalker.OppCtrl`, `Battle`, `Battle.ProtectedBy You` and the property forms
+/// `Player.isMonarch`, `Player.withMostLife`, `Player.hasMoreLifeThanYou` and `Player.EnchantedBy`; `Card.EffectSource`
+/// names the trigger's own source. An empty list accepts any target.
 struct AttackTargets
 {
     enum class Kind
     {
         Player,
         Planeswalker,
-        Battle
+        Battle,
+        EffectSource ///< the attacked permanent is the trigger's own source (`Card.EffectSource`)
     };
-    bool any = true;           ///< no restriction written
-    bool you = false;          ///< the trigger's controller
-    bool opponent = false;     ///< a player other than the trigger's controller
-    bool player = false;       ///< any player
-    bool planeswalker = false; ///< a planeswalker
-    bool pwYouCtrl = false;    ///< `Planeswalker.YouCtrl`
-    bool pwOppCtrl = false;    ///< `Planeswalker.OppCtrl`
-    bool battle = false;       ///< `Battle`: any battle
+    /// What the server knows about the attacked thing when it judges an alternative.
+    struct Facts
+    {
+        Kind kind = Kind::Player;
+        bool controlledByYou = false;    ///< the attacked player, or the controller of the planeswalker/battle
+        bool isMonarch = false;          ///< the attacked player holds the monarch designation
+        bool hasMostLife = false;        ///< no other player has more life
+        bool hasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
+        bool enchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
+        bool isEffectSource = false;     ///< the attacked permanent is the trigger's own source
+        bool isPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
+        bool hasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
+    };
+    /// One comma-separated alternative: a kind, whose it must be, and the properties written after `.` / `+`.
+    struct Alternative
+    {
+        Kind kind = Kind::Player;
+        enum class Who
+        {
+            Any,
+            You,
+            Opponent,
+            EnchantedBy ///< the player the watcher (an Aura) enchants
+        };
+        Who who = Who::Any;
+        QStringList props; ///< "isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy", "IsPoisoned",
+                           ///< "hasInitiative"
+    };
 
-    /// @p controlledByYou: for a player target, it is the trigger's controller; for a planeswalker, the
-    /// trigger's controller controls it.
-    [[nodiscard]] bool accepts(Kind kind, bool controlledByYou) const;
+    bool any = true; ///< no restriction written
+    QList<Alternative> alternatives;
+
+    /// Whether anything attacked passes one alternative with every fact it names.
+    [[nodiscard]] bool accepts(const Facts &facts) const;
+    /// Parses a comma-separated list of the same alternatives; false when one is not a shape the server can answer.
+    /// `Attacked$` / `AttackedTarget$` and an AttackerUnblocked's `ValidDefender$` share it.
+    static bool parse(const QString &text, AttackTargets &out);
+    /// The bare kind and whose it is, with no property facts.
+    [[nodiscard]] bool accepts(Kind kind, bool controlledByYou) const
+    {
+        Facts facts;
+        facts.kind = kind;
+        facts.controlledByYou = controlledByYou;
+        return accepts(facts);
+    }
 };
 
 /// The Attacks / AttackersDeclared part of a `T:` line. Parsed by TriggerSpec::parse; the server half
@@ -43,7 +81,8 @@ struct AttacksSpec
     {
         Any,
         You,
-        Opponent
+        Opponent,
+        EnchantedBy ///< `Player.EnchantedBy`: the player the watcher (an Aura) enchants
     };
 
     bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) or AttackersDeclaredOneTarget (once
@@ -57,6 +96,12 @@ struct AttacksSpec
     bool enchantedByYourAura = false;
     Who attackingPlayer = Who::Any; ///< `AttackingPlayer$` (AttackersDeclared)
     bool alone = false;             ///< `Alone$ True`: the attacker is the only creature declared
+    bool firstAttack = false;       ///< Attacks: `FirstAttack$ True`: this attacker's first attack this turn
+    bool attackDifferentPlayers =
+        false; ///< Attacks: `AttackDifferentPlayers$ True`: another attacker hit another player
+    bool defendingPlayerPoisoned =
+        false;                ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+    bool firstCombat = false; ///< `FirstCombat$ True`: only the turn's first combat phase
     bool hasAmount =
         false;        ///< `ValidAttackersAmount$`: how many attackers pass `ValidAttackers$` (EQ/NE/GE/GT/LE/LT + N)
     QString amountOp; ///< the comparison written, "GE"

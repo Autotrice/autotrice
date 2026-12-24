@@ -31,7 +31,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import fetch_submissions as fs  # noqa: E402
 
-LABELS = ["bug", "player-report", "needs-triage"]
+LABELS = ["bug", "player-report", "needs-triage", "p2:medium"]
 MARK_RE = re.compile(r"<!--\s*submission-id:\s*(.*?)\s*-->", re.S)
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 IDENTITY_KEYS = {

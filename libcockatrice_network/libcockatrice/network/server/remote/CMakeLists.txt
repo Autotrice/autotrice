@@ -8,6 +8,13 @@ set(HEADERS
     game/server_arrow.h
     game/server_arrowtarget.h
     game/server_card.h
+    game/server_card_state.h
+    game/game_state_same.h
+    game/game_state_rules.h
+    game/server_game_rules_state.h
+    game/game_state_snapshot.h
+    game/undo_entries.h
+    game/rewind_vote.h
     game/server_card_effects.h
     game/server_effect_statics.h
     game/server_combat.h
@@ -74,6 +81,10 @@ add_library(
   game/effect_handler.cpp
   game/defined_resolver.cpp
   game/effect_support.cpp
+  game/game_state_snapshot.cpp
+  game/undo_entries.cpp
+  game/rewind_vote.cpp
+  game/game_state_rules.cpp
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp
   game/effects/copy_spell_handler.cpp
@@ -92,6 +103,7 @@ add_library(
   game/effects/immediate_trigger_handler.cpp
   game/effects/venture_handler.cpp
   game/effects/ring_tempts_handler.cpp
+  game/effects/attack_enlist_handler.cpp
   game/effects/attack_exert_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
@@ -103,6 +115,7 @@ add_library(
   game/effects/library_search_handler.cpp
   game/effects/link_condition_gate.cpp
   game/effects/amass_handler.cpp
+  game/effects/airbend_handler.cpp
   game/effects/assimilate_handler.cpp
   game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
@@ -110,12 +123,15 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
+  game/effects/day_time_handler.cpp
+  game/effects/noted_players_handler.cpp
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/charm_memory_handler.cpp
   game/effects/goad_handler.cpp
   game/effects/alter_attribute_handler.cpp
   game/effects/must_block_handler.cpp
+  game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
   game/effects/detain_handler.cpp
@@ -129,6 +145,7 @@ add_library(
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
+  game/effects/change_x_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/target_only_handler.cpp
@@ -149,6 +166,7 @@ add_library(
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
+  game/effects/balance_handler.cpp
   game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp
@@ -157,6 +175,7 @@ add_library(
   game/server_card.cpp
   game/server_card_effects.cpp
   game/server_effect_statics.cpp
+  game/server_commander_party.cpp
   game/server_combat.cpp
   game/server_phasing.cpp
   game/server_combat_restrictions.cpp

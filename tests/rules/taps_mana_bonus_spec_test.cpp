@@ -1,5 +1,6 @@
 // TapsForMana bonus: `Static$ True` triggers whose Mana effect is `Produced$ Any` / `Combo Any` are read by
-// manaBonuses as a picked colour; other produced forms and SubAbility stay unsupported.
+// manaBonuses as a picked colour (`Produced$ Chosen` as the source's chosen colour); other produced forms and
+// SubAbility stay unsupported.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -49,18 +50,33 @@ TEST(TapsManaBonusSpecTest, FixedStaysFixed)
 
 TEST(TapsManaBonusSpecTest, OtherChoicesAndAmountsStayUnsupported)
 {
-    for (const char *p : {"Chosen", "Combo W U", "Combo AnyDifferent", "Combo ColorIdentity"}) {
+    for (const char *p : {"Combo W U", "Combo AnyDifferent", "Combo ColorIdentity"}) {
         const ManaBonus b = bonusOf(QString::fromLatin1(p));
         EXPECT_FALSE(b.anyColor) << p;
         EXPECT_FALSE(b.unsupported.isEmpty()) << p;
     }
+}
+
+// `Produced$ Chosen` adds one mana of the source's chosen colour (automated by #1739).
+TEST(TapsManaBonusSpecTest, ChosenIsTheSourcesChosenColour)
+{
+    const ManaBonus b = bonusOf(QStringLiteral("Chosen"));
+    EXPECT_FALSE(b.anyColor);
+    EXPECT_TRUE(b.chosenColor);
+    EXPECT_TRUE(b.unsupported.isEmpty());
+}
+
+// `Amount$ N` on a picked colour adds N picks (automated by #2108).
+TEST(TapsManaBonusSpecTest, AnyWithAnAmountPicksThatMany)
+{
     const ManaBonus two = bonusOf(QStringLiteral("Any"), QStringLiteral(" | Amount$ 2"));
-    EXPECT_FALSE(two.anyColor);
-    EXPECT_FALSE(two.unsupported.isEmpty());
+    EXPECT_TRUE(two.anyColor);
+    EXPECT_EQ(two.anyColorAmount, 2);
+    EXPECT_TRUE(two.unsupported.isEmpty());
 }
 
 TEST(TapsManaBonusSpecTest, SubAbilityStaysUnsupported)
 {
     const ManaBonus b = bonusOf(QStringLiteral("Any"), QStringLiteral(" | SubAbility$ Other"));
-    EXPECT_TRUE(b.unsupported.contains(QStringLiteral("param:SubAbility")));
+    EXPECT_TRUE(b.unsupported.contains(QStringLiteral("param:Mana.SubAbility")));
 }

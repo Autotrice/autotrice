@@ -629,8 +629,12 @@ TEST(RememberedPlaySupport, RememberPlayedForms)
                     .contains(QStringLiteral("param:Play.RememberPlayed")));
     EXPECT_TRUE(linkReasons("Valid$ Card.IsRemembered | RememberPlayed$ True")
                     .contains(QStringLiteral("param:Play.RememberPlayed")));
+    // A cast copy is remembered once it exists (the resolver pauses before the link that reads it).
     EXPECT_TRUE(linkReasons("Valid$ Card.YouOwn | ValidZone$ Exile | CopyCard$ True | WithoutManaCost$ True | "
                             "RememberPlayed$ True")
+                    .isEmpty());
+    // CopyFromChosenName still has no token group of its own.
+    EXPECT_TRUE(linkReasons("CopyFromChosenName$ True | RememberPlayed$ True")
                     .contains(QStringLiteral("param:Play.RememberPlayed")));
     EXPECT_TRUE(linkReasons("Valid$ Card.YouOwn | ValidZone$ Hand | RememberPlayed$ False")
                     .contains(QStringLiteral("param:Play.RememberPlayed")));

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_PLAY_PERMISSION_STATIC_H
 #define COCKATRICE_RULES_PLAY_PERMISSION_STATIC_H
 
@@ -41,14 +43,17 @@ struct PlayPermissionStatic
         You,          ///< the host's controller
         CardOwner,    ///< the owner of the card played (`MayPlayPlayer$ CardOwner`)
         ActivePlayer, ///< whoever's turn it is (`ActivePlayer`, `Player.Active`)
+        AnyPlayer,    ///< every player may play it (`MayPlayPlayer$ Player`)
     };
     bool present = false;
     Who who = Who::You;
     bool withFlash =
         false;    ///< `MayPlayWithFlash$ True`: the spell may be cast at instant speed through this permission
-    QString zone; ///< AffectedZone$: Graveyard, Exile or Library
+    QString zone; ///< AffectedZone$: Graveyard, Exile or Library; a `Graveyard,Exile` list is read from both zones
     QString
         effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
+    /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Graveyard`); a list names each of its words.
+    [[nodiscard]] bool coversZone(const QString &zoneWord) const;
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
@@ -74,6 +79,10 @@ struct PlayPermissionStatic
     /// FLASHBACK-GRANT: the line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
     /// card without a mana cost can't be cast this way (CR 118.6).
     bool flashback = false;
+    /// `ValidSA$ Spell.<mode>`: the permission is only for casting the card through that cast mode (Blitz, Surge,
+    /// ...). Empty for the plain `Spell` permission, which is any cast. The server keeps it with the permission so
+    /// the spell it cast is priced by that mode and not the normal cost.
+    QString castMode;
     QStringList reasons;
 
     /// True when the server has a permission to list.
@@ -85,9 +94,9 @@ struct PlayPermissionStatic
     static PlayPermissionStatic parse(const ScriptAbility &ability);
 };
 
-/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback for their mana cost
-/// until end of turn: `PumpZone$ Graveyard | KW$ Flashback` and no other pump. A `Flashback:<cost>` is a different
-/// price, which the server can't charge, so it is not this form.
+/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback until end of turn:
+/// `PumpZone$ Graveyard | KW$ Flashback` (for the card's mana cost) or `KW$ Flashback:<plain mana>` (for that cost),
+/// and no other pump. A cost with anything but plain mana is not this form.
 [[nodiscard]] bool isFlashbackPump(const ScriptAbility &ability);
 
 /// FLASHBACK-GRANT: whether @p manaCost (a face's ManaCost line) is a cost that can be paid: false for `no cost` and
@@ -97,17 +106,22 @@ struct PlayPermissionStatic
 /**
  * MAYLOOKAT: a static that shows hidden cards while its host is in the right zone:
  * `S:Mode$ Continuous | Affected$ Card.TopLibrary[+YouCtrl|+YouOwn] | AffectedZone$ Library | MayLookAt$ You|Player`,
- * or the exile form `Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You`.
+ * `... | AffectedZone$ Library,Battlefield | Affected$ Card.TopLibrary+YouCtrl,Creature.faceDown+YouDontCtrl`
+ * (the top card and face-down permanents), or the exile form `Affected$ Card.IsRemembered / Card.ExiledWithSource |
+ * AffectedZone$ Exile | MayLookAt$ You`.
  *
  * For a library, `MayLookAt$ You` lets the host's controller look at the top card of their own library any time (the
  * library's "always look at top card" property). `MayLookAt$ Player` plays with it revealed to everyone ("always
- * reveal top card"). With no owner word the static covers every player's library. Anything else (a typed selector, a
- * remembered player, a condition, a host outside the battlefield) keeps a specific reason and stays manual.
+ * reveal top card"). With no owner word the static covers every player's library. A typed selector, a remembered
+ * player or a condition the server can't measure keeps a specific reason and stays manual.
  *
- * For exile, a private look (`MayLookAt$ You`) at the selector's cards is read on a line that also plays them: it is
- * what lets the player see the face of a face-down exiled card they may play. A shared look at exiled cards
- * (`MayLookAt$ Player`) is not: the server cannot turn a face-down card face up for everyone from a static, and a
- * look with nothing to play stays manual too. The hand is not read here.
+ * For exile, a private look (`MayLookAt$ You`) at the selector's cards is read: it is what lets the player see the
+ * face of a face-down exiled card (with or without a MayPlay on the line). A shared look at exiled cards
+ * (`MayLookAt$ Player`) is not: the server cannot turn a face-down card face up for everyone from a static.
+ *
+ * For the battlefield, a private look at face-down permanents is read (the card is sent to the looker with its
+ * face). A shared hand reveal (`AffectedZone$ Hand | MayLookAt$ Player`, every hand or `Card.OppOwn`) is read: the
+ * server reveals those hands to everyone. A private look at a hand is not read.
  *
  * Lines that also carry `MayPlay$` are read here for their look part; PlayPermissionStatic reads the play part.
  */
@@ -121,10 +135,29 @@ struct LookTopStatic
     bool present = false;
     Show show = Show::Look;
     bool allLibraries = false; ///< no YouCtrl/YouOwn: every player's library, not only the controller's
-    /// AffectedZone$: Library reads the top card, Exile reads the hidden exiled cards.
+    /// AffectedZone$: Library reads the top card, Exile reads the hidden exiled cards, Battlefield the face-down
+    /// permanents. A comma list names each part (Lens of Clarity: the top card and face-down creatures).
     QString zone = QStringLiteral("Library");
+    /// IsPresent$ / CheckSVar$ / Condition$ on the host: the server judges it before the look applies.
+    StaticCondition condition;
+    /// The top-card alternatives of Affected$, read for a Library look.
+    ValidSelector librarySelector;
+    /// The remaining alternatives, read for a Battlefield look.
+    ValidSelector battlefieldSelector;
+    /// The selector of an Exile look, read as a whole.
+    ValidSelector exileSelector;
+    /// Whose hands a shared `AffectedZone$ Hand` reveal shows (Revelation: every hand; Telepathy: the opponents').
+    enum class HandScope
+    {
+        None,
+        All,       ///< no Affected$: every player's hand
+        Opponents, ///< `Affected$ Card.OppOwn`: the controller's opponents' hands
+    };
+    HandScope handScope = HandScope::None;
     QStringList reasons;
 
+    /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Library`); a list names each of its words.
+    [[nodiscard]] bool coversZone(const QString &zoneWord) const;
     [[nodiscard]] bool isSupported() const
     {
         return present && reasons.isEmpty();

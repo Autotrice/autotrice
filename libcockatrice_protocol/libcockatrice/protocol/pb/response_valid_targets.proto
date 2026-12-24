@@ -20,6 +20,9 @@ message Response_ValidTargets {
         optional sint32 player_id = 1 [default = -1]; // owner of the battlefield or stack the card is on
         optional sint32 card_id = 2 [default = -1];
         optional string zone = 3 [default = "table"];  // "table", or "stack" for a spell a counterspell could counter
+        // Formatted Ward costs (e.g. "{2}", "Pay 3 life") for an opponent-controlled battlefield target
+        // in legal_cards. Empty for caster-controlled cards, non-battlefield cards, or cards without Ward.
+        repeated string ward_costs = 4;
     }
 
     optional Status status = 1 [default = OK];
@@ -31,4 +34,28 @@ message Response_ValidTargets {
     // min_targets is 0 for an "any number" link and max_targets is above 1 for a divided one.
     optional sint32 min_targets = 6 [default = 1];
     optional sint32 max_targets = 7 [default = 1];
+    // Human-readable target prompt (TgtPrompt$ if present, else synthesized from TargetSpec / zones).
+    optional string prompt_text = 8;
+    // Canonical zone names scanned for card targets (e.g. "table", "grave", "exile", "stack").
+    // Empty for player-only targeting.
+    repeated string target_zones = 9;
+    // Whether the same object may be picked more than once for this targeting clause (CR 115.3: false).
+    optional bool allow_duplicate_targets = 10 [default = false];
+
+    // Per-link targeting information for chained or cast-mode-chosen modal spells.
+    // Top-level fields mirror slots[0] for backwards compatibility.
+    message TargetSlot {
+        repeated CardRef legal_cards = 1;
+        repeated CardRef unknown_cards = 2;
+        repeated sint32 legal_player_ids = 3;
+        optional sint32 min_targets = 4 [default = 1];
+        optional sint32 max_targets = 5 [default = 1];
+        optional string prompt_text = 6;
+        repeated string target_zones = 7;
+        optional bool allow_duplicate_targets = 8 [default = false];
+        // TargetUnique$ True ("another target"): exclude objects chosen in earlier slots.
+        optional bool target_unique = 9 [default = false];
+    }
+
+    repeated TargetSlot target_slots = 11;
 }

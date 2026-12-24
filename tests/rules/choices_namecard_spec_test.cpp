@@ -44,13 +44,15 @@ TEST(ChoicesNamecardSpecTest, ChooseNumberBoundsAreRead)
 TEST(ChoicesNamecardSpecTest, ChooseNumberStaysManualForOtherShapes)
 {
     for (const char *line :
-         {"SP$ ChooseNumber | Min$ 0 | Max$ X", "SP$ ChooseNumber | Min$ 0", "SP$ ChooseNumber | Min$ 5 | Max$ 2",
+         {"SP$ ChooseNumber | Min$ 0 | Max$ X", "SP$ ChooseNumber | Min$ 5 | Max$ 2",
           "SP$ ChooseNumber | Min$ 0 | Max$ 500", "SP$ ChooseNumber | Min$ 0 | Max$ 3 | Defined$ Opponent"}) {
         EXPECT_FALSE(ChooseNumberSpec::parse(ScriptAbility::parse(line)).reasons.isEmpty()) << line;
     }
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0 | Max$ 3 | Random$ True | "
-                                                       "SubAbility$ DBA"))
-                     .isEmpty());
+    // A lone Min means "any number from Min up", read like no bounds; a random pick is read too.
+    EXPECT_TRUE(ChooseNumberSpec::parse(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0")).reasons.isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0 | Max$ 3 | Random$ True | "
+                                                      "SubAbility$ DBA"))
+                    .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0 | Max$ 3 | ChooseAnyNumber$ True | "
                                                        "SubAbility$ DBA"))
                      .isEmpty());

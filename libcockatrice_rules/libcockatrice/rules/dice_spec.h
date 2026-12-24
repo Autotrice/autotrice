@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_DICE_SPEC_H
 #define COCKATRICE_RULES_DICE_SPEC_H
 
@@ -15,7 +17,8 @@ namespace rules
 /// default) whose result picks a sub-ability by `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`; a coin flip picks
 /// `WinSubAbility$` / `LoseSubAbility$` (the caster calls it, which makes no difference to a fair coin) or, with
 /// `NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`. Either may also have a plain `SubAbility$` that follows.
-/// Only the sum of a multi-die roll selects a branch; a per-die branch ("each result") is not modelled.
+/// The sum of a multi-die roll selects one branch, unless `SubsForEach$ True` runs a branch per kept die or
+/// `UseHighestRoll$ True` lets the highest kept die pick it.
 struct DiceSpec
 {
     struct Range
@@ -34,10 +37,17 @@ struct DiceSpec
     QString modifierText; ///< `Modifier$ Y` / `Count$...` (not a literal): the server counts it when it rolls
     QString
         chosenSVar; ///< `ChosenSVar$ X`: the roller keeps one of the dice (needs `Amount$` of two or more) and X is it
-    QString otherSVar;      ///< `OtherSVar$ Y`: the sum of the dice the roller did not keep
-    bool evenOdd = false;   ///< `EvenOddResults$ True`: the rolls store `EvenResults` / `OddResults`, the count of each
-    bool untilLose = false; ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
-    int sides = 6;          ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
+    QString otherSVar;    ///< `OtherSVar$ Y`: the sum of the dice the roller did not keep
+    bool evenOdd = false; ///< `EvenOddResults$ True`: the rolls store `EvenResults` / `OddResults`, the count of each
+    bool different =
+        false; ///< `DifferentResults$ True`: the roll stores `DifferentResults`, the count of distinct results
+    bool maxRolls = false;       ///< `MaxRollsResults$ True`: the roll stores `MaxRolls`, how many dice showed `Sides`
+    bool noteDoubles = false;    ///< `NoteDoubles$ True`: the roll stores `Doubles` (1 when every die showed the same)
+    bool subsForEach = false;    ///< `SubsForEach$ True`: each kept die runs its own branch, in roll order
+    bool useHighestRoll = false; ///< `UseHighestRoll$ True`: the highest kept die picks the branch instead of the sum
+    int ignoreLower = 0;         ///< `IgnoreLower$ N`: the N lowest dice are rolled and announced but don't count
+    bool untilLose = false;      ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
+    int sides = 6;               ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
@@ -63,6 +73,14 @@ inline QString rolledDiceParam()
     return QStringLiteral("RolledDice");
 }
 
+/// The comma-separated dice that count after the ignored ones are dropped (an advantage line's lowest die,
+/// `IgnoreLower$`), in roll order. A RolledDie event is noted only for these: an ignored roll never happened (CR
+/// 706.6), so it neither triggers nor advances the `Number$` ordinal.
+inline QString rolledKeptParam()
+{
+    return QStringLiteral("RolledKept");
+}
+
 /// The `name=value,name=value` SVars a roll stores for the links after it (the chosen die, the others, even/odd
 /// counts).
 inline QString rolledStoreParam()
@@ -85,6 +103,24 @@ inline QString evenResultsName()
 inline QString oddResultsName()
 {
     return QStringLiteral("OddResults");
+}
+
+/// The SVar name `DifferentResults$ True` fills with how many distinct results the dice showed.
+inline QString differentResultsName()
+{
+    return QStringLiteral("DifferentResults");
+}
+
+/// The SVar name `MaxRollsResults$ True` fills with how many dice showed the highest face (`Sides$`).
+inline QString maxRollsName()
+{
+    return QStringLiteral("MaxRolls");
+}
+
+/// The SVar name `NoteDoubles$ True` fills: 1 when every die showed the same result, 0 otherwise.
+inline QString doublesName()
+{
+    return QStringLiteral("Doubles");
 }
 
 /// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.

@@ -1,8 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Play: the support side. The resolve side is game/effects/play_handler.cpp in the network library.
 // Casts (or copies and casts) remembered card(s) without paying their mana costs by putting them (or token copies)
 // onto the controller's stack for normal resolution.
 
+#include "../cost.h"
+#include "../cost_payment.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -52,6 +57,11 @@ QString playSASelector(const QString &part)
     const QString text = part.trimmed();
     const int dot = int(text.indexOf(QLatin1Char('.')));
     const QString base = dot < 0 ? text : text.left(dot);
+    // `SpellAbility.Land`: playing a land is the one non-spell play, so the card must be a land. Any other property
+    // of a bare SpellAbility (an ability kind, not a card fact) is not read.
+    if (base == QLatin1String("SpellAbility")) {
+        return dot >= 0 && text.mid(dot + 1) == QLatin1String("Land") ? QStringLiteral("Card.Land") : QString();
+    }
     if (!bases.contains(base)) {
         return {};
     }
@@ -105,11 +115,40 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller",        "CopyCard",         "Defined",
-                                          "Valid",           "ValidZone",         "ValidSA",          "Amount",
-                                          "SuspendCast",     "ForgetPlayed",      "ReplaceGraveyard", "ValidTgts",
-                                          "TgtZone",         "RememberPlayed",    "Destination",      "PlayCost",
-                                          "ShowCards",       "CopyFromChosenName"};
+    // T5A-VALIDTGTS-CARRIED: a targeted Play draws one arrow for the card it casts, so its count is the link's
+    // own ("target card in a graveyard" is TargetMin$ 1 / TargetMax$ 1 by default).
+    QSet<QString> allowed = {"WithoutManaCost",
+                             "Controller",
+                             "CopyCard",
+                             "Defined",
+                             "Valid",
+                             "ValidZone",
+                             "ValidSA",
+                             "Amount",
+                             "SuspendCast",
+                             "ForgetPlayed",
+                             "ReplaceGraveyard",
+                             "ValidTgts",
+                             "TgtZone",
+                             "RememberPlayed",
+                             "Destination",
+                             "PlayCost",
+                             "ShowCards",
+                             "CopyFromChosenName",
+                             "Mandatory",
+                             "ImprintPlayed",
+                             "ForgetRemembered",
+                             "AllowRepeats",
+                             "ManaConversion",
+                             "ShowCardToActivator",
+                             "PlayRaiseCost",
+                             "PlayReduceCost",
+                             "ReplaceGraveyardValid"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.insert(QStringLiteral("TargetMin"));
+        allowed.insert(QStringLiteral("TargetMax"));
+        allowed.insert(QStringLiteral("TgtPrompt"));
+    }
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -120,11 +159,22 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
         reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
     }
-    // Defined$ Remembered is validated below rather than as a player name.
-    reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
+    // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
+    // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
+    const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
+    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+        reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
+    }
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));
+    }
+    // Z6: `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
+    if (ability.has(QStringLiteral("Mandatory")) &&
+        (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
+         ability.has(QStringLiteral("Optional")))) {
+        reasons.append(QStringLiteral("param:Play.Mandatory"));
     }
 
     // PLAY-PAY: a cast that keeps its mana cost (WithoutManaCost$ absent or False) moves the card (or the copy) to the
@@ -206,26 +256,85 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         ability.param(QStringLiteral("ForgetPlayed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.ForgetPlayed"));
     }
+    // FORGET-REMEMBERED: the cast card leaves Remembered as well (the same drop under its other name).
+    if (ability.has(QStringLiteral("ForgetRemembered")) &&
+        ability.param(QStringLiteral("ForgetRemembered")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.ForgetRemembered"));
+    }
+    // PLAY-IMPRINTED: the cast cards are kept on the source for a later Defined$ Imprinted or condition gate.
+    if (ability.has(QStringLiteral("ImprintPlayed")) &&
+        ability.param(QStringLiteral("ImprintPlayed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.ImprintPlayed"));
+    }
     // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
     // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
-    // would stay in the list), and a copy is a token that does not exist while the chain is planned.
+    // would stay in the list). A cast copy is a token made while the plan runs: it is remembered once it exists
+    // (the resolver pauses before the first link that reads it, TOKEN-MEMORY), so CopyCard$ is allowed.
     if (ability.has(QStringLiteral("RememberPlayed"))) {
         const bool fromRemembered = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
                                     ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
         if (ability.param(QStringLiteral("RememberPlayed")).trimmed() != QLatin1String("True") || fromRemembered ||
-            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
             ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.RememberPlayed"));
         }
     }
     // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". Only `Exile` on a cast of the
-    // card itself is automated; a copy (never reaches a graveyard as a card) and a per-type filter stay manual.
+    // card itself is automated; a copy (never reaches a graveyard as a card) stays manual.
     if (ability.has(QStringLiteral("ReplaceGraveyard")) &&
         (ability.param(QStringLiteral("ReplaceGraveyard")).trimmed() != QLatin1String("Exile") ||
-         ability.has(QStringLiteral("ReplaceGraveyardValid")) ||
          ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
          ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:Play.ReplaceGraveyard"));
+    }
+    // PLAY-REPLACE-GRAVEYARD-VALID: only the cast cards the selector matches are exiled instead of graveyarded. The
+    // resolve judges it against the cast card, so the selector must be one it can read.
+    if (ability.has(QStringLiteral("ReplaceGraveyardValid"))) {
+        const QString replaceValid = ability.param(QStringLiteral("ReplaceGraveyardValid")).trimmed();
+        if (ability.param(QStringLiteral("ReplaceGraveyard")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
+            ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True") ||
+            !ValidSelector::parse(replaceValid).isSupported()) {
+            reasons.append(QStringLiteral("param:Play.ReplaceGraveyardValid"));
+        }
+    }
+    // PLAY-REPEATS: the same card is cast several times. Each cast must be a copy (a real card can only be cast
+    // once), so AllowRepeats$ True only rides along with CopyCard$ True; the resolve repeats the picked cards.
+    if (ability.has(QStringLiteral("AllowRepeats"))) {
+        const QString repeats = ability.param(QStringLiteral("AllowRepeats")).trimmed();
+        if ((repeats != QLatin1String("True") && repeats != QLatin1String("False")) ||
+            (repeats == QLatin1String("True") &&
+             ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True"))) {
+            reasons.append(QStringLiteral("param:Play.AllowRepeats"));
+        }
+    }
+    // PLAY-CONVERSION: what the caster may spend the cost as. The caster pays by hand, so a readable
+    // ManaConversion$ changes nothing the server does; an unreadable one stays manual.
+    if (ability.has(QStringLiteral("ManaConversion")) &&
+        !ManaConversion::parse(ability.param(QStringLiteral("ManaConversion")).trimmed())) {
+        reasons.append(QStringLiteral("param:Play.ManaConversion"));
+    }
+    // SHOW-CARD-TO-ACTIVATOR: display only, the card is shown to the player casting it (a cast card is public on
+    // the stack anyway), so the server has nothing to do.
+    if (ability.has(QStringLiteral("ShowCardToActivator"))) {
+        const QString show = ability.param(QStringLiteral("ShowCardToActivator")).trimmed();
+        if (show != QLatin1String("True") && show != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:Play.ShowCardToActivator"));
+        }
+    }
+    // PLAY-COST-MODIFIERS: an extra or reduced cost the caster pays by hand with the rest of the cost; a readable
+    // one changes nothing the server computes, an unreadable one stays manual.
+    if (ability.has(QStringLiteral("PlayRaiseCost"))) {
+        const Cost extra = Cost::parse(ability.param(QStringLiteral("PlayRaiseCost")).trimmed());
+        if (extra.empty || !extra.unknownTokens.isEmpty()) {
+            reasons.append(QStringLiteral("param:Play.PlayRaiseCost"));
+        }
+    }
+    if (ability.has(QStringLiteral("PlayReduceCost"))) {
+        bool ok = false;
+        const int reduce = ability.param(QStringLiteral("PlayReduceCost")).trimmed().toInt(&ok);
+        if (!ok || reduce < 0) {
+            reasons.append(QStringLiteral("param:Play.PlayReduceCost"));
+        }
     }
     if (ability.has(QStringLiteral("CopyCard"))) {
         const QString val = ability.param(QStringLiteral("CopyCard")).trimmed();
@@ -289,6 +398,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         if (stored.contains(defined) || rememberedExiledWith) {
             reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+        } else if (defined.startsWith(QLatin1String("ValidExile "))) {
+            // PLAY-VALIDEXILE: a pool of the cards in exile the selector accepts (Spellweaver Helix casts an
+            // imprinted card that does not share a name with the triggering spell). The shared Defined resolver
+            // reads the pool; only exile is read, and the selector must be fully understood.
+            const DefinedSpec spec = DefinedSpec::parse(defined);
+            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+            if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
+                reasons.append(QStringLiteral("defined:Play.") + defined);
+            }
         } else if (!defined.startsWith(QLatin1String("Remembered")) && !noted) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }
@@ -340,16 +458,26 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             const bool namesPlayer =
                 namesTerm(valid, QStringLiteral("Self")) || namesTerm(valid, QStringLiteral("TargetedPlayerCtrl")) ||
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
-                valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("Targeted."));
-            bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
-                       valid.contains(QLatin1String("YouCtrl"));
+                valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
+                valid.contains(QLatin1String("Targeted."));
+            // `Controller$ You`: the caster is the player whose pool is searched (Twinning Glass casts from the
+            // caster's own hand), so the selector needs no YouOwn of its own.
+            const bool casterPool = ability.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            bool own = exiledWith || namesPlayer || exileOnly || casterPool ||
+                       valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                     own = own && (part.contains(QLatin1String("YouOwn")) || part.contains(QLatin1String("YouCtrl")));
                 }
             }
-            if (!own || !zonesOk || (mentionsExiledWith && !exiledWith)) {
+            // PLAY-POOL-OWNER: a selector that names nobody searches the caster's own zones ("cast a spell with
+            // suspend from your hand"); the handler stops at the caster for such a pool. A ValidSA$ pool keeps
+            // naming you through its alternatives above.
+            const bool unqualified = !exiledWith && !namesPlayer && sa.isEmpty() &&
+                                     !valid.contains(QLatin1String("YouOwn")) &&
+                                     !valid.contains(QLatin1String("YouCtrl"));
+            if ((!own && !unqualified) || !zonesOk || (mentionsExiledWith && !exiledWith)) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         }
@@ -377,7 +505,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const QString amt = ability.param(QStringLiteral("Amount")).trimmed();
         bool ok = false;
         const int n = amt.toInt(&ok);
-        if (amt != QLatin1String("All") && (!ok || n < 1)) {
+        // T8-601: `Amount$ X` is "up to X" cards, X read from an SVar the server can work out (Wand of Wonder's roll).
+        const bool computedX =
+            !ok && svars && svars->contains(amt) && CountExpr::parseAmount(amt, *svars).isSupported();
+        if (amt != QLatin1String("All") && !computedX && (!ok || n < 1)) {
             reasons.append(QStringLiteral("expr:Play.Amount"));
         }
     }

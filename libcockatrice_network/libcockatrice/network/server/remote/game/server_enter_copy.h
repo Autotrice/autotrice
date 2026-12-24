@@ -6,6 +6,8 @@
 #include "server_trigger_offers.h"
 
 #include <QList>
+#include <QPointer>
+#include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <optional>
@@ -30,8 +32,14 @@ class Server_Player;
  * - A card that leaves before its answer is not asked about; its Entered event is offered as it was. One taken back by
  *   an undo is forgotten, as it never entered.
  */
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class EnterPromptQueue
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: undo snapshots copy and compare the queue
 public:
     /// Takes the Entered event of @p card out of the running command and waits to ask about it, carrying its
     /// EnterPlan (CR 616.1f). Does nothing for a card that did not enter in this command.
@@ -44,6 +52,14 @@ public:
     /// pay-life or reveal question; without one, what the card's script asks as it enters is asked. Does nothing for a
     /// card that did not enter in this command.
     void hold(Server_Game *game, Server_Card *card, const std::optional<PendingResolve> &tapQuestion = std::nullopt);
+    /// T8-511: @p card was just turned face up and its script asks something as it turns up (a morph form, an attach,
+    /// a copy). Holds the question; returns true when one was held, so the caller leaves the TurnFaceUp event to the
+    /// queue (it is offered once the answer is settled). False when the card asks nothing: the caller notes the event
+    /// as usual.
+    bool holdTurnUp(Server_Game *game, Server_Card *card, bool paid);
+    /// T8-511: true while a question asked as @p card turns face up is open or waiting. The state checks wait for the
+    /// answer (a 0/0 that is about to become a copy, an Aura about to attach).
+    bool hasPendingTurnUp(const Server_Card *card) const;
     /// Finishes the entry of every card whose question is settled, then asks the next one if no prompt is open.
     void advance(Server_Game *game, GameEventStorage &ges);
     /// The open prompt @p pending was closed. Unless it was answered, its fixed outcome happens here.
@@ -52,6 +68,9 @@ public:
     void onCopyAnswered(int promptId, bool copied, bool intoPlayTapped);
     void onPromptAnswered(int promptId);
     void onTapUnlessAnswered(int promptId, bool paidOrRevealed);
+    /// Remembers that the entry was put into its owner's graveyard instead of entering (a sacrifice not paid), so
+    /// its held Entered event is not offered.
+    void markNotEntered(int promptId);
     /// The card the enter question @p pending is about, while it is still the object that entered; else nullptr.
     Server_Card *cardOf(const Server_Game *game, const PendingResolve &pending) const;
     /// Forgets the cards that an undo has just taken off the battlefield.
@@ -65,6 +84,7 @@ public:
     {
         entries.clear();
         refusedPlans.clear();
+        turnUps.clear();
     }
 
 private:
@@ -78,20 +98,40 @@ private:
         int promptId = 0;            ///< the open prompt, 0 while waiting
         bool settled = false;        ///< answered, fallen back, or nothing left to ask
         bool promptAnswered = false; ///< at least one prompt for this entry has already closed
+        bool neverEntered = false;   ///< the entry went to the graveyard instead (a sacrifice not paid)
         int originRecord = 0;        ///< the resolve that put it there (Server_Game::getCommandResolveDepth), or 0
         int cardAnswerRecord = 0;    ///< latest ResolveRecord pushed by Copy/Choose/Devour/PayLife on this entry
         int recordsAtAnswer = 0;     ///< Server_Game::getResolveDepth right before closed() ran on the last prompt
     };
 
+    /// T8-511: a permanent turned face up whose "as it turns up" question is waiting.
+    struct TurnUpEntry
+    {
+        QPointer<QObject> card;
+        int zoneChanges = 0; ///< the card is still the object that turned up
+        int playerId = 0;
+        int promptId = 0;
+        bool paid = false; ///< turned up by the paid morph/disguise action (the trigger's cause is its controller)
+        bool settled = false;
+        bool answered = false;
+    };
+
     static Server_Card *presentCard(const Server_Game *game, const Entry &entry);
+    static Server_Card *presentTurnUpCard(const Server_Game *game, const TurnUpEntry &entry);
     int indexOfPrompt(int promptId) const;
+    int indexOfTurnUp(int promptId) const;
     int nextToAsk(const Server_Game *game) const;
     bool reEvaluateNextPrompt(Server_Game *game, Entry &entry, GameEventStorage &ges);
     /// Opens the question of @p entry, or settles the entry when there is nothing (left) to ask.
     void ask(Server_Game *game, Entry &entry, GameEventStorage &ges);
     void finishEntry(Server_Game *game, Entry &entry, GameEventStorage &ges);
+    /// T8-511: asks or finishes the waiting turn-up questions, once no enter question is open.
+    void advanceTurnUps(Server_Game *game, GameEventStorage &ges);
+    void askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
+    void finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
 
     QList<Entry> entries;
+    QList<TurnUpEntry> turnUps;
     QList<EnterPlan> refusedPlans;
     int lastBatch = 0;
     int finishingBatch = 0; ///< a question that comes up while a card finishes entering belongs to its batch
@@ -103,6 +143,14 @@ void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage 
 
 /// CR 616.1c/616.1e prompt builders shared with EnterBatch (settled is set when the ability is resolved/exhausted;
 /// refused is set when the server refused to automate the replacement and left it manual).
+/// Value of the CountExpr the copy line's CheckSVar$ names (nullopt when the server can't evaluate it); only call for a
+/// readable spec with a checkSvar.
+std::optional<int> evaluateEtbCopyGate(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbCopySpec &spec);
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     const rules::CardScriptLibrary &library,
                                                     Server_Player *controller,
@@ -117,7 +165,31 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+/// Amplify: the cards in @p controller's hand that share a creature type with the permanent @p entering describes (a
+/// changeling shares every type), except @p excluded: a card entering at the same time can't be revealed (CR 702.38a).
+/// Read through the card facts, never the subtype text.
+QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller,
+                                       const rules::CardFacts &entering,
+                                       const QSet<const Server_Card *> &excluded);
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
+                                                      const rules::CardScriptLibrary &library,
+                                                      Server_Player *controller,
+                                                      Server_Card *card,
+                                                      GameEventStorage &ges,
+                                                      bool &settled,
+                                                      bool &refused);
+/// T6: the sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
+/// only if N were sacrificed, else it goes to its owner's graveyard.
+std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
+                                                         const rules::CardScriptLibrary &library,
+                                                         Server_Player *controller,
+                                                         Server_Card *card,
+                                                         GameEventStorage &ges,
+                                                         bool &settled,
+                                                         bool &refused);
+std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
                                                       Server_Card *card,

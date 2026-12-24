@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -21,6 +22,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -41,6 +43,16 @@ bool namesTerm(const QString &text, const QString &term)
     const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
                                 QStringLiteral("(?![A-Za-z0-9_])"));
     return re.match(text).hasMatch();
+}
+
+/// PLAY-POOL-OWNER: whether @p text names whose cards the pool holds (`ControlledBy` / `OwnedBy` / a
+/// `Targeted...` term, the source itself). Mirrors the rule in effects/play.cpp: an unqualified pool is the
+/// caster's own zones.
+bool namesPoolPlayer(const QString &text)
+{
+    return namesTerm(text, QStringLiteral("Self")) || namesTerm(text, QStringLiteral("TargetedPlayerCtrl")) ||
+           namesTerm(text, QStringLiteral("TargetedPlayerOwn")) || text.contains(QLatin1String("ControlledBy ")) ||
+           text.contains(QLatin1String("OwnedBy ")) || text.contains(QLatin1String("Targeted."));
 }
 
 QStringList parseValidZones(const QString &raw)
@@ -160,6 +172,8 @@ public:
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
         }
+        // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
+        madeCopy = copy;
 
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -171,12 +185,19 @@ public:
         undoSteps.append(undoStep);
     }
 
+    /// TOKEN-MEMORY: the cast copy, filed under tokenGroup so a later link of this resolve reads it as remembered.
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCopy ? QList<Server_Card *>{madeCopy.data()} : QList<Server_Card *>{};
+    }
+
 private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
     QString notedName;
     QString notedProviderId;
+    QPointer<Server_Card> madeCopy; ///< the copy execute() put on the stack, if any
 };
 
 class PlayCardEffect : public PlannedEffect
@@ -189,10 +210,16 @@ public:
                    bool _replaceGraveyard = false,
                    bool _allowOpponentGraveyard = false,
                    bool _free = false,
-                   bool _allowOpponentHand = false)
+                   bool _allowOpponentHand = false,
+                   RememberedCards *_remembered = nullptr,
+                   bool _imprintPlayed = false,
+                   bool _forgetRemembered = false,
+                   Server_Card *_imprintOn = nullptr,
+                   QList<Server_Card *> _forgotten = {})
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
           replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free),
-          allowOpponentHand(_allowOpponentHand)
+          allowOpponentHand(_allowOpponentHand), remembered(_remembered), imprintPlayed(_imprintPlayed),
+          forgetRemembered(_forgetRemembered), imprintOn(_imprintOn), forgottenSoFar(std::move(_forgotten))
     {
     }
 
@@ -243,9 +270,35 @@ public:
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
+        Response::ResponseCode moved = Response::RespContextError;
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
-            mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+            moved = mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+        }
+        // CAST-OUTCOME: the cast can still be skipped here (an Aura with no legal target, a targeted spell with no
+        // target): the card never reaches the stack. ImprintPlayed$ only takes effect when it did; ForgetRemembered$
+        // cleared the list while the link was planned (later links planned against it), so a skipped cast puts the
+        // cards it dropped back.
+        const bool casted = moved == Response::RespOk && card && card->getZone() == stack;
+        if (!casted && remembered && forgetRemembered) {
+            for (Server_Card *dropped : forgottenSoFar) {
+                // A card another Play of this link did cast is on the stack: it stays forgotten.
+                if (dropped && dropped->getZone() && dropped->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                    continue;
+                }
+                if (!remembered->cards.contains(dropped)) {
+                    remembered->cards.append(dropped);
+                }
+            }
+        }
+        if (casted && remembered && imprintPlayed) {
+            if (!remembered->imprinted.contains(card)) {
+                remembered->imprinted.append(card);
+            }
+            if (imprintOn && imprintOn->getZone() &&
+                imprintOn->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                effecthandlers::makeImprintEffect(imprintOn, {card})->execute(ges, undoSteps);
+            }
         }
         if (suspendCast && card && card->getZone() == stack) {
             // KW-SUSPEND (CR 702.62e): a creature cast this way has haste while its caster controls it. Set after the
@@ -295,6 +348,11 @@ private:
     bool allowOpponentGraveyard = false;
     bool free = false;
     bool allowOpponentHand = false;
+    RememberedCards *remembered = nullptr; ///< this resolve's memory, for ForgetRemembered$ / ImprintPlayed$
+    bool imprintPlayed = false;
+    bool forgetRemembered = false;
+    Server_Card *imprintOn = nullptr;    ///< the source permanent ImprintPlayed$ keeps the cast card on
+    QList<Server_Card *> forgottenSoFar; ///< cards ForgetRemembered$ dropped while planning, put back on a skipped cast
 };
 
 class PlayHandler : public EffectHandler
@@ -322,6 +380,13 @@ public:
             return {QString::fromLatin1(ZoneNames::EXILE)};
         }
         return targetZones();
+    }
+
+    /// TGT-COUNT-BOUNDS: plan() casts every entry of EffectPlanContext::targets it could source, so a link may
+    /// arrow one card per player or per graveyard (`TargetMax$ OneEach`).
+    bool multipleTargets() const override
+    {
+        return true;
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -353,7 +418,9 @@ public:
                                    namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsImprinted"));
         const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
                               link.has(QStringLiteral("ValidZone")) &&
-                              !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+                              (!namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) ||
+                               (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
+                                link.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String(ZoneNames::EXILE)));
         // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier (NameCard); it is not remembered.
         const bool copyFromChosenName =
             link.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
@@ -369,12 +436,14 @@ public:
                                     defined == QLatin1String("TriggeredCard") ||
                                     defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped") ||
                                     defined == QLatin1String("Targeted");
+        // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix).
+        const bool validExileDefined = defined.startsWith(QLatin1String("ValidExile "));
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
-            !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
+            !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -405,6 +474,19 @@ public:
         if (hasValid && !validSel.isSupported()) {
             return QStringLiteral("this Play selector is not automated; resolve it by hand");
         }
+        // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". ReplaceGraveyardValid$
+        // narrows it to the cast cards the selector matches (judged below, per candidate, from its facts).
+        const bool replaceGraveyard =
+            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
+        const bool hasReplaceGraveyardValid = link.has(QStringLiteral("ReplaceGraveyardValid"));
+        rules::ValidSelector replaceGraveyardSel;
+        if (hasReplaceGraveyardValid) {
+            replaceGraveyardSel =
+                rules::ValidSelector::parse(link.param(QStringLiteral("ReplaceGraveyardValid")).trimmed());
+            if (!replaceGraveyardSel.isSupported()) {
+                return QStringLiteral("this Play exile-instead selector is not automated; resolve it by hand");
+            }
+        }
         QStringList allowedSAs;
         if (link.has(QStringLiteral("ValidSA"))) {
             for (const QString &part :
@@ -424,6 +506,7 @@ public:
             Server_Card *card = nullptr;
             Server_Player *owner = nullptr;
             bool isLand = false;
+            bool replaceGraveyard = false;
         };
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
@@ -525,6 +608,23 @@ public:
             if (allowedZones.isEmpty()) {
                 allowedZones = castableZones();
             }
+        } else if (validExileDefined) {
+            // PLAY-VALIDEXILE: the cards in exile the selector accepts. The shared Defined resolver judges them
+            // with the same facts (imprint, triggered card) as any other exile scan.
+            QList<EffectTarget> named;
+            const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                 QString::fromLatin1(ZoneNames::EXILE), named);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card) {
+                    sources.append(each.card);
+                }
+            }
+            if (allowedZones.isEmpty()) {
+                allowedZones = {QString::fromLatin1(ZoneNames::EXILE)};
+            }
         } else if (targetedPlay) {
             allowedZones = targetZonesFor(link);
             for (const EffectTarget &each : ctx.targets) {
@@ -561,8 +661,16 @@ public:
             // Every player's named zones: the selector says whose cards it wants (`Card.YouOwn`,
             // `Card.ControlledBy TriggeredTarget`, `Card.TargetedPlayerCtrl`) and the facts below answer it from the
             // plan context. A face-down card in another player's zone is not shown.
+            // PLAY-POOL-OWNER: a selector that names nobody is the caster's own pool ("cast a spell with suspend
+            // from your hand"), so only the caster's zones are searched. Exile is public and its cards may be cast
+            // by anyone, so it stays shared.
+            const bool poolNamesPlayer = namesPoolPlayer(link.param(QStringLiteral("Valid"))) ||
+                                         namesPoolPlayer(link.param(QStringLiteral("ValidSA")));
             for (Server_Player *holder : ctx.players) {
                 for (const QString &zoneName : allowedZones) {
+                    if (!poolNamesPlayer && holder != player && zoneName != QString::fromLatin1(ZoneNames::EXILE)) {
+                        continue;
+                    }
                     Server_CardZone *zone = holder ? holder->getZones().value(zoneName) : nullptr;
                     if (!zone) {
                         continue;
@@ -582,6 +690,19 @@ public:
         const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
         const serverrules::RefCardsScope refCards(refTargeted, refTargeted != nullptr, ctx.triggeredCard,
                                                   ctx.triggeredCard != nullptr);
+        // `sharesNameWith ThisTurnCast` (Twinning Glass): the names of the spells cast this turn, from the turn
+        // history. A cast whose name cannot be read leaves the reference unknown rather than skipping it.
+        rules::CardFacts::NameRef thisTurnCastNames;
+        if (ctx.game && ctx.game->getTurnHistory() && !ctx.game->getTurnHistory()->castsTruncated) {
+            thisTurnCastNames.known = true;
+            for (const rules::TurnCast &cast : ctx.game->getTurnHistory()->casts) {
+                if (!cast.spell.card.nameKnown) {
+                    thisTurnCastNames.known = false;
+                    continue;
+                }
+                thisTurnCastNames.names.append(cast.spell.card.name);
+            }
+        }
         // The player-relative selector terms (`ControlledBy TriggeredTarget`, `TargetedPlayerCtrl`, ...) read whose
         // zone the card is in, answered from what this plan already knows.
         const auto fillPlayerFacts = [&](rules::CardFacts &facts, Server_Player *holder) {
@@ -591,28 +712,42 @@ public:
                 facts.controlledByTarget = holder == ctx.targetPlayer;
                 facts.ownedByTargetKnown = true;
                 facts.ownedByTarget = holder == ctx.targetPlayer;
+                facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
-            if (ctx.targetedController) {
+            // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
+            // boardFor; only Defined$ TargetedController is limited to a targeted card's controller (#2449).
+            const Server_Player *controlledByTargeted = ctx.targetedController;
+            if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+                controlledByTargeted = ctx.targetPlayer;
+            }
+            if (controlledByTargeted) {
                 facts.targetedControllerKnown = true;
-                facts.controlledByTargetedController = holder == ctx.targetedController;
+                facts.controlledByTargetedController = holder == controlledByTargeted;
             }
             if (ctx.chosenPlayer) {
                 facts.chosenPlayerKnown = true;
                 facts.controlledByChosenPlayer = holder == ctx.chosenPlayer;
+                facts.ownedBy.chosen = ctx.chosenPlayer->getPlayerId();
+            }
+            if (ctx.parentTargetController) {
+                facts.ownedBy.parentTarget = ctx.parentTargetController->getPlayerId();
             }
             if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                 const auto &event = ctx.spell->getOfferedEvent();
                 if (event.player >= 0) {
                     facts.triggeredPlayerKnown = true;
                     facts.controlledByTriggeredPlayer = holderId == event.player;
+                    facts.ownedBy.triggered = event.player;
                 }
                 if (event.damagedPlayer >= 0) {
                     facts.triggeredTargetKnown = true;
                     facts.controlledByTriggeredTarget = holderId == event.damagedPlayer;
+                    facts.ownedBy.triggeredTarget = event.damagedPlayer;
                 }
                 if (event.defendingPlayer >= 0) {
                     facts.triggeredDefenderKnown = true;
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
+                    facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
             }
         };
@@ -637,10 +772,16 @@ public:
             const bool mine = owner == player;
             rules::CardFacts facts =
                 serverrules::factsOf(*ctx.library, card, mine, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
-            facts.ownerKnown = true;
+            facts.ownerKnown = owner != nullptr;
+            facts.ownerId = owner ? owner->getPlayerId() : -1;
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
+            if (!facts.isRemembered && exiledWithPool && ctx.sourcePermanent) {
+                // A pool over the source's exiled-with records: when this resolve wrote no memory, the source's
+                // stored set is what `IsRemembered` reads.
+                facts.isRemembered = ctx.sourcePermanent->getRememberedCards().contains(card);
+            }
             if (validSel.usesX()) {
                 int x = 0;
                 if (!effectsupport::evalAmount(validSel.xVar, ctx, &x)) {
@@ -650,6 +791,7 @@ public:
                 facts.xValue = x;
             }
             fillPlayerFacts(facts, owner);
+            facts.thisTurnCastNames = thisTurnCastNames;
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -686,7 +828,16 @@ public:
             if (zonePool && isLand) {
                 continue; // a pool offers only what can be cast
             }
-            candidates.append({card, owner, isLand});
+            bool replaceThis = replaceGraveyard;
+            if (replaceGraveyard && hasReplaceGraveyardValid) {
+                const rules::Match m = replaceGraveyardSel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is exiled instead of graveyarded; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                replaceThis = m == rules::Match::Yes;
+            }
+            candidates.append({card, owner, isLand, replaceThis});
         }
 
         if (candidates.isEmpty()) {
@@ -695,31 +846,49 @@ public:
 
         const QString amountParam = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
         const bool castAll = amountParam == QLatin1String("All");
+        // PLAY-REPEATS: the same card may be cast again (each cast is a copy; the support check requires CopyCard$).
+        const bool repeats = link.param(QStringLiteral("AllowRepeats")).trimmed() == QLatin1String("True");
         int amount = int(candidates.size());
+        bool computedAmount = false;
         if (!castAll) {
             bool ok = false;
             amount = amountParam.toInt(&ok);
-            if (!ok || amount < 1) {
+            if (!ok) {
+                // `Amount$ X`: the count an SVar works out (a roll's result, ...).
+                ok = effectsupport::evalAmount(amountParam, ctx, &amount);
+                computedAmount = ok;
+            }
+            if (!ok || amount < 0 || (amount == 0 && !repeats && !computedAmount)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
+            }
+            if (amount == 0) {
+                return {};
             }
         }
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
-        const bool anyNumber = castAll && candidates.size() > 1 &&
-                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
+        const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
         QList<Candidate> chosen;
+        bool pickedWithMinZero = false;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = otherController ? player->getPlayerId() : -1;
+            const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
-            spec.min = anyNumber ? 0 : amount;
-            spec.max = amount;
+            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
+            spec.min = anyNumber || optional ? 0 : amount;
+            spec.max = castAll ? int(candidates.size()) : shownMax;
+            pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
@@ -743,8 +912,9 @@ public:
         // KW-SUSPEND / FORGET-PLAYED: an Optional$ Play behind a condition or with ForgetPlayed$ is asked here, once
         // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-            (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController) &&
+            (link.has(QStringLiteral("ConditionCheckSVar")) ||
+             link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
+             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
@@ -766,9 +936,15 @@ public:
                 return {};
             }
         }
+        // PLAY-REPEATS: the same card can be cast again, so repeat the picks until the amount is reached (Chandra,
+        // Pyromaster copies the one chosen card three times). Each repeat is another copy, made by the loop below.
+        if (repeats && copyCard && !castAll && amount > chosen.size() && !chosen.isEmpty()) {
+            const QList<Candidate> picked = chosen;
+            for (int i = 0; int(chosen.size()) < amount; ++i) {
+                chosen.append(picked.at(i % picked.size()));
+            }
+        }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
-        const bool replaceGraveyard =
-            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -785,7 +961,17 @@ public:
         const bool poolNamesAnother =
             zonePool && (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerCtrl")) ||
                          namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
-                         link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
+                         link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")) ||
+                         link.param(QStringLiteral("Valid")).contains(QLatin1String("OwnedBy ")));
+        const bool imprintPlayed = link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True");
+        const bool forgetRemembered = link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True");
+        // FORGET-REMEMBERED: the whole remembered list leaves before the later links are planned, as Forge clears it
+        // after the cast (not only the cast card). execute() puts it back when the cast turns out to be skipped.
+        QList<Server_Card *> forgottenSoFar;
+        if (ctx.remembered && forgetRemembered) {
+            forgottenSoFar = ctx.remembered->cards;
+            ctx.remembered->cards.clear();
+        }
         for (const Candidate &cand : chosen) {
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
@@ -804,9 +990,12 @@ public:
             if (copyCard) {
                 out.effects.append(std::make_shared<PlayCopyEffect>(player, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(player, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard, targetedPlay, !payCost,
-                                                                    allowOpponentHand));
+                // PLAY-IMPRINTED / FORGET-REMEMBERED: both follow the cast, which execute() decides: a card whose cast
+                // is skipped leaves the memory alone (and is not imprinted).
+                out.effects.append(std::make_shared<PlayCardEffect>(
+                    player, cand.card, allowedZones, suspendCast, cand.replaceGraveyard, targetedPlay, !payCost,
+                    allowOpponentHand, ctx.remembered, imprintPlayed, forgetRemembered, ctx.sourcePermanent,
+                    forgottenSoFar));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
             if (ctx.remembered && !copyCard &&
@@ -819,6 +1008,25 @@ public:
             if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(cand.card);
             }
+        }
+        // PLAY-REMEMBER: a cast copy exists only once the plan runs. All the copies this link makes join one token
+        // group, which the resolver turns into remembered cards when it resumes before the first link that reads
+        // them (TOKEN-MEMORY).
+        if (ctx.remembered && copyCard &&
+            link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True")) {
+            if (!ctx.nextTokenGroup) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
+            }
+            const int group = (*ctx.nextTokenGroup)++;
+            for (const std::shared_ptr<PlannedEffect> &effect : out.effects) {
+                if (auto *copyEffect = dynamic_cast<PlayCopyEffect *>(effect.get())) {
+                    copyEffect->tokenGroup = group;
+                }
+            }
+            ctx.remembered->pendingTokenGroups.append(group);
         }
         return {};
     }

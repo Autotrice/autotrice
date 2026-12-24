@@ -3,7 +3,7 @@
 This file records the principles behind the Commander rules automation in Servatrice and webatrice, so
 that each new slice is designed the same way. [forge-rules.md](forge-rules.md) covers how the Forge
 script interpreter works, along with each subsystem's decisions. [proto-registry.md](proto-registry.md)
-lists the protocol numbers in use on `commander-rules` (and points to the shared reservation file for
+lists the protocol numbers in use on `develop` (and points to the shared reservation file for
 in-flight branches). When a slice raises a question this file doesn't answer, settle it with the person
 who owns the project and add the answer here.
 
@@ -187,7 +187,7 @@ Every new server rule path must scale cleanly without introducing stale-cache bu
 
 ## Slices and PRs
 
-- Each step is one PR, cut from `commander-rules` (server) or `main` (webatrice). No stacked branches.
+- Each step is one PR, cut from `develop` (server) or `main` (webatrice). No stacked branches.
 - A new rules family usually lands as a parser slice first (a spec type, its own test file, no server
   changes), then a server slice that uses it, then a webatrice slice for the UI.
 - Reserve protocol numbers in `cockatrice-plans/proto-numbers.md` before coding, then add them to

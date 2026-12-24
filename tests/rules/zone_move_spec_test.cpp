@@ -208,13 +208,10 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
 {
-    // Another chooser, remembered or imprinted picks, and a non-player target keep the refusal.
-    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")) ||
-                zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(kDefinedPlayer));
+    // Another chooser is read since #3084; imprinted picks and other forms keep the refusal.
+    EXPECT_EQ(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                          "ChangeType$ Card | Chooser$ Opponent"),
+              QStringList{});
     EXPECT_FALSE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                              "ChangeType$ Card | Imprint$ True")
                      .isEmpty());
@@ -243,6 +240,13 @@ QStringList eachPlayer(const char *put)
 {
     return chainReasons(
         (QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
+            .constData());
+}
+
+QStringList eachCard(const char *put)
+{
+    return chainReasons(
+        (QByteArray("A:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
             .constData());
 }
 } // namespace
@@ -276,10 +280,14 @@ TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
     EXPECT_FALSE(chainReasons("A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                               "DefinedPlayer$ Player.IsRemembered | ChangeNum$ 1\n")
                      .isEmpty());
-    // A card's owner or controller is not the iteration's player.
+    // A card's owner or controller is not the iteration's player: a player pass has no iteration card to own.
     EXPECT_FALSE(eachPlayer("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
                             "DefinedPlayer$ RememberedOwner")
                      .isEmpty());
+    // Over cards the iteration card is the remembered one, so its owner is read.
+    EXPECT_TRUE(eachCard("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | "
+                         "DefinedPlayer$ RememberedOwner")
+                    .isEmpty());
 }
 
 // J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
@@ -323,6 +331,14 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
          "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
          "True\n",
          ""},
+        // #2612: a library search places the counters on the card it puts onto the battlefield
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
+         "WithCountersType$ STUN\n",
+         ""},
+        // #3216: the found card enters under the targeted player's control
+        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
+         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
+         ""},
         // already worked before J4d: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
@@ -340,14 +356,15 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
 TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
 {
     const J4dCase refused[] = {
-        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
-         "WithCountersType$ STUN\n",
-         "WithCountersType"},
-        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
+        // a library search reads counters only onto the battlefield (#2612), and never a keyword it doesn't run
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | WithCountersType$ STUN\n",
+         "ChangeZone.WithCounters"},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
+         "WithCountersType$ Decayed\n",
+         "ChangeZone.WithCounters"},
+        // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
-         "GainControl"},
-        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
-         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          "GainControl"},
         {"A:AB$ ChangeZoneAll | Cost$ 2 T | ChangeType$ Card.IsCommander+YouOwn | Origin$ Command,Graveyard | "
          "Destination$ Hand\n",
@@ -374,6 +391,13 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ "
          "Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n",
          ""},
+        // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
+        // already what happens.
+        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
+        // automated by #1813: a creature from the targeted opponent's hand onto the battlefield under your control
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
+         "GainControl$ True | RememberChanged$ True\n",
+         ""},
     };
     for (const auto &c : supported) {
         EXPECT_TRUE(chainReasons(c.script).isEmpty())
@@ -381,7 +405,6 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
     }
     const J4dCase refused[] = {
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | NoReveal$ False\n", "NoReveal"},
-        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", "NoReveal"},
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ Creature | "
          "GainControl$ True\n",
          "GainControl"},

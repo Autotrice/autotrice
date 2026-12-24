@@ -230,6 +230,27 @@ TEST(CostModifierAffinity, ReducesGenericOnly)
     EXPECT_EQ(floor.mana.manaValue(), 1);
 }
 
+// KW-HARMONIZE: the reduction a creature tapped while casting pays, its power read from the board by the server.
+TEST(CostModifierHarmonize, TappedCreaturePowerReducesGenericOnly)
+{
+    const CostModifier m = CostModifier::fromHarmonizeTap(3);
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_TRUE(m.tapCreatureForPower);
+    EXPECT_EQ(m.kind, CostModifier::Kind::Reduce);
+    EXPECT_EQ(m.amount, 3);
+    const Cost r = applyCostModifiers(cost("5 G"), {m});
+    EXPECT_EQ(r.mana.genericAmount(), 2);
+    EXPECT_EQ(r.mana.coloredCount('G'), 1);
+    // More power than generic mana reduces only the generic part.
+    const Cost floor = applyCostModifiers(cost("2 G"), {CostModifier::fromHarmonizeTap(9)});
+    EXPECT_EQ(floor.mana.manaValue(), 1);
+    // No power changes nothing; a negative one is no reduction at all.
+    EXPECT_EQ(applyCostModifiers(cost("3"), {CostModifier::fromHarmonizeTap(0)}).mana.manaValue(), 3);
+    EXPECT_EQ(applyCostModifiers(cost("3"), {CostModifier::fromHarmonizeTap(-2)}).mana.manaValue(), 3);
+    // An ordinary ReduceCost static is not a tap-for-power reduction.
+    EXPECT_FALSE(mod("Mode$ ReduceCost | Type$ Spell | Amount$ 1").tapCreatureForPower);
+}
+
 namespace
 {
 CardFacts gyCard(const QStringList &types)

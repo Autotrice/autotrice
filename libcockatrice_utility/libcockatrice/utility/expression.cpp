@@ -6,6 +6,7 @@
 #include <QString>
 #include <QtMath>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <qnumeric.h>
@@ -42,7 +43,7 @@ Expression::Expression(double initial) : value(initial)
         default_functions->insert("cos", [](double a) { return qCos(a); });
         default_functions->insert("floor", [](double a) { return qFloor(a); });
         default_functions->insert("log", [](double a) { return qLn(a); });
-        default_functions->insert("log10", [](double a) { return qLn(a); });
+        default_functions->insert("log10", [](double a) { return std::log10(a); });
         default_functions->insert("round", [](double a) { return qRound(a); });
         default_functions->insert("sin", [](double a) { return qSin(a); });
         default_functions->insert("sqrt", [](double a) { return qSqrt(a); });
@@ -56,7 +57,8 @@ double Expression::eval(const peg::Ast &ast)
 {
     const auto &nodes = ast.nodes;
     if (ast.name == "NUMBER") {
-        return stod(std::string(ast.token));
+        // strtod saturates at infinity; std::stod throws out_of_range on a literal too big for double.
+        return std::strtod(std::string(ast.token).c_str(), nullptr);
     }
     if (ast.name == "FUNCTION") {
         QString name = QString::fromStdString(std::string(nodes[0]->token));

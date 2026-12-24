@@ -737,7 +737,13 @@ TEST_F(Staples1Test, HexproofFromAColorStopsOnlyThatColorAndUndoRemovesIt)
     GameEventStorage allowed;
     ASSERT_EQ(resolve(opp, redTap, allowed), Response::RespOk) << refusalOf(allowed).toStdString();
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the red tap
+    // The opponent's arrow from the Rot at the player (arrowAtPlayer runs a real command) is the opponent's own undo
+    // entry after the veil (UNDO-S3). An undo of the veil by its caster alone would open a rewind vote (UNDO-S4) and
+    // undo nothing, so the opponent takes the arrow back first.
+    ASSERT_EQ(undoResolve(opp), Response::RespOk); // the Rot's arrow
     ASSERT_EQ(undoResolve(p), Response::RespOk);   // the veil
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Hexproof:Black")))
+        << combatKeywordsOf(server.library, bear).join(",").toStdString();
     Server_Card *blackTap2 = put(opp, "Test Black Tap", ZoneNames::STACK);
     ASSERT_EQ(arrow(opp, blackTap2, bear), Response::RespOk);
     GameEventStorage after;
@@ -777,6 +783,9 @@ TEST_F(Staples1Test, VeilOfSummerGivesYouAndYourPermanentsHexproofFromBlueAndBla
     GameEventStorage allowed;
     ASSERT_EQ(resolve(opp, redTap, allowed), Response::RespOk) << refusalOf(allowed).toStdString();
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the red tap
+    // As in HexproofFromAColorStopsOnlyThatColorAndUndoRemovesIt: the opponent takes their arrow back first, or the
+    // undo of the veil would only open a rewind vote.
+    ASSERT_EQ(undoResolve(opp), Response::RespOk); // the Rot's arrow
     ASSERT_EQ(undoResolve(p), Response::RespOk);   // Veil of Summer
     Server_Card *blackTap2 = put(opp, "Test Black Tap", ZoneNames::STACK);
     ASSERT_EQ(arrow(opp, blackTap2, bear), Response::RespOk);

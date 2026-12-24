@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CANT_ACTION_STATIC_H
 #define COCKATRICE_RULES_CANT_ACTION_STATIC_H
 
@@ -49,6 +51,30 @@ struct CantDrawStatic
     static CantDrawStatic parse(const ScriptAbility &ability);
 };
 
+/// `Mode$ DrawFromBottom | ValidPlayer$ ...`: the named players draw from the bottom of their library instead of the
+/// top. Pure parse; the server reads the board each time a card is drawn, so nothing is stored and the rule ends when
+/// the static's source leaves.
+struct DrawFromBottomStatic
+{
+    bool present = false;
+    ValidSelector::PlayerWord who =
+        ValidSelector::PlayerWord::Player; ///< ValidPlayer$, relative to the static's controller
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether the static names @p playerIsController's player.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static DrawFromBottomStatic parse(const ScriptAbility &ability);
+};
+
 /// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
 /// sacrificed.
 struct CantSacrificeStatic
@@ -65,6 +91,9 @@ struct CantSacrificeStatic
     ValidSelector card;   ///< ValidCard$: what can't be sacrificed
     bool hasCard = false; ///< no ValidCard$ means any permanent
     Cause cause = Cause::Any;
+    /// `ValidCause$ SpellAbility.OppCtrl`: only a sacrifice caused by an opponent's spell or ability. The server
+    /// compares the causing player with the static's controller.
+    bool causeOpponent = false;
     StaticCondition condition;
     QStringList reasons;
 
@@ -73,6 +102,24 @@ struct CantSacrificeStatic
         return present && reasons.isEmpty();
     }
     static CantSacrificeStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ CantPhaseIn|CantPhaseOut | ValidCard$ ...`: the matching cards can't phase in or out. A card being phased
+/// in is already phased out, so `phasedOutPermanent` only restates that and `phasedOutIsRemembered` is `IsRemembered`.
+struct CantPhaseStatic
+{
+    bool present = false;
+    bool phaseOut = false; ///< CantPhaseOut; false is CantPhaseIn
+    ValidSelector card;    ///< ValidCard$: which cards can't phase; absent means every card
+    bool hasCard = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static CantPhaseStatic parse(const ScriptAbility &ability);
 };
 
 /// `Mode$ CantPutCounter | ValidCard$ ... | CounterType$ ... | ValidPlayer$ ...`: counters can't be put on the matching
@@ -84,6 +131,9 @@ struct CantPutCounterStatic
     bool hasCard = false;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::None; ///< ValidPlayer$: player counters (poison, ...)
     bool hasPlayer = false;
+    /// `ValidPlayer$ Player.IsRemembered`: the players the hosting Effect remembered (read where the Effect's held
+    /// set is known; a printed line has none).
+    bool rememberedPlayer = false;
     /// `CounterType$`: Forge counter names (P1P1, M1M1, POISON, ...), lower case; empty means every kind.
     QStringList counterTypes;
     StaticCondition condition;

@@ -92,24 +92,24 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"arni", "Name:Arni Brokenbrow\nManaCost:2 R\nTypes:Legendary Creature Human Berserker\nPT:3/3\nK:Haste\n"
+    {"arni", "Name:Test Creature Alpha\nManaCost:2 R\nTypes:Legendary Creature Human Berserker\nPT:3/3\nK:Haste\n"
              "A:AB$ Animate | Cost$ 1 | Power$ Y | Boast$ True | StackDescription$ SpellDescription | "
              "SpellDescription$ Base power.\n"
              "SVar:Y:SVar$X/Plus.1\nSVar:X:Count$Valid Creature.Other+YouCtrl$GreatestCardPower\n"},
-    {"goldmaw", "Name:Goldmaw Champion\nManaCost:2 W\nTypes:Creature Dwarf Warrior\nPT:2/3\n"
+    {"goldmaw", "Name:Test Creature Bravo\nManaCost:2 W\nTypes:Creature Dwarf Warrior\nPT:2/3\n"
                 "A:AB$ Tap | Cost$ 1 W | ValidTgts$ Creature | Boast$ True | SpellDescription$ Tap target creature.\n"},
-    {"valkyrie", "Name:Eradicator Valkyrie\nManaCost:2 B B\nTypes:Creature Angel Berserker\nPT:4/3\n"
+    {"valkyrie", "Name:Test Creature Charlie\nManaCost:2 B B\nTypes:Creature Angel Berserker\nPT:4/3\n"
                  "A:AB$ Sacrifice | Cost$ 1 B Sac<1/Creature> | SacValid$ Creature,Planeswalker | Boast$ True | "
                  "Defined$ Player.Opponent | SpellDescription$ Each opponent sacrifices.\n"},
-    {"angus", "Name:Angus Mackenzie\nManaCost:G W U\nTypes:Legendary Creature Human Cleric\nPT:2/2\n"
+    {"angus", "Name:Test Creature Delta\nManaCost:G W U\nTypes:Legendary Creature Human Cleric\nPT:2/2\n"
               "A:AB$ Fog | Cost$ G W U T | ActivationPhases$ Upkeep->Declare Blockers | ActivationFirstCombat$ True | "
               "SpellDescription$ Prevent all combat damage.\n"},
     {"desert",
-     "Name:Desert\nTypes:Land Desert\n"
+     "Name:Test Land Echo\nTypes:Land Desert\n"
      "A:AB$ Mana | Cost$ T | Produced$ C\n"
      "A:AB$ DealDamage | Cost$ T | ValidTgts$ Creature.attacking | NumDmg$ 1 | ActivationPhases$ EndCombat\n"},
     {"librarian",
-     "Name:Mild-Mannered Librarian\nManaCost:G\nTypes:Creature Human\nPT:1/1\n"
+     "Name:Test Creature Foxtrot\nManaCost:G\nTypes:Creature Human\nPT:1/1\n"
      "A:AB$ Animate | Cost$ 3 G | GameActivationLimit$ 1 | Types$ Werewolf | RemoveCreatureTypes$ True | "
      "Duration$ Permanent | SubAbility$ DBCounter | SpellDescription$ Becomes a Werewolf.\n"
      "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBDraw\n"
@@ -126,8 +126,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Arni Brokenbrow", "Goldmaw Champion", "Eradicator Valkyrie", "Angus Mackenzie", "Desert",
-                             "Mild-Mannered Librarian", "Test Veteran", "Test Watcher"}) {
+    for (const char *name :
+         {"Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie", "Test Creature Delta",
+          "Test Land Echo", "Test Creature Foxtrot", "Test Veteran", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -343,7 +344,9 @@ TEST(ActivationRestrictionSupport, ReadableValuesAreAutomatedOnAPrintedAbility)
 {
     for (const char *param :
          {"Boast$ True", "GameActivationLimit$ 1", "ActivationPhases$ EndCombat", "ActivationPhases$ Declare Attackers",
-          "ActivationPhases$ Upkeep->BeginCombat | ActivationFirstCombat$ True"}) {
+          "ActivationPhases$ Upkeep->BeginCombat | ActivationFirstCombat$ True",
+          // The end step and cleanup share the server's last phase, so the range reads as one phase.
+          "ActivationPhases$ Main2->Cleanup"}) {
         const auto s = supportOf(QStringLiteral("A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | %1\n").arg(param));
         ASSERT_EQ(s.abilities.size(), 1);
         EXPECT_TRUE(s.abilities[0].supported) << param << ": " << s.abilities[0].reasons.join(", ").toStdString();
@@ -353,8 +356,8 @@ TEST(ActivationRestrictionSupport, ReadableValuesAreAutomatedOnAPrintedAbility)
 TEST(ActivationRestrictionSupport, UnreadableValuesStayManual)
 {
     for (const char *param :
-         {"Boast$ Maybe", "GameActivationLimit$ 2", "GameActivationLimit$ X", "ActivationPhases$ Main2->Cleanup",
-          "ActivationPhases$ Sometime", "ActivationPhases$ Main2->Upkeep", "ActivationFirstCombat$ True"}) {
+         {"Boast$ Maybe", "GameActivationLimit$ 2", "GameActivationLimit$ X", "ActivationPhases$ Sometime",
+          "ActivationPhases$ Main2->Upkeep", "ActivationFirstCombat$ True"}) {
         const auto s = supportOf(QStringLiteral("A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | %1\n").arg(param));
         ASSERT_EQ(s.abilities.size(), 1);
         EXPECT_FALSE(s.abilities[0].supported) << param;
@@ -366,10 +369,18 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
     // ActivationPhases$ on a spell is judged at the cast step (H4c); the once-per-game and boast words are not.
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | Boast$ True\n").abilities[0].supported);
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1\n").abilities[0].supported);
-    EXPECT_FALSE(supportOf("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                           "Execute$ Trig | GameActivationLimit$ 1\nSVar:Trig:DB$ GainLife | LifeAmount$ 1\n")
-                     .abilities[0]
-                     .supported);
+    // #2513 reads a trigger's whole-number GameActivationLimit$ (offered N times a game); other values stay manual.
+    const auto trigger = [](const char *limit) {
+        return supportOf(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                        "ValidCard$ Card.Self | Execute$ Trig | GameActivationLimit$ %1\n"
+                                        "SVar:Trig:DB$ GainLife | LifeAmount$ 1\n")
+                             .arg(QLatin1String(limit)))
+            .abilities[0];
+    };
+    EXPECT_TRUE(trigger("1").supported) << trigger("1").reasons.join(", ").toStdString();
+    EXPECT_FALSE(trigger("X").supported);
+    EXPECT_TRUE(trigger("X").reasons.contains(QStringLiteral("trigger-param:ChangesZone.GameActivationLimit")))
+        << trigger("X").reasons.join(", ").toStdString();
     const auto link = rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | LifeAmount$ 1 | Boast$ True"));
     EXPECT_FALSE(rules::checkAbilityLink(link).isEmpty());
     const auto granted = [](const QString &param) {
@@ -382,7 +393,9 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
         return rules::AbilityGrant::parse(face.statics.first(), face).activatedAbilities.size();
     };
     EXPECT_EQ(granted(QString()), 1);
-    for (const char *param : {" | Boast$ True", " | GameActivationLimit$ 1", " | ActivationPhases$ Upkeep",
+    // #2469 offers a granted once-per-game ability and marks its key when it is activated.
+    EXPECT_EQ(granted(QStringLiteral(" | GameActivationLimit$ 1")), 1);
+    for (const char *param : {" | Boast$ True", " | ActivationPhases$ Upkeep",
                               " | ActivationPhases$ Upkeep | ActivationFirstCombat$ True"}) {
         EXPECT_EQ(granted(QString::fromLatin1(param)), 0) << param;
     }
@@ -390,9 +403,9 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
 
 TEST_F(OnceBoastTest, TheSampleCardsAreAutomated)
 {
-    const std::pair<const char *, int> samples[] = {
-        {"Arni Brokenbrow", 0}, {"Goldmaw Champion", 0}, {"Eradicator Valkyrie", 0},
-        {"Angus Mackenzie", 0}, {"Desert", 1},           {"Mild-Mannered Librarian", 0}};
+    const std::pair<const char *, int> samples[] = {{"Test Creature Alpha", 0},   {"Test Creature Bravo", 0},
+                                                    {"Test Creature Charlie", 0}, {"Test Creature Delta", 0},
+                                                    {"Test Land Echo", 1},        {"Test Creature Foxtrot", 0}};
     for (const auto &[name, index] : samples) {
         Response_CardSupport info;
         ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QString::fromLatin1(name), QString(), info));
@@ -404,7 +417,7 @@ TEST_F(OnceBoastTest, TheSampleCardsAreAutomated)
 TEST_F(OnceBoastTest, BoastNeedsAnAttackAndRunsOncePerTurn)
 {
     startGame();
-    Server_Card *arni = put(players[0], QStringLiteral("Arni Brokenbrow"));
+    Server_Card *arni = put(players[0], QStringLiteral("Test Creature Alpha"));
     put(players[0], QStringLiteral("Test Watcher"));
     toPhaseOfMyTurn(5);
     EXPECT_EQ(tryActivate(arni, 0), Response::RespContextError);
@@ -427,7 +440,7 @@ TEST_F(OnceBoastTest, BoastNeedsAnAttackAndRunsOncePerTurn)
 TEST_F(OnceBoastTest, AnotherCreaturesOrAWithdrawnAttackDoesNotLetItBoast)
 {
     startGame();
-    Server_Card *arni = put(players[0], QStringLiteral("Arni Brokenbrow"));
+    Server_Card *arni = put(players[0], QStringLiteral("Test Creature Alpha"));
     Server_Card *other = put(players[0], QStringLiteral("Test Watcher"));
     toPhaseOfMyTurn(5);
     attackWith(other);
@@ -440,7 +453,7 @@ TEST_F(OnceBoastTest, AnotherCreaturesOrAWithdrawnAttackDoesNotLetItBoast)
 TEST_F(OnceBoastTest, TakingTheBoastBackGivesTheUseBack)
 {
     startGame();
-    Server_Card *arni = put(players[0], QStringLiteral("Arni Brokenbrow"));
+    Server_Card *arni = put(players[0], QStringLiteral("Test Creature Alpha"));
     toPhaseOfMyTurn(5);
     attackWith(arni);
     ASSERT_EQ(tryActivate(arni, 0), Response::RespOk);
@@ -451,7 +464,7 @@ TEST_F(OnceBoastTest, TakingTheBoastBackGivesTheUseBack)
 TEST_F(OnceBoastTest, AOncePerGameAbilityComesBackOnlyWithANewObject)
 {
     startGame();
-    Server_Card *card = put(players[0], QStringLiteral("Mild-Mannered Librarian"));
+    Server_Card *card = put(players[0], QStringLiteral("Test Creature Foxtrot"));
     ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
     move(stackTop(), ZoneNames::STACK, ZoneNames::GRAVE); // taken back: the use is given back
     ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
@@ -461,14 +474,14 @@ TEST_F(OnceBoastTest, AOncePerGameAbilityComesBackOnlyWithANewObject)
     game->nextTurn();
     EXPECT_EQ(tryActivate(card, 0), Response::RespContextError);
     move(card, ZoneNames::TABLE, ZoneNames::HAND);
-    EXPECT_EQ(tryActivate(put(players[0], QStringLiteral("Mild-Mannered Librarian")), 0), Response::RespOk);
+    EXPECT_EQ(tryActivate(put(players[0], QStringLiteral("Test Creature Foxtrot")), 0), Response::RespOk);
 }
 
 TEST_F(OnceBoastTest, ThePhaseWindowIsEnforced)
 {
     startGame();
-    Server_Card *desert = put(players[0], QStringLiteral("Desert"));
-    Server_Card *angus = put(players[0], QStringLiteral("Angus Mackenzie"));
+    Server_Card *desert = put(players[0], QStringLiteral("Test Land Echo"));
+    Server_Card *angus = put(players[0], QStringLiteral("Test Creature Delta"));
     for (int phase = 0; phase <= 10; ++phase) {
         toPhaseOfMyTurn(phase);
         EXPECT_EQ(tryActivate(desert, 1), phase == 8 ? Response::RespOk : Response::RespContextError) << phase;
@@ -481,7 +494,7 @@ TEST_F(OnceBoastTest, AFirstCombatWindowClosesOnceAnAttackWasMade)
 {
     startGame();
     Server_Card *veteran = put(players[0], QStringLiteral("Test Veteran"));
-    Server_Card *angus = put(players[0], QStringLiteral("Angus Mackenzie"));
+    Server_Card *angus = put(players[0], QStringLiteral("Test Creature Delta"));
     toPhaseOfMyTurn(4);
     EXPECT_EQ(tryActivate(veteran, 0), Response::RespOk);
     toPhaseOfMyTurn(5);

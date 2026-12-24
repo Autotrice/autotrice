@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // EachDamage: the support side. The resolve side is game/effects/each_damage_handler.cpp in the network library.
 //
 // "Each of these creatures deals damage equal to its power to that creature" (a one-sided fight). The damagers are
@@ -62,7 +64,10 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:EachDamage.EachToItself"));
         }
     } else if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
+        // t8-023: `Defined$ Targeted` names the very card the arrow chose (each_damage_handler reads ctx.targets);
+        // any other Defined$ beside ValidTgts$ names a second subject the handler would ignore.
+        if (ability.has(QStringLiteral("Defined")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:EachDamage.defined"));
         } else if (const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
                    spec.players != TargetSpec::None && (spec.hasCards || spec.activeOnly)) {

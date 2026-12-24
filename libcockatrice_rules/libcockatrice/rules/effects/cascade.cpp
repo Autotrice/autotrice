@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Cascade (CR 702.85): the support side. The resolve side is game/effects/cascade_handler.cpp in the network library.
 // `K:Cascade` is expanded by CardScript::parse into a SpellCast trigger on the spell itself whose Execute is `DB$ Cascade`.
 // The link takes no parameters: the caster exiles from the top of their own library until a nonland card with a lesser

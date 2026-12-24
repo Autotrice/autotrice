@@ -115,6 +115,32 @@ const char *kScripts[][2] = {
                 "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ "
                 "Remembered\n"
                 "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Player\n"},
+    // T8-402: Mirror Strike's shape: the remembered creature's damage to you goes to its controller.
+    {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+               "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ DamageEvent\n"
+               "SVar:DamageEvent:Event$ DamageDone | ValidSource$ Creature.IsRemembered | ValidTarget$ You | "
+               "ReplaceWith$ MirrorDmg | DamageTarget$ ReplacedSourceController\n"
+               "SVar:MirrorDmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | VarType$ "
+               "Player\n"},
+    // #2292: a card's own DamageDone amount line, active from the command zone (a Vanguard / Plane commander-style
+    // card), and the same body restricted to the battlefield.
+    {"cmdoubler", "Name:Test Command Doubler\nManaCost:2 R\nTypes:Vanguard\n"
+                  "R:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card,Emblem | ValidTarget$ "
+                  "Permanent,Player | ReplaceWith$ CmdDouble\n"
+                  "SVar:CmdDouble:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ CmdX\n"
+                  "SVar:CmdX:ReplaceCount$DamageAmount/Twice\n"},
+    {"tabledoubler", "Name:Test Table Doubler\nManaCost:2 R\nTypes:Creature Human\nPT:2/2\n"
+                     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | ValidTarget$ "
+                     "Permanent,Player | ReplaceWith$ TableDouble\n"
+                     "SVar:TableDouble:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ TableX\n"
+                     "SVar:TableX:ReplaceCount$DamageAmount/Twice\n"},
+    // #2292: an Effect's line with ActiveZones$ Command (Approach My Molten Realm shape).
+    {"molten", "Name:Test Molten Realm\nManaCost:R\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ MoltenRealm | "
+               "Duration$ EOT\n"
+               "SVar:MoltenRealm:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card,Emblem | ValidTarget$ "
+               "Permanent,Player | ReplaceWith$ EffDouble\n"
+               "SVar:EffDouble:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ EffX\n"
+               "SVar:EffX:ReplaceCount$DamageAmount/Twice\n"},
 };
 
 const std::pair<const char *, const char *> kRealCards[] = {
@@ -126,7 +152,8 @@ const std::pair<const char *, const char *> kRealCards[] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect"}) {
+    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect", "Test Mirror",
+                             "Test Command Doubler", "Test Table Doubler", "Test Molten Realm"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -183,7 +210,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool commander = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -200,7 +227,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commander,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -538,4 +565,91 @@ TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
 
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(remembered->getDamage(), 0);
+}
+
+// T8-402: an Effect's redirect to the damage source's controller (Mirror Strike) sends the remembered creature's
+// combat damage to its controller instead of to the Effect's controller, and undo gives the life back.
+TEST_F(DamagePlusTest, EffectRedirectsRememberedSourceDamageToItsControllerAndUndoes)
+{
+    startGame();
+    Server_Card *attacker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attacker->setPT("2/2");
+    game->setActivePlayer(1);
+    game->setActivePhase(5); // declare attackers
+    GameEventStorage attackers;
+    ASSERT_EQ(declare(players[1], attacker, 0, attackers), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], attackers), Response::RespOk);
+    game->setActivePhase(6); // declare blockers
+    GameEventStorage blockers;
+    ASSERT_EQ(confirmBlocks(players[0], blockers), Response::RespOk);
+
+    // The shield is made during combat: an end-of-turn Effect would have lapsed when the turn changed above.
+    Server_Card *mirror = put(players[0], "Test Mirror", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], mirror, attacker), Response::RespOk);
+    GameEventStorage route;
+    ASSERT_EQ(resolve(players[0], mirror, route), Response::RespOk) << refusalOf(route).toStdString();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[1], ges, rc), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 38);
+
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// #2292: a card's own DamageDone amount line is read from the command zone when it says ActiveZones$ Command (a
+// Vanguard / Plane card). Exactly one doubling applies, and undo takes it back.
+TEST_F(DamagePlusTest, CommandZoneDoublingLineAppliesOnceAndUndoes)
+{
+    startGame(true);
+    ASSERT_NE(put(players[0], "Test Command Doubler", ZoneNames::COMMAND), nullptr);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// The battlefield-only line keeps applying as before.
+TEST_F(DamagePlusTest, BattlefieldDoublingLineStillApplies)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Table Doubler", ZoneNames::TABLE), nullptr);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38);
+}
+
+// A Battlefield-only line is not active on a card sitting in the command zone.
+TEST_F(DamagePlusTest, CommandZoneHolderWithABattlefieldLineDoesNotApply)
+{
+    startGame(true);
+    ASSERT_NE(put(players[0], "Test Table Doubler", ZoneNames::COMMAND), nullptr);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+}
+
+// An Effect-held line with ActiveZones$ Command applies once too (the emblem-like Command holder).
+TEST_F(DamagePlusTest, EffectHeldCommandDoublingLineAppliesOnce)
+{
+    startGame(true);
+    Server_Card *molten = put(players[0], "Test Molten Realm", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], molten, cast), Response::RespOk) << refusalOf(cast).toStdString();
+
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38);
 }

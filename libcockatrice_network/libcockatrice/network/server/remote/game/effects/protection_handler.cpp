@@ -13,6 +13,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -26,6 +27,25 @@ const QString kFamily = QStringLiteral("Protection");
 QString keywordFor(const QString &color)
 {
     return QStringLiteral("Protection:Card.%1").arg(color.at(0).toUpper() + color.mid(1));
+}
+
+/// The colour a card's colour letter names (`w` -> `red`-style lower case), empty for colourless or unknown.
+QString protectionColor(QChar letter)
+{
+    switch (letter.toUpper().toLatin1()) {
+        case 'W':
+            return QStringLiteral("white");
+        case 'U':
+            return QStringLiteral("blue");
+        case 'B':
+            return QStringLiteral("black");
+        case 'R':
+            return QStringLiteral("red");
+        case 'G':
+            return QStringLiteral("green");
+        default:
+            return {};
+    }
 }
 
 class GrantProtectionEffect : public PlannedEffect
@@ -75,7 +95,10 @@ public:
     {
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> subjects; // (controller, card)
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            if (!ctx.targeted) {
+                return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+            }
+            if (!ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             for (const EffectTarget &target : ctx.targets) {
@@ -83,6 +106,19 @@ public:
             }
             if (subjects.isEmpty()) {
                 subjects.append({ctx.targetController, ctx.targetCard});
+            }
+        } else if (rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                   rules::DefinedSpec::Targeted) {
+            // `Defined$ Targeted` with no arrow of its own: the target an earlier link of the chain took.
+            if (ctx.targets.isEmpty()) {
+                if (!ctx.targetCard) {
+                    return {}; // TargetMin$ 0 with nothing chosen: nothing to protect
+                }
+                subjects.append({ctx.targetController, ctx.targetCard});
+            } else {
+                for (const EffectTarget &target : ctx.targets) {
+                    subjects.append({target.controller, target.card});
+                }
             }
         } else {
             Server_Card *card = ctx.sourcePermanent;
@@ -122,6 +158,19 @@ public:
             }
             prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(who)
                                      : QStringLiteral("Choose a quality for protection (%1)").arg(who);
+            // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the
+            // colour. Several targets with different controllers have no one choice.
+            if (link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Controller")) {
+                Server_AbstractPlayer *controller = subjects.first().first;
+                for (const auto &subject : subjects) {
+                    if (subject.first != controller) {
+                        return QStringLiteral("the targets have different controllers; give protection by hand");
+                    }
+                }
+                if (controller && (!ctx.caster || controller->getPlayerId() != ctx.caster->getPlayerId())) {
+                    prompt.responderId = controller->getPlayerId();
+                }
+            }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {};
@@ -130,6 +179,32 @@ public:
                 if (!keys.isEmpty() && choice.key == keys.first()) {
                     keywords.append(choice.keyword);
                 }
+            }
+        } else if (gains == QLatin1String("ChosenColor")) {
+            // The colour chosen for the source (Floating Shield). A cost may have sacrificed it already, so the
+            // ability's stack token keeps the choice (server_abilities.cpp); the source is the fallback.
+            QString chosen = ctx.spell ? ctx.spell->getChosenColor().trimmed() : QString();
+            if (chosen.isEmpty() && ctx.sourcePermanent) {
+                chosen = ctx.sourcePermanent->getChosenColor().trimmed();
+            }
+            for (const QString &part : chosen.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                keywords.append(keywordFor(part.trimmed().toLower()));
+            }
+        } else if (gains.startsWith(QLatin1String("Defined "))) {
+            // The triggered card of the event (Opal Titan): protection from each of its colours.
+            Server_Card *from = ctx.triggeredCard;
+            if (!from) {
+                return QStringLiteral("the card this trigger is about is gone; give protection by hand");
+            }
+            for (const QChar letter : from->getColor()) {
+                const QString color = protectionColor(letter);
+                if (!color.isEmpty()) {
+                    keywords.append(keywordFor(color));
+                }
+            }
+            // A colourless card has no colours: protection from each of them is nothing.
+            if (keywords.isEmpty()) {
+                return {};
             }
         } else {
             for (const QString &part : gains.split(QLatin1Char(','))) {
@@ -142,6 +217,11 @@ public:
             return QStringLiteral("no color was chosen; give protection by hand");
         }
         EndOfTurnBuff buff;
+        // Duration$ Permanent keeps the protection until the permanent leaves the battlefield; the default is the
+        // turn's end.
+        if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent")) {
+            buff.duration = serverrules::Duration::permanent();
+        }
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = keywords;
         QList<EndOfTurnBuff> buffs;

@@ -125,6 +125,7 @@ const char *kScripts[][2] = {
               "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from green\n"},
     {"band", "Name:Test Band\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Banding\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/5\n"},
+    {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Creature Soldier\nPT:1/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -141,6 +142,7 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Wall", "main");
+        deck.addCard("Test Guard", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -437,8 +439,9 @@ QStringList kwReasons(const char *kw)
 
 TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParameter)
 {
-    for (const char *kw : {"Landwalk:Forest", "Landwalk:Island", "Landwalk:Swamp", "Landwalk:Mountain",
-                           "Landwalk:Plains", "Infect", "Wither", "Toxic:1", "Toxic:2", "Flying & Infect"}) {
+    for (const char *kw :
+         {"Landwalk:Forest", "Landwalk:Island", "Landwalk:Swamp", "Landwalk:Mountain", "Landwalk:Plains",
+          "Landwalk:Snow", "Landwalk:Legendary", "Infect", "Wither", "Toxic:1", "Toxic:2", "Flying & Infect"}) {
         EXPECT_TRUE(kwReasons(kw).isEmpty()) << kw;
     }
     EXPECT_EQ(rules::pumpKeywords(QStringLiteral("Toxic:1")), QStringList{QStringLiteral("Toxic:1")});
@@ -451,9 +454,8 @@ TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParamete
 
 TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 {
-    for (const char *kw :
-         {"Landwalk:Snow", "Landwalk:Legendary", "Landwalk:", "Landwalk", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1",
-          "Melee", "Suspend", "Infect:1", "Protection from everything", "Protection from red and from blue"}) {
+    for (const char *kw : {"Landwalk:", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1", "Infect:1",
+                           "Protection from everything", "Protection from red and from blue"}) {
         EXPECT_FALSE(kwReasons(kw).isEmpty()) << kw;
     }
 }
@@ -599,7 +601,7 @@ TEST_F(PumpKeywordsTest, InfectGrantGivesPoisonLikeThePrintedKeyword)
     EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 2);
 }
 
-TEST_F(PumpKeywordsTest, ToxicGrantFallsBackToManualLikeThePrintedKeyword)
+TEST_F(PumpKeywordsTest, ToxicGrantPoisonsLikeThePrintedKeyword)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -608,8 +610,12 @@ TEST_F(PumpKeywordsTest, ToxicGrantFallsBackToManualLikeThePrintedKeyword)
     EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Toxic:1")));
     attack(bear);
     GameEventStorage ges;
-    EXPECT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespContextError);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // #2317 gave every format a poison counter, so the granted Toxic is dealt like the printed keyword (no longer
+    // manual): the damage and one poison counter.
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    ASSERT_NE(players[1]->getPoisonCounterId(), -1);
+    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 1);
 }
 
 TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
@@ -617,8 +623,8 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
-    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
-    blocker->setPT("2/2");
+    Server_Card *blocker = put(players[1], "Test Guard", ZoneNames::TABLE);
+    blocker->setPT("1/4");
     castOk("Test Rot", bear);
     game->setActivePhase(5);
     GameEventStorage a;
@@ -643,9 +649,22 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
+    // Since #2908 the server deals it: as -1/-1 counters (CR 120.3d), never as marked damage.
+    const auto minusCounters = [](const Server_Card *card) {
+        return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
+    };
     GameEventStorage ges;
-    EXPECT_NE(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
     EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(minusCounters(blocker), 2);
+    EXPECT_EQ(bear->getDamage(), 1) << "the blocker has no wither";
+    EXPECT_EQ(minusCounters(bear), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    GameEventStorage undone;
+    ASSERT_EQ(undo(players[0], undone), Response::RespOk);
+    EXPECT_EQ(minusCounters(blocker), 0);
+    EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 TEST_F(PumpKeywordsTest, LandwalkGrantIsJudgedLikeThePrintedKeyword)

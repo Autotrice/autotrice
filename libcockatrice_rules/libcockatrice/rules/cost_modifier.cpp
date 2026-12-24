@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "cost_modifier.h"
 
 #include <QSet>
@@ -163,43 +165,11 @@ bool parseTally(const QString &text, CostModifier &mod)
     return true;
 }
 
-} // namespace
-
-bool CostModifier::isCostModifier(const ScriptAbility &ability)
+/// Reads `Activator$` into @p mod.activator / activatorText.
+void parseActivator(const QString &text, CostModifier &mod)
 {
-    return ability.isValid() && ability.kind == QLatin1String("Mode") &&
-           (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
-}
-
-CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
-{
-    CostModifier mod;
-    if (!isCostModifier(ability)) {
-        mod.reasons.append(QStringLiteral("not-cost-modifier"));
-        return mod;
-    }
-    const bool raise = ability.api == QLatin1String("RaiseCost");
-    mod.kind = raise ? Kind::Raise : Kind::Reduce;
-
-    const QString type = ability.param(key("Type")).trimmed();
-    if (type == QLatin1String("Spell")) {
-        mod.applies = Applies::Spell;
-    } else if (type == QLatin1String("Ability")) {
-        mod.applies = Applies::Ability;
-    } else if (!type.isEmpty()) {
-        mod.reasons.append(QStringLiteral("type:") + type);
-    }
-    mod.validSpell = ability.param(key("ValidSpell")).trimmed();
-    if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any &&
-        mod.validSpell.startsWith(QLatin1String("Activated"))) {
-        mod.applies = Applies::Ability;
-    }
-
-    // W23-1: a spell filter the server can't test would price every spell: `ValidSpell$ Spell.Buyback` stays manual.
-    if (!mod.validSpell.isEmpty() && mod.applies != Applies::Ability) {
-        mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
-    }
-    mod.activatorText = ability.param(key("Activator")).trimmed();
+    using Activator = CostModifier::Activator;
+    mod.activatorText = text;
     if (mod.activatorText.isEmpty()) {
         mod.activator = Activator::Any;
     } else if (mod.activatorText == QLatin1String("You")) {
@@ -217,9 +187,143 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (mod.activatorText == QLatin1String("Player.!Active")) {
         // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
         mod.activator = Activator::NotActive;
+    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
+        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
+        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
+        mod.activator = Activator::Remembered;
     } else {
         mod.activator = Activator::Other;
     }
+}
+
+} // namespace
+
+bool CostModifier::isCostModifier(const ScriptAbility &ability)
+{
+    return ability.isValid() && ability.kind == QLatin1String("Mode") &&
+           (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
+}
+
+CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    Q_UNUSED(svars);
+    CostModifier mod;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("SetCost")) {
+        mod.reasons.append(QStringLiteral("not-set-cost"));
+        return mod;
+    }
+    if (ability.param(key("RaiseTo")).trimmed() != QLatin1String("True")) {
+        mod.reasons.append(QStringLiteral("set-cost:not-raise-to"));
+        return mod;
+    }
+    if (ability.param(key("Type")).trimmed() != QLatin1String("Spell")) {
+        mod.reasons.append(QStringLiteral("set-cost:type"));
+        return mod;
+    }
+    bool ok = false;
+    const int amount = ability.param(key("Amount")).trimmed().toInt(&ok);
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("set-cost:amount"));
+        return mod;
+    }
+    // The server reads these against the spell and the static's source: `ValidCard$` picks the spells floored,
+    // `Activator$` the casters, `IsPresent$` (Trinisphere: its source untapped) when the floor is on. A form it can't
+    // read keeps the line manual.
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
+    mod.validCardText =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    if (!mod.validCard.isSupported()) {
+        mod.reasons.append(QStringLiteral("set-cost:valid-card"));
+        return mod;
+    }
+    if (mod.activator == Activator::Other || mod.activator == Activator::Remembered) {
+        mod.reasons.append(QStringLiteral("set-cost:activator"));
+        return mod;
+    }
+    mod.condition = StaticCondition::parseParams(ability);
+    for (const QString &why : mod.condition.reasons) {
+        mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
+    }
+    if (!mod.reasons.isEmpty()) {
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.amount = amount;
+    mod.minimumTotal = true;
+    return mod;
+}
+
+CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    CostModifier mod;
+    if (!isCostModifier(ability)) {
+        mod.reasons.append(QStringLiteral("not-cost-modifier"));
+        return mod;
+    }
+    const bool raise = ability.api == QLatin1String("RaiseCost");
+    mod.kind = raise ? Kind::Raise : Kind::Reduce;
+
+    const QString type = ability.param(key("Type")).trimmed();
+    if (type == QLatin1String("Spell")) {
+        mod.applies = Applies::Spell;
+    } else if (type == QLatin1String("Ability")) {
+        mod.applies = Applies::Ability;
+    } else if (type == QLatin1String("Foretell")) {
+        // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
+        mod.applies = Applies::SpecialAction;
+        mod.specialActionKind = SpecialActionKind::Foretell;
+    } else if (!type.isEmpty()) {
+        mod.reasons.append(QStringLiteral("type:") + type);
+    }
+    mod.validSpell = ability.param(key("ValidSpell")).trimmed();
+    if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any &&
+        mod.validSpell.startsWith(QLatin1String("Activated"))) {
+        mod.applies = Applies::Ability;
+    }
+    // A plain `ValidSpell$ Spell` only says the static prices spells: every spell has that, so it adds no filter.
+    if (mod.validSpell == QLatin1String("Spell") && mod.applies == Applies::Any) {
+        mod.applies = Applies::Spell;
+    }
+    // The shared spell/ability selector reads a `Spell.<prop>` / `Activated.<prop>` filter against the spell or
+    // ability being priced (a union like `Spell,Activated.!ManaAbility` covers both). A form it does not know keeps
+    // the reason: a filter the server can't test would price every spell or ability.
+    if (!mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell);
+        const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated() &&
+                               !mod.validSpellSelector.namesSpecialAction();
+        const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
+                                   !mod.validSpellSelector.namesSpecialAction();
+        const bool specialOnly = mod.validSpellSelector.namesSpecialAction() && !mod.validSpellSelector.namesSpell() &&
+                                 !mod.validSpellSelector.namesActivated();
+        const bool xCost =
+            mod.validSpell.contains(QLatin1String(".XCost")) || mod.validSpell.contains(QLatin1String("+XCost"));
+        if (activatedOnly && mod.applies == Applies::Ability) {
+            // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
+        } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
+            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
+            // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
+            mod.applies = Applies::Spell;
+        } else if (specialOnly && mod.validSpellSelector.isSupported()) {
+            // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
+            // matches it; ordinary spell pricing skips it.
+            if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
+                mod.specialActionKind = SpecialActionKind::MorphUp;
+            }
+            mod.applies = Applies::SpecialAction;
+        } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
+                   mod.validSpellSelector.isSupported() && !xCost) {
+            // A union of a spell and an ability filter (`Spell,Activated.!ManaAbility`, Tithe Taker): the pricing seam
+            // judges the spell half, but never charges the ability half (paid by hand), so the static stays manual.
+            mod.abilityHalfUnpriced = true;
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+        } else {
+            // A filter the server can't test would price every spell or ability: the static stays manual.
+            mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+        }
+    }
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
 
     mod.validCardText =
         ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
@@ -295,8 +399,16 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.validTargetText = ability.param(key("ValidTarget")).trimmed();
         // `ValidTarget$Spell.X` names a spell on the stack: read X like a card (the server also checks the target
         // is a spell). Only when every alternative is a Spell, so a mixed list is not half-applied.
-        const QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
-        bool allSpells = !mod.validTargetText.isEmpty();
+        QStringList alternatives = mod.validTargetText.split(QLatin1Char(','));
+        // `Player.EnchantedBy`: the player the source Aura is attached to. It is a player word, not a card
+        // selector, so it is taken out of the text ValidSelector reads and matched by the server.
+        for (int i = alternatives.size() - 1; i >= 0; --i) {
+            if (alternatives.at(i).trimmed() == QLatin1String("Player.EnchantedBy")) {
+                mod.validTargetEnchantedPlayer = true;
+                alternatives.removeAt(i);
+            }
+        }
+        bool allSpells = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
             const QString text = alternative.trimmed();
             allSpells = allSpells && (text == QLatin1String("Spell") || text.startsWith(QLatin1String("Spell.")));
@@ -307,9 +419,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             translated.append(allSpells ? QStringLiteral("Card") + text.mid(5) : text);
         }
         mod.validTargetSpellOnly = allSpells;
-        mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
-        for (const QString &part : mod.validTarget.unsupported) {
-            mod.reasons.append(QStringLiteral("validTarget:") + part);
+        if (!translated.isEmpty()) {
+            mod.validTarget = ValidSelector::parse(translated.join(QLatin1Char(',')));
+            for (const QString &part : mod.validTarget.unsupported) {
+                mod.reasons.append(QStringLiteral("validTarget:") + part);
+            }
         }
     }
     static const QSet<QString> conditionKeys = {
@@ -370,9 +484,6 @@ QStringList CostModifier::staticReasons(const ScriptAbility &ability, const QMap
     QStringList why = mod.reasons;
     if (mod.activator == Activator::Other) {
         why.append(QStringLiteral("activator:") + mod.activatorText);
-    }
-    if (mod.applies == Applies::Spell && !mod.validSpell.isEmpty()) {
-        why.append(QStringLiteral("validSpell:") + mod.validSpell);
     }
     why.removeDuplicates();
     return why;
@@ -452,6 +563,51 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     return mod;
 }
 
+CostModifier CostModifier::fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash)
+{
+    const QStringList parts = line.split(QLatin1Char(':'));
+    const bool is = parts.first().trimmed().compare(QLatin1String("MayFlashCost"), Qt::CaseInsensitive) == 0;
+    if (isMayFlash) {
+        *isMayFlash = is;
+    }
+    CostModifier mod;
+    if (!is) {
+        mod.reasons.append(QStringLiteral("not-mayflashcost"));
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.validCardText = QStringLiteral("Card.Self");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    bool ok = false;
+    const int amount = parts.size() >= 2 ? parts.at(1).trimmed().toInt(&ok) : 0;
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("mayflashcost:") + (parts.size() >= 2 ? parts.at(1).trimmed() : QString()));
+        return mod;
+    }
+    mod.amount = needsFlash ? amount : 0;
+    return mod;
+}
+
+CostModifier CostModifier::fromHarmonizeTap(int power)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.tapCreatureForPower = true;
+    mod.amount = qMax(0, power);
+    return mod;
+}
+
+CostModifier CostModifier::fromEmergeSacrifice(int manaValue)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.amount = qMax(0, manaValue);
+    return mod;
+}
+
 QString CostModifier::castAffinityOf(const ScriptAbility &ability)
 {
     if (ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
@@ -493,7 +649,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     int minMana = 0;
     bool changed = false;
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Raise) {
+        if (mod.kind != CostModifier::Kind::Raise || mod.minimumTotal) {
             continue;
         }
         changed = true;
@@ -509,7 +665,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
     }
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Reduce) {
+        if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
@@ -517,9 +673,28 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         minMana = qMax(minMana, mod.minMana);
     }
     // MinMana$: a reduction may not take the total below this (never above what the cost started at).
-    const int floor = qMin(minMana, startValue);
+    int floor = qMin(minMana, startValue);
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            floor = qMax(floor, mod.amount);
+        }
+    }
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            result.minimumMana = qMax(result.minimumMana, mod.amount);
+        }
+    }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
+    }
+    // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
+    for (const CostModifier &mod : modifiers) {
+        if (mod.paysGeneric) {
+            changed = true;
+            const int removed = removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - removed);
+            result.genericPaid += mod.amount - removed; // left to generic mana that depends on how symbols are paid
+        }
     }
     if (changed && !result.mana.isEmpty()) {
         result.empty = false;

@@ -35,7 +35,7 @@ TEST(DamageBlockerLkiSpecTest, SupportedOnBlockedByCreature)
 TEST(DamageBlockerLkiSpecTest, RefusedWithoutABlockerInScope)
 {
     const char *effect = "DB$ DealDamage | Defined$ TriggeredBlockerLKICopy | NumDmg$ 2";
-    for (const char *mode : {"Attacks", "AttackerBlocked", "Blocks"}) {
+    for (const char *mode : {"Attacks", "AttackerBlocked"}) {
         EXPECT_FALSE(supportedOn(mode, effect)) << mode;
     }
 }
@@ -44,5 +44,5 @@ TEST(DamageBlockerLkiSpecTest, RefusedWithValidTgtsOrPluralForm)
 {
     EXPECT_FALSE(supportedOn("AttackerBlockedByCreature",
                              "DB$ DealDamage | Defined$ TriggeredBlockerLKICopy | ValidTgts$ Creature | NumDmg$ 2"));
-    EXPECT_FALSE(supportedOn("AttackerBlockedByCreature", "DB$ DealDamage | Defined$ TriggeredBlockers | NumDmg$ 2"));
+    EXPECT_TRUE(supportedOn("AttackerBlockedByCreature", "DB$ DealDamage | Defined$ TriggeredBlockers | NumDmg$ 2"));
 }

@@ -38,7 +38,9 @@
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -72,6 +74,19 @@ public:
     {
         return static_cast<unsigned int>(min);
     }
+};
+
+/// Returns a different value on every draw, so a test can tell a kept draw from a new one.
+class CountingRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int max) override
+    {
+        ++calls;
+        const int span = qMax(1, max - min + 1);
+        return static_cast<unsigned int>(min + (calls - 1) % span);
+    }
+    int calls = 0;
 };
 
 class QuietUserInterface : public Server_AbstractUserInterface
@@ -116,6 +131,7 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"cave", "Name:Test Cave\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ ChooseType | Cost$ T | Type$ Creature | Defined$ You\n"
              "A:AB$ ChooseColor | Cost$ T | Defined$ You | Exclude$ black\n"
@@ -129,6 +145,18 @@ const char *kScripts[][2] = {
             "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You | Exclude$ black\n"},
     {"solo", "Name:Test Solo\nManaCost:2\nTypes:Artifact\n"
              "K:ETBReplacement:Other:ChooseCT\nSVar:ChooseCT:DB$ ChooseType | Type$ Creature | ValidTypes$ Elf\n"},
+    // The land types come from the library: a placeholder option would enter with a type nothing matches.
+    {"landchooser", "Name:Test Landchooser\nManaCost:2\nTypes:Artifact\n"
+                    "K:ETBReplacement:Other:ChooseLT\nSVar:ChooseLT:DB$ ChooseType | Type$ Land\n"},
+    {"randomizer", "Name:Test Randomizer\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChooseType | Cost$ T | Type$ Creature | AtRandom$ True | SubAbility$ DBAsk\n"
+                   "SVar:DBAsk:DB$ ChooseNumber | Min$ 1 | Max$ 3 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | NumCards$ Y\nSVar:Y:Count$ChosenNumber\n"},
+    // RANDOM-PICKS: a RepeatEach pass plans its links once per iteration (Lydari Druid's pass is a random basic land
+    // type): each pass must draw its own type, not reuse the first pass's.
+    {"repeater", "Name:Test Repeater\nManaCost:2\nTypes:Artifact\n"
+                 "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBPick\n"
+                 "SVar:DBPick:DB$ ChooseType | Defined$ You | Type$ Creature | AtRandom$ True\n"},
     {"fancy", "Name:Test Fancy\nManaCost:2\nTypes:Artifact\n"
               "K:ETBReplacement:Other:ChooseL\nSVar:ChooseL:DB$ ChooseType | Type$ Letter\n"},
     {"player", "Name:Test Player\nManaCost:2\nTypes:Artifact\n"
@@ -145,6 +173,25 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
+    // RANDOM-PICKS (#1925): the server draws the Charm modes and keeps the draw on the spell.
+    {"randomcharm", "Name:Test Random Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                    "A:SP$ Charm | Choices$ ModeA,ModeB | Random$ True\n"
+                    "SVar:ModeA:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+                    "SVar:ModeB:DB$ GainLife | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
+    // One mode has no legal target with no creature anywhere: the random pick must not offer it.
+    {"randomtargetcharm", "Name:Test Random Target Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                          "A:SP$ Charm | Choices$ DBKill,DBGain | Random$ True\n"
+                          "SVar:DBKill:DB$ Destroy | ValidTgts$ Creature | SpellDescription$ Destroy target creature.\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"},
+    // MinCharmNum$ below CharmNum$: the random count is between the two, not always the most.
+    {"mincharm", "Name:Test Min Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ Charm | Choices$ ModeA,ModeB | MinCharmNum$ 1 | CharmNum$ 2 | Random$ True\n"
+                 "SVar:ModeA:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+                 "SVar:ModeB:DB$ GainLife | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
+    // An unbounded random ChooseNumber: the range would be the engine's free-number limit, not a card rule.
+    {"freechooser", "Name:Test Freechooser\nManaCost:2\nTypes:Artifact\n"
+                    "A:AB$ ChooseNumber | Random$ True | SubAbility$ DBGain\n"
+                    "SVar:DBGain:DB$ GainLife | LifeAmount$ Count$ChosenNumber\n"},
     // M3-1: the server draws the pick (AtRandom$); nobody is asked.
     {"dicer", "Name:Test Dicer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | AtRandom$ True | SubAbility$ DBDestroy\n"
@@ -152,6 +199,11 @@ const char *kScripts[][2] = {
     {"handpicker",
      "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
      "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
+     "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"handshower",
+     "Name:Test Handshower\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | Reveal$ True | "
+     "SubAbility$ DBLife\n"
      "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"permpicker",
      "Name:Test Permpicker\nManaCost:2\nTypes:Artifact\n"
@@ -217,12 +269,15 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cave",    "Test Elf",        "Test Bear",      "Test Adaptive", "Test Hue",        "Test Solo",
-          "Test Culler",  "Test Fancy",      "Test Player",    "Test Goblin",   "Test Mox",        "Test Picker",
-          "Test Dicer",   "Test Handpicker", "Test Bouncer",   "Test Banner",   "Test Permpicker", "Test Bolt",
-          "Test Pol",     "Test Handputter", "Test Graveback", "Test Sweep",    "Test Purge",      "Test Tgtpurge",
-          "Test Tgthand", "Test Barepicker", "Test Digpicker"}) {
+    for (const char *name : {"Test Cave",       "Test Elf",         "Test Bear",         "Test Adaptive",
+                             "Test Hue",        "Test Solo",        "Test Culler",       "Test Fancy",
+                             "Test Player",     "Test Goblin",      "Test Mox",          "Test Picker",
+                             "Test Dicer",      "Test Handpicker",  "Test Bouncer",      "Test Banner",
+                             "Test Permpicker", "Test Bolt",        "Test Pol",          "Test Handputter",
+                             "Test Graveback",  "Test Sweep",       "Test Purge",        "Test Tgtpurge",
+                             "Test Tgthand",    "Test Barepicker",  "Test Digpicker",    "Test Landchooser",
+                             "Test Randomizer", "Test Repeater",    "Test Random Charm", "Test Random Target Charm",
+                             "Test Min Charm",  "Test Freechooser", "Test Handshower"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -320,20 +375,20 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
-    static Server_Card *put(Server_Player *player, const QString &name)
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
-                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
                               Response::RespOk);
-                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
                         }
@@ -426,6 +481,15 @@ protected:
         return players[0]->cmdResolveCard(resolveCmd, rc, ges);
     }
 
+    /// Resolves a spell already on the stack.
+    Response::ResponseCode resolveSpell(Server_Card *spell, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
     unsigned pendingId() const
     {
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
@@ -505,7 +569,9 @@ TEST_F(ChooseTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Basic Land")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ You | Exclude$ black")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Letter")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ Player | Random$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChooseType")), nullptr);
@@ -534,6 +600,112 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(cave->getChosenType().isEmpty());
     EXPECT_FALSE(cave->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+TEST_F(ChooseTest, ARandomTypePickIsKeptForAReplan)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *randomizer = put(players[0], QStringLiteral("Test Randomizer"));
+    ASSERT_NE(randomizer, nullptr);
+    // The number prompt makes the plan run again when it is answered: the type draw must not be made twice.
+    GameEventStorage opened;
+    ASSERT_EQ(run(randomizer, 0, opened), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(0, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1) << "the replan reads the kept draw";
+}
+
+TEST_F(ChooseTest, EveryRepeatPassDrawsItsOwnRandomType)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *repeater = put(players[0], QStringLiteral("Test Repeater"));
+    ASSERT_NE(repeater, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(repeater, 0, ges), Response::RespOk);
+    EXPECT_EQ(counting.calls, 2) << "each RepeatEach pass draws, instead of reusing the first pass's draw";
+}
+
+/// #1925: the random Charm's draw stays on the spell, so undo-and-redo picks the same mode again (CountingRng
+/// returns a different value on every call, so a fresh draw would pick the other mode). The mode is announced.
+TEST_F(ChooseTest, ARandomCharmKeepsItsModeAcrossUndo)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Random Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage first;
+    ASSERT_EQ(resolveSpell(charm, first), Response::RespOk);
+    const int gained = players[0]->getLifeTotal() - life;
+    EXPECT_EQ(gained, 1); // the first draw takes the first mode
+    QStringList said;
+    for (const auto *item : first.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameSay::ext)) {
+            said.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+        }
+    }
+    ASSERT_EQ(said.size(), 1) << "the drawn mode is announced";
+    EXPECT_TRUE(said.first().contains(QStringLiteral("at random")));
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    GameEventStorage second;
+    ASSERT_EQ(resolveSpell(zone(players[0], ZoneNames::STACK)->getCards().last(), second), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + gained) << "the undone resolve kept its random mode";
+    EXPECT_EQ(counting.calls, 1) << "the redo read the kept draw instead of drawing again";
+}
+
+/// #1925: with MinCharmNum$ below CharmNum$ the random count is drawn between the two (Forge's CharmEffect rule),
+/// not always the most.
+TEST_F(ChooseTest, ARandomCharmTakesACountBetweenMinCharmNumAndCharmNum)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Min Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(charm, ges), Response::RespOk);
+    // CountingRng: the count draw is 0 (the minimum, one mode), the mode draw is 1 (the second mode, +2 life).
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2) << "one mode ran; always taking the maximum would gain 3";
+}
+
+/// #1925: a random Charm never picks a mode with no legal target; with no creature anywhere only the life mode is
+/// on offer (a wrong pick of the destroy mode would change no life and could refuse the resolve).
+TEST_F(ChooseTest, ARandomCharmNeverPicksAModeWithNoLegalTarget)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Random Target Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(charm, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+}
+
+/// #1925: an unbounded random number would draw from kMaxFree, an engine limit rather than a card rule; the server
+/// refuses it with a gap instead of picking an arbitrary number.
+TEST_F(ChooseTest, AnUnboundedRandomNumberIsRefused)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], QStringLiteral("Test Freechooser"));
+    ASSERT_NE(chooser, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(run(chooser, 0, ges), Response::RespOk);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("random number")))
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
 }
 
 /// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
@@ -677,6 +849,20 @@ TEST_F(ChooseTest, EntersChoiceOfAColor)
     EXPECT_TRUE(hue->getChosenType().isEmpty());
 }
 
+TEST_F(ChooseTest, EntersLandTypeChoiceOffersTheLibrariesLandTypes)
+{
+    startGame();
+    Server_Card *chooser = enter(players[0], QStringLiteral("Test Landchooser"));
+    ASSERT_NE(chooser, nullptr);
+    ASSERT_NE(pendingId(), 0u) << "land types are a real list, not a one-option placeholder";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    const int forest = pendingOptionIndex(game, QStringLiteral("Forest"));
+    ASSERT_GE(forest, 0) << "Forest is a land type of the library";
+    GameEventStorage done;
+    ASSERT_EQ(answer(unsigned(forest), done), Response::RespOk);
+    EXPECT_EQ(chooser->getChosenType(), QStringLiteral("Forest"));
+}
+
 TEST_F(ChooseTest, DecliningLeavesTheCardWithNoChoice)
 {
     startGame();
@@ -709,9 +895,11 @@ TEST_F(ChooseTest, EntersChoiceStaysManualWhenItCannotBeRead)
     ASSERT_NE(fancy, nullptr);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
-    Server_Card *other = enter(players[0], QStringLiteral("Test Player")); // a choice of something else is not ours
+    // T8-157: a choice of a player is read now (see t8_157_rest_of_persist_chosen_player_on_permanent_test): asked.
+    Server_Card *other = enter(players[0], QStringLiteral("Test Player"));
     ASSERT_NE(other, nullptr);
-    EXPECT_EQ(pendingId(), 0u);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickPlayer);
     EXPECT_TRUE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
 }
 
@@ -735,7 +923,9 @@ TEST_F(ChooseTest, EntersChoiceSpecReadsOnlyTheSupportedShape)
     EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:A", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:B", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:A:Optional", face).isReadable());
-    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).present);
+    EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).isReadable()); // T8-157: a player choice
+    face.svars.insert("D", "DB$ ChoosePlayer | Defined$ You | Choices$ Player.withMostLife");
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:D", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Copy:A", face).present);
 }
 
@@ -1226,13 +1416,39 @@ TEST_F(ChosenStateTest, ChooseCardFromHandOffersOnlyTheChoosersHand)
     EXPECT_TRUE(handpicker->getChosenCards().isEmpty());
 }
 
-TEST_F(ChosenStateTest, HandChoiceRefusesReveal)
+// #2989: `Reveal$ True` shows the card picked from the hand to everyone, and only that card.
+TEST_F(ChosenStateTest, HandChoiceRevealsOnlyThePick)
 {
-    using rules::checkAbilityLink;
-    using rules::ScriptAbility;
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | Reveal$ True"))
-            .isEmpty());
+    startGame();
+    Server_Card *shower = put(players[0], QStringLiteral("Test Handshower"));
+    toHand(players[0], QStringLiteral("Test Elf"));
+    toHand(players[0], QStringLiteral("Test Bear"));
+    // toHand puts the card at the front of the hand and returns the last one, so the bear is looked up by name.
+    const Server_Card *bear = nullptr;
+    for (const Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        bear = card->getName() == QStringLiteral("Test Bear") ? card : bear;
+    }
+    ASSERT_TRUE(shower && bear);
+    GameEventStorage ges;
+    ASSERT_EQ(run(shower, 0, ges), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(pick(bear, done), Response::RespOk) << reasonOf(done, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    int shownToOthers = 0;
+    for (const GameEventStorageItem *item : done.getGameEventList()) {
+        if (!item->getGameEvent().HasExtension(Event_RevealCards::ext) ||
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            continue;
+        }
+        const Event_RevealCards &reveal = item->getGameEvent().GetExtension(Event_RevealCards::ext);
+        ++shownToOthers;
+        EXPECT_EQ(reveal.other_player_id(), -1);
+        ASSERT_EQ(reveal.cards_size(), 1);
+        EXPECT_EQ(reveal.cards(0).id(), bear->getId());
+        EXPECT_EQ(QString::fromStdString(reveal.cards(0).name()), QStringLiteral("Test Bear"));
+    }
+    EXPECT_EQ(shownToOthers, 1);
 }
 
 TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)

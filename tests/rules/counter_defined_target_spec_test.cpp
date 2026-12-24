@@ -60,9 +60,27 @@ TEST(CounterDefinedTargetSpecTest, DefinedNeedsASpellCastTrigger)
 TEST(CounterDefinedTargetSpecTest, OtherDefinedFormsStayManual)
 {
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Targeted"));
-    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Remembered"));
-    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Parent"));
+}
+
+// STACK-OBJECTS: the triggering spell ability is read from the event that set the trigger off.
+TEST(CounterDefinedTargetSpecTest, TriggeredSourceSAReadsTheTriggeringAbility)
+{
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA",
+                                 "Mode$ BecomesTarget | ValidTarget$ Card.Self | TriggerZones$ Battlefield | "
+                                 "Execute$ TrigCounter"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA",
+                                  "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card | "
+                                  "Execute$ TrigCounter"));
+}
+
+TEST(CounterDefinedTargetSpecTest, ValidStackScansTheStacks)
+{
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other"));
+    EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.sharesNameWith ExiledWithSource"));
+    EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ ValidStack Spell.Other | ValidTgts$ Card"));
 }
 
 TEST(CounterDefinedTargetSpecTest, DefinedWithTargetingOrUnlessStaysManual)
@@ -97,8 +115,11 @@ TEST(CounterDefinedTargetSpecTest, DottedTargetTypeForms)
 
 TEST(CounterDefinedTargetSpecTest, UnreadableDottedFormsStayManual)
 {
-    for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl", "Instant",
-                             "Spell.", "SpellAbility"}) {
+    // #2170 reads a bare card word as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
+    // word the selector can't read stays manual.
+    EXPECT_TRUE(CounterKinds::parse(QStringLiteral("Instant")).isSupported());
+    for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl",
+                             "Instant.bogusWord", "Spell.", "SpellAbility"}) {
         EXPECT_FALSE(CounterKinds::parse(QLatin1String(type)).isSupported()) << type;
         const QString ability = QStringLiteral("Counter | TargetType$ %1 | ValidTgts$ Card").arg(QLatin1String(type));
         EXPECT_FALSE(spellSupported(ability.toLatin1().constData())) << type;

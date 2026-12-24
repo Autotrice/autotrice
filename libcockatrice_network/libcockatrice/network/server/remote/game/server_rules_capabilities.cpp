@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "server_abilities.h"
 #include "server_card.h"
+#include "server_cardzone.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
@@ -25,7 +26,10 @@ namespace serverrules
 quint64 rulesCapabilities(const rules::CardScriptLibrary *library, bool automateCardEffects)
 {
     quint64 mask = capabilityBit(CapActiveFace) | capabilityBit(CapCombatModel) | capabilityBit(CapStackOrder) |
-                       capabilityBit(CapNamedCounters);
+                   capabilityBit(CapNamedCounters);
+    if (automateCardEffects) {
+        mask |= capabilityBit(CapTurnStartSteps); // #2013: untap and the turn's draw need no scripts
+    }
     const bool scripts = library && library->size() > 0;
     if (scripts) {
         mask |= capabilityBit(CapForgeScriptsLoaded) | capabilityBit(CapCardSupportQuery);
@@ -66,8 +70,7 @@ FaceVerdict judge(const rules::CardFace &face)
         }
     }
     if (support.vetoed) {
-        v.status = (v.automated > 0 || v.etbAutomated) ? Response_CardSupport::PARTIAL
-                                                       : Response_CardSupport::MANUAL;
+        v.status = (v.automated > 0 || v.etbAutomated) ? Response_CardSupport::PARTIAL : Response_CardSupport::MANUAL;
     } else if (v.total == 0) {
         v.status = Response_CardSupport::AUTOMATED; // nothing on the face for the server to run
     } else if (v.automated == v.total) {
@@ -186,7 +189,8 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
             }
             plainListed = true;
             if (!spec.isSupported()) {
-                reason = QStringLiteral("a cycling cost the server cannot read (%1)").arg(spec.reasons.join(QStringLiteral(", ")));
+                reason = QStringLiteral("a cycling cost the server cannot read (%1)")
+                             .arg(spec.reasons.join(QStringLiteral(", ")));
             }
         } else {
             ++typeIndex;
@@ -198,7 +202,8 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
                 problems << rules::checkAbilityLink(spec.typeCyclingLink());
             }
             if (!problems.isEmpty()) {
-                reason = QStringLiteral("a typecycling line the server cannot run (%1)").arg(problems.join(QStringLiteral(", ")));
+                reason = QStringLiteral("a typecycling line the server cannot run (%1)")
+                             .arg(problems.join(QStringLiteral(", ")));
             }
         }
         Response_CardSupport::Ability *entry = out.add_abilities();
@@ -223,7 +228,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
     quint32 index = 0;
     for (const rules::ScriptAbility &line : face.statics) {
         const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
-        if (!alt.valid || line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+        if (!alt.valid || alt.forOtherSpells ||
+            line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
             continue;
         }
         const QString cost = line.param(QStringLiteral("Cost")).trimmed();
@@ -239,8 +245,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_automated(alt.isSupported());
         if (!alt.isSupported()) {
-            const QString reason =
-                QStringLiteral("an alternative cost the server cannot read (%1)").arg(alt.reasons.join(QStringLiteral(", ")));
+            const QString reason = QStringLiteral("an alternative cost the server cannot read (%1)")
+                                       .arg(alt.reasons.join(QStringLiteral(", ")));
             entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
     }
@@ -371,13 +377,15 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
             break;
         case Response_CardSupport::PARTIAL:
             if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
-                summary = QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
-                              .arg(combined.automated)
-                              .arg(combined.total);
+                summary =
+                    QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
+                        .arg(combined.automated)
+                        .arg(combined.total);
             } else if (combined.etbAutomated && combined.automated == 0) {
                 summary = QStringLiteral("enters-the-battlefield effects are automated; other effects stay manual");
             } else {
-                summary = QStringLiteral("%1 of %2 abilities are automated").arg(combined.automated).arg(combined.total);
+                summary =
+                    QStringLiteral("%1 of %2 abilities are automated").arg(combined.automated).arg(combined.total);
             }
             break;
         default:
@@ -405,7 +413,8 @@ void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Car
         }
         listed.insert(key);
         Response_CardSupport::Ability *entry = out.add_abilities();
-        entry->set_zone(ZoneNames::TABLE);
+        // The zone the card is actually in: an Effect's emblem ability is activated from the command zone.
+        entry->set_zone(card->getZone() ? card->getZone()->getName().toStdString() : ZoneNames::TABLE);
         entry->set_ability_key(key.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_text(abilityText(line, card->getName()).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(line.param(QStringLiteral("Cost")).trimmed().left(MAX_TEXT_LENGTH).toStdString());

@@ -59,8 +59,9 @@ public:
             }
             entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
                                                 AttrTapped, flag(tap));
-            if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-                entry.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                entry.controller->getGame()->noteCardEvent(
+                    tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
             }
             changed << entry.controller->getPlayerId() << entry.cardId;
         }
@@ -108,7 +109,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("TapAll"), QStringLiteral("UntapAll")};
+        return {QStringLiteral("TapAll"), QStringLiteral("UntapAll"), QStringLiteral("TapOrUntapAll"),
+                QStringLiteral("TaporUntapAll")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -116,7 +118,28 @@ public:
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() != 1 || ctx.targetCard)) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        const bool tap = link.api == QLatin1String("TapAll");
+        bool tap = link.api != QLatin1String("UntapAll");
+        if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
+            // TAP-OR-UNTAP-ALL: the caster picks the direction once, for every permanent; the answer is a prompt.
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Tap or untap the matching permanents?");
+            PromptOption tapOption;
+            tapOption.key = QStringLiteral("tap");
+            tapOption.label = QStringLiteral("Tap them");
+            PromptOption untapOption;
+            untapOption.key = QStringLiteral("untap");
+            untapOption.label = QStringLiteral("Untap them");
+            prompt.options = {tapOption, untapOption};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question
+            }
+            tap = keys.value(0) == QLatin1String("tap");
+        }
         // RememberTapped$ / RememberUntapped$: the permanents this link changes are remembered for the links after it.
         const QString rememberKey = tap ? QStringLiteral("RememberTapped") : QStringLiteral("RememberUntapped");
         const bool remember = link.param(rememberKey).trimmed() == QLatin1String("True");
@@ -125,12 +148,36 @@ public:
         }
         QList<Server_Card *> toRemember;
         const QString valid = link.param(QStringLiteral("ValidCards"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
+        rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, ctx.svars, true);
+        if (!selector.isSupported()) {
+            return QStringLiteral("this selector can't be read; resolve it by hand");
+        }
+        if (const QString bad = effectsupport::bindSelectorX(selector, valid, ctx); !bad.isEmpty()) {
+            return bad;
+        }
+        // ACTING-PLAYER: `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
+        // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
+        // arrow restriction: Reins of Power names the target and the caster.
+        QList<Server_Player *> acting;
+        const QString definedWho = link.param(QStringLiteral("Defined")).trimmed();
+        if (!definedWho.isEmpty()) {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, definedWho);
+            }
+            acting = ctx.definedPlayers(definedWho);
+            if (acting.isEmpty()) {
+                return QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
+            }
+        }
         QList<TapAllEffect::Entry> entries;
         int omitted = 0;
         for (Server_Player *p : ctx.players) {
-            if (ctx.targeted && p != ctx.targetPlayer) {
+            if (ctx.targeted && p != ctx.targetPlayer && acting.isEmpty()) {
                 continue; // "all permanents target player controls"
+            }
+            if (!acting.isEmpty() && !acting.contains(p)) {
+                continue; // "all permanents that player controls"
             }
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -143,6 +190,29 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
+                effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
+                if (ctx.remembered && ctx.remembered->produced) {
+                    // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
+                    facts.rememberedKnown = true;
+                    facts.isRemembered =
+                        std::any_of(ctx.remembered->cards.cbegin(), ctx.remembered->cards.cend(),
+                                    [permanent](const Server_Card *held) { return held == permanent; });
+                }
+                if (selector.readsDamagedBy()) {
+                    // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
+                    // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
+                    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+                    QList<const Server_Card *> remembered;
+                    if (ctx.remembered) {
+                        for (const Server_Card *held : ctx.remembered->cards) {
+                            remembered.append(held);
+                        }
+                    }
+                    serverrules::fillDamagedByFacts(facts, *ctx.library, ctx.caster ? ctx.caster->getGame() : nullptr,
+                                                    permanent, permanent->getZoneChanges(), source, -1,
+                                                    ctx.remembered ? &remembered : nullptr);
+                }
                 if (ctx.caster && ctx.caster->getGame()) {
                     // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                     serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,

@@ -1,11 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_LINK_FACTS_H
 #define COCKATRICE_RULES_LINK_FACTS_H
 
 #include "card_script.h"
+#include "count_expr.h"
 #include "effect_registry.h"
 
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -38,7 +42,8 @@ enum Fact : quint32
     Combat = 1u << 10,  ///< attacking and blocking
     Attach = 1u << 11,  ///< what is attached to what
     Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
-    AllFacts = (1u << 13) - 1,
+    Game = 1u << 13,    ///< whether the game is over (a WinsGame); no condition reads it
+    AllFacts = (1u << 14) - 1,
 };
 
 struct Facts
@@ -108,6 +113,8 @@ struct Reads
     }
 };
 
+inline Facts selectorFacts(const QString &selector);
+
 /// What the earlier links of a chain write.
 struct Writes
 {
@@ -124,12 +131,126 @@ struct Writes
                api == QLatin1String("Nothing");
     }
 
+    /// T8-463: true when @p link may follow a guarded step without working from what it produced: a neutral API, or a
+    /// Shuffle that names nothing an earlier link remembered (it only reorders a library). The write table keeps
+    /// counting a Shuffle as a write, so a gate on the library's contents is still disturbed by it; only the
+    /// later-link walks (guardedWhenReached, laterLinksAgree) use this narrower test.
+    static bool tailNeutral(const ScriptAbility &link)
+    {
+        if (isNeutral(link.api)) {
+            return true;
+        }
+        if (link.api != QLatin1String("Shuffle")) {
+            return false;
+        }
+        for (const auto &pair : link.params) {
+            if (pair.first == QLatin1String("SubAbility")) {
+                continue;
+            }
+            const QString value = pair.second.trimmed();
+            if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
+                value.contains(QLatin1String("ChosenCard")) || value.contains(QLatin1String("Targeted")) ||
+                value.contains(QLatin1String("Parent"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p link, which runs ungated after a guarded step, takes
+    /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate, target or question
+    /// of its own, no producer of remembered cards, only literal amounts and no selector or value that names an SVar
+    /// (`cmcEQX`, `Defined$ X`). A step that reads no result of the guarded link works the same whether that link ran
+    /// or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
+    /// parser and server agree. When @p reads is given, it receives the facts the link's selectors read.
+    static bool readsNothingFromChain(const ScriptAbility &link, Facts *reads = nullptr)
+    {
+        static const QStringList amounts = {
+            "NumCards",  "LifeAmount",   "NumDmg",      "CounterNum",  "NumAtt",
+            "NumDef",    "ScryNum",      "Amount",      "TokenAmount", "Num",
+            "ChangeNum", "RevealNumber", "CharmNum",    "MinCharmNum", "DividedAsYouChoose",
+            "Power",     "Toughness",    "NumToughness"};
+        static const QRegularExpression namedCompare(QStringLiteral("(EQ|GE|LE|GT|LT|NE)[A-Za-z_]"));
+        static const QRegularExpression bareSvar(QStringLiteral("^[+-]?[A-Z]$"));
+        if (link.api.isEmpty() || link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional")) ||
+            link.has(QStringLiteral("OptionalDecider"))) {
+            return false;
+        }
+        Facts read;
+        for (const auto &pair : link.params) {
+            const QString &key = pair.first;
+            if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+                continue;
+            }
+            if (key.startsWith(QLatin1String("Condition")) || key.startsWith(QLatin1String("Remember")) ||
+                key.startsWith(QLatin1String("Imprint")) || key.startsWith(QLatin1String("Unless"))) {
+                return false;
+            }
+            const QString value = pair.second.trimmed();
+            if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
+                value.contains(QLatin1String("Chosen")) || value.contains(QLatin1String("Targeted")) ||
+                value.contains(QLatin1String("Parent")) || value.contains(QLatin1String("Sacrificed")) ||
+                value.contains(QLatin1String("Returned")) || value.contains(QLatin1String("Count$")) ||
+                namedCompare.match(value).hasMatch() || bareSvar.match(value).hasMatch()) {
+                return false;
+            }
+            if (amounts.contains(key)) {
+                bool ok = false;
+                value.toInt(&ok);
+                if (!ok) {
+                    return false;
+                }
+            }
+            const Facts selector = selectorFacts(value);
+            read.add(selector);
+            if (!selector.isEmpty() || value.contains(QLatin1Char('.'))) {
+                read.bits |= Members; // a selector picks among the permanents on the battlefield
+            }
+        }
+        if (reads) {
+            reads->add(read);
+        }
+        return true;
+    }
+
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p tail, running ungated after the guarded link @p guarded,
+    /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts its
+    /// selectors read, and the facts it works on, are not among the facts @p guarded writes. Skipping @p guarded then
+    /// leaves @p tail working the same.
+    static bool independentTail(const ScriptAbility &guarded, const ScriptAbility &tail)
+    {
+        Facts read;
+        if (!readsNothingFromChain(tail, &read)) {
+            return false;
+        }
+        Writes before;
+        before.add(guarded);
+        Facts written = before.general;
+        written.add(before.others);
+        // A step also works on what it changes (a Draw takes from the library, a pump needs its creature's power), so
+        // what the tail writes counts as read too, the Game flag aside (a WinsGame touches no card).
+        Writes touched;
+        touched.add(tail);
+        read.add(touched.general);
+        read.add(touched.others);
+        read.bits &= ~static_cast<quint32>(Game);
+        return !overlaps(read, written);
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
         others.add(other.others);
         targetLinks = qMax(targetLinks, other.targetLinks); // a sub-flow starts as a copy of this one
         any = any || other.any;
+    }
+
+    /// True when a link with these writes may take a permanent off the battlefield, so a later read of the chain's
+    /// target can't see it as it was (CR 608.2h). Damage, counters, a pump, a tap and a move between other zones
+    /// leave it where it is.
+    [[nodiscard]] bool mayRemoveFromBattlefield() const
+    {
+        return ((general.bits | others.bits) & static_cast<quint32>(Members)) != 0;
     }
 
     /// The counter kind a PutCounter/RemoveCounter names; empty when it isn't a plain literal.
@@ -151,10 +272,20 @@ struct Writes
             ++targetLinks;
         }
         Facts written;
-        if (api == QLatin1String("Draw")) {
+        if (api == QLatin1String("NameCard")) {
+            // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
+            written.bits = Other;
+        } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
+        } else if (api == QLatin1String("WinsGame")) {
+            // T8-605: the game ends for a player; no permanent, zone, counter or life total changes.
+            written.bits = Game;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
+        } else if (api == QLatin1String("Mill")) {
+            // Cards move from the top of a library into their owner's graveyard: the hand and the battlefield are
+            // left as they were, which a count of either can rely on.
+            written.bits = Library | Other;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             written.bits = Life;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
@@ -178,6 +309,10 @@ struct Writes
                     written.kinds.append(QStringLiteral("P1P1"));
                 }
             }
+        } else if (api == QLatin1String("Token")) {
+            // A token entering changes which permanents are on the battlefield and who controls them, and nothing
+            // else (its enters triggers wait on the stack).
+            written.bits = Members | Control;
         } else if (api == QLatin1String("Sacrifice")) {
             // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
@@ -188,8 +323,11 @@ struct Writes
             // (hand, library, exile). The battlefield, life and counters stay.
             written.bits = Hand | Library | Other;
         } else if (api == QLatin1String("Dig") && !digsOntoBattlefield(link)) {
-            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library.
-            written.bits = Hand | Library | Other;
+            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
+            // looks at one card and puts it back on top changes nothing.
+            if (!digsNothing(link)) {
+                written.bits = Hand | Library | Other;
+            }
         } else if (api == QLatin1String("Pump") || api == QLatin1String("PumpAll")) {
             written.bits = Power | Keywords;
         } else if (api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("TapAll") ||
@@ -237,6 +375,15 @@ struct Writes
             }
         }
         return false;
+    }
+
+    /// A Dig of one card that goes back on top of the library (both positions 0): the library is left as it was.
+    static bool digsNothing(const ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("DigNum")).trimmed() == QLatin1String("1") &&
+               link.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library") &&
+               link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0") &&
+               link.param(QStringLiteral("LibraryPosition2")).trimmed() == QLatin1String("0");
     }
 
     /// A ChangeZone whose origin and destination (each a plain zone name or a comma list) are all outside the
@@ -354,41 +501,51 @@ inline Facts selectorFacts(const QString &selector)
     return out;
 }
 
-/// What a Branch's `BranchConditionSVar$` reads: a `Count$Valid <selector>` counts the battlefield; any other count
-/// can't be read here and reads everything. So does one of remembered, chosen or targeted cards, which an earlier link
-/// may set.
-inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+/// True when @p selector reads only what a card keeps when it changes zone (types, supertypes, colours, name, mana
+/// value), so a gate on the chain's target gives the same answer after the target moved. Control, counters, P/T,
+/// tapped, combat, damage, attachment, zone, keyword grants and "this turn" state all change with the move.
+inline bool selectorSurvivesMove(const QString &selector)
 {
-    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
-    const QString body = svars.value(name, name).trimmed();
-    const QString head = QStringLiteral("Count$Valid ");
-    static const QRegularExpression chainState(QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted"));
-    if (!body.startsWith(head) || body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
-        return Reads::everything();
-    }
-    Reads out;
-    out.facts = selectorFacts(body.mid(head.size()));
-    out.facts.bits |= Members;
-    return out;
+    static const QRegularExpression lost(
+        QStringLiteral("Ctrl|[Cc]ontroll|counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttack|[Bb]lock|"
+                       "[Dd]amage|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|[Tt]oken|[Ff]aceDown|"
+                       "[Tt]hisTurn|[Cc]ast|[Ee]ntered|[Dd]ied|was[A-Z]|[Kk]icked|(^|[.+,])with(out)?[A-Z]"));
+    return !lost.match(selector).hasMatch();
 }
 
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
-/// answer, an alternative cost, and how often it was kicked. No link of the resolve can change it.
+/// answer, an alternative cost, how often it was kicked or foretold, how much mana of a colour was spent on it
+/// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked)(\\b|[.])"));
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
+                       "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
+/// A count fixed by the trigger event that started the resolve (`TriggerCount$...`: the die result, the number of
+/// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
+inline bool eventFixedCount(const QString &text)
+{
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+}
+
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
-/// and the most one opponent has, `PlayerCountOpponents$HighestValid`), the counters on the source
-/// (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false for anything else
-/// (remembered, chosen or targeted cards, computed values), which the caller treats as read by every earlier link.
-/// Shared by the support check and the resolver, like the rest of this file.
+/// the most one opponent has, `PlayerCountOpponents$HighestValid`, and a player property such as
+/// `PlayerCountOpponents$HasPropertywithMoreLandsThanYou`), the counters on the source
+/// (`Count$CardCounters.<KIND>`), life totals, the hand and library sizes, a literal `Number$`, and counts fixed at
+/// cast. Returns false for anything else (remembered, chosen or targeted cards, computed values), which the caller
+/// treats as read by every earlier link. Shared by the support check and the resolver, like the rest of this file.
 inline bool svarReads(const QString &text, Reads &out)
 {
     const QString body = text.trimmed();
+    // The number a ChooseNumber link of this resolve picked (Count$ChosenNumber) is kept in the plan for the links
+    // after it: no link changes it, and a link after the choice is planned with the value in hand.
+    if (body.startsWith(QLatin1String("Count$ChosenNumber"))) {
+        out = Reads();
+        return true;
+    }
     static const QRegularExpression chainState(
         QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
     if (body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
@@ -398,16 +555,47 @@ inline bool svarReads(const QString &text, Reads &out)
     if (castFixedCount(body)) {
         return true;
     }
+    if (body.startsWith(QLatin1String("Number$"))) {
+        // A literal, or the placeholder an earlier link's produced SVar (ExcessSVar$, StoreSVar$) is stored under:
+        // the value is written into the plan's SVars before the link that reads it runs.
+        return true;
+    }
     static const QString valid = QStringLiteral("Count$Valid ");
     if (body.startsWith(valid)) {
         out.facts = selectorFacts(body.mid(valid.size()));
         out.facts.bits |= Members;
         return true;
     }
+    // A count of another zone reads that zone's contents: the hand and library have their own facts, every other
+    // non-battlefield zone is Other.
+    static const QRegularExpression otherZone(
+        QStringLiteral("^Count\\$Valid(Hand|Library|Graveyard|Exile|Command|Stack) (.+)$"));
+    if (const QRegularExpressionMatch zone = otherZone.match(body); zone.hasMatch()) {
+        out.facts = selectorFacts(zone.captured(2));
+        const QString name = zone.captured(1);
+        out.facts.bits |= name == QLatin1String("Hand") ? Hand : name == QLatin1String("Library") ? Library : Other;
+        return true;
+    }
+    if (body == QLatin1String("Count$CardsInYourHand")) {
+        out.facts.bits = Hand;
+        return true;
+    }
+    if (body == QLatin1String("Count$Domain")) {
+        // basic land types among your lands: the battlefield's cards and their types
+        out.facts.bits = Members;
+        out.facts.types = true;
+        return true;
+    }
     static const QRegularExpression highest(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HighestValid (.+)$"));
     if (const QRegularExpressionMatch most = highest.match(body); most.hasMatch()) {
         out.facts = selectorFacts(most.captured(2));
         out.facts.bits |= Members;
+        return true;
+    }
+    // A player property ("opponents with more lands than you") counts players by what is on the battlefield.
+    static const QRegularExpression property(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HasProperty(.+)$"));
+    if (property.match(body).hasMatch()) {
+        out.facts.bits = Members;
         return true;
     }
     static const QRegularExpression cardCounters(QStringLiteral("^Count\\$CardCounters\\.([A-Z0-9_]+)$"));
@@ -435,7 +623,27 @@ inline bool svarReads(const QString &text, Reads &out)
         out.facts.bits = Library;
         return true;
     }
+    // The caster's library: `Count$TopOfLibraryCMC` and the other counts that look at its cards read its contents.
+    if (const CountExpr expr = CountExpr::parseAmount(body, {}); expr.isSupported() && expr.usesLibraryCards()) {
+        out.facts.bits = Library;
+        return true;
+    }
     return false;
+}
+
+/// What a Branch's `BranchConditionSVar$` reads: the same reader as a link gate's `ConditionCheckSVar$` (a
+/// `Count$Valid <selector>` counts the battlefield, counters, life, hand and library sizes, and counts fixed at
+/// cast). Anything it can't read reads everything, so does one of remembered, chosen or targeted cards, which an
+/// earlier link may set.
+inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+{
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    const QString body = svars.value(name, name).trimmed();
+    Reads out;
+    if (svarReads(body, out)) {
+        return out;
+    }
+    return Reads::everything();
 }
 
 /// True when @p text (a ConditionCheckSVar$ SVar or its compare operand) reads only facts @p writes leaves alone, so it
@@ -444,6 +652,61 @@ inline bool svarStableAfter(const QString &text, const Writes &writes)
 {
     Reads reads;
     return svarReads(text, reads) && !conflicts(reads, writes);
+}
+
+/// True when @p link may move a card that is not on the battlefield, or put one onto it. The board a later amount is
+/// planned against doesn't show such a move (it only models permanents that leave), so a remembered card is still read
+/// in its old zone. Unknown effects count as moving.
+inline bool movesCardsOffBoard(const ScriptAbility &link)
+{
+    static const QSet<QString> still = {"Animate",       "AnimateAll",    "BecomeMonarch", "ChooseCard", "ChooseColor",
+                                        "ChooseNumber",  "ChoosePlayer",  "ChooseType",    "Cleanup",    "DamageAll",
+                                        "DamageResolve", "DealDamage",    "Destroy",       "DestroyAll", "Effect",
+                                        "GainControl",   "GainLife",      "LookAt",        "LoseLife",   "NameCard",
+                                        "Nothing",       "PeekAndReveal", "Pump",          "PumpAll",    "PutCounter",
+                                        "PutCounterAll", "RemoveCounter", "Reveal",        "RevealHand", "Sacrifice",
+                                        "SacrificeAll",  "Shuffle",       "StoreSVar",     "Tap",        "TapAll",
+                                        "TargetOnly",    "Token",         "Untap",         "UntapAll"};
+    if (still.contains(link.api)) {
+        return false;
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield");
+    }
+    return true;
+}
+
+/// True when some amount or condition of @p link passes @p test. Text parameters and the next link are not amounts.
+template <typename Test>
+bool anyAmount(const ScriptAbility &link, const QMap<QString, QString> &svars, const Test &test)
+{
+    for (const auto &[key, value] : link.params) {
+        if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        QString text = value.trimmed();
+        if (key.endsWith(QLatin1String("SVarCompare"))) {
+            text = text.mid(2); // `GEX`: the operand after the two-letter operator
+        }
+        bool number = false;
+        text.toInt(&number);
+        if (text.isEmpty() || number ||
+            (!text.contains(QLatin1Char('$')) && !svars.contains(text) && !svars.contains(text.mid(1)))) { // `-X`, `+X`
+            continue;
+        }
+        const CountExpr expr = CountExpr::parseAmount(text, svars);
+        if (expr.isSupported() && test(expr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True when @p link counts remembered cards by the zone they are in, so it must be read after an earlier link moved
+/// them.
+inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    return anyAmount(link, svars, [](const CountExpr &expr) { return expr.countsRememberedInZone(); });
 }
 
 } // namespace rules::linkfacts

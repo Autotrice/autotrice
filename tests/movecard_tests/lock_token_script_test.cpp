@@ -23,11 +23,11 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -36,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
 
 namespace
 {
@@ -105,7 +106,8 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"aura", "Name:Test Wall\nManaCost:2 W\nTypes:Enchantment\n"},
-    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | TargetMax$ X\nSVar:X:Count$xPaid\n"},
+    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | "
+             "TargetMax$ X\nSVar:X:Count$xPaid\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -146,7 +148,8 @@ protected:
                 server.library.addScript(key, text);
             }
         }
-        server.library.addTokenScript("u_1_1_fish", "Name:Fish Token\nManaCost:no cost\nTypes:Creature Fish\nColors:blue\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript(
+            "u_1_1_fish", "Name:Fish Token\nManaCost:no cost\nTypes:Creature Fish\nColors:blue\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -282,7 +285,7 @@ protected:
 };
 
 #define NEED_SCRIPTS()                                                                                                 \
-    if (realScript("i/into_the_flood_maw.txt").isEmpty()) {                                                                  \
+    if (realScript("i/into_the_flood_maw.txt").isEmpty()) {                                                            \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
@@ -298,14 +301,12 @@ QStringList reasonsOf(const rules::CardScriptLibrary &library, const char *name)
     return all;
 }
 
-
-
 TEST_F(LockTokenScriptTest, TheLockedTokenParamIsNoLongerRefused)
 {
     NEED_SCRIPTS();
     for (const char *name : {"Into the Flood Maw", "Parting Gust"}) {
         for (const QString &reason : reasonsOf(server.library, name)) {
-            EXPECT_NE(reason, "token-param:LockTokenScript") << name;
+            EXPECT_NE(reason, "token-param:Token.LockTokenScript") << name;
         }
     }
 }

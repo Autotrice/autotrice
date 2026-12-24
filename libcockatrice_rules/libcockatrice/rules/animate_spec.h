@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ANIMATE_SPEC_H
 #define COCKATRICE_RULES_ANIMATE_SPEC_H
 
@@ -46,11 +48,26 @@ struct AnimateSpec
 
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
-    bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
+    /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
+    /// every one of its permanents instead of the chain's whole target list.
+    QString defineTargetedForm;
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool defineTriggered = false;  ///< `Defined$ TriggeredCard[LKICopy]`: the permanent whose event set the trigger off
-    bool noteRemembered = false;   ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
-    TargetSpec targets;            ///< `ValidTgts$`
+    /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
+    /// handler resolves this exact form, so an attacking or blocking creature is read from the offer's record.
+    QString defineTriggeredForm;
+    /// MEMORY-DEFINED: `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
+    /// (the host of an attachment, or a card an earlier link kept). The handler resolves this exact form, so the
+    /// per-effect allow list does not have to know each one.
+    bool defineMemory = false;
+    QString defineMemoryForm;
+    bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
+    /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
+    /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
+    bool remembersAffected = false;
+    TargetSpec targets; ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
@@ -67,6 +84,12 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A `staticAbilities$` line's `AddPower$ X` / `AddToughness$ X` count (Iron Man Armor): a layer 7c bonus the
+    /// server re-reads against the board on every recompute, like the live set count above.
+    bool liveAddPower = false;
+    bool liveAddToughness = false;
+    CountExpr addPowerExpr;
+    CountExpr addToughnessExpr;
     /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
@@ -77,10 +100,16 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
+    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
+    QString newName;
     bool removeCardTypes = false;
     bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
     bool removeLandTypes = false;     ///< `RemoveLandTypes$ True`: the land subtypes go
+    /// `RemoveTypes$ A,B`: the named card types, supertypes or subtypes go (layer 4) before `types` are added. Applied
+    /// by applyTypeChange, so the server reads it through the buff like the all-or-nothing removals above.
+    QStringList removeTypes;
     bool addAllCreatureTypes = false; ///< `AddAllCreatureTypes$ True`: the permanent is every creature type
     /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
     /// server reads it when the Animate resolves, after the Choose link has stored it.
@@ -92,12 +121,14 @@ struct AnimateSpec
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     /// `RemoveKeywords$ A & B`: keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords, the list
-    /// Debuff uses): the combat keywords plus Hexproof, Shroud and Indestructible, all read through combatKeywordsOf.
-    /// Other keywords stay manual.
+    /// Debuff uses). Any keyword the keyword walk can carry is kept, including a bare `Protection` / `Ward` (the
+    /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
+    /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
-    /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined
-    /// with grants in the same line.
+    /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
+    /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
+    /// a trigger or static grant stays manual.
     bool removeAllAbilities = false;
     /// M5c: `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
     /// Licid stops being a creature and cannot turn itself into a second Aura).
@@ -119,9 +150,13 @@ struct AnimateSpec
         return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay ||
                duration == UntilHostLeavesPlay;
     }
-    /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
-    /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
+    /// `AtEOT$ Sacrifice|Exile|Destroy|Hand|...` with `Duration$ Permanent`: each animated permanent is dealt with at
+    /// the beginning of the next end step (an EndStepDuty kept by Server_Game, one per permanent, AnimateAll too).
+    /// Other values and other durations refuse.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// `Optional$ True`: the animation is asked about as it resolves ("you may have it become...") and the answer is
+    /// part of the plan, so undo and a replayed resolve see the same choice.
+    bool optional = false;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
     /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
@@ -133,9 +168,17 @@ struct AnimateSpec
     QStringList statics;
     /// A `statics` line names an SVar of the face. Only read from that face, so it needs `Defined$ Self`.
     bool staticsNameSvars = false;
-    /// A StaticEffect$'s `AddReplacementEffect$`: if the permanent would leave the battlefield, it is exiled instead.
-    /// Set by ZoneMoveSpec::animateOfStaticEffect only; an Animate's own `Replacements$` stays unsupported.
+    /// A `Replacements$` line's Moved replacement: if the permanent would leave the battlefield, it is exiled instead.
+    /// Set by ZoneMoveSpec::animateOfStaticEffect (a StaticEffect$'s `AddReplacementEffect$`) and by an Animate's own
+    /// `Replacements$` when the event has no `Destination$`.
     bool exileIfLeaves = false;
+    /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
+    /// exiled instead (a bounce or a shuffle still moves it normally).
+    bool exileIfDies = false;
+    /// A `Replacements$` untap line (`Event$ Untap | ValidCard$ Card.Self+counters_GE1_<TYPE> |
+    /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
+    /// step while it has a counter of this type. Empty when no such line is granted.
+    QString untapHeldCounter;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
@@ -145,17 +188,19 @@ struct AnimateSpec
     /// True when the line changes the permanent's card types or subtypes (layer 4).
     [[nodiscard]] bool changesTypes() const
     {
-        return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || chosenType ||
-               !types.isEmpty() || !subTypes.isEmpty();
+        return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || !removeTypes.isEmpty() ||
+               chosenType || !types.isEmpty() || !subTypes.isEmpty();
     }
 
     /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
     /// needs its own `ValidTgts$` target or `Defined$ Targeted`. `ParentTargeted$` needs the latter, as a link with
-    /// its own targets may have no earlier one. Such a line stays manual.
-    [[nodiscard]] bool targetPtUnavailable() const
+    /// its own targets may have no earlier one. Such a line stays manual. @p targetReadable says the resolver has an
+    /// earlier link's target at hand (the chain check knows it, a bare support check of one link does not).
+    [[nodiscard]] bool targetPtUnavailable(bool targetReadable = false) const
     {
-        const auto unavailable = [this](bool isExpr, const CountExpr &expr) {
-            return isExpr && expr.usesTarget() && !defineTargeted && (!hasTargets || expr.usesParentTarget());
+        const auto unavailable = [this, targetReadable](bool isExpr, const CountExpr &expr) {
+            return isExpr && expr.usesTarget() && !defineTargeted && !targetReadable &&
+                   (!hasTargets || expr.usesParentTarget());
         };
         return unavailable(powerIsExpr, powerExpr) || unavailable(toughnessIsExpr, toughnessExpr);
     }
@@ -175,15 +220,17 @@ QString subtypeOwner(const QString &subtype);
 /// True for a card type or supertype word (Creature, Land, Legendary, ...).
 bool isCardTypeWord(const QString &word);
 
-/// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: `removeCardTypes` drops
-/// every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the creature subtypes; then
-/// @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b) unless @p add named it.
+/// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: @p remove named types go,
+/// `removeCardTypes` drops every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the
+/// creature subtypes; then @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b)
+/// unless @p add named it.
 void applyTypeChange(QStringList &types,
                      bool removeCardTypes,
                      bool removeSubTypes,
                      bool removeCreatureTypes,
                      const QStringList &add,
-                     bool removeLandTypes = false);
+                     bool removeLandTypes = false,
+                     const QStringList &remove = {});
 
 } // namespace rules
 

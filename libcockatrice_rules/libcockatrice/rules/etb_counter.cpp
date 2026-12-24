@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "etb_counter.h"
 
+#include "animate_spec.h"
 #include "card_script.h"
 #include "count_expr.h"
+#include "replacement_spec.h"
 #include "valid_selector.h"
 
 #include <QRegularExpression>
@@ -97,7 +101,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 for (const QString &prop : props) {
                     const QString name = prop.startsWith(QLatin1Char('!')) ? prop.mid(1) : prop;
                     if (name != QLatin1String("wasCastByYou") && name != QLatin1String("wasCastFromYourHandByYou") &&
-                        name != QLatin1String("escaped")) {
+                        name != QLatin1String("escaped") && name != QLatin1String("impended")) {
                         understood = false;
                     }
                     selfProps.append(prop);
@@ -172,6 +176,103 @@ EtbDevour EtbDevour::parse(const QString &keyword)
     result.perCreature = n;
     result.selector = type + QStringLiteral(".YouCtrl+Other");
     return result;
+}
+
+EtbDevour EtbDevour::parseFace(const CardFace &face)
+{
+    EtbDevour result;
+    for (const QString &keyword : face.keywords) {
+        const EtbDevour one = parse(keyword);
+        if (!one.unsupported.isEmpty()) {
+            result.unsupported.append(one.unsupported);
+        } else if (one.isValid()) {
+            if (result.isValid()) {
+                result.unsupported.append(QStringLiteral("etbdevour:several"));
+            } else {
+                result.perCreature = one.perCreature;
+                result.selector = one.selector;
+            }
+        }
+    }
+    for (const ScriptAbility &line : face.replacements) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, line);
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Devour &&
+            spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Reveal) {
+            continue;
+        }
+        if (!spec.enterPrompt.reasons.isEmpty()) {
+            result.unsupported.append(spec.enterPrompt.reasons);
+            continue;
+        }
+        if (result.isValid()) {
+            result.unsupported.append(QStringLiteral("etbdevour:several"));
+            continue;
+        }
+        result.perCreature = spec.enterPrompt.perSacrifice;
+        result.selector = spec.enterPrompt.sacrificeSelector;
+        result.reveal = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Reveal;
+    }
+    return result;
+}
+
+EtbBackup EtbBackup::parse(const QString &keyword)
+{
+    EtbBackup result;
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if (parts.value(0).trimmed() != QLatin1String("Backup")) {
+        return result;
+    }
+    bool ok = false;
+    const int count = parts.value(1).trimmed().toInt(&ok);
+    if (!ok || count <= 0) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.count"));
+        return result;
+    }
+    const QString svar = parts.value(2).trimmed();
+    if (svar.isEmpty()) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.svar"));
+        return result;
+    }
+    if (parts.size() > 3) {
+        result.unsupported.append(QStringLiteral("keyword:Backup.variant"));
+        return result;
+    }
+    result.count = count;
+    result.svar = svar;
+    return result;
+}
+
+QStringList backupGrantProblems(const QString &svar, const QMap<QString, QString> &svars)
+{
+    QStringList problems;
+    if (svar.isEmpty() || !svars.contains(svar)) {
+        problems.append(QStringLiteral("keyword:Backup.svar"));
+        return problems;
+    }
+    const ScriptAbility link = ScriptAbility::parse(svars.value(svar));
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("Animate")) {
+        problems.append(QStringLiteral("keyword:Backup.grant"));
+        return problems;
+    }
+    const AnimateSpec spec = AnimateSpec::parse(link, svars);
+    if (!spec.present) {
+        problems.append(QStringLiteral("keyword:Backup.grant"));
+        return problems;
+    }
+    for (const QString &reason : spec.unsupported) {
+        problems.append(QStringLiteral("keyword:Backup.") + reason);
+    }
+    // The grant always goes on the Backup target, for the rest of the turn, from the Backup source's script.
+    if (spec.all || spec.hasTargets || spec.defineRemembered || spec.defineTriggered) {
+        problems.append(QStringLiteral("keyword:Backup.target"));
+    }
+    if (spec.duration != AnimateSpec::EndOfTurn) {
+        problems.append(QStringLiteral("keyword:Backup.duration"));
+    }
+    if (spec.removeThisAbility || spec.chosenType || spec.chosenColor) {
+        problems.append(QStringLiteral("keyword:Backup.source-state"));
+    }
+    return problems;
 }
 
 } // namespace rules

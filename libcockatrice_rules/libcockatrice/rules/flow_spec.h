@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_FLOW_SPEC_H
 #define COCKATRICE_RULES_FLOW_SPEC_H
 
@@ -78,6 +80,7 @@ struct FlowSpec
     QString repeatPlayers; ///< `RepeatPlayers$` (`Opponent`, `Player`)
     QString repeatCards;   ///< `RepeatCards$`
     QString repeatDefined; ///< `DefinedCards$`
+    QString repeatTypes;   ///< `RepeatTypesFrom$`
     QString repeatZone;    ///< `Zone$`
     SubRef repeatSub;      ///< `RepeatSubAbility$`
 

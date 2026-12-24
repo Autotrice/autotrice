@@ -130,7 +130,42 @@ protected:
         cmd.set_user_name(user);
         return send(who, cmd);
     }
+
+    const Response_PrereleasePool &
+    update(PoolHandler &who, std::initializer_list<PrereleasePoolCard> cards, int event = kEvent)
+    {
+        Command_PrereleasePoolUpdate cmd;
+        cmd.set_event_id(event);
+        for (const auto &c : cards) {
+            *cmd.add_card() = c;
+        }
+        return send(who, cmd);
+    }
 };
+
+TEST_F(PrereleasePoolTest, UpdateNeedsTheTradingWindow)
+{
+    ASSERT_EQ(submit(alice, {poolCard("Grunt", 3)}).status(), Response_PrereleasePool::OK);
+    EXPECT_EQ(update(alice, {poolCard("Dragon")}).status(), Response_PrereleasePool::WINDOW_CLOSED);
+    EXPECT_EQ(alice.last.response_code(), Response::RespContextError);
+
+    server.getPrereleasePools().setTradingWindow(kEvent, true);
+    EXPECT_EQ(update(alice, {poolCard("Dragon")}).status(), Response_PrereleasePool::OK);
+    EXPECT_EQ(get(alice).card(0).name(), "Dragon");
+    // Only a player with a pool updates, and only in an event that exists.
+    EXPECT_EQ(update(bob, {poolCard("Bear")}).status(), Response_PrereleasePool::NO_POOL);
+    EXPECT_EQ(update(alice, {poolCard("Bear")}, kEvent + 1).status(), Response_PrereleasePool::NO_SUCH_EVENT);
+
+    server.getPrereleasePools().setTradingWindow(kEvent, false);
+    EXPECT_EQ(update(alice, {poolCard("Bear")}).status(), Response_PrereleasePool::WINDOW_CLOSED);
+}
+
+TEST_F(PrereleasePoolTest, ARestoredEventKeepsItsTradingWindow)
+{
+    server.getPrereleasePools().restoreEvent(kEvent + 1, "host", "CODE12", {}, true);
+    EXPECT_TRUE(server.getPrereleasePools().tradingWindowOpen(kEvent + 1));
+    EXPECT_FALSE(server.getPrereleasePools().tradingWindowOpen(kEvent));
+}
 
 TEST_F(PrereleasePoolTest, SubmitThenFetchOwnPool)
 {

@@ -1,4 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "attach_spec.h"
+
+#include "craft_spec.h"
 
 namespace rules
 {
@@ -60,10 +64,13 @@ bool AttachSpec::Enchant::allowsPlayer(int playerId, int controllerId) const
 bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
 {
     const QStringList f = keyword.split(QLatin1Char(':'));
-    if (f.size() < 2 || f.first() != QLatin1String("Equip") || f.at(1).trimmed().isEmpty()) {
+    // KW-FORTIFY (CR 702.67): `Fortify:<cost>` is the Equip shape aimed at a land you control.
+    const bool fortify = !f.isEmpty() && f.first() == QLatin1String("Fortify");
+    if (f.size() < 2 || (f.first() != QLatin1String("Equip") && !fortify) || f.at(1).trimmed().isEmpty()) {
         return false;
     }
     out = Equip();
+    out.fortify = fortify;
     out.costText = f.at(1).trimmed();
     out.cost = Cost::parse(out.costText);
     out.valid = f.value(2).trimmed();
@@ -242,7 +249,9 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
 ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
 {
     QString line = QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ %2 | SorcerySpeed$ True")
-                       .arg(equip.costText, equip.valid.isEmpty() ? QStringLiteral("Creature.YouCtrl") : equip.valid);
+                       .arg(equip.costText, equip.valid.isEmpty()
+                                                ? QStringLiteral("%1.YouCtrl").arg(equip.fortify ? "Land" : "Creature")
+                                                : equip.valid);
     if (equip.activationLimit > 0) {
         line += QStringLiteral(" | ActivationLimit$ %1").arg(equip.activationLimit);
     }
@@ -296,6 +305,14 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
+    // KW-CRAFT: the Craft keywords follow the Saddle ones.
+    for (const QString &keyword : face.keywords) {
+        const CraftSpec craft = CraftSpec::parse(keyword);
+        if (craft.present && n-- == 0) {
+            out = craft.asAbility();
+            return true;
+        }
+    }
     return false;
 }
 
@@ -317,6 +334,9 @@ int AttachSpec::activatedAbilityCount(const CardFace &face)
     for (const QString &keyword : face.keywords) {
         int power = 0;
         count += parseSaddle(keyword, power) ? 1 : 0;
+    }
+    for (const QString &keyword : face.keywords) {
+        count += CraftSpec::parse(keyword).present ? 1 : 0;
     }
     return count;
 }

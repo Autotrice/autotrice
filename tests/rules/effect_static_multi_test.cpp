@@ -156,8 +156,8 @@ TEST(EffectStaticMultiTest, ExileOnMovedWatchesTheStackForRememberedSpells)
     EXPECT_EQ(stack.reasons, QStringList{});
     EXPECT_EQ(stack.exileOnMoved, QString("Stack"));
     // ForgetOnMoved still knows only the card zones the server prunes in place.
-    EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
+    EXPECT_FALSE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
+                     .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
     // An unknown zone is still refused.
     EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Hand | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ExileOnMoved.Hand"));
@@ -201,8 +201,8 @@ TEST(EffectStaticMultiTest, ForgetOnCastRememberedSelectorStaysManual)
 
 TEST(EffectStaticMultiTest, ForgetOnCastWithATargetOrDurationStaysManual)
 {
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
-                    .reasons.contains("param:Effect.ForgetOnCast.shape"));
+    EXPECT_FALSE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
+                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | ValidTgts$ Creature")
                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
 }
@@ -239,9 +239,9 @@ TEST(EffectStaticMultiTest, EffectOwnerIsReadAsAPlayerReference)
 
 TEST(EffectStaticMultiTest, EffectOwnerFormsTheServerCannotReadStayManual)
 {
+    // Remembered forms are judged by the chain (a producer must come first; t6_chooser_player_params_b_test).
     for (const char *text :
-         {"DB$ Effect | EffectOwner$ RememberedOwner | StaticAbilities$ Cheaper",
-          "DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
+         {"DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
           "DB$ Effect | EffectOwner$ Player.Opponent | RememberObjects$ Remembered | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Creature | EffectOwner$ TriggeredPlayer | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Player | EffectOwner$ TargetedController | StaticAbilities$ Cheaper"}) {
@@ -352,9 +352,11 @@ TEST(EffectStaticContinuousAbilityGrants, GrantedStaticAndSourceRelativeGrantsSt
 
 TEST(EffectStaticContinuousLookGrants, MayLookAtAndLiveHandPlayStayManual)
 {
-    // No reader yet for a look permission on exiled/hand cards, or a live hand play permission on another player's
-    // hand.
-    for (const char *link : {"DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Look | Duration$ Permanent",
+    // #2412 made an Effect-hosted look at exiled remembered cards supported (Gustha's Scepter).
+    expectSupported("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Look | Duration$ Permanent",
+                    kGrantSvars);
+    // No reader yet for a look permission on hand cards, or a live hand play permission on another player's hand.
+    for (const char *link : {"DB$ Effect | ValidTgts$ Opponent | RememberObjects$ Targeted | StaticAbilities$ LookHand",
                              "DB$ Effect | ValidTgts$ Opponent | RememberObjects$ Targeted | StaticAbilities$ "
                              "LookHand,PlayHand"}) {
         const EffectStaticSpec spec = parseLink(link, kGrantSvars);

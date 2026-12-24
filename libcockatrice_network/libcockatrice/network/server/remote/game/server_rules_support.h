@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -18,6 +19,7 @@ class CombatState;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct CombatBlockSnapshot;
 
 namespace rules
 {
@@ -25,6 +27,7 @@ class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
 struct StaticCondition;
+struct TriggerContext;
 struct TurnHistory;
 } // namespace rules
 
@@ -73,6 +76,31 @@ struct FaceChoice
 /// active face, else the face its own name is, else the front face of a card that is not split. A split card
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
+
+/// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
+/// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
+/// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
+/// SVar name for different values. Cached for the life of the process: the script pointer is stable.
+FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason = nullptr);
+
+/// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
+/// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
+QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
+
+/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
+bool mutateLeavingSupported();
+void setMutateLeavingSupportedForTest(bool supported);
+
+/// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
+/// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
+/// refuses; @p reason says why.
+bool mergeCardInto(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *host,
+                   Server_Card *spell,
+                   bool over,
+                   QString *reason = nullptr);
 
 /// The card's printed script face (ignoring Layer 6 ability removal), or nullptr for cards without one (most tokens)
 /// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
@@ -201,7 +229,9 @@ public:
                           bool triggeredTargetKnown,
                           const QList<Server_Card *> &triggeredCards = {},
                           bool triggeredCardsKnown = false,
-                          std::optional<int> xValue = std::nullopt);
+                          std::optional<int> xValue = std::nullopt,
+                          const QString &producedMana = QString(),
+                          bool producedKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -220,10 +250,14 @@ public:
     /// The trigger's count value (Forge's X: the amount of a life/damage/counter event, the batch size), read by
     /// `cmcEQX`-style tests in selectors the resolve evaluates.
     std::optional<int> xValue;
+    /// `TriggeredProduced`: the mana letters the triggering tap produced, known only for a mana event.
+    QString producedMana;
+    bool producedKnown = false;
     /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;
     mutable rules::CardFacts::CardSetRef triggeredCardRefCache;
+    mutable rules::CardFacts::ColorRef triggeredCardColorRefCache;
     mutable rules::CardFacts::CardSetRef triggeredAttackerRefCache;
     mutable rules::CardFacts::CardSetRef triggeredCardsRefCache;
 
@@ -242,6 +276,45 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
+/// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
+/// the legend rule read this; script lookups keep Server_Card::getName().
+QString nameInEffect(const Server_Card *card);
+
+/// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
+/// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
+/// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in
+/// @p remembered marked remembered. The history is not read (the property then answers Unknown) when automation
+/// is off or it was truncated.
+void fillDamagedByFacts(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        Server_Game *game,
+                        const Server_Card *card,
+                        int zoneChanges,
+                        const Server_Card *source,
+                        int sourceZoneChanges = -1,
+                        const QList<const Server_Card *> *remembered = nullptr);
+
+/// SHARES-VALID-REF: fills `CardFacts::selectorRefs` for every nested `Valid <selector>` reference @p selector names
+/// (`sharesCreatureTypeWith Valid Creature.YouCtrl`), from the battlefield cards matching the nested selector, read
+/// as controlled by @p youId. Each reference costs one board pass; a reference not in @p selector is left unset, so
+/// it answers Unknown rather than "every card". Nothing is filled when @p youId is unknown (< 0).
+void fillSelectorRefFacts(rules::CardFacts &facts,
+                          const rules::ValidSelector &selector,
+                          Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int youId);
+
+/// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
+/// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
+/// must know whether its own exile path records before reading a No out of it.
+QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
+
+/// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
+/// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
+/// controller.
+void rebaseNestedYou(rules::CardFacts &facts, int youId);
+
 /// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned
 /// relative to @p viewer. Empty when nothing is imprinted; a face-down card keeps its hidden values unknown.
 QList<rules::CardFacts>
@@ -251,15 +324,22 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
 /// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
-/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. Only boards built for
-/// ValidSelector::parse(..., allowCombatRefs) call it.
+/// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. @p snapshot (copied by
+/// snapshotCombatRelations before a cost sacrificed the source) answers the two source-relative forms while the
+/// source is gone. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
                          const CombatState &combat,
                          const Server_Player *you = nullptr,
-                         const QList<Server_Card *> *remembered = nullptr);
+                         const QList<Server_Card *> *remembered = nullptr,
+                         const CombatBlockSnapshot *snapshot = nullptr);
+
+/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
+/// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
+void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
@@ -310,15 +390,37 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<
 /// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
 /// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller
 /// then still offers or resolves.
+/// @p triggeredCard is the card the event was about (the creature that entered), when the caller has it: the
+/// `Condition$ Evolve` gate compares it with the source.
+/// @p context is the trigger's event facts, when the caller has them: `TriggeredDefender.withMostLife` reads the
+/// attacked player from it.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
-                            const Server_Card *source);
+                            const Server_Card *source,
+                            const Server_Card *triggeredCard = nullptr,
+                            const rules::TriggerContext *context = nullptr);
+
+/// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
+/// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
+/// checks. Yes when the condition is not conditional.
+rules::Match gateConditionHolds(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const rules::StaticCondition &condition,
+                                const rules::CardFace &face,
+                                const Server_Player *controller,
+                                const Server_Card *source,
+                                const Server_Card *triggeredCard = nullptr,
+                                const rules::TriggerContext *context = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();
+
+/// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+bool readingHalfway();
 
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
@@ -335,6 +437,21 @@ int countControlledPermanents(const Server_Player *player);
 std::optional<bool> controlsMoreLandsThanYou(const rules::CardScriptLibrary &library,
                                              const Server_Player *player,
                                              const Server_Player *you);
+
+/// Whether @p player controls strictly more permanents than each other live player: the
+/// `Player.withMostPermanentInPlay` word (Forge's "more permanents than each other player"; a tie names nobody).
+/// Unset without a board to read.
+std::optional<bool> controlsMostPermanents(const Server_Player *player);
+
+/// Whether @p player has more (or, with @p fewer, fewer) of @p count than @p reference: the comparison a
+/// `Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer` target form carries. Unset when a count
+/// can't be read (a hidden or type-mutable permanent, a graveyard card whose types are hidden): the caller answers
+/// Unknown and a restriction must not apply on Unknown.
+std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
+                                       rules::PlayerSpec::CompareCount count,
+                                       bool fewer,
+                                       const Server_Player *player,
+                                       const Server_Player *reference);
 
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.

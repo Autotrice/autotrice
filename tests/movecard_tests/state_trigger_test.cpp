@@ -62,6 +62,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -348,7 +349,8 @@ TEST(StateTriggerSpecTest, UnreadParamsStayManual)
     };
     EXPECT_TRUE(spec("Mode$ Always | IsPresent$ Forest.YouCtrl | PresentCompare$ EQ0 | Execute$ X").supported());
     EXPECT_FALSE(spec("Mode$ Always | Execute$ X").supported());
-    EXPECT_FALSE(spec("Mode$ Always | IsPresent$ Forest.YouCtrl | ResolvingCheck$ IsPresent | Execute$ X").supported());
+    // ResolvingCheck$ is read centrally: it names the gate expression judged again at resolution.
+    EXPECT_TRUE(spec("Mode$ Always | IsPresent$ Forest.YouCtrl | ResolvingCheck$ IsPresent | Execute$ X").supported());
 }
 
 } // namespace

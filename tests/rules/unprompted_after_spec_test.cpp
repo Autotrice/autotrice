@@ -53,16 +53,17 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True"),
               afterFetch);
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True"), afterFetch);
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True"), afterFetch);
+    // Remembering what the pick took asks nothing more (#3294).
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True").isEmpty());
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature | Optional$ True"),
               QStringList{"prompt:after-token"});
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Self | Optional$ True"), QStringList{"prompt:after-token"});
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")
                     .contains("prompt:after-changezone"));
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land"),
-              QStringList{"prompt:after-changezone"});
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True"),
-              QStringList{"prompt:after-changezone"});
+    // A random discard with a restricted pool asks nobody: the pick handler runs it against the live hand.
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land").isEmpty());
+    // Remembering an unprompted discard asks nothing (automated by #1719): the hand discard still runs on the live hand.
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True").isEmpty());
 }
 
 TEST(UnpromptedAfter, SecondPickAfterAPickStaysRefused)

@@ -12,6 +12,11 @@
 struct PendingResolve;
 struct CrewCandidate;
 
+namespace rules
+{
+class CardScriptLibrary;
+}
+
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -21,12 +26,20 @@ class Server_Counter;
 class color;
 class Server_Game;
 
+namespace gamestate
+{
+struct Access;
+}
+
 class Server_Player : public Server_AbstractPlayer
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
+    /// Offers the draw of each card in lastDrawList made, by card id: an undo draw withdraws exactly its card's.
+    QMap<int, QList<QPair<int, int>>> drawOffers;
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
     int manaActionsRecorded = 0;
@@ -34,6 +47,8 @@ private:
     rules::RestrictedMana restrictedLots;
     /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
     rules::ManaPool persistentMana;
+    /// The part of persistentMana made by CombatMana$ True: it stays only until the end of combat.
+    rules::ManaPool combatMana;
     static constexpr int MAX_MANA_HISTORY = 20;
     /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
     /// the command that made it are kept with it and withdrawn when it is undone.
@@ -51,6 +66,13 @@ private:
         QString keyword;
     };
     QList<MiracleCast> miracleCasts;
+    /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
+    struct DeferredMiracle
+    {
+        int cardId;
+        QString keyword;
+    };
+    QList<DeferredMiracle> deferredMiracles;
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
     /// is set when a grant the server can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
@@ -123,12 +145,21 @@ public:
     /// Adds (or subtracts when negative, clamped to >= 0) @p delta of PersistentMana$ True mana for @p type.
     void addPersistentMana(int type, int delta);
     /// Deducts up to @p spent from persistentMana (spending non-persistent mana first from @p counterBefore).
-    int takePersistentMana(int type, int spent, int counterBefore);
+    /// @p combatSpent, when given, receives the part that was CombatMana$ True.
+    int takePersistentMana(int type, int spent, int counterBefore, int *combatSpent = nullptr);
     void syncPersistentMana();
     void clearPersistentMana();
     const rules::ManaPool &getPersistentMana() const
     {
         return persistentMana;
+    }
+    /// Adds (or subtracts) the CombatMana$ True part of the kept mana for @p type; never more than persistentMana.
+    void addCombatMana(int type, int delta);
+    /// The combat-bound part of the kept mana is over: it leaves persistentMana (the pool empties after).
+    void endCombatMana();
+    const rules::ManaPool &getCombatMana() const
+    {
+        return combatMana;
     }
     /// True if any mana pool counter exceeds what @p retainedMask and persistentMana retain.
     bool hasManaToEmpty(int retainedMask) const;
@@ -141,6 +172,9 @@ public:
     {
         return counters;
     }
+    /// True when @p counterId is a counter a rules effect can remove: not the bookkeeping entries kept in
+    /// the same map (life, the mana pool, the storm tally, speed, commander tax and commander damage).
+    bool isGameCounter(int counterId) const;
     int newCounterId() const;
     void addCounter(Server_Counter *counter);
 
@@ -219,6 +253,14 @@ public:
     /// not.
     bool undoLastPaymentFor(int spellId, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
+    /// The cards drawn and still undoable, oldest first (undo draw takes the newest).
+    const QList<int> &getLastDrawList() const;
+    /// Keeps the offers the draw of @p cardId made, so its undo can withdraw them (CR 603.2: no event, no trigger).
+    void rememberDrawOffers(int cardId, const QList<QPair<int, int>> &offers);
+    /// The offers of @p cardId's draw, dropped: its undo withdraws them, a move out of hand forgets them.
+    QList<QPair<int, int>> takeDrawOffers(int cardId);
+    /// Drops every kept draw offer: another command made them stale.
+    void clearDrawOffers();
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
@@ -239,6 +281,12 @@ public:
 
     Response::ResponseCode
     cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// The game's deck rules for @p newDeck (not taken over). RespOk, or the refusal with its reason in @p rc.
+    Response::ResponseCode validateDeck(DeckList *newDeck, ResponseContainer &rc);
+    /// Takes over a validated @p newDeck as this player's deck and tells the game (cmdDeckSelect's events).
+    void installDeck(DeckList *newDeck, GameEventStorage &ges);
+    /// The user whose saved decks Command_DeckSelect.deck_id names: the controlling admin's for a test player (#2325).
+    int deckOwnerUserId() const;
     Response::ResponseCode
     cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -269,6 +317,8 @@ public:
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdCommanderParty(const Command_CommanderParty &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -311,6 +361,10 @@ public:
     /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
+    /// KW-MIRACLE: keeps an offer for the drawn card until the current resolve or question is done.
+    void deferMiracle(Server_Card *card, const QString &keyword);
+    /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     Response::ResponseCode answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
     /// while the spell is still the object that went onto the stack (its zone-change count is unchanged).
@@ -350,12 +404,17 @@ public:
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {});
+    /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
+    Response::ResponseCode
+    mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
     /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
+    Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,

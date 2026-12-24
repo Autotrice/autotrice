@@ -11,12 +11,14 @@
 #include "../server_gap_recorder.h"
 #include "../server_mana.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/restricted_mana.h>
 
 using effecthandlers::findLivePlayer;
@@ -66,6 +68,49 @@ QList<rules::ManaLot> lotsOf(const ResolveUndoStep &step)
     return lots;
 }
 
+QVariantMap provToVariant(const rules::ProvenanceLot &lot)
+{
+    QVariantMap map;
+    map.insert(QStringLiteral("type"), lot.type);
+    map.insert(QStringLiteral("count"), lot.count);
+    map.insert(QStringLiteral("facts"), lot.facts);
+    map.insert(QStringLiteral("sourceId"), lot.sourceId);
+    map.insert(QStringLiteral("sourceZoneChanges"), lot.sourceZoneChanges);
+    map.insert(QStringLiteral("keywords"), lot.keywords);
+    map.insert(QStringLiteral("keywordValid"), lot.keywordValid);
+    map.insert(QStringLiteral("keywordPermanent"), lot.keywordPermanent);
+    return map;
+}
+
+QList<rules::ProvenanceLot> provLotsOf(const ResolveUndoStep &step)
+{
+    QList<rules::ProvenanceLot> lots;
+    for (const QVariant &entry : step.data.value(QStringLiteral("provLots")).toList()) {
+        const QVariantMap map = entry.toMap();
+        rules::ProvenanceLot lot;
+        lot.type = map.value(QStringLiteral("type")).toInt();
+        lot.count = map.value(QStringLiteral("count")).toInt();
+        lot.facts = map.value(QStringLiteral("facts")).toInt();
+        lot.sourceId = map.value(QStringLiteral("sourceId")).toInt();
+        lot.sourceZoneChanges = map.value(QStringLiteral("sourceZoneChanges")).toInt();
+        lot.keywords = map.value(QStringLiteral("keywords")).toStringList();
+        lot.keywordValid = map.value(QStringLiteral("keywordValid")).toString();
+        lot.keywordPermanent = map.value(QStringLiteral("keywordPermanent")).toBool();
+        lots.append(lot);
+    }
+    return lots;
+}
+
+struct KeywordRider
+{
+    QStringList keywords;
+    QString valid;
+    bool permanent = false;
+    int sourceFacts = 0;
+    int sourceId = -1;
+    int sourceZoneChanges = 0;
+};
+
 class AddManaEffect : public PlannedEffect
 {
 public:
@@ -77,11 +122,12 @@ public:
                   QString _chosenColor = QString(),
                   Server_Card *_chooser = nullptr,
                   int _chosenAmount = 0,
-                  std::function<std::optional<int>(const QString &)> _deferredAmount = {})
+                  std::function<std::optional<int>(const QString &)> _deferredAmount = {},
+                  KeywordRider _keywordRider = {})
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
           chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount),
-          deferredAmount(std::move(_deferredAmount))
+          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider))
     {
     }
 
@@ -156,6 +202,27 @@ public:
                     lotList << lotToVariant(lot);
                 }
             }
+        }
+        QVariantList provLotList;
+        QList<rules::ProvenanceLot> provLots;
+        if (!keywordRider.keywords.isEmpty()) {
+            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                rules::ProvenanceLot lot;
+                lot.type = i;
+                lot.count = static_cast<int>(letters.count(rules::ManaPool::letter(i)));
+                lot.facts = keywordRider.sourceFacts;
+                lot.sourceId = keywordRider.sourceId;
+                lot.sourceZoneChanges = keywordRider.sourceZoneChanges;
+                lot.keywords = keywordRider.keywords;
+                lot.keywordValid = keywordRider.valid;
+                lot.keywordPermanent = keywordRider.permanent;
+                if (lot.count > 0 && deltas.contains(ManaTapper::counterIdFor(player, rules::ManaPool::letter(i)))) {
+                    provLots.append(lot);
+                    provLotList << provToVariant(lot);
+                }
+            }
+        }
+        if (!lots.isEmpty() || !provLots.isEmpty()) {
             player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left must not revive
         }
         QVariantList flat;
@@ -171,9 +238,15 @@ public:
         if (!lotList.isEmpty()) {
             step.data.insert(QStringLiteral("lots"), lotList);
         }
+        if (!provLotList.isEmpty()) {
+            step.data.insert(QStringLiteral("provLots"), provLotList);
+        }
         undoSteps.append(step);
         for (const rules::ManaLot &lot : lots) {
             player->restrictedMana().add(lot);
+        }
+        for (const rules::ProvenanceLot &lot : provLots) {
+            player->restrictedMana().addProvenance(lot);
         }
         // Only a restriction the server can't read is left to the players; a readable one is enforced by the ledger.
         if (!restrictedBy.isNull() && !rules::ManaRestriction::parse(restriction).isReadable()) {
@@ -203,6 +276,75 @@ private:
     Server_Card *chooser = nullptr;  ///< `Produced$ Chosen`: the permanent whose chosen colour is the mana's colour
     int chosenAmount = 0;
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
+    KeywordRider keywordRider;                                          ///< MANA-ADDKEYWORDS rider carried in the pool
+};
+
+class DrainManaEffect : public PlannedEffect
+{
+public:
+    explicit DrainManaEffect(Server_Player *_player) : player(_player)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        // Every pool counter goes to zero, one event per counter; undo puts the exact amounts back.
+        QVariantList pool;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int counterId = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
+            Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+            if (!counter || counter->getCount() <= 0) {
+                continue;
+            }
+            const int amount = counter->getCount();
+            addToPool(player, counterId, -amount, ges);
+            pool << counterId << -amount;
+        }
+        QVariantList lotList;
+        for (const rules::ManaLot &lot : player->restrictedMana().lots()) {
+            lotList << lotToVariant(lot);
+        }
+        player->restrictedMana().clear();
+        // Persistent mana records which part of the pool survives the step: none of it does after this drain, and
+        // undo restores the record together with the counters.
+        QVariantList persistent;
+        const rules::ManaPool keptPersistent = player->getPersistentMana();
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (keptPersistent.at(i) > 0) {
+                persistent << i << keptPersistent.at(i);
+            }
+        }
+        QVariantList combat;
+        const rules::ManaPool keptCombat = player->getCombatMana();
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (keptCombat.at(i) > 0) {
+                combat << i << keptCombat.at(i);
+            }
+        }
+        player->clearPersistentMana();
+        if (pool.isEmpty() && lotList.isEmpty() && persistent.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("drain"), true);
+        step.data.insert(QStringLiteral("pool"), pool);
+        if (!lotList.isEmpty()) {
+            step.data.insert(QStringLiteral("lots"), lotList);
+        }
+        if (!persistent.isEmpty()) {
+            step.data.insert(QStringLiteral("persistent"), persistent);
+        }
+        if (!combat.isEmpty()) {
+            step.data.insert(QStringLiteral("combat"), combat);
+        }
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
 };
 
 class ManaHandler : public EffectHandler
@@ -215,11 +357,23 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Mana")};
+        return {QStringLiteral("Mana"), QStringLiteral("DrainMana")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("DrainMana")) {
+            // DrainMana: the named players lose their whole pool, counters and restricted lots alike. Nobody gains
+            // it: `DrainMana$ True` (the caster gains it) is refused by the support check.
+            const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("who loses this mana can't be worked out here; resolve it by hand");
+            }
+            for (Server_Player *loser : ctx.definedPlayers(defined)) {
+                out.effects.append(std::make_shared<DrainManaEffect>(loser));
+            }
+            return {};
+        }
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() > 1)) {
             return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
@@ -357,9 +511,37 @@ public:
                 chosenColor = source->getChosenColor();
             }
         }
+        KeywordRider keywordRider;
+        if (link.has(QStringLiteral("AddsKeywords"))) {
+            for (const QString &word :
+                 link.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    keywordRider.keywords.append(word.trimmed());
+                }
+            }
+            keywordRider.valid = link.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            keywordRider.permanent = link.param(QStringLiteral("AddsKeywordsUntil")).trimmed().isEmpty();
+            const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            if (source) {
+                keywordRider.sourceId = source->getId();
+                keywordRider.sourceZoneChanges = source->getZoneChanges();
+                if (ctx.library) {
+                    const rules::CardFacts own = serverrules::factsOf(*ctx.library, source, true);
+                    if (own.typesKnown) {
+                        static const QStringList words = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
+                        for (int f = 0; f < words.size(); ++f) {
+                            if (own.types.contains(words.at(f))) {
+                                keywordRider.sourceFacts |= rules::ManaOrigin::bitOf(f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
-                                                               chosenColor, chooser, qMax(0, amount), deferredAmount));
+                                                               chosenColor, chooser, qMax(0, amount), deferredAmount,
+                                                               keywordRider));
         }
         return {};
     }
@@ -369,6 +551,17 @@ public:
         Server_Player *player = findLivePlayer(game, step.playerId);
         if (!player) {
             return QStringLiteral("the player is no longer in the game");
+        }
+        if (step.data.value(QStringLiteral("drain"), false).toBool()) {
+            // The drained counters must still be empty: mana added since would make undo give back too much.
+            const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+            for (int i = 0; i + 1 < flat.size(); i += 2) {
+                const Server_Counter *counter = player->getCounters().value(flat[i].toInt(), nullptr);
+                if (!counter || counter->getCount() != 0) {
+                    return QStringLiteral("the mana pool changed since; undo by hand");
+                }
+            }
+            return {};
         }
         const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
         for (int i = 0; i + 1 < flat.size(); i += 2) {
@@ -385,14 +578,50 @@ public:
                 return QStringLiteral("the mana is no longer in the pool");
             }
         }
+        const QList<rules::ProvenanceLot> provLots = provLotsOf(step);
+        if (!provLots.isEmpty()) {
+            QList<rules::ProvenanceLot> after = player->restrictedMana().provenance();
+            for (const rules::ProvenanceLot &lot : provLots) {
+                int need = lot.count;
+                for (rules::ProvenanceLot &have : after) {
+                    if (need > 0 && have.sameKind(lot)) {
+                        const int cut = qMin(need, have.count);
+                        have.count -= cut;
+                        need -= cut;
+                    }
+                }
+                if (need > 0) {
+                    return QStringLiteral("the mana is no longer in the pool");
+                }
+            }
+        }
         return {};
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *player = findLivePlayer(game, step.playerId);
+        if (step.data.value(QStringLiteral("drain"), false).toBool()) {
+            const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+            for (int i = 0; i + 1 < flat.size(); i += 2) {
+                addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
+            }
+            for (const rules::ManaLot &lot : lotsOf(step)) {
+                player->restrictedMana().add(lot); // after the counters are back, so the ledger fits under them
+            }
+            const QVariantList persistent = step.data.value(QStringLiteral("persistent")).toList();
+            for (int i = 0; i + 1 < persistent.size(); i += 2) {
+                player->addPersistentMana(persistent[i].toInt(), persistent[i + 1].toInt());
+            }
+            const QVariantList combat = step.data.value(QStringLiteral("combat")).toList();
+            for (int i = 0; i + 1 < combat.size(); i += 2) {
+                player->addCombatMana(combat[i].toInt(), combat[i + 1].toInt());
+            }
+            return;
+        }
         const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
         player->restrictedMana().remove(lotsOf(step)); // checked above; before the counters fall and clamp the ledger
+        player->restrictedMana().removeProvenance(provLotsOf(step));
         for (int i = 0; i + 1 < flat.size(); i += 2) {
             addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
         }

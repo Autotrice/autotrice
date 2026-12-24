@@ -1,12 +1,13 @@
 /** @file attack_restrict_test.cpp
-*  @brief Tests for `Mode$ AttackRestrict`: attackers past MaxAttackers are reported. Scripts are made-up cards in Forge syntax.
-*  @ingroup Tests
-*/
+ *  @brief Tests for `Mode$ AttackRestrict`: attackers past MaxAttackers are reported. Scripts are made-up cards in
+ * Forge syntax.
+ *  @ingroup Tests
+ */
 
 #include "game/game_config.h"
-#include "game/server_combat_restrictions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -22,24 +23,24 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -246,9 +247,11 @@ protected:
         return nullptr;
     }
 
-
-    static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
-                               QList<QPair<int, const Server_Card *>> blockers = {}, int defenderCardId = -1)
+    static CombatAttack attack(const Server_Card *attacker,
+                               int attackerPlayer,
+                               int defender,
+                               QList<QPair<int, const Server_Card *>> blockers = {},
+                               int defenderCardId = -1)
     {
         CombatAttack result;
         result.attackerPlayerId = attackerPlayer;
@@ -296,13 +299,15 @@ TEST_F(RestrictionTest, GlobalCapCountsEveryAttacker)
     EXPECT_EQ(result[0].cardId, b->getId());
 }
 
-TEST_F(RestrictionTest, ConditionalAttackRestrictIsNotApplied)
+TEST_F(RestrictionTest, ConditionalAttackRestrictIsJudgedAtDeclareTime)
 {
     startGame();
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[0], "Test Bear");
-    put(players[1], "Test Gated");
-    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty());
+    Server_Card *gated = put(players[1], "Test Gated");
+    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty()); // untapped: the gate does not hold
+    gated->setTapped(true);
+    EXPECT_FALSE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty());
 }
 
 TEST_F(RestrictionTest, AutomationOffReportsNothing)
@@ -328,8 +333,8 @@ TEST(AttackRestrictParseTest, ParsesAndChecksSupportReasons)
     EXPECT_EQ(anyCap.defender, rules::AttackRestrict::AnyDefender);
     EXPECT_FALSE(anySupport.vetoed);
 
-    const auto [selfCap, selfSupport] =
-        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self | EffectZone$ Battlefield\n"));
+    const auto [selfCap, selfSupport] = parseOne(QStringLiteral(
+        "S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self | EffectZone$ Battlefield\n"));
     EXPECT_TRUE(selfCap.isSupported());
     EXPECT_EQ(selfCap.defender, rules::AttackRestrict::SourcePermanent);
     EXPECT_FALSE(selfSupport.vetoed);
@@ -346,10 +351,16 @@ TEST(AttackRestrictParseTest, ParsesAndChecksSupportReasons)
     EXPECT_TRUE(badDef.reasons.contains(QStringLiteral("ValidDefender:Card.Other")));
     EXPECT_TRUE(badDefSupport.vetoed);
 
-    const auto [badParam, badParamSupport] =
+    const auto [gatedParam, gatedParamSupport] =
         parseOne(QStringLiteral("S:Mode$ AttackRestrict | IsPresent$ Card.Self | MaxAttackers$ 1\n"));
+    EXPECT_TRUE(gatedParam.isSupported());
+    EXPECT_TRUE(gatedParam.condition.conditional);
+    EXPECT_FALSE(gatedParamSupport.vetoed);
+
+    const auto [badParam, badParamSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | Bogus$ True\n"));
     EXPECT_FALSE(badParam.isSupported());
-    EXPECT_TRUE(badParam.reasons.contains(QStringLiteral("param:IsPresent")));
+    EXPECT_TRUE(badParam.reasons.contains(QStringLiteral("param:AttackRestrict.Bogus")));
     EXPECT_TRUE(badParamSupport.vetoed);
 }
 

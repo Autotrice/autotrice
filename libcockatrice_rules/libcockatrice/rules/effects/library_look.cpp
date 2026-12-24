@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network
 // library. Each looks at the top N cards of a library and lets the looking player order or pick among them through the
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards
@@ -10,11 +12,33 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
 namespace rules
 {
+
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
+{
+    const QString decider = ability.param(QStringLiteral("OptionalDecider")).trimmed();
+    return ability.api == QLatin1String("DealDamage") && !ability.has(QStringLiteral("Optional")) &&
+           !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") &&
+           (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
+}
+
+bool scryAsksEachPlayer(const ScriptAbility &ability)
+{
+    if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+        ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    return who == QLatin1String("Player") || who == QLatin1String("Opponent") ||
+           who == QLatin1String("Player.Opponent");
+}
 
 namespace
 {
@@ -38,7 +62,7 @@ void checkCount(const ScriptAbility &ability, const QString &key, QStringList &r
 /// stays manual, whatever the amount. Reports `param:<Api>.Optional` once.
 void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 {
-    if (ability.has(QStringLiteral("Optional")) &&
+    if (ability.has(QStringLiteral("Optional")) && !scryAsksEachPlayer(ability) &&
         ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         const QString reason = QStringLiteral("param:%1.Optional").arg(ability.api);
         if (!reasons.contains(reason)) {
@@ -49,8 +73,19 @@ void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 
 QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ScryNum", "Defined"};
+    // T6-VALIDTGTS: `ValidTgts$ Player` names the player who scries: the handler looks at that player's library and
+    // asks them to order it. The arrow is the link's own (one player), and `Defined$` may not name another player.
+    QSet<QString> allowed = {"ScryNum", "Defined"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                       QStringLiteral("TgtPrompt")});
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(playerOnlyTargetReasons(ability));
+    if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:Scry.Defined"));
+    }
     checkOptionalForCaster(ability, reasons);
     if (!ability.has(QStringLiteral("ScryNum"))) {
         // Without ScryNum$ it is scry 1, as in Forge.
@@ -71,9 +106,24 @@ QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMa
 
 QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Amount", "Defined"};
+    static const QSet<QString> allowed = {"Amount", "Defined", "RememberMoved", "RememberKept"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     checkOptionalForCaster(ability, reasons);
+    // SURVEIL-REMEMBER: the cards put into the graveyard (`RememberMoved`) or left on top (`RememberKept`).
+    for (const char *key : {"RememberMoved", "RememberKept"}) {
+        const QString value = ability.param(QLatin1String(key)).trimmed();
+        if (ability.has(QLatin1String(key)) && value != QLatin1String("True") && value != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:Surveil.%1").arg(QLatin1String(key)));
+        }
+    }
+    if (ability.param(QStringLiteral("RememberMoved")).trimmed() == QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Surveil.RememberKept")); // one card goes one way
+    }
+    if (!ability.has(QStringLiteral("Amount"))) {
+        // Without Amount$ it is surveil 1, as in Forge (the handler reads the missing amount as 1 too).
+        return reasons;
+    }
     // Like Scry, Amount may be computed when the Surveil resolves; it is checked against the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("Amount")).trimmed().toInt(&isInteger);
@@ -92,6 +142,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ChangeNum",
                                           "NoReveal",
                                           "ChangeValid",
+                                          "ChangeType",
                                           "DestinationZone",
                                           "DestinationZone2",
                                           "LibraryPosition",
@@ -105,19 +156,45 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Tapped",
                                           "Attacking",
                                           "ExileFaceDown",
+                                          "ExileWithCounters",
+                                          "DestZone2Optional",
+                                          "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
                                           "WithMayLook",
                                           "ForceRevealToController",
                                           "ForceRevealToChoser",
                                           "Imprint",
+                                          "RememberRevealed",
+                                          "RememberMovedToZone",
+                                          "NoLooking",
+                                          "RevealOptional",
                                           "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // Choser$ Targeted: the targeted player, not the caster, picks from their own library (Forge's spelling).
+    // Choser$ names who makes the pick from the looked-at library (Forge's spelling):
+    // - Targeted: the targeted player, who picks from their own library (needs a player target);
+    // - You: the caster;
+    // - Opponent / Player.Opponent: one opponent of the caster (the server asks which when several);
+    // - the player Defined$ already names, who picks from their own library;
+    // - the player an earlier ChoosePlayer link of the chain picked.
     const bool targetChooses = ability.has(QStringLiteral("ValidTgts")) &&
                                ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
-    if (ability.has(QStringLiteral("Choser")) && !targetChooses) {
-        reasons.append(QStringLiteral("param:Dig.Choser"));
+    if (ability.has(QStringLiteral("Choser"))) {
+        const QString choser = ability.param(QStringLiteral("Choser")).trimmed();
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        bool ok = choser == QLatin1String("You") || choser == QLatin1String("Opponent") ||
+                  choser == QLatin1String("Player.Opponent");
+        if (choser == QLatin1String("Targeted") || choser == QLatin1String("TargetedPlayer")) {
+            const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            ok = ability.has(QStringLiteral("ValidTgts")) && target.isSupported() &&
+                 target.players != TargetSpec::None && !target.hasCards;
+        } else if (!ok) {
+            ok = (!defined.isEmpty() && choser == defined) ||
+                 (PlayerSpec::parse(choser).kind == PlayerSpec::Kind::ChosenPlayer && playerChosen);
+        }
+        if (!ok) {
+            reasons.append(QStringLiteral("param:Dig.Choser"));
+        }
     }
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
@@ -159,12 +236,24 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     if (ability.has(QStringLiteral("ChangeValid"))) {
+        // VALID-SELECTOR-EXT: the resolver reads `cmcLEX`-style tests through the selector's own SVar
+        // (library_look_handler), so the whole scope is passed, not only X.
         for (const QString &part :
-             ValidSelector::parse(ability.param(QStringLiteral("ChangeValid")),
-                                  svars && svars->contains(QStringLiteral("X")) &&
-                                      CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported())
-                 .unsupported) {
+             ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("ChangeValid")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    if (ability.has(QStringLiteral("ChangeType"))) {
+        // ChangeType$ is the older spelling of the same pick filter (Chrome Courier). One filter only: a Dig that
+        // names both and disagrees with itself stays manual.
+        const QString changeType = ability.param(QStringLiteral("ChangeType")).trimmed();
+        if (changeType.isEmpty() || (!ability.param(QStringLiteral("ChangeValid")).trimmed().isEmpty() &&
+                                     ability.param(QStringLiteral("ChangeValid")).trimmed() != changeType)) {
+            reasons.append(QStringLiteral("param:Dig.ChangeType"));
+        } else {
+            for (const QString &part : ValidSelector::unsupportedWithSVars(changeType, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
         }
     }
     // Without NoReveal$ the picked cards are shown to everyone: the notice names them (a Dig that says nothing about
@@ -198,6 +287,24 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
+    // RememberRevealed$ remembers the cards this Dig shows. The full reveal (Reveal$ True) shows every looked card;
+    // with RevealOptional$ the shown cards are the digger's choice, but a DigNum$ of 1 has only one card, so it is
+    // remembered exactly when they choose to reveal it.
+    const bool revealOptional = ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True");
+    if (ability.has(QStringLiteral("RememberRevealed")) &&
+        (ability.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
+         (ability.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True") &&
+          !(revealOptional && ability.param(QStringLiteral("DigNum")).trimmed() == QLatin1String("1"))))) {
+        reasons.append(QStringLiteral("param:Dig.RememberRevealed"));
+    }
+    // RememberMovedToZone$ N remembers the cards put in the Nth destination (1: DestinationZone$, 2:
+    // DestinationZone2$).
+    if (ability.has(QStringLiteral("RememberMovedToZone"))) {
+        const QString movedTo = ability.param(QStringLiteral("RememberMovedToZone")).trimmed();
+        if (movedTo != QLatin1String("1") && movedTo != QLatin1String("2")) {
+            reasons.append(QStringLiteral("param:Dig.RememberMovedToZone"));
+        }
+    }
     // DIG-PARAMS: Tapped$ puts the picked cards onto the battlefield tapped; ExileFaceDown$ exiles face down (picked or
     // rest, whichever goes to exile). WithMayLook$ is checked below.
     const QString destination2 = ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed();
@@ -206,12 +313,25 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     };
-    // CHOSEN-STATE: only `Imprint$ True`, and only on a non-spell ability (a spell has no permanent to imprint onto)
-    flag(QStringLiteral("Imprint"), ability.kind != QLatin1String("SP"));
+    // CHOSEN-STATE: `Imprint$ True` keeps the picked cards on the source permanent, or in the resolve's memory when
+    // the source is a spell (no permanent to keep them on).
+    flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
+    // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
+    flag(QStringLiteral("FromBottom"), true);
+    // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the
+    // library at LibraryPosition2$).
+    flag(QStringLiteral("DestZone2Optional"), true);
+    // DIG-PARAMS: ExileWithCounters$ <type> marks the exiled cards with a counter of that type.
+    if (ability.has(QStringLiteral("ExileWithCounters"))) {
+        const QString counterType = ability.param(QStringLiteral("ExileWithCounters")).trimmed();
+        if (!toExile || counterType.isEmpty() || counterType.contains(QLatin1Char(','))) {
+            reasons.append(QStringLiteral("param:Dig.ExileWithCounters"));
+        }
+    }
     // WithMayLook$ True lets the digger (the activator, whoever's library it is) look at the cards exiled face down;
     // the server keeps that permission per card and player (Server_Card::addMayLookFaceDown), so a targeted Dig or
     // one of another player's cards works too. Only exiling face down has anything to look at.
@@ -225,6 +345,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     for (const QString &key : {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
         flag(key, true);
     }
+    // T5A-REVEAL-VISIBILITY: NoLooking$ True says the digger already knows the cards and is not shown them again;
+    // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
+    flag(QStringLiteral("NoLooking"), true);
+    flag(QStringLiteral("RevealOptional"), true);
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
         bool counterOk = true;
@@ -239,8 +363,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
-    if (targeted && !targetChooses && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
-                     destination2 == QLatin1String("Hand"))) {
+    // A Choser$ naming a third player is the script's own intent, so only the caster's own pick is held to it.
+    const bool chooserIsCaster = !ability.has(QStringLiteral("Choser")) ||
+                                 ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("You");
+    if (targeted && !targetChooses && chooserIsCaster &&
+        (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+         destination2 == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("dig:targeted-destination"));
     }
     return reasons;
@@ -286,13 +414,11 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     if (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library")) {
         refuse(QStringLiteral("dig:destination"));
     }
-    const bool xKnown = svars && svars->contains(QStringLiteral("X")) &&
-                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
     for (const QString &kind : ability.param(QStringLiteral("ChangeValid")).split(QLatin1Char(','))) {
         if (kind.trimmed().isEmpty()) {
             continue;
         }
-        for (const QString &part : ValidSelector::parse(kind.trimmed(), xKnown).unsupported) {
+        for (const QString &part : ValidSelector::unsupportedWithSVars(kind.trimmed(), svars)) {
             refuse(QStringLiteral("valid:") + part);
         }
     }
@@ -308,18 +434,21 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkScry(ability, playerChosen, nullptr);
     };
     scry.checkWithSvars = checkScry;
+    scry.definedNamesPlayers = true;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;
     surveil.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkSurveil(ability, playerChosen, nullptr);
     };
     surveil.checkWithSvars = checkSurveil;
+    surveil.definedNamesPlayers = true;
     registry.add(QStringLiteral("Surveil"), surveil);
     EffectCheck dig;
     dig.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkDig(ability, playerChosen, nullptr);
     };
     dig.checkWithSvars = checkDig;
+    dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
     dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
@@ -327,6 +456,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
         return checkDigMultiple(ability, playerChosen, nullptr);
     };
     digMultiple.checkWithSvars = checkDigMultiple;
+    digMultiple.definedNamesPlayers = true;
     digMultiple.changesHand = true;
     registry.add(QStringLiteral("DigMultiple"), digMultiple);
 }

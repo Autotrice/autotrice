@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -31,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -287,6 +289,27 @@ protected:
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Creates a scriptless token creature on @p player's battlefield, as a player would.
+    static Server_Card *token(Server_Player *player, const QString &name, const QString &pt)
+    {
+        const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+        Command_CreateToken create;
+        create.set_zone(ZoneNames::TABLE);
+        create.set_card_name(name.toStdString());
+        create.set_types("Creature");
+        create.set_pt(pt.toStdString());
+        create.set_destroy_on_zone_change(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateToken(create, rc, ges), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (!before.contains(card)) {
+                return card;
+            }
+        }
         return nullptr;
     }
 
@@ -682,9 +705,24 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     EXPECT_EQ(toOgre, 3);
     EXPECT_EQ(info, 1); // the default division is said, not imposed
 
+    // The division is the attacker's choice: the server asks instead of imposing the default (CR 510.1c).
+    GameEventStorage asked;
+    ResponseContainer arc(0);
+    ASSERT_EQ(dealRaw(players[0], asked, arc), Response::RespContextError) << "the question blocks the deal";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int defaultOption = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label ==
+            QStringLiteral("2 to Test Bear, 1 to Test Spider")) {
+            defaultOption = i;
+        }
+    }
+    ASSERT_GE(defaultOption, 0);
+    Command_PromptResponse divide;
+    divide.set_prompt_id(game->getPendingResolve()->promptId);
+    divide.add_option(unsigned(defaultOption));
     GameEventStorage dealt;
-    ResponseContainer rc(0);
-    ASSERT_EQ(dealRaw(players[0], dealt, rc), Response::RespOk);
+    ASSERT_EQ(players[0]->cmdPromptResponse(divide, arc, dealt), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
@@ -728,10 +766,67 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     toSpiderOnly.set_amount(3);
     const int spiderId = spider->getId();
     GameEventStorage again;
-    ASSERT_EQ(dealRaw(players[0], again, rc, false, {toSpiderOnly}), Response::RespOk);
+    ResponseContainer rc2(0);
+    ASSERT_EQ(dealRaw(players[0], again, rc2, false, {toSpiderOnly}), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(spiderId), nullptr);
     EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+}
+
+// CR 510.1c: the attacking player divides a multi-blocker attacker's damage; the server asks instead of assuming.
+TEST_F(CombatDamageTest, TheAttackingPlayerDividesAMultiBlockerAttack)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    const int ogreId = ogre->getId();
+    const int bearId = bear->getId();
+    attackAndAdvance({ogre});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError)
+        << "the division question blocks the deal until it is answered";
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the division is the attacking player's to choose";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    int allToBear = -1;
+    const auto &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].label.contains(QStringLiteral("0 to Test Spider"))) {
+            allToBear = i;
+        }
+    }
+    ASSERT_GE(allToBear, 0) << "the division that does not kill the spider is on offer";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(unsigned(allToBear));
+    GameEventStorage done;
+    ResponseContainer arc(0);
+    const Response::ResponseCode answered = players[0]->cmdPromptResponse(answer, arc, done);
+    QString refusal;
+    for (const auto *item : done.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                refusal = QString::fromStdString(notice.reason());
+            }
+        }
+    }
+    ASSERT_EQ(answered, Response::RespOk) << refusal.toStdString();
+
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr) << "the bear took 3";
+    Server_Card *spiderNow = zone(players[1], ZoneNames::TABLE)->getCard(spider->getId());
+    ASSERT_NE(spiderNow, nullptr);
+    EXPECT_EQ(spiderNow->getDamage(), 0) << "the chosen division gave it nothing";
+    // The blockers' damage is simultaneous: the dying bear still dealt its 2, so the Ogre took 3 and died.
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
 }
 
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
@@ -749,6 +844,62 @@ TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(trampler->getDamage(), 2);
+}
+
+// CR 702.19b: the trample remainder may go to the defender only after every blocker has lethal damage.
+TEST_F(CombatDamageTest, TrampleRemainderNeedsLethalOnEveryBlocker)
+{
+    startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler"); // 4/4 trample
+    Server_Card *bear = put(players[1], "Test Bear");         // 2/2: lethal 2
+    Server_Card *spider = put(players[1], "Test Spider");     // 1/3: lethal 3
+    attackAndAdvance({trampler});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    QStringList labels;
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        labels.append(option.label);
+        // 4 power can't give both blockers lethal, so no remainder may be offered to the defender.
+        EXPECT_FALSE(option.label.contains(QStringLiteral("to the defender"))) << option.label.toStdString();
+    }
+    EXPECT_EQ(labels, (QStringList{QStringLiteral("2 to Test Bear, 2 to Test Spider"),
+                                   QStringLiteral("3 to Test Bear, 1 to Test Spider"),
+                                   QStringLiteral("4 to Test Bear, 0 to Test Spider")}));
+}
+
+// The enumeration is pruned by the order/lethal constraint: 10 blockers and 40 power would otherwise visit
+// billions of compositions before the 25-result cap could stop it.
+TEST_F(CombatDamageTest, ManyBlockersWithRareDivisionsDoNotFreezeTheEnumeration)
+{
+    startGame();
+    Server_Card *attacker = token(players[0], "Big Attacker", "40/40");
+    ASSERT_NE(attacker, nullptr);
+    QList<Server_Card *> blockers;
+    for (int i = 0; i < 10; ++i) {
+        Server_Card *blocker = token(players[1], "Big Blocker", "10/10");
+        ASSERT_NE(blocker, nullptr);
+        blockers.append(blocker);
+    }
+    attackAndAdvance({attacker});
+    GameEventStorage b;
+    for (Server_Card *blocker : blockers) {
+        ASSERT_EQ(block(players[1], blocker, 0, attacker->getId(), b), Response::RespOk);
+    }
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    // 10 blockers needing 10 each are never all lethal with 40 power, so the legal divisions are rare: the walk
+    // must prune instead of trying every composition. More than 24 exist, so the default division stands.
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(CombatDamageTest, DeathtouchKillsAndIndestructibleIsOnlyFlagged)
@@ -1225,7 +1376,10 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     Command_UndoResolve undo;
     ResponseContainer urc(0);
     GameEventStorage byOther;
-    EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespFunctionNotAllowed);
+    // #2131 (UNDO-S4): another player's undo asks the unit's owner instead of being refused; it opens a rewind
+    // request and changes nothing until the owner approves.
+    EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 
     game->setActivePhase(kMain2); // combat ends; the unit is still on the history but can't be undone

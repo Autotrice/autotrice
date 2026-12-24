@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -168,7 +169,7 @@ const char *kPickForced =
     "Name:Test Pick Forced\nManaCost:U\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
     "Mandatory$ True\n";
-// BLINK: the shapes of real Forge scripts (Acrobatic Maneuver, Restoration Angel's return link, Ashen Powder).
+// BLINK: the shapes of Forge-syntax scripts (Acrobatic Maneuver, Restoration Angel's return link, Ashen Powder).
 const char *kBlink =
     "Name:Test Blink\nManaCost:2 W\nTypes:Instant\n"
     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
@@ -196,21 +197,21 @@ const char *kWalker = "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswal
 const char *kReanimateAny = "Name:Test Reanimate Any\nManaCost:1 B\nTypes:Sorcery\n"
                             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Permanent\n";
 
-// CHANGEZONE-V2: real Forge scripts (ability lines verbatim).
+// CHANGEZONE-V2: Forge-syntax scripts (ability lines as in Forge syntax).
 const char *kPersist =
-    "Name:Persist\nManaCost:1 B\nTypes:Sorcery\n"
+    "Name:Test Sorcery Alpha\nManaCost:1 B\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | ValidTgts$ Creature.nonLegendary+YouOwn | TgtPrompt$ Select target nonlegendary "
     "creature card from your graveyard | Origin$ Graveyard | Destination$ Battlefield | WithCountersType$ M1M1 | "
     "SpellDescription$ Return target nonlegendary creature card from your graveyard to the battlefield with "
     "a -1/-1 counter on it.\n";
 const char *kEvilReawakened =
-    "Name:Evil Reawakened\nManaCost:4 B\nTypes:Sorcery\n"
+    "Name:Test Sorcery Bravo\nManaCost:4 B\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | TgtPrompt$ Select "
     "target creature card in your graveyard | WithCountersType$ P1P1 | WithCountersAmount$ 2 | SpellDescription$ "
     "Return "
     "target creature card from your graveyard to the battlefield with two additional +1/+1 counters on it.\n";
 const char *kAetherGust =
-    "Name:Aether Gust\nManaCost:1 U\nTypes:Instant\n"
+    "Name:Test Instant Charlie\nManaCost:1 U\nTypes:Instant\n"
     "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack+Red,Card.inZoneStack+Green,Permanent.Red,Permanent.Green | "
     "TgtZone$ "
     "Battlefield,Stack | TgtPrompt$ Select target spell or permanent that's red or green | AlternativeDecider$ "
@@ -223,13 +224,14 @@ const char *kAetherGust =
 
 // CHANGEZONE-V3: Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
 const char *kArcBlade =
-    "Name:Arc Blade\nManaCost:2 R R\nTypes:Sorcery\n"
-    "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBExile | SpellDescription$ Arc Blade deals 2 "
-    "damage to target creature. Exile Arc Blade with three time counters on it.\n"
+    "Name:Test Sorcery Delta\nManaCost:2 R R\nTypes:Sorcery\n"
+    "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBExile | SpellDescription$ Test Sorcery Delta "
+    "deals 2 "
+    "damage to target creature. Exile Test Sorcery Delta with three time counters on it.\n"
     "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ "
     "3\n";
 const char *kDeemInferior =
-    "Name:Deem Inferior\nManaCost:3 U\nTypes:Instant\n"
+    "Name:Test Instant Echo\nManaCost:3 U\nTypes:Instant\n"
     "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | TgtPrompt$ Select target nonland permanent | "
     "AlternativeDecider$ TargetedOwner | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 1 | "
     "DestinationAlternative$ Library | LibraryPositionAlternative$ -1 | SpellDescription$ Its owner puts it second "
@@ -266,11 +268,11 @@ std::string makeDeck()
                              "Test Pick Forced",
                              "Test Bear",
                              "Test Bear",
-                             "Persist",
-                             "Evil Reawakened",
-                             "Aether Gust",
-                             "Arc Blade",
-                             "Deem Inferior",
+                             "Test Sorcery Alpha",
+                             "Test Sorcery Bravo",
+                             "Test Instant Charlie",
+                             "Test Sorcery Delta",
+                             "Test Instant Echo",
                              "Test Reanimate Any",
                              "Test Walker"}) {
         deck.addCard(name, "main");
@@ -630,11 +632,11 @@ TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")),
               QStringList{});
-    // A target in a zone the targeting path doesn't list (exile), or one that differs from the origin, stays manual.
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse(
-                             "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile"))
-            .isEmpty());
+    // ZONE-EXILE-TARGET: an exiled card can be picked when the origin is exile (the server lists exile targets).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile")),
+              QStringList{});
+    // A target in a zone the link doesn't name as its origin stays manual.
     EXPECT_FALSE(
         checkAbilityLink(
             ScriptAbility::parse(
@@ -714,10 +716,14 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
                     .isEmpty());
+    // #2979: a card picked from the hand may go to the graveyard.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card")),
+              QStringList{});
     // What stays manual.
-    EXPECT_FALSE(checkAbilityLink(
-                     ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Hand | ChangeType$ Card"))
+            .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse(
                              "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX"))
@@ -1420,7 +1426,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    for (const char *name : {"Persist", "Evil Reawakened", "Aether Gust"}) {
+    for (const char *name : {"Test Sorcery Alpha", "Test Sorcery Bravo", "Test Instant Charlie"}) {
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
     const QString reanimate = "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | ";
@@ -1434,7 +1440,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
                                                        "ValidTgts$ Creature | WithCountersType$ P1P1"))
                      .isEmpty());
     // CHANGEZONE-V3: Deem Inferior (second from the top) and Arc Blade (self-exile with counters) are resolved.
-    for (const char *name : {"Deem Inferior", "Arc Blade"}) {
+    for (const char *name : {"Test Instant Echo", "Test Sorcery Delta"}) {
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
     // Q6c reads LibraryPosition$ N, not only the top and second from the top; a conditional alternative stays manual.
@@ -1463,14 +1469,14 @@ TEST_F(ZoneEffectTest, ArcBladeExilesItselfWithThreeTimeCountersAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Arc Blade", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Delta", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     Server_CardZone *exile = zone(players[0], ZoneNames::EXILE);
     ASSERT_EQ(exile->getCards().size(), 1);
     Server_Card *blade = exile->getCards().first();
-    EXPECT_EQ(blade->getName(), QStringLiteral("Arc Blade"));
+    EXPECT_EQ(blade->getName(), QStringLiteral("Test Sorcery Delta"));
     EXPECT_EQ(blade->getCounter(blade->counterIdForType("TIME")), 3);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 
@@ -1485,7 +1491,7 @@ TEST_F(ZoneEffectTest, DeemInferiorOwnerPutsThePermanentSecondFromTheTopAndUndoe
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Deem Inferior", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Echo", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     QStringList before;
     for (const Server_Card *c : zone(players[1], ZoneNames::DECK)->getCards()) {
@@ -1516,7 +1522,7 @@ TEST_F(ZoneEffectTest, DeemInferiorOwnerPutsThePermanentOnTheBottomAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Deem Inferior", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Echo", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
@@ -1534,7 +1540,7 @@ TEST_F(ZoneEffectTest, PersistReturnsWithOneMinusCounterAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *spell = put(players[0], "Persist", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Alpha", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
@@ -1554,7 +1560,7 @@ TEST_F(ZoneEffectTest, EvilReawakenedReturnsWithTwoPlusCountersAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *spell = put(players[0], "Evil Reawakened", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sorcery Bravo", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
@@ -1574,7 +1580,7 @@ TEST_F(ZoneEffectTest, AetherGustOwnerPutsThePermanentOnTheBottomAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Aether Gust", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
     ASSERT_TRUE(bear && spell);
     const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
@@ -1601,7 +1607,7 @@ TEST_F(ZoneEffectTest, AetherGustOwnerPutsTheSpellOnTopAndUndoes)
 {
     startGame();
     Server_Card *bearSpell = put(players[1], "Test Bear", ZoneNames::STACK);
-    Server_Card *spell = put(players[0], "Aether Gust", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
     ASSERT_TRUE(bearSpell && spell);
     const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
     ASSERT_EQ(arrow(players[0], spell, bearSpell), Response::RespOk);
@@ -1619,6 +1625,28 @@ TEST_F(ZoneEffectTest, AetherGustOwnerPutsTheSpellOnTopAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
+}
+
+// CR 108.3: a spell's owner is not necessarily its controller; the owner is asked where it goes.
+TEST_F(ZoneEffectTest, AetherGustAsksTheSpellOwnerNotItsController)
+{
+    startGame();
+    Server_Card *onStack = put(players[0], "Test Bear", ZoneNames::STACK);
+    ASSERT_NE(onStack, nullptr);
+    // The "Owner: name" line a cross-player move adds (server_abstract_player.cpp noteOwnerAnnotation): the spell
+    // is on player 0's stack but owned by player 1.
+    GameEventStorage ownerGes;
+    players[0]->setCardAttrHelper(
+        ownerGes, players[0]->getPlayerId(), ZoneNames::STACK, onStack->getId(), AttrAnnotation,
+        QStringLiteral("Owner: %1").arg(QString::fromStdString(players[1]->getUserInfo()->name())));
+    Server_Card *spell = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
+    ASSERT_TRUE(spell);
+    ASSERT_EQ(arrow(players[0], spell, onStack), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId())
+        << "the owner decides, not the player whose stack it is on";
 }
 
 TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNotice)

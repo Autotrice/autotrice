@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_SCRIPT_SUPPORT_H
 #define COCKATRICE_RULES_SCRIPT_SUPPORT_H
 
@@ -92,7 +94,13 @@ struct TriggerScope
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
     bool hasTriggeredActivator = false;          ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasTriggeredSpell = false;              ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
-    bool hasTriggeredAbilityCard = false;        ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
+    /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
+    /// copied spell, a targeting spell or ability, an activated ability).
+    bool hasTriggeredSourceSA = false;
+    /// Defined$ TriggeredCauseController: the event recorded the controller of the spell or ability that caused it
+    /// (a discard).
+    bool hasTriggeredCauseController = false;
+    bool hasTriggeredAbilityCard = false; ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
@@ -107,9 +115,26 @@ struct TriggerScope
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
+    /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
+    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredSpellAbilityTargets =
+        false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
+    /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
+    /// permanent itself over; a leave trigger names the card in its new zone (defined_resolver reads the record's
+    /// new card), which the event supplies with its last-known facts.
+    [[nodiscard]] bool readsTriggeredCard() const
+    {
+        return hasTriggeredCard || (hasTriggeredNewCard && hasTriggeredCardFacts);
+    }
     /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
     /// `Remembered` for a player effect (Draw).
     bool hasRememberedPlayer = false;
+    /// SPAWNER-REF: the chain belongs to a delayed or reflexive trigger, whose offer keeps the record of the trigger
+    /// that made it: `Defined$ Spawner>Triggered...` has something to read.
+    bool hasSpawner = false;
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
                                   ///< the replaced player
 };
@@ -133,6 +158,66 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
+struct SplicedChain
+{
+    CardFace face;                ///< the host face with the spliced card's SVars merged in under their final names
+    QList<ScriptAbility> links;   ///< the spliced card's `SP$` links, SVar references renamed to match face.svars
+    QMap<QString, QString> added; ///< the SVars it adds to the spell, final name -> value
+};
+
+/// SPLICE: @p spliced's text merged into @p host. A name @p host or @p taken (the SVars of the cards spliced in
+/// before it) already defines is renamed under @p prefix, and every reference to it in the card's own values and
+/// links is renamed with it, so two cards' DBDraw never overwrite each other. The links keep the same chain check
+/// as any other link (they are expanded into the host's chain like a Charm mode's).
+SplicedChain
+spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken);
+
+/// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
+/// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
+/// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
+/// that does not parse, stays manual. Empty when the key is absent or readable.
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key);
+
+/// True for a parameter whose value is prompt/title text or an advisory marker: the resolver never reads it, so a
+/// value that mentions Remembered/Imprinted there changes no rule.
+bool isIgnoredParam(const QString &key);
+
+/// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
+/// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
+/// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
+/// stay in step.
+bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
+/// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
+/// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
+/// table: the only opponent, or the one the caster picks (the server asks); `DefendingPlayer` is Forge's spelling of
+/// TriggeredDefendingPlayer. A set of players (`Player`, `Opponents`, `Each`) or an unknown form cannot answer as one.
+bool chooserNamesOnePlayer(const QString &who);
+
+/// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
+/// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
+/// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
+/// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
+/// ChangeZone from the stack, CopySpellAbility).
+QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
+
+/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
+/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
+/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
+bool ignoreEffectCostReadable(const QString &text);
+
+/// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
+/// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
+/// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
+/// when it is allowed. Readers pass what they can actually run, so a zone is refused once, the same way everywhere.
+bool staticZoneOk(const ScriptAbility &ability,
+                  const QSet<QString> &allowedZones,
+                  QStringList &reasons,
+                  const QString &key = QStringLiteral("EffectZone"),
+                  bool *everyZone = nullptr,
+                  bool *commandZone = nullptr);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
@@ -154,6 +239,19 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
+/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
+/// has a shape the cost readers understand. A granted copy is shown on the card and the mechanic behind it stays with
+/// the players (KCOV), so only the shape is judged. A granted Cumulative upkeep is never read: nothing runs its upkeep
+/// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
+bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
+
+/// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
+/// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup
+/// follows the end step and the server has no phase of its own for it, so it shares the end-of-turn phase. The
+/// activated-ability gate (ActivationRestriction::parse) and the mana path (ManaAbility::activationPhases) both
+/// read through this one table.
+QSet<int> activationPhaseNumbers(const QString &text);
+
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
 /// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
@@ -172,10 +270,18 @@ const QSet<QString> &playerDefinedApis();
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
+/// REBLAME: @p reason attributed to the API that emitted it. A bare `param:<key>` becomes `param:<api>.<key>`, and a
+/// family prefix (`token-param:<key>`, ...) keeps its prefix with the API after it (`token-param:Token.<key>`). Reasons
+/// that already name something after the prefix (a dot) and non-parameter reasons are returned unchanged, so a
+/// parser can pass every reason it emits through this.
+QString attributedParamReason(const QString &api, const QString &reason);
+
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
-/// `Defined$ Remembered` and `UnlessPayer$ Remembered` become that player (the RepeatEach player word, with
-/// @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
+/// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
+/// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
+/// `Player.IsRemembered` always names the chooser (the branch runs for it); a bare `Remembered` only does with
+/// @p bareRemembered (`TempRemember$ Chooser`), since otherwise it may name cards an earlier link remembered.
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1, bool bareRemembered = true);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
@@ -189,6 +295,9 @@ struct ActivationRestriction
 {
     bool sorcerySpeed = false;
     int limit = 0; ///< 0 = no limit
+    /// `ActivationLimit$` that is not a number but a count expression the server works out when the ability is
+    /// activated (set only when parse() is given the face's SVars). Empty when the limit is a number or unread.
+    QString limitText;
     bool exhaust = false;
     bool powerUp = false;
     bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
@@ -196,6 +305,9 @@ struct ActivationRestriction
     bool oncePerGame = false;
     QSet<int> phases; ///< server phase numbers (1 = upkeep .. 10 = end step) it may be activated in; empty = any
     bool firstCombat = false;
+    /// `ActivationAfterBlockers$ True`: only during combat after blockers are declared, so only in a combat that has
+    /// attackers, from the declare blockers step to the end of combat (the server's phaseRefusal checks it).
+    bool afterBlockers = false;
     /// I6: who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
     /// decides permission; the cost and the effect are the activator's.
     enum class Activator
@@ -204,15 +316,18 @@ struct ActivationRestriction
         AnyPlayer,           ///< `Player`: any player
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
+        EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer) const;
+    bool activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
     QStringList printedOnly;
-    static ActivationRestriction parse(const ScriptAbility &ability);
+    /// @param svars the face's SVars, when the caller has them: an `ActivationLimit$` count is then read into
+    /// limitText instead of being refused.
+    static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 } // namespace rules

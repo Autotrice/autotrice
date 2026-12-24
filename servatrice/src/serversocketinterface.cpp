@@ -259,6 +259,8 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_art_packs_url(artPacks.toStdString());
     }
     identEvent.set_supports_server_icon(true);
+    // #2325: admin-only test players; clients show the UI to admins only, and the server checks again on every command.
+    identEvent.set_supports_test_players(servatrice->getAllowTestPlayers());
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {
         identEvent.set_server_icon_hash(icon.hash.toStdString());
@@ -1406,6 +1408,9 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeckNewDir(const Comman
 
 void AbstractServerSocketInterface::sendServerMessage(const QString userName, const QString message)
 {
+    // Hold clientsLock while the target is looked up and used: a concurrent disconnect
+    // removes and later deletes it.
+    QReadLocker clientsLocker(&servatrice->clientsLock);
     AbstractServerSocketInterface *user =
         static_cast<AbstractServerSocketInterface *>(server->getUsers().value(userName));
     if (!user) {
@@ -3710,7 +3715,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
     const QStringList emailBlackListFilters = emailBlackList.split(",", Qt::SkipEmptyParts);
     const QStringList emailWhiteListFilters = emailWhiteList.split(",", Qt::SkipEmptyParts);
 
-    bool requireEmailForRegistration = settingsCache->value("registration/requireemail", true).toBool();
+    bool requireEmailForRegistration = settingsCache->value("registration/requireemail", false).toBool();
     if (requireEmailForRegistration && emailUser.isEmpty()) {
         return Response::RespEmailRequiredToRegister;
     }
@@ -3771,7 +3776,8 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(parsedEmailParts);
-    if (servatrice->getMaxAccountsPerEmail() > 0 &&
+    // Accounts registered without an email all share the empty address; they are not one person's accounts.
+    if (!parsedEmailAddress.isEmpty() && servatrice->getMaxAccountsPerEmail() > 0 &&
         databaseInterface->checkNumberOfUserAccounts(parsedEmailAddress) >= servatrice->getMaxAccountsPerEmail()) {
         if (servatrice->getEnableRegistrationAudit()) {
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
@@ -3846,7 +3852,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
         return Response::RespClientUpdateRequired;
     }
 
-    bool requireEmailActivation = settingsCache->value("registration/requireemailactivation", true).toBool();
+    bool requireEmailActivation = settingsCache->value("registration/requireemailactivation", false).toBool();
     bool regSucceeded = databaseInterface->registerUser(userName, realName, password, passwordNeedsHash,
                                                         parsedEmailAddress, country, !requireEmailActivation);
 
@@ -3886,7 +3892,7 @@ bool AbstractServerSocketInterface::resendActivationEnabled() const
 {
     // Not tied to registration/enabled: accounts registered before sign-ups closed still need activating.
     return servatrice->getAuthenticationMethod() == Servatrice::AuthenticationSql &&
-           settingsCache->value("registration/requireemailactivation", true).toBool();
+           settingsCache->value("registration/requireemailactivation", false).toBool();
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdResendActivation(const Command_ResendActivation &cmd,
@@ -4432,7 +4438,8 @@ AbstractServerSocketInterface::cmdForgotPasswordChallenge(const Command_ForgotPa
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(nameFromStdString(cmd.email()));
-    if (!databaseInterface->userEmailMatches(userName, parsedEmailAddress)) {
+    // An empty answer must never match an account that has no email on file.
+    if (parsedEmailAddress.isEmpty() || !databaseInterface->userEmailMatches(userName, parsedEmailAddress)) {
         if (servatrice->getEnableForgotPasswordAudit()) {
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
                                               "PASSWORD_RESET_CHALLENGE", "Failed to answer email challenge question",
@@ -5196,7 +5203,7 @@ void WebsocketServerSocketInterface::binaryMessageReceived(const QByteArray &mes
     servatrice->incRxBytes(message.size());
 
     CommandContainer newCommandContainer;
-    bool ok;
+    bool ok = false; // a throwing parse must not leave this uninitialized
     try {
         ok = newCommandContainer.ParseFromArray(message.data(), message.size());
     } catch (std::exception &e) {

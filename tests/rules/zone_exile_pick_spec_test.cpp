@@ -24,22 +24,39 @@ TEST(ZoneExilePick, RememberedLandToBattlefield)
                     .isEmpty());
 }
 
+TEST(ZoneExilePick, PickNotLimitedToTheRememberedCards)
+{
+    // automated by #1366: the untargeted exile pick reads any ChangeType$, not only the remembered cards.
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.YouOwn | Origin$ Exile | "
+                           "Destination$ Battlefield")
+                    .isEmpty());
+}
+
+TEST(ZoneExilePick, ChooserNamingOnePlayerIsRead)
+{
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Battlefield | Chooser$ Opponent")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Battlefield | Chooser$ You")
+                    .isEmpty());
+}
+
 TEST(ZoneExilePick, OtherShapesStayManual)
 {
-    // not limited to the remembered cards
-    EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.YouOwn | Origin$ Exile | "
-                            "Destination$ Battlefield")
-                     .isEmpty());
-    // another chooser
+    // a chooser naming several players
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
-                            "Destination$ Battlefield | Chooser$ Opponent")
+                            "Destination$ Battlefield | Chooser$ Player")
                      .isEmpty());
     // an unread entering state
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                             "Destination$ Battlefield | GainControl$ True")
                      .isEmpty());
-    // a destination the pick doesn't read
+    // a destination the pick doesn't read (the graveyard is read since #2215)
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Graveyard")
+                    .isEmpty());
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
-                            "Destination$ Graveyard")
+                            "Destination$ Library")
                      .isEmpty());
 }

@@ -38,12 +38,14 @@ TEST(TriggerLifeGate, EachCompareOperatorIsReadAsAYourLifeTotalGate)
 TEST(TriggerLifeGate, ARefusedFormKeepsATriggerParamReason)
 {
     for (const char *line : {"LifeTotal$ Opponent | LifeAmount$ GE10", "LifeTotal$ You | LifeAmount$ GE10X",
-                             "LifeTotal$ You | LifeAmount$ GEX", "LifeTotal$ You | LifeAmount$ 10",
-                             "LifeTotal$ You", "LifeAmount$ GE10", "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
+                             "LifeTotal$ You | LifeAmount$ 10", "LifeTotal$ You", "LifeAmount$ GE10",
+                             "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
         const TriggerSpec spec = specOf(kPhase + " | " + QLatin1String(line));
         EXPECT_FALSE(spec.supported()) << line;
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:Phase.LifeTotal")) << line;
     }
+    // An SVar operand is compared like a literal (automated by #1954).
+    EXPECT_TRUE(specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX").supported());
 }
 
 TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
@@ -59,8 +61,11 @@ TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
 
 TEST(TriggerLifeGate, OtherModesKeepTheirReason)
 {
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo"))
-                     .supported());
+    // Every mode reads the life gate now (automated by #1954); a gate on another player's life stays manual.
+    EXPECT_TRUE(
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ Opponent | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
 }
 
 TEST(TriggerNotActiveCaster, BothWordsAreRead)
@@ -78,12 +83,50 @@ TEST(TriggerNotActiveCaster, BothWordsAreRead)
 
 TEST(TriggerNotActiveCaster, OtherWordsStayManual)
 {
-    for (const char *who : {"Player.Active", "You.!Active", "Player.!Activee", "Opponent.Active"}) {
+    for (const char *who : {"You.!Active", "Player.!Activee", "Opponent.Active"}) {
         const TriggerSpec spec = specOf(kCast + " | ValidActivatingPlayer$ " + QLatin1String(who));
         EXPECT_FALSE(spec.supported()) << who;
         EXPECT_FALSE(spec.activatorNotActive) << who;
     }
     EXPECT_FALSE(specOf(kCast + " | ValidActivatingPlayer$ Player").activatorNotActive);
+}
+
+TEST(TriggerNotActiveCaster, ActiveCasterIsRead)
+{
+    const TriggerSpec active = specOf(kCast + " | ValidActivatingPlayer$ Player.Active");
+    EXPECT_TRUE(active.supported());
+    EXPECT_TRUE(active.activatorActive);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.turnPlayerKnown = true;
+    context.casterIsTurnPlayer = true;
+    EXPECT_TRUE(rule->matches(active, context));
+    context.casterIsTurnPlayer = false;
+    EXPECT_FALSE(rule->matches(active, context)) << "only the turn player's casts";
+    context.turnPlayerKnown = false;
+    EXPECT_FALSE(rule->matches(active, context)) << "no known turn player: not offered";
+}
+
+TEST(TriggerNotActiveCaster, EnchantedCasterIsRead)
+{
+    const TriggerSpec enchanted = specOf(kCast + " | ValidActivatingPlayer$ Player.EnchantedBy");
+    EXPECT_TRUE(enchanted.supported());
+    EXPECT_TRUE(enchanted.activatorEnchantedBy);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.casterIsEnchantedPlayer = true;
+    EXPECT_TRUE(rule->matches(enchanted, context));
+    context.casterIsEnchantedPlayer = false;
+    EXPECT_FALSE(rule->matches(enchanted, context)) << "only the player the Aura enchants";
+}
+
+TEST(TriggerNotActiveCaster, OtherCasterIsAnOpponent)
+{
+    const TriggerSpec other = specOf(kCast + " | ValidActivatingPlayer$ Player.Other");
+    EXPECT_TRUE(other.supported());
+    EXPECT_EQ(other.activator, TriggerSpec::PlayerFilter::Opponent);
 }
 
 TEST(TriggerNotActiveCaster, MatchesFromTheTurnFacts)

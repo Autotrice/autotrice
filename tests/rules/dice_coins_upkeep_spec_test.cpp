@@ -64,13 +64,14 @@ TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
             .contains(QStringLiteral("param:RollDice.EvenOddResults")));
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ChosenSVar$ A | OtherSVar$ B\n")
                     .contains(QStringLiteral("param:RollDice.ChosenSVar")));
-    EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ChosenSVar$ A | OtherSVar$ B\n")
-                    .contains(QStringLiteral("param:RollDice.OtherSVar")));
+    // OtherSVar is read now.
+    EXPECT_FALSE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ChosenSVar$ A | OtherSVar$ B\n")
+                     .contains(QStringLiteral("param:RollDice.OtherSVar")));
 
     EXPECT_TRUE(
         abilityReasons(
             "A:SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
-            .contains(QStringLiteral("param:FlipCoin.ValidTgts")));
+            .isEmpty());
     EXPECT_TRUE(
         abilityReasons(
             "A:SP$ FlipCoin | TargetType$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
@@ -78,7 +79,7 @@ TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
     EXPECT_TRUE(
         abilityReasons(
             "A:SP$ FlipCoin | TgtPrompt$ Pick a target | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
-            .contains(QStringLiteral("param:FlipCoin.TgtPrompt")));
+            .isEmpty());
 }
 
 TEST(DiceCoinsUpkeepSpecTest, PromptOrderingAfterDiceOrCoinBranches)
@@ -111,7 +112,8 @@ TEST(DiceCoinsUpkeepSpecTest, CumulativeUpkeepAndUnsupportedTriggersAndReplaceme
             "Name:Test Life Wall\nManaCost:1 B\nTypes:Enchantment\nK:Cumulative upkeep:PayLife<1>:Pay 1 life.\n")
             .faces[0]);
     ASSERT_EQ(lifeUpkeep.abilities.size(), 1);
-    EXPECT_EQ(lifeUpkeep.abilities[0].reasons, QStringList{QStringLiteral("unless:per-counter")});
+    // PayLife cumulative upkeep is read now.
+    EXPECT_TRUE(lifeUpkeep.abilities[0].supported) << lifeUpkeep.abilities[0].reasons.join(",").toStdString();
 
     const FaceSupport payTrig =
         checkSupport(CardScript::parse("Name:Test Upkeep Watcher\nManaCost:2 R\nTypes:Creature\nPT:2/2\n"
@@ -119,8 +121,8 @@ TEST(DiceCoinsUpkeepSpecTest, CumulativeUpkeepAndUnsupportedTriggersAndReplaceme
                                        "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
                          .faces[0]);
     ASSERT_EQ(payTrig.abilities.size(), 1);
-    EXPECT_FALSE(payTrig.abilities[0].supported);
-    EXPECT_TRUE(payTrig.abilities[0].reasons.contains(QStringLiteral("trigger:PayCumulativeUpkeep")));
+    // Mode$ PayCumulativeUpkeep is read now (t8-499).
+    EXPECT_TRUE(payTrig.abilities[0].supported) << payTrig.abilities[0].reasons.join(",").toStdString();
 
     const FaceSupport plusRoll = checkSupport(
         CardScript::parse("Name:Test Roll Booster\nManaCost:1 R\nTypes:Enchantment\n"

@@ -1,6 +1,6 @@
 # Autotrice
 
-**Autotrice** (`Autotrice/autotrice`) is a rules-assisted Magic: The Gathering server and C++ rules engine forked from [Cockatrice](https://github.com/Cockatrice/Cockatrice). Its default branch is `commander-rules`, and its companion web client is [autotrice-web](https://github.com/Autotrice/autotrice-web) (live at https://commander.tasogare.moe/).
+**Autotrice** (`Autotrice/autotrice`) is a rules-assisted Magic: The Gathering server and C++ rules engine forked from [Cockatrice](https://github.com/Cockatrice/Cockatrice). Its default branch is `develop`, and its companion web client is [autotrice-web](https://github.com/Autotrice/autotrice-web).
 
 Servatrice automates card effects, triggers, static abilities, replacements, combat rules, and mana payments by interpreting [Forge](https://github.com/Card-Forge/forge) card scripts directly in C++ at runtime behind an opt-in per-game flag (**Automate card effects**), while keeping full manual Cockatrice table play available at all times.
 
@@ -36,6 +36,7 @@ flowchart LR
 - **[Code Walkthrough](docs/code-walkthrough.md)** — Guided tour of the codebase, class/file map, effect pipeline, resolve pause/prompts, static evaluation & `BoardEvalCache`, and test suites.
 - [docs/rules-design-approach.md](docs/rules-design-approach.md) — Core design principles and new-slice checklist.
 - [docs/forge-rules.md](docs/forge-rules.md) — Forge script DSL decisions and subsystem notes.
+- [docs/labels.md](docs/labels.md) — Issue priority labels (`p0:urgent`…`p3:low`) and how agents pick and label work.
 - [docs/forge-coverage.md](docs/forge-coverage.md) — Generated per-face automation counts and top blocker reasons (never hand-edit).
 - [docs/proto-registry.md](docs/proto-registry.md) — Protobuf command/response/event numbers in use (`proto_numbers_test` enforces uniqueness).
 - [docs/sim-telemetry.md](docs/sim-telemetry.md) — Multi-player simulation runner telemetry and undo/parity flags.
@@ -95,8 +96,16 @@ Docker support files live in [Dockerfile](Dockerfile) and [docker-compose.yml](d
 
 ## Contributing & License
 
-- Branch from `commander-rules` (one slice per PR; keep [docs/proto-registry.md](docs/proto-registry.md) updated when adding protobuf fields).
+- Branch from `develop` (one slice per PR; keep [docs/proto-registry.md](docs/proto-registry.md) updated when adding protobuf fields).
 - Rules must stay generic — never branch on card names.
 - Format modified C++ files with `./format.sh`.
 - Commits and PRs must not include AI `Co-authored-by` or `Generated with` attribution lines (enforced by [.github/workflows/no-agent-attribution.yml](.github/workflows/no-agent-attribution.yml)).
-- Licensed under [GPLv2](LICENSE), forked from [Cockatrice/Cockatrice](https://github.com/Cockatrice/Cockatrice).
+- Licensed under the GNU GPL version 2 (see [LICENSE](LICENSE)), forked from [Cockatrice/Cockatrice](https://github.com/Cockatrice/Cockatrice). New Autotrice files are under GPL-2.0-or-later. See [NOTICE](NOTICE).
+
+## Legal
+
+Autotrice is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+
+Autotrice is an unofficial fan project. It is not affiliated with, endorsed or sponsored by Wizards of the Coast or by the Cockatrice project. Magic: The Gathering is a trademark of Wizards of the Coast LLC.
+
+Forge card scripts are a separate GPL-3 work that users obtain themselves; they are not distributed with Autotrice.

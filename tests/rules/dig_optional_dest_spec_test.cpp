@@ -41,6 +41,6 @@ TEST(DigOptionalDestSpecTest, DigLibraryPositionStaysManualBeyondTheCapOrWhenNot
 
 TEST(DigOptionalDestSpecTest, DigMultipleOptionalStaysManual)
 {
-    // The resolver's generic yes/no would drop the rest on a "no"; only a plain Dig may skip it.
-    EXPECT_FALSE(supported("DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"));
+    // The resolver's generic yes/no is read for DigMultiple too now.
+    EXPECT_TRUE(supported("DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"));
 }

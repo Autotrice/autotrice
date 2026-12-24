@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_UNLESS_SPEC_H
 #define COCKATRICE_RULES_UNLESS_SPEC_H
 
@@ -57,6 +59,9 @@ struct UnlessSpec
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
+    /// t8-644: with `perCounter`, how many times the pick-and-put payment of an AddCounter on another permanent is
+    /// repeated (the counters on the source, set by the server when it plans the payment). Unused otherwise.
+    int repeatPayments = 1;
     QStringList unsupported; ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
@@ -75,6 +80,9 @@ struct UnlessSpec
     /// G9c: the SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
     /// can pay, and the effect then reads it as the paid X. Empty when the cost has none.
     QString xText;
+    /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
+    /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
+    bool manaX = false;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;
@@ -127,6 +135,12 @@ struct UnlessSpec
     /// `Cost$ 0`. Never apply it to an activated ability offer: the activation already charged its cost.
     static ScriptAbility fromTriggerCost(const ScriptAbility &link);
 };
+
+/// t5b-cost-trigger: a cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The payment
+/// link hands them to the handler, which resolves them from the offer's record; the server makes such a cost payable
+/// only while the source is still the same object, on the battlefield and controlled by the payer
+/// (server_unless_cost.h).
+bool isTriggeredSourceSelector(const QString &selector);
 
 } // namespace rules
 

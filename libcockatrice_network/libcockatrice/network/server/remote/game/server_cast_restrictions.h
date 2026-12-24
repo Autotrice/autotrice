@@ -22,7 +22,8 @@ namespace serverrules
 {
 
 /// Why @p activatorId may not activate an ability of @p source (an activated ability; @p ability is null for a mana
-/// ability reached through Command_TapForMana, where @p manaAbilityTaps says whether it has {T} in its cost); empty when nothing forbids it.
+/// ability reached through Command_TapForMana, where @p manaAbilityTaps says whether it has {T} in its cost); empty
+/// when nothing forbids it.
 QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
@@ -30,14 +31,17 @@ QString activationRefusal(Server_Game *game,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps = false);
 
-/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities).
+/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities, and
+/// equip abilities when @p equipAbility says the activation is one).
 bool activationHasFlash(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int activatorId,
-                        const Server_Card *source);
+                        const Server_Card *source,
+                        bool equipAbility = false);
 
-/// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast` static;
-/// empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
+/// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast`
+/// static; empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost
+/// step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
 QString castRestriction(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int casterId,
@@ -48,11 +52,30 @@ QString castRestriction(Server_Game *game,
 /// FLASH-TIMING: why @p spell, which @p casterId is casting, may not be cast now (it is not an instant, has no Flash
 /// keyword, and no `CastWithFlash` static covers it, yet it is outside the caster's own main phase or the stack holds
 /// something else); empty when the timing is fine. Only the automated pay step asks; moving a card to the stack by
-/// hand is never refused.
+/// hand is never refused. @p payingAltCost: the cast asks for an alternative cost (`alt_cost`), which is what a printed
+/// Sneak needs to use the declare blockers window. @p xValue: the X announced for the cast, -1 when it is not known yet
+/// (a `CastWithFlash | ValidSA$ Spell.XCostLE3` is judged with it).
 QString castTimingRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int casterId,
-                          const Server_Card *spell);
+                          const Server_Card *spell,
+                          bool payingAltCost = false,
+                          int xValue = -1);
+
+/// FLASH-TIMING: whether casting @p spell now needs flash: it is not @p casterId's own main phase, or the stack
+/// holds something else (the spell itself and its own cast triggers don't count).
+bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell);
+
+/// FLASH-FOR-A-PRICE: whether @p spell may be cast now only because of a MayFlashCost/MayFlashSac keyword: it is no
+/// instant, the cast needs flash, and no other permission (printed or granted Flash, a CastWithFlash static, a play
+/// permission) gives it. @p xValue and @p payingAltCost as in castTimingRefusal (a Sneak cast at declare blockers
+/// needs no flash either).
+bool mayFlashKeywordIsUsed(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell,
+                           int xValue = -1,
+                           bool payingAltCost = false);
 
 } // namespace serverrules
 

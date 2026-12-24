@@ -4,6 +4,7 @@
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -199,7 +200,8 @@ TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
 
 // P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
 // run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
-// is. A later ungated link keeps the step from being guarded, so the count has to stand on its own. Made-up scripts.
+// is. The ungated draw behind it touches the library the Dig writes, which keeps the step from being guarded (a tail
+// that reads nothing of it would not, #3210), so the count has to stand on its own. Made-up scripts.
 namespace
 {
 QStringList svarGateReasons(const QString &first, const QString &count, const QString &gated = QString())
@@ -209,7 +211,7 @@ QStringList svarGateReasons(const QString &first, const QString &count, const QS
     return reasonsOf(
         first + QStringLiteral(" | SubAbility$ B"),
         {{"B", link + QStringLiteral(" | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2 | SubAbility$ C")},
-         {"C", QStringLiteral("DB$ GainLife | LifeAmount$ 2")},
+         {"C", QStringLiteral("DB$ Draw | NumCards$ 1")},
          {"X", count}});
 }
 const QString kPut = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1");
@@ -259,4 +261,44 @@ TEST(LinkFacts, SvarCountThatCannotBeReadStaysManual)
     EXPECT_TRUE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$SomethingUnknown"))));
     EXPECT_TRUE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$CardCounters.TIME"),
                                             QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Optional$ True"))));
+}
+
+// #1911: a link carrying both presence spellings keeps the Forge key for its own parser (one count can't stand
+// for two gates), so the support check stays manual and names it instead of dropping the second condition.
+TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
+{
+    const QStringList reasons = reasonsOf(
+        QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+        {{"B",
+          QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << reasons.join(' ').toStdString();
+}
+
+// #1924: a second compare with no second count names its key and stays manual instead of being dropped.
+TEST(LinkFacts, Compare2AloneStaysManualWithItsKeyNamed)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+                  {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionCompare2$ GE1")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionCompare2"))) << reasons.join(' ').toStdString();
+}
+
+// #1924: the contained set needs the defined one; without it the empty form used to decide the gate.
+TEST(LinkFacts, PlayerContainsWithoutDefinedStaysManual)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+                  {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionPlayerContains$ You")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionPlayerDefined")))
+        << reasons.join(' ').toStdString();
+}
+
+// #1974: a spell line's Forge presence keys are its cast restriction (castTimingRefusal), not a resolve gate the
+// generic link gate owns; a sub-ability's or a trigger's are still owned there.
+TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
+{
+    const auto link = [](const char *text) { return ScriptAbility::parse(QString::fromLatin1(text)); };
+    EXPECT_FALSE(LinkGate::ownsForgePresence(link("SP$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
+    EXPECT_TRUE(LinkGate::ownsForgePresence(link("DB$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
+    EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
 }

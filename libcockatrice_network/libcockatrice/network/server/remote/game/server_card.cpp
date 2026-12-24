@@ -29,6 +29,8 @@
 #include "server_combat.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_rules_support.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <QMapIterator>
@@ -66,6 +68,52 @@ Server_Card::~Server_Card()
         stashedCard->deleteLater();
         stashedCard = nullptr;
     }
+
+    // Merged components are owned like a stashed card: they are in no zone, so nothing else frees them.
+    for (Server_Card *merged : mergedCards) {
+        if (merged) {
+            merged->deleteLater();
+        }
+    }
+    mergedCards.clear();
+    mergedTop = 0;
+}
+
+void Server_Card::setMergedTop(int top)
+{
+    mergedTop = qBound(0, top, int(mergedCards.size()));
+}
+
+Server_Card *Server_Card::mergedComponent(int index) const
+{
+    if (index <= 0) {
+        return const_cast<Server_Card *>(this);
+    }
+    return index <= mergedCards.size() ? mergedCards.at(index - 1) : nullptr;
+}
+
+Server_Card *Server_Card::mergedTopCard() const
+{
+    return mergedComponent(mergedTop);
+}
+
+Server_Card *Server_Card::takeLastMergedCard()
+{
+    if (mergedCards.isEmpty()) {
+        return nullptr;
+    }
+    Server_Card *card = mergedCards.takeLast();
+    // The top can only be a component that still exists.
+    mergedTop = qMin(mergedTop, int(mergedCards.size()));
+    return card;
+}
+
+QList<Server_Card *> Server_Card::takeMergedCards()
+{
+    QList<Server_Card *> cards = mergedCards;
+    mergedCards.clear();
+    mergedTop = 0;
+    return cards;
 }
 
 void Server_Card::resetState(bool keepAnnotations)
@@ -92,7 +140,9 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenType.clear();
         chosenColor.clear();
         chosenName.clear();
+        chosenNames.clear();
         chosenMode.clear();
+        chosenPlayerId = -1;
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
@@ -109,10 +159,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     rememberedCards.clear(); // F3-3
     rememberedPlayers.clear();
     rememberedKnown = false;
-    rememberedMissed = false; // F3-4
-    notedCards.clear();       // NOTED-CARD
+    rememberedMissed = false;       // F3-4
+    notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
+    controlStamp = 0;
     hasteReported = false;
     doesntUntapOnce = false;
     damage = 0;
@@ -129,10 +180,19 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOut = false;
     phasedOutIndirectly = false;
     exerted = false;
+    renowned = false;
+    enterHaste = false;
+    tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
+    tributeDeclined = false;
     saddledEpoch = -1;
     crewedEpoch = -1;
+    pendingCrewCount = 0;
     suspected = false;
     prepared = false;
+    solved = false;    // t5b-attribute-flags: a new object is not solved
+    plotted = false;   // nor plotted
+    harnessed = false; // nor harnessed
+    cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
     timestamp = 0;
     defaultControllerId = -1;
@@ -141,6 +201,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
 {
     rolledResults.clear();
+    randomChoiceOffers.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
@@ -156,6 +217,11 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
+        foretoldGrantedCost.clear();
+    }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
     }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
@@ -181,20 +247,35 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;
+        bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        surged = false;
+        blitzed = false;
+        dashed = false;
+        impended = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
+        splicedCardIds.clear();
+        spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
+        extraCostChoice = -1;
+        splicedCardIds.clear();
+        spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
@@ -206,25 +287,42 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         altCostPaid = -1;
         timesKicked = -1;
         optionalCostPaid = -1;
+        bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        surged = false;
+        blitzed = false;
+        dashed = false;
+        impended = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidReturned.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
     }
     if (!toTable) {
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;      // KW-RENOWN: nor renowned
+        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
+        solved = false;        // t5b-attribute-flags: nor solved
+        plotted = false;       // nor plotted (a plotted card that leaves exile is no longer plotted)
+        harnessed = false;     // nor harnessed
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
         timestamp = 0;
         defaultControllerId = -1;
@@ -237,6 +335,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
+    }
+    if (fromZone == ZoneNames::STACK && !toStack) {
+        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
     }
 }
 
@@ -251,6 +352,7 @@ void CardRulesState::clearActivations()
 {
     activationEpoch = -1;
     activationCounts.clear();
+    gameActivationCounts.clear();
 }
 
 QString CardRulesState::chosenSummary() const
@@ -439,6 +541,14 @@ std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneC
         }
     }
     return std::nullopt;
+}
+
+void Server_Card::setDepartedAttachedTo(Server_Card *host)
+{
+    // ATTACHED-BY-LKI: kept for a leaves-the-battlefield trigger of this card, read back at this zone-change count.
+    rules.departedAttachedTo = host;
+    rules.departedAttachedToZoneChanges = getZoneChanges();
+    rules.departedAttachedToHostZoneChanges = host ? host->getZoneChanges() : -1;
 }
 
 void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known)
@@ -791,6 +901,37 @@ void Server_Card::setActiveFace(const QString &_activeFace)
 
 void Server_Card::setParentCard(Server_Card *_parentCard)
 {
+    // Mode$ Unattached: this card leaves the permanent it was attached to (a moved host, a moved attachment or a
+    // re-attach all pass here). Noted before the link is cleared, so the event still names the host.
+    if (parentCard && parentCard != _parentCard && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
+        zone->getPlayer()->getGame() && !zone->getPlayer()->getGame()->isGameClosed()) {
+        // A closing game is tearing its zones down: the attachments it frees note no event for a game that is going.
+        Server_Game *game = zone->getPlayer()->getGame();
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (game->getAutomateCardEffects()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::Unattached;
+            event.subject = this;
+            event.subjectZoneChanges = getZoneChanges();
+            event.name = getName();
+            event.activeFace = getActiveFace();
+            event.providerId = getProviderId();
+            event.faceDown = getFaceDown();
+            event.controllerId = zone->getPlayer()->getPlayerId();
+            event.attachedTo = parentCard;
+            event.attachedToZoneChanges = parentCard->getZoneChanges();
+            Server_CardZone *hostZone = parentCard->getZone();
+            event.attachedToControllerId =
+                hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
+            event.turnPlayerId = game->getActivePlayer();
+            if (library) {
+                event.facts = serverrules::factsOf(*library, this, true);
+                event.attachedToFacts = serverrules::factsOf(*library, parentCard, false);
+            }
+            game->noteTriggerEvent(event);
+        }
+    }
     if (parentCard) {
         parentCard->removeAttachedCard(this);
     }

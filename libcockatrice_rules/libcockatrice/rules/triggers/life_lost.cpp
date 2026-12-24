@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ LifeLost: a player's life total went down. Optional PlayerTurn$ / OpponentTurn$ checks whose turn it is;
-// conditions on the amount, cause or limits keep the trigger manual.
+// LifeAmount$ narrows to a literal amount lost. Conditions on the cause or limits keep the trigger manual.
+// Mode$ LifeLostAll: one or more players lost life in one command; offered once (TriggerSpec::BatchScope::Watcher)
+// and TriggerCount$LifeAmount is the life lost in all.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -10,17 +14,33 @@ namespace rules
 namespace
 {
 
-void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
 {
     spec.event = TriggerSpec::Event::LifeLost;
-    eventparams::checkParams(trigger, spec, QStringLiteral("LifeLost"),
-                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn",
-                              "OpponentTurn"});
-    if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:LifeLost.ValidPlayer"));
+    if (all) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
     }
-    eventparams::parseTurnFilter(trigger, spec, QStringLiteral("LifeLost"));
+    const QString mode = all ? QStringLiteral("LifeLostAll") : QStringLiteral("LifeLost");
+    eventparams::checkParams(
+        trigger, spec, mode,
+        {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn", "LifeAmount"});
+    if (!trigger.has(QStringLiteral("ValidPlayer")) ||
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    if (trigger.has(QStringLiteral("LifeAmount"))) {
+        // LifeAmount$ <compare>: how much life was lost, the amount the event carries. An SVar operand is not a
+        // number the event can settle, so it keeps the reason.
+        ConditionCompare compare;
+        if (ConditionCompare::parse(trigger.param(QStringLiteral("LifeAmount")).trimmed(), compare) &&
+            compare.operandSVar.isEmpty()) {
+            spec.hasLifeAmount = true;
+            spec.lifeAmount = compare;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".LifeAmount"));
+        }
+    }
+    eventparams::parseTurnFilter(trigger, spec, mode);
 }
 
 bool lifeLostMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -29,8 +49,11 @@ bool lifeLostMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;
     }
-    return spec.player == TriggerSpec::PlayerFilter::Any ||
-           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+    if (spec.hasLifeAmount && !spec.lifeAmount.test(context.lifeLostAmount, spec.lifeAmount.value)) {
+        return false;
+    }
+    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
+                                      context.subjectIsTurnPlayer);
 }
 
 } // namespace
@@ -39,8 +62,10 @@ void registerLifeLostTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("LifeLost");
-    mode.apis = {QStringLiteral("LifeLost")};
-    mode.parse = parseLifeLost;
+    mode.apis = {QStringLiteral("LifeLost"), QStringLiteral("LifeLostAll")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parseLifeLost(trigger, spec, trigger.api == QLatin1String("LifeLostAll"));
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::LifeLost;

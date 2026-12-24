@@ -408,6 +408,23 @@ protected:
         return deal(ges);
     }
 
+    /// #2347: a multi-blocker attack first asks the attacking player to divide its damage (CR 510.1c), which blocks
+    /// the deal. Answers that question with the first division offered; the blockers' damage is what these tests read.
+    Response::ResponseCode dealDividing()
+    {
+        GameEventStorage ges;
+        const Response::ResponseCode first = deal(ges);
+        const PendingResolve *pending = game->getPendingResolve();
+        if (first != Response::RespContextError || !pending || pending->spec.options.isEmpty()) {
+            return first;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(0);
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
     /// Answers the open question with the option whose key starts with @p prefix.
     Response::ResponseCode answer(int player, const QString &prefix, GameEventStorage &ges)
     {
@@ -487,7 +504,7 @@ TEST_F(DamageToCounterRemovalTest, TwoBlockersAtOnce)
     startGame();
     Server_Card *squire = creature(0, "Test Squire", 1); // one event: the line applies to all of it
     declare({{squire, 1, {creature(1, "Test Bear"), creature(1, "Test Bear")}}});
-    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(dealDividing(), Response::RespOk);
     EXPECT_EQ(squire->getDamage(), 0);
     EXPECT_EQ(plus(squire), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -499,7 +516,7 @@ TEST_F(DamageToCounterRemovalTest, TwoBlockersCostOneCounterOfSeveral)
     startGame();
     Server_Card *ghost = creature(0, "Test Ghost", 3);
     declare({{ghost, 1, {creature(1, "Test Bear"), creature(1, "Test Bear")}}});
-    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(dealDividing(), Response::RespOk);
     EXPECT_EQ(ghost->getDamage(), 0);
     EXPECT_EQ(plus(ghost), 2);
 }
@@ -512,7 +529,7 @@ TEST_F(DamageToCounterRemovalTest, ThatManyCounters)
     EXPECT_EQ(plus(ooze), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     declare({{ooze, 1, {creature(1, "Test Bear"), creature(1, "Test Bear")}}});
-    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(dealDividing(), Response::RespOk);
     EXPECT_EQ(ooze->getDamage(), 0); // all 4 prevented with only 3 counters to remove
     EXPECT_EQ(plus(ooze), 0);
     EXPECT_NE(onTable(0, "Test Ooze"), nullptr);
@@ -724,7 +741,7 @@ TEST_F(DamageToCounterRemovalTest, UnpreventableDamageAppliesItOnce)
     Server_Card *ghost = creature(0, "Test Ghost", 4);
     shield(0, ghost, 9); // does nothing to this damage, and is kept (CR 615.12)
     declare({{ghost, 1, {creature(1, "Test Bear"), creature(1, "Test Bear")}}});
-    ASSERT_EQ(deal(), Response::RespOk);
+    ASSERT_EQ(dealDividing(), Response::RespOk);
     EXPECT_EQ(ghost->getDamage(), 4);
     EXPECT_EQ(plus(ghost), 3);
     EXPECT_EQ(shieldOn(ghost), 9);

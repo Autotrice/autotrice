@@ -141,7 +141,7 @@ TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature")
                     .unsupported.contains("duration:Perpetual"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").isSupported());
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").chosenColor);
@@ -149,20 +149,24 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>")
-                    .unsupported.contains("keyword:Ward:PayLife<2>"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ False")
-                    .unsupported.contains("param:RemoveAllAbilities"));
-    EXPECT_TRUE(
-        parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
-    // ANIMATE-ATEOT: only with Duration$ Permanent, and only Sacrifice, Exile and Destroy.
+                    .unsupported.contains("param:Animate.RemoveAllAbilities"));
+    // ANIMATE-ATEOT: the duty rides any duration; only the actions an end step runs (#2409 added Hand; Library
+    // stays manual).
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").isSupported());
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Sacrifice").isSupported());
     EXPECT_EQ(parse("AB$ Animate | Defined$ Self | Types$ Creature | AtEOT$ Exile | Duration$ Permanent").atEot,
               TokenEffect::EndStep::Exile);
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Hand")
-                    .unsupported.contains("param:AtEOT"));
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Hand").isSupported());
+    EXPECT_EQ(parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Hand").atEot,
+              TokenEffect::EndStep::ReturnToHand);
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Library")
+                    .unsupported.contains("param:Animate.AtEOT"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ Creature | LeaveBattlefield$ Exile").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Types$ Creature").defineSelf); // no Defined$: the host card
     EXPECT_FALSE(parse("AB$ Animate | Defined$ Self | ValidTgts$ Creature | Types$ Creature").isSupported());
 }

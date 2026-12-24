@@ -7,6 +7,7 @@ class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct ResolveRecord;
 
 namespace rules
 {
@@ -49,5 +50,20 @@ void settleEarlierEntries(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int &settled,
                           GameEventStorage &ges);
+
+/**
+ * BACKUP (CR 702.165): puts the @p count +1/+1 counters of the Backup keyword on @p target, through the counter
+ * replacements (Hardened Scales and kin), and records each change for undo in @p record (the CardCounter step names
+ * the target, so undo takes back exactly what the answer did). @p source is the Backup creature; the counters are put
+ * by @p controller. Called when the Backup question is answered (server_enter_copy.cpp).
+ */
+void applyBackupCounters(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Player *controller,
+                         Server_Card *source,
+                         Server_Card *target,
+                         int count,
+                         GameEventStorage &ges,
+                         ResolveRecord &record);
 
 #endif

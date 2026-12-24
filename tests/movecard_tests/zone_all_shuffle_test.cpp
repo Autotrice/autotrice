@@ -1,6 +1,6 @@
 /** @file zone_all_shuffle_test.cpp
  *  @brief ChangeZoneAll into libraries with Shuffle$ True: the support check, who shuffles, the following links and
- *         the refused undo. Scripts are made-up cards.
+ *         undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -123,6 +123,8 @@ const char *kScripts[][2] = {
                  "Destination$ Hand | ChangeType$ Creature | DestinationAlternative$ Graveyard\n"},
     {"targetshuffle", "Name:Test Target Shuffle\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card | "
                       "TgtZone$ Stack | Origin$ Stack | Destination$ Library | Shuffle$ True\n"},
+    {"gather", "Name:Test Gather\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
+               "Battlefield | Destination$ Command\n"},
 };
 
 std::string makeDeck()
@@ -130,7 +132,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Renew", "Test Tide", "Test Reset", "Test Enchantment", "Test Push X", "Test Finds",
                              "Test Recycle", "Test Zap", "Test Reversal", "Test Reversal Two", "Test Reversal Three",
-                             "Test Dream Cache", "Test Dina Guidance", "Test Target Shuffle"}) {
+                             "Test Dream Cache", "Test Dina Guidance", "Test Target Shuffle", "Test Gather"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -344,7 +346,7 @@ TEST_F(ZoneAllShuffleTest, SupportCheck)
     }
 }
 
-TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndUndoIsRefused)
+TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndIsUndone)
 {
     startGame();
     put(players[0], "Test Bear", ZoneNames::GRAVE);
@@ -358,8 +360,12 @@ TEST_F(ZoneAllShuffleTest, OwnGraveyardGoesIntoTheLibraryThenDrawsAndUndoIsRefus
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Enchantment"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
-    EXPECT_EQ(count(players[0], ZoneNames::DECK), deck + 1);
+    // The drawn card may be one that was just shuffled in: undo puts it back in the library first (#2790).
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), deck);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Renew"), 1);
 }
 
 TEST_F(ZoneAllShuffleTest, CreaturesGoIntoTheirOwnersLibraries)
@@ -499,39 +505,41 @@ TEST_F(ZoneAllShuffleTest, ShuffleNonMandatorySupportCheck)
             .isEmpty());
 }
 
-TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeDeclined)
+// #2181 made `ShuffleNonMandatory$` on a library search a mark of a conditional shuffle, never a question: the
+// search goes straight to the pick and the library is shuffled afterwards.
+TEST_F(ZoneAllShuffleTest, SearchAsksNoShuffleQuestionAndShuffles)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
     GameEventStorage ask;
     ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
     const Event_PromptRequest question = requestOf(ask);
-    ASSERT_EQ(question.prompt().options_size(), 2) << "the shuffle question comes first";
-    ASSERT_EQ(optionWithLabel(question, "Don't shuffle"), 1);
-    GameEventStorage pick;
-    ASSERT_EQ(answer(players[0], pendingId(), {1u}, pick), Response::RespOk);
-    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
-    ASSERT_GE(bear, 0);
+    EXPECT_EQ(optionWithLabel(question, "Don't shuffle"), -1) << "no shuffle question";
+    EXPECT_EQ(optionWithLabel(question, "Shuffle your library"), -1) << "no shuffle question";
+    const int bear = optionWithLabel(question, "Test Bear");
+    ASSERT_GE(bear, 0) << "the search pick comes first";
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
-    EXPECT_FALSE(hasShuffle(ask) || hasShuffle(pick) || hasShuffle(done)) << "the shuffle was declined";
+    EXPECT_TRUE(hasShuffle(done)) << "the library was shuffled after the search";
 }
 
-TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeAccepted)
+// A targeted move into a library with `ShuffleNonMandatory$ True` still asks (see
+// TargetedMoveShuffleQuestionCanBeDeclined); accepting shuffles.
+TEST_F(ZoneAllShuffleTest, TargetedMoveShuffleQuestionCanBeAccepted)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    const int inLibrary = countNamed(players[0], ZoneNames::DECK, "Test Bear");
+    Server_Card *spell = castAt(players[0], "Test Recycle", bear);
+    ASSERT_NE(spell, nullptr);
     GameEventStorage ask;
     ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
     ASSERT_EQ(optionWithLabel(requestOf(ask), "Shuffle your library"), 0);
-    GameEventStorage pick;
-    ASSERT_EQ(answer(players[0], pendingId(), {0u}, pick), Response::RespOk);
-    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
-    ASSERT_GE(bear, 0);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Bear"), inLibrary + 1);
     EXPECT_TRUE(hasShuffle(done)) << "the library was shuffled";
 }
 
@@ -620,7 +628,8 @@ TEST_F(ZoneAllShuffleTest, DestinationAlternativeSupportCheck)
                   ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                        "DestinationAlternative$ Graveyard")),
               QStringList{});
-    // A conditional alternative (DestAltSVar) and a destination the server doesn't read stay manual.
+    // A conditional alternative whose expression can't be read without the face's SVars, and a destination the
+    // server doesn't read, stay manual.
     for (const char *manual :
          {"SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X",
           "SP$ ChangeZone | Origin$ Hand | Destination$ Library | DestinationAlternative$ Exile"}) {
@@ -712,6 +721,22 @@ TEST_F(ZoneAllShuffleTest, TargetedMoveShuffleQuestionCanBeDeclined)
     ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Bear"), inLibrary + 1);
     EXPECT_FALSE(hasShuffle(done));
+}
+
+TEST_F(ZoneAllShuffleTest, CreaturesGoIntoTheirOwnersCommandZones)
+{
+    startGame(true); // the command zone exists only with Commander rules on
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Enchantment", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Gather", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    // The mass move goes to each owner's command zone; ChangeType$ Creature leaves the enchantment.
+    EXPECT_EQ(countNamed(players[0], ZoneNames::COMMAND, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::COMMAND, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Enchantment"), 1);
 }
 
 } // namespace

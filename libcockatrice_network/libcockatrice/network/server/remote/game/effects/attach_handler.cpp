@@ -19,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 #include "token_replace.h"
 
@@ -483,11 +484,14 @@ QString protectionRefusal(const rules::CardScriptLibrary &library,
 /// source (`Self`, `Other`, `EnchantedBy`, `YouCtrl`). A static whose readable parts all hold refuses the attach; one
 /// with a part the server can't read (rules::CantAttachStatic::reasons, or an Unknown answer) leaves it to the
 /// player unless a part it can read already rules it out.
+/// @p enteringFace and @p enterer: @p attacher is about to enter attached, with that face and under that player.
 QString cantAttachRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *attacher,
                           const Server_Card *host,
-                          bool *unsure = nullptr)
+                          bool *unsure = nullptr,
+                          const rules::CardFace *enteringFace = nullptr,
+                          Server_Player *enterer = nullptr)
 {
     if (!game || !attacher || !host) {
         return {};
@@ -495,9 +499,56 @@ QString cantAttachRefusal(Server_Game *game,
     auto controllerId = [](const Server_Card *card) {
         return card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId() : -1;
     };
-    const int attacherController = controllerId(attacher);
+    const int attacherController = enterer ? enterer->getPlayerId() : controllerId(attacher);
     const int hostController = controllerId(host);
     const QList<Server_Player *> players = serverrules::livePlayers(game);
+    auto refusalFrom = [&](Server_Player *controller, const Server_Card *card, const rules::CardFace *face) -> QString {
+        for (const rules::ScriptAbility &line : face->statics) {
+            const rules::CantAttachStatic spec = rules::CantAttachStatic::parse(line);
+            if (!spec.present) {
+                continue;
+            }
+            auto judge = [&](bool has, const rules::ValidSelector &selector, const Server_Card *subject,
+                             int subjectController) {
+                if (!has) {
+                    return rules::Match::Yes;
+                }
+                if (!selector.unsupported.isEmpty()) {
+                    return rules::Match::Unknown;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, subject, subjectController == controller->getPlayerId(),
+                                         subject == card, card->getParentCard() == subject, card);
+                return selector.matches(facts);
+            };
+            QList<rules::Match> parts = {judge(spec.hasCard, spec.card, attacher, attacherController),
+                                         judge(spec.hasTarget, spec.target, host, hostController),
+                                         judge(spec.hasCardToTarget, spec.cardToTarget, attacher, attacherController)};
+            if (spec.condition.conditional) {
+                rules::Match met = rules::Match::Unknown;
+                if (spec.condition.reasons.isEmpty()) {
+                    rules::BoardView board = serverrules::buildBoard(
+                        players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
+                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                    met = spec.condition.evaluate(spec.condition.measure(board, face->svars));
+                }
+                parts.append(met);
+            }
+            if (parts.contains(rules::Match::No)) {
+                continue; // this static doesn't cover this attach
+            }
+            if (spec.isSupported() && !parts.contains(rules::Match::Unknown)) {
+                return QStringLiteral("%1 can't be attached to %2: %3 forbids it")
+                    .arg(nameOf(attacher), nameOf(host), nameOf(card));
+            }
+            if (unsure) {
+                *unsure = true;
+            }
+            return QStringLiteral("%1 may stop %2 being attached to %3, which the server can't tell; attach it by hand")
+                .arg(nameOf(card), nameOf(attacher), nameOf(host));
+        }
+        return {};
+    };
     for (Server_Player *controller : players) {
         for (const Server_Card *card : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face =
@@ -505,55 +556,13 @@ QString cantAttachRefusal(Server_Game *game,
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &line : face->statics) {
-                const rules::CantAttachStatic spec = rules::CantAttachStatic::parse(line);
-                if (!spec.present) {
-                    continue;
-                }
-                auto judge = [&](bool has, const rules::ValidSelector &selector, const Server_Card *subject,
-                                 int subjectController) {
-                    if (!has) {
-                        return rules::Match::Yes;
-                    }
-                    if (!selector.unsupported.isEmpty()) {
-                        return rules::Match::Unknown;
-                    }
-                    const rules::CardFacts facts =
-                        serverrules::factsOf(library, subject, subjectController == controller->getPlayerId(),
-                                             subject == card, card->getParentCard() == subject, card);
-                    return selector.matches(facts);
-                };
-                QList<rules::Match> parts = {
-                    judge(spec.hasCard, spec.card, attacher, attacherController),
-                    judge(spec.hasTarget, spec.target, host, hostController),
-                    judge(spec.hasCardToTarget, spec.cardToTarget, attacher, attacherController)};
-                if (spec.condition.conditional) {
-                    rules::Match met = rules::Match::Unknown;
-                    if (spec.condition.reasons.isEmpty()) {
-                        rules::BoardView board = serverrules::buildBoard(
-                            players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
-                        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-                        met = spec.condition.evaluate(spec.condition.measure(board, face->svars));
-                    }
-                    parts.append(met);
-                }
-                if (parts.contains(rules::Match::No)) {
-                    continue; // this static doesn't cover this attach
-                }
-                if (spec.isSupported() && !parts.contains(rules::Match::Unknown)) {
-                    return QStringLiteral("%1 can't be attached to %2: %3 forbids it")
-                        .arg(nameOf(attacher), nameOf(host), nameOf(card));
-                }
-                if (unsure) {
-                    *unsure = true;
-                }
-                return QStringLiteral(
-                           "%1 may stop %2 being attached to %3, which the server can't tell; attach it by hand")
-                    .arg(nameOf(card), nameOf(attacher), nameOf(host));
+            if (const QString reason = refusalFrom(controller, card, face); !reason.isEmpty()) {
+                return reason;
             }
         }
     }
-    return {};
+    // A card that enters attached is not on the battlefield yet, but its own limit already counts (Konda's Banner).
+    return enteringFace && enterer ? refusalFrom(enterer, attacher, enteringFace) : QString();
 }
 
 /// TOKEN-TAIL: `DB$ Attach` after a `RememberTokens$` Token link. The token does not exist while the chain is planned,
@@ -629,9 +638,37 @@ public:
         return {QStringLiteral("Attach"), QStringLiteral("Unattach")};
     }
 
-    /// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self` detaches the source permanent. Changes nothing while planning.
-    static QString planUnattach(const EffectPlanContext &ctx, EffectPlan &out)
+    /// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$`
+    /// step also detaches the cards `Defined$` names (an Aura's host, a card an earlier link chose). Changes
+    /// nothing while planning.
+    static QString planUnattach(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+            QList<EffectTarget> cards;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, cards);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                  QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            for (const EffectTarget &each : cards) {
+                Server_Card *card = each.card;
+                Server_Player *holder = each.controller;
+                if (!card || !holder || !card->getParentCard()) {
+                    continue; // not attached to a card: nothing to detach
+                }
+                if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                    const QString reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                      QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                out.effects.append(std::make_shared<UnattachEffect>(holder, card));
+            }
+            return {};
+        }
         Server_Card *source = ctx.sourcePermanent;
         QString reason;
         if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
@@ -804,9 +841,15 @@ public:
                              bool targetIsObject,
                              EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        bool chooserPending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (chooserPending) {
+            return {}; // asked: the resolver reports the question
         }
         if (!ctx.library) {
             return QStringLiteral("the server has no card scripts; attach it by hand");
@@ -844,7 +887,7 @@ public:
         if (!host) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickPlayer;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
@@ -880,12 +923,27 @@ public:
                        bool targetIsObject,
                        EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        bool chooserPending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, chooser, chooserPending);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (chooserPending) {
+            return {}; // asked: the resolver reports the question
         }
         const QString valid = link.param(QStringLiteral("Choices"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        // ATTACH-CHOICES: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
+        // selector plus "same controller as the card the target is attached to": the reference is judged here, from
+        // the fixed card's host, not by ValidSelector (which has no facts for it).
+        static const QString kSharesControllerWithHost = QStringLiteral(".sharesControllerWith AttachedBy Targeted");
+        QString choicesText = valid;
+        const bool sharesControllerWithHost = choicesText.endsWith(kSharesControllerWithHost);
+        if (sharesControllerWithHost) {
+            choicesText.chop(kSharesControllerWithHost.size());
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(choicesText);
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
@@ -928,7 +986,7 @@ public:
         QMap<QString, Candidate> byKey;
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
         prompt.min = 1; // `Optional$ True` is the resolver's own yes/no question, asked before this pick
         prompt.max = 1;
         prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
@@ -939,6 +997,15 @@ public:
                 if (card == fixed || (ctx.isLeaving && ctx.isLeaving(card)) || card->isOfferedTrigger() ||
                     card->getFaceDown()) {
                     continue;
+                }
+                if (sharesControllerWithHost) {
+                    // ATTACH-CHOICES: only a permanent the controller of the Aura's host controls.
+                    const Server_Card *host = fixed->getParentCard();
+                    Server_Player *hostController =
+                        host && host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
+                    if (!hostController || p != hostController) {
+                        continue;
+                    }
                 }
                 const rules::Match m = selector.matches(serverrules::factsOf(
                     *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
@@ -1180,7 +1247,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("Unattach")) {
-            return planUnattach(ctx, out);
+            return planUnattach(link, ctx, out);
         }
         // ATTACH-UNTARGETED: an `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
         const bool untargetedAbility = link.kind == QLatin1String("AB") && !link.has(QStringLiteral("ValidTgts")) &&
@@ -1707,6 +1774,16 @@ public:
 };
 
 } // namespace
+
+QString effecthandlers::enteringCantAttachRefusal(const EffectPlanContext &ctx,
+                                                  const Server_Card *card,
+                                                  const rules::CardFace *enterFace,
+                                                  Server_Player *enterer,
+                                                  const Server_Card *host,
+                                                  bool *unsure)
+{
+    return cantAttachRefusal(ctx.game, *ctx.library, card, host, unsure, enterFace, enterer);
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAttachHandler()
 {

@@ -82,7 +82,7 @@ public:
 // Angry Mob: `CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | Condition$ PlayerTurn` paired with
 // a second CDA line of `SetPower$ 2 | SetToughness$ 2 | Condition$ NotPlayerTurn` (CR 613.3f): exactly one
 // applies, by whose turn it is.
-const char *kAngryMob = "Name:Angry Mob\nManaCost:2 W W\nTypes:Creature Human\nPT:2+*/2+*\n"
+const char *kAngryMob = "Name:Test Creature Alpha\nManaCost:2 W W\nTypes:Creature Human\nPT:2+*/2+*\n"
                         "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | "
                         "Condition$ PlayerTurn\n"
                         "SVar:X:Count$Valid Swamp.OppCtrl/Plus.2\n"
@@ -102,7 +102,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-        {"Angry Mob", "Metalcraft Giant", "Test Artifact", "Test Artifact", "Test Artifact", "Test Swamp"}) {
+         {"Test Creature Alpha", "Metalcraft Giant", "Test Artifact", "Test Artifact", "Test Artifact", "Test Swamp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -217,7 +217,7 @@ protected:
 TEST_F(CdaConditionTest, PlayerTurnSwitchesCdaBasePt)
 {
     startGame();
-    Server_Card *mob = put(players[0], "Angry Mob", ZoneNames::TABLE);
+    Server_Card *mob = put(players[0], "Test Creature Alpha", ZoneNames::TABLE);
     ASSERT_NE(mob, nullptr);
     ASSERT_NE(put(players[1], "Test Swamp", ZoneNames::TABLE), nullptr);
 

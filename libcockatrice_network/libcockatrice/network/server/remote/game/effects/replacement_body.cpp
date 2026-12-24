@@ -1,9 +1,11 @@
 #include "replacement_body.h"
 
+#include "../../server_response_containers.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
@@ -14,10 +16,14 @@
 #include "../server_rules_support.h"
 #include "token_replace.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -94,50 +100,565 @@ private:
     QList<Batch> batches;
 };
 
-/// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
-/// elsewhere. It uses the ordinary life/damage primitives, so undo takes it back like any other damage step.
-class RedirectDamageEffect : public PlannedEffect
+/// t5b: the `ReplaceCount$DamageAmount` forms a DamageDone body can read, bound to the damage it replaces.
+QString boundDamageAmountText(const QString &text, int amount)
+{
+    static const QString prefix = QStringLiteral("ReplaceCount$DamageAmount");
+    const QString trimmed = text.trimmed();
+    if (!trimmed.startsWith(prefix)) {
+        return {};
+    }
+    const auto counted = [](int value) { return QStringLiteral("Number$") + QString::number(value); };
+    const QString suffix = trimmed.mid(prefix.size());
+    if (suffix.isEmpty()) {
+        return counted(amount);
+    }
+    if (suffix == QLatin1String("/Twice")) {
+        return counted(amount * 2);
+    }
+    if (suffix == QLatin1String("/Thrice")) {
+        return counted(amount * 3);
+    }
+    if (suffix == QLatin1String("/HalfUp")) {
+        return counted((amount + 1) / 2);
+    }
+    if (suffix == QLatin1String("/HalfDown")) {
+        return counted(amount / 2);
+    }
+    static const QRegularExpression minus(QStringLiteral("^/Minus\\.(\\d+)$"));
+    static const QRegularExpression plus(QStringLiteral("^/Plus\\.(\\d+)$"));
+    if (const QRegularExpressionMatch m = minus.match(suffix); m.hasMatch()) {
+        return counted(qMax(0, amount - m.captured(1).toInt()));
+    }
+    if (const QRegularExpressionMatch m = plus.match(suffix); m.hasMatch()) {
+        return counted(amount + m.captured(1).toInt());
+    }
+    return {};
+}
+
+/// t5b: @p svars with every `ReplaceCount$DamageAmount` value bound to @p amount (and `X` defined when the script
+/// does not define it itself).
+QMap<QString, QString> bindDamageAmounts(const QMap<QString, QString> &svars, int amount)
+{
+    QMap<QString, QString> out = svars;
+    for (auto it = out.begin(); it != out.end(); ++it) {
+        const QString bound = boundDamageAmountText(it.value(), amount);
+        if (!bound.isEmpty()) {
+            it.value() = bound;
+        }
+    }
+    if (!out.contains(QStringLiteral("X"))) {
+        out.insert(QStringLiteral("X"), QStringLiteral("Number$") + QString::number(amount));
+    }
+    return out;
+}
+
+/// t5b: a GainLife link of a DamageDone replacement body.
+class GainLifeBodyEffect : public PlannedEffect
 {
 public:
-    RedirectDamageEffect(Server_Player *_player, int _amount) : player(_player), amount(_amount)
-    {
-    }
-    RedirectDamageEffect(Server_Card *_card, int _amount) : card(_card), amount(_amount)
+    GainLifeBodyEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (player) {
+        for (Server_Player *p : players) {
             ResolveUndoStep step;
-            // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
-            mutators::changeLife(player, ges, -amount, &step, true);
+            mutators::changeLife(p, ges, amount, &step);
             if (step.lifeDelta != 0) {
                 undoSteps.append(step);
             }
-            return;
         }
+    }
+
+private:
+    QList<Server_Player *> players;
+    int amount;
+};
+
+/// t5b: a Mill link of a DamageDone replacement body. Like Step::Mill, each card goes through the graveyard
+/// replacements: a redirect changes where it goes and is recorded as MillExile with that zone, so undo finds it.
+class MillBodyEffect : public PlannedEffect
+{
+public:
+    MillBodyEffect(QList<Server_Player *> _players,
+                   int _amount,
+                   const rules::CardScriptLibrary *_library,
+                   QList<Server_Player *> _allPlayers)
+        : players(std::move(_players)), amount(_amount), library(_library), allPlayers(std::move(_allPlayers))
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Player *p : players) {
+            Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+            if (!deck || !grave) {
+                continue;
+            }
+            ResolveUndoStep step;
+            step.playerId = p->getPlayerId();
+            bool shuffleLibrary = false;
+            for (int c = 0; c < amount && !deck->getCards().isEmpty(); ++c) {
+                Server_Card *milled = deck->getCards().at(0);
+                // Judged against the board as it is now, card by card.
+                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                    *library, allPlayers, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
+                const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
+                Server_CardZone *to = nullptr;
+                if (!verdict.blocker && verdict.redirector &&
+                    (!toLibrary || verdict.libraryPosition == -1 || verdict.shuffle)) {
+                    to = p->getZones().value(verdict.zone);
+                }
+                const bool isRedirected = to != nullptr;
+                shuffleLibrary = shuffleLibrary || (isRedirected && verdict.shuffle);
+                CardToMove top;
+                top.set_card_id(0); // the library is addressed by position, not card id
+                if (mutators::moveCard(p, ges, deck, {&top}, isRedirected ? to : grave,
+                                       isRedirected && toLibrary && !verdict.shuffle ? -1 : 0, 0) != Response::RespOk) {
+                    break; // record only the cards that actually moved
+                }
+                // One undo step per run of cards with the same destination, so undoing them in reverse order
+                // rebuilds the library as it was.
+                const ResolveUndoStep::Kind kind = isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
+                const QString zoneName = isRedirected ? verdict.zone : QString();
+                if ((step.kind != kind || step.data.value(QStringLiteral("zone")).toString() != zoneName) &&
+                    !step.milledCardIds.isEmpty()) {
+                    undoSteps.append(step);
+                    step.milledCardIds.clear();
+                    step.data.clear();
+                }
+                step.kind = kind;
+                if (isRedirected) {
+                    step.data.insert(QStringLiteral("zone"), zoneName);
+                }
+                step.milledCardIds.append(milled->getId());
+            }
+            if (!step.milledCardIds.isEmpty()) {
+                undoSteps.append(step);
+            }
+            if (shuffleLibrary) {
+                // The shuffle handler's undo keeps the order from before it, so the mill undo can put the cards
+                // back on top afterwards.
+                Server_CardZone *millDeck = p->getZones().value(ZoneNames::DECK);
+                QVariantList order;
+                for (const Server_Card *card : millDeck ? millDeck->getCards() : QList<Server_Card *>()) {
+                    order.append(card->getId());
+                }
+                Command_Shuffle shuffleCmd;
+                shuffleCmd.set_zone_name(ZoneNames::DECK);
+                ResponseContainer shuffleRc(0);
+                p->cmdShuffle(shuffleCmd, shuffleRc, ges);
+                ResolveUndoStep shuffleStep;
+                shuffleStep.kind = ResolveUndoStep::Handler;
+                shuffleStep.handler = QStringLiteral("Shuffle");
+                shuffleStep.playerId = p->getPlayerId();
+                shuffleStep.data.insert(QStringLiteral("order"), order);
+                undoSteps.append(shuffleStep);
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    int amount;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> allPlayers;
+};
+
+/// t5b: a Draw link of a DamageDone replacement body.
+class DrawBodyEffect : public PlannedEffect
+{
+public:
+    DrawBodyEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Player *p : players) {
+            const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+            if (!hand) {
+                continue;
+            }
+            QSet<int> before;
+            for (const Server_Card *c : hand->getCards()) {
+                before.insert(c->getId());
+            }
+            p->drawCards(ges, amount);
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Draw;
+            step.playerId = p->getPlayerId();
+            for (const Server_Card *c : hand->getCards()) {
+                if (!before.contains(c->getId())) {
+                    step.drawnCardIds.append(c->getId());
+                }
+            }
+            if (!step.drawnCardIds.isEmpty()) {
+                undoSteps.append(step);
+                p->noteDrawEvents(step.drawnCardIds.size());
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    int amount;
+};
+
+/// t5b: a PutCounter link of a DamageDone replacement body. The counters land on @p card; counter replacement
+/// (CR 614.5) applies like it does to any other counter placement.
+class PutCounterBodyEffect : public PlannedEffect
+{
+public:
+    PutCounterBodyEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Server_Player *_controller,
+                         Server_Card *_card,
+                         QString _counterType,
+                         int _amount)
+        : game(_game), library(_library), controller(_controller), card(_card), counterType(std::move(_counterType)),
+          amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *battlefield = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
         if (!battlefield || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
             return;
         }
-        const int before = card->getDamage();
-        mutators::setCardDamage(battlefield, ges, card->getId(), before + amount);
-        const int delta = card->getDamage() - before;
-        if (delta > 0) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Damage;
-            step.playerId = battlefield->getPlayerId();
-            step.cardId = card->getId();
-            step.delta = delta;
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        QList<Server_Player *> livePlayers;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            if (auto *live = qobject_cast<Server_Player *>(each)) {
+                livePlayers.append(live);
+            }
+        }
+        // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
+        // hand: nothing is placed and the gap is recorded.
+        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                nameOf(card), QStringLiteral("PutCounter"), QStringLiteral("resolve"));
+            !gate.allowed()) {
+            return;
+        }
+        const int landing =
+            effectsupport::replacedCounterCount(*library, livePlayers, card, battlefield, kind, amount, controller);
+        if (landing <= 0) {
+            return;
+        }
+        const int before = card->getCounter(card->counterIdForType(kind));
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = battlefield->getPlayerId();
+        if (mutators::setCardCounterByType(ges, battlefield->getPlayerId(), zone, card, kind, before + landing,
+                                           &step)) {
             undoSteps.append(step);
         }
     }
 
 private:
-    Server_Player *player = nullptr;
-    Server_Card *card = nullptr;
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Server_Player *controller;
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
+/// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
+/// counter command, so the change is undone like any other counter step.
+class RemoveCounterBodyEffect : public PlannedEffect
+{
+public:
+    RemoveCounterBodyEffect(Server_Card *_card, QString _counterType, int _amount)
+        : card(_card), counterType(std::move(_counterType)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        const int counterId = card->counterIdForType(kind);
+        const int before = counterId < 0 ? 0 : card->getCounter(counterId);
+        const int take = qMin(before, amount);
+        if (take <= 0) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, kind, before - take, &step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
+/// t8-597: the self-exile tail of an Effect-held body: the Effect that holds the line is used up. Undo puts it back.
+class RetireEffectBodyEffect : public PlannedEffect
+{
+public:
+    RetireEffectBodyEffect(Server_Game *_game, int _effectId) : game(_game), effectId(_effectId)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int effectId;
+};
+
+/// t8-482: a HealDamage link of a DamageDone replacement body (Wolverine, Fierce Fighter): the damage already on
+/// @p card is removed. The replacement still deals its own damage (`ReplacementResult$ Updated`), so this runs first.
+class HealDamageBodyEffect : public PlannedEffect
+{
+public:
+    explicit HealDamageBodyEffect(Server_Card *_card) : card(_card)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->getDamage() <= 0) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Damage;
+        step.playerId = controller->getPlayerId();
+        if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) == Response::RespOk && step.delta != 0) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+};
+
+/// T8-003: the counters a Moved body's ChangeZone puts on the card where it lands (`WithCountersType$`). They belong
+/// to the move itself, not to a counter-placing effect, so no AddCounter replacement applies; the step names the zone
+/// so the undo takes the counters back before the card is moved back.
+class MovedCountersBodyEffect : public PlannedEffect
+{
+public:
+    MovedCountersBodyEffect(Server_Card *_card, QString _counterType, int _amount)
+        : card(_card), counterType(std::move(_counterType)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!holder || amount <= 0) {
+            return;
+        }
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        const int before = card->getCounter(card->counterIdForType(kind));
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = holder->getPlayerId();
+        if (mutators::setCardCounterByType(ges, holder->getPlayerId(), zone, card, kind, before + amount, &step)) {
+            step.counterZone = zone->getName();
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
+/// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
+/// elsewhere. It is an ordinary damage event: prevention lines and shields apply, the amount lines are read and a
+/// DamageDone trigger is noted. Undo takes it back like any other damage step.
+class RedirectDamageEffect : public PlannedEffect
+{
+public:
+    RedirectDamageEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Server_Card *_source,
+                         int _sourceControllerId,
+                         Server_Player *_victim,
+                         int _amount,
+                         bool _combat,
+                         effectsupport::KeywordDamage _kind)
+        : game(_game), library(_library), source(_source), sourceControllerId(_sourceControllerId), victim(_victim),
+          amount(_amount), combat(_combat), kind(_kind)
+    {
+    }
+    RedirectDamageEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Server_Card *_source,
+                         int _sourceControllerId,
+                         Server_Card *_victimCard,
+                         int _amount,
+                         bool _combat,
+                         effectsupport::KeywordDamage _kind)
+        : game(_game), library(_library), source(_source), sourceControllerId(_sourceControllerId),
+          victimCard(_victimCard), amount(_amount), combat(_combat), kind(_kind)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_Player *victimPlayer = victim;
+        if (!victimPlayer && victimCard) {
+            Server_CardZone *zone = victimCard->getZone();
+            victimPlayer = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!victimPlayer || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return;
+            }
+        }
+        if (!victimPlayer || !game || !library) {
+            return;
+        }
+        int remaining = amount;
+        // Mode$ DamageDone triggers see the damage the redirect dealt, as the same kind of damage it replaced.
+        const auto noteDamageDealt = [&]() {
+            if (source) {
+                const bool attacking =
+                    combat && game->getCombat().findAttack(sourceControllerId, source->getId()) != nullptr;
+                game->noteTriggerEvent(effectsupport::damageEvent(*library, source, sourceControllerId, victimPlayer,
+                                                                  victimCard, combat, attacking, remaining));
+            }
+        };
+        // A resolved Effect's or a permanent's preventing line.
+        QString effectName;
+        effectsupport::PreventingEffect preventing;
+        if (effectsupport::effectPreventsDamage(game, *library, source, sourceControllerId, victimPlayer, victimCard,
+                                                remaining, combat, &effectName, &preventing)) {
+            effectsupport::noticeEffectPrevented(ges, victimPlayer->getPlayerId(), victimCard, remaining, effectName);
+            if (preventing.effectId >= 0) {
+                ResolveUndoStep retired;
+                if (effectsupport::retireEffectStatic(game, preventing.effectId, retired)) {
+                    undoSteps.append(retired);
+                }
+                // RX2: "prevent that damage and you gain that much life".
+                if (preventing.gainLifePlayerId >= 0) {
+                    if (auto *gainer =
+                            qobject_cast<Server_Player *>(game->getPlayers().value(preventing.gainLifePlayerId))) {
+                        ResolveUndoStep gained;
+                        mutators::changeLife(gainer, ges, remaining, &gained);
+                        if (gained.lifeDelta != 0) {
+                            undoSteps.append(gained);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        // Prevention shields on the victim (a null card is the player's own shield).
+        ResolveRecord shieldRecord;
+        remaining -= effectsupport::usePreventShields(game, victimPlayer, victimCard, remaining, shieldRecord, ges,
+                                                      victimPlayer->getPlayerId(), source, library);
+        for (const ResolveUndoStep &step : shieldRecord.steps) {
+            undoSteps.append(step);
+        }
+        if (remaining <= 0) {
+            return;
+        }
+        // The amount lines (doubling, "prevent N", ...).
+        int prevented = 0;
+        QString preventedBy;
+        remaining = effectsupport::replacedDamageAmount(game, *library, source, sourceControllerId, victimPlayer,
+                                                        victimCard, remaining, combat, &prevented, &preventedBy);
+        if (remaining <= 0) {
+            return;
+        }
+        if (victimCard) {
+            // T8-543: Infect or Wither deals damage to a creature as -1/-1 counters (CR 120.3d, 120.3h).
+            if (kind.minusCounters) {
+                QList<Server_Player *> livePlayers;
+                for (Server_AbstractPlayer *each : game->getPlayers()) {
+                    if (auto *live = qobject_cast<Server_Player *>(each)) {
+                        livePlayers.append(live);
+                    }
+                }
+                const Server_Player *sourceController = nullptr;
+                for (const Server_Player *each : livePlayers) {
+                    if (each->getPlayerId() == sourceControllerId) {
+                        sourceController = each;
+                    }
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*library, victimCard, victimPlayer == sourceController);
+                if (facts.typesKnown && facts.types.contains(QStringLiteral("Creature"))) {
+                    const int landing =
+                        effectsupport::replacedCounterCount(*library, livePlayers, victimCard, victimPlayer,
+                                                            QStringLiteral("M1M1"), remaining, sourceController);
+                    effectsupport::putMinusOneCounters(ges, victimPlayer, victimCard, landing, undoSteps);
+                    noteDamageDealt();
+                    return;
+                }
+            }
+            const int before = victimCard->getDamage();
+            mutators::setCardDamage(victimPlayer, ges, victimCard->getId(), before + remaining);
+            const int delta = victimCard->getDamage() - before;
+            if (delta > 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Damage;
+                step.playerId = victimPlayer->getPlayerId();
+                step.cardId = victimCard->getId();
+                step.delta = delta;
+                undoSteps.append(step);
+            }
+        } else if (kind.poison) {
+            // T8-543: Infect deals damage to a player as poison counters (CR 120.3a).
+            QList<Server_Player *> livePlayers;
+            for (Server_AbstractPlayer *each : game->getPlayers()) {
+                if (auto *live = qobject_cast<Server_Player *>(each)) {
+                    livePlayers.append(live);
+                }
+            }
+            const Server_Player *sourceController = nullptr;
+            for (const Server_Player *each : livePlayers) {
+                if (each->getPlayerId() == sourceControllerId) {
+                    sourceController = each;
+                }
+            }
+            const int landing = effectsupport::replacedPlayerCounterCount(
+                *library, livePlayers, victimPlayer, QStringLiteral("poison"), remaining, sourceController);
+            effectsupport::putPoisonCounters(ges, victimPlayer, landing, undoSteps);
+            noteDamageDealt();
+            return;
+        } else {
+            ResolveUndoStep step;
+            // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
+            mutators::changeLife(victimPlayer, ges, -remaining, &step, true);
+            if (step.lifeDelta != 0) {
+                undoSteps.append(step);
+            }
+        }
+        noteDamageDealt();
+    }
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Server_Card *source; ///< the damage's source (not the redirecting permanent)
+    int sourceControllerId;
+    Server_Player *victim = nullptr;
+    Server_Card *victimCard = nullptr;
     int amount = 0;
+    bool combat = false;
+    effectsupport::KeywordDamage kind; ///< T8-543: Infect or Wither changes the damage into counters
 };
 
 QString refuse(const ReplacementBodyRequest &request, const QString &api, const QString &reason)
@@ -145,6 +666,28 @@ QString refuse(const ReplacementBodyRequest &request, const QString &api, const 
     gaplog::recordGap(request.outer.game, QStringLiteral("refused:resolve"), nameOf(request.source), {}, api, reason,
                       QStringLiteral("resolve"));
     return reason;
+}
+
+/// #2992: why Infect or Wither damage (@p kind) to @p player, or to @p card when it is given, can't be put as counters:
+/// a counter line the server can't apply. Empty when it can, or when the damage puts no counters.
+QString counterRefusal(const EffectPlanContext &ctx,
+                       const effectsupport::KeywordDamage &kind,
+                       const Server_Player *player,
+                       const Server_Card *card)
+{
+    if (!ctx.library || !(card ? kind.minusCounters : kind.poison && player)) {
+        return {};
+    }
+    if (card) {
+        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+        if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
+            return {};
+        }
+    }
+    const Server_Card *replacer =
+        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card);
+    return replacer ? QStringLiteral("%1 changes how counters are put; deal the damage by hand").arg(nameOf(replacer))
+                    : QString();
 }
 
 /// S2b: plans the one effect of a redirect body: who the damage is dealt to instead.
@@ -156,21 +699,50 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
         return refuse(request, {}, QStringLiteral("this redirect has no damage amount the server can read"));
     }
     const int send = request.spec.damageBody.split > 0 ? qMin(request.spec.damageBody.split, amount) : amount;
-    const auto planFor = [&](Server_Player *player) {
-        out.append(
-            std::make_shared<BodyEffect>(request.outer.game, std::make_shared<RedirectDamageEffect>(player, send)));
+    // T8-543: Infect and Wither change the redirected damage into counters; only commander damage (a counter the
+    // redirect doesn't track) stays manual.
+    effectsupport::KeywordDamage keywordDamage;
+    if (Server_Card *damageSource = request.replacedSourceCard) {
+        const rules::CardFace *sourceFace =
+            request.outer.library ? serverrules::faceOf(*request.outer.library, damageSource) : nullptr;
+        keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+        if (damageSource->isCommander()) {
+            return refuse(request, {},
+                          QStringLiteral("this redirected damage from %1 is commander damage, which the server "
+                                         "doesn't apply; deal it by hand")
+                              .arg(nameOf(damageSource)));
+        }
+    }
+    const auto planFor = [&](Server_Player *player) -> QString {
+        if (keywordDamage.poison && player->getPoisonCounterId() < 0) {
+            return refuse(
+                request, {},
+                QStringLiteral("%1 has no poison counter; deal the damage by hand").arg(player->getPlayerName()));
+        }
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, player, nullptr); !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, player, send, request.combat, keywordDamage)));
+        return {};
     };
-    const auto planForCard = [&](Server_Card *card) {
-        out.append(
-            std::make_shared<BodyEffect>(request.outer.game, std::make_shared<RedirectDamageEffect>(card, send)));
+    const auto planForCard = [&](Server_Card *card) -> QString {
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, nullptr, card); !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, card, send, request.combat, keywordDamage)));
+        return {};
     };
     switch (request.spec.damageBody.redirectTo) {
         case Body::Holder:
-            planForCard(request.source);
-            return {};
+            return planForCard(request.source);
         case Body::Controller:
-            planFor(request.controller);
-            return {};
+            return planFor(request.controller);
         case Body::SourceController: {
             Server_Player *who = nullptr;
             for (Server_Player *p : request.outer.players) {
@@ -182,8 +754,18 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                 return refuse(request, {},
                               QStringLiteral("the controller of the damage's source can't be found; deal it by hand"));
             }
-            planFor(who);
-            return {};
+            return planFor(who);
+        }
+        case Body::AttachedTo: {
+            // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to what the aura or equipment enchants
+            // or equips.
+            Server_Card *host = request.source ? request.source->getParentCard() : nullptr;
+            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return refuse(
+                    request, {},
+                    QStringLiteral("the permanent this redirect is attached to can't be found; deal it by hand"));
+            }
+            return planForCard(host);
         }
         case Body::Remembered: {
             // S5b: an Effect's memory lives in its EffectStatic, not on the source card; the caller passes it in.
@@ -206,29 +788,276 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                                   .arg(cards.size() + rememberedPlayers.size()));
             }
             if (cards.size() == 1) {
-                planForCard(cards.first());
-            } else {
-                planFor(rememberedPlayers.first());
+                return planForCard(cards.first());
             }
-            return {};
+            return planFor(rememberedPlayers.first());
         }
     }
     return refuse(request, {}, QStringLiteral("this redirect names no place the server can read"));
 }
 
-/// The DamageBodyLine of @p face that sends damage to the same place @p body does.
+/// The DamageBodyLine of @p face that sends damage to the same place @p body does, or the run chain of the same
+/// shape.
 std::optional<rules::ReplacementSpec> redirectSpecOf(const rules::CardFace &face,
                                                      const rules::ReplacementSpec::DamageBody &body)
 {
     for (const rules::ScriptAbility &line : face.replacements) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
-        if (spec.kind == rules::ReplacementSpec::DamageBodyLine &&
-            spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+        if (spec.kind != rules::ReplacementSpec::DamageBodyLine) {
+            continue;
+        }
+        if (body.api == rules::ReplacementSpec::DamageBody::Chain) {
+            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain) {
+                return spec;
+            }
+            continue;
+        }
+        if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
             spec.damageBody.redirectTo == body.redirectTo && spec.damageBody.split == body.split) {
             return spec;
         }
     }
     return std::nullopt;
+}
+
+/// #2054: plans a Draw link of a body chain through the draw gate, like any other draw instruction: the line this body
+/// came from is already used (CR 614.5), and a replacement of the new draw applies. A draw the gate leaves manual, or
+/// that another body or a life loss would change, refuses the chain.
+QString planChainDraw(const ReplacementBodyRequest &request,
+                      const EffectPlanContext &ctx,
+                      const QList<Server_Player *> &named,
+                      int amount,
+                      ChainLibraryUse &use,
+                      QList<std::shared_ptr<PlannedEffect>> &out)
+{
+    if (!ctx.library) {
+        return QStringLiteral("this draw can't be checked for replacements; draw by hand");
+    }
+    const auto playerNamed = [&](const Server_Player *wanted) -> Server_Player * {
+        for (Server_Player *candidate : ctx.players) {
+            if (candidate == wanted) {
+                return candidate;
+            }
+        }
+        return nullptr;
+    };
+    for (Server_Player *p : named) {
+        const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+        effectsupport::DrawCheckContext dctx;
+        if (request.usedReplacements) {
+            dctx.usedReplacements = *request.usedReplacements;
+        }
+        if (request.source) {
+            // The line this body came from is used for the new draw too, whether it is one of the face's
+            // replacements or a held line (-1: an Effect's or a static's grant).
+            dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
+        }
+        dctx.bodyDepth = 1;
+        dctx.handSizeDelta = planned + use.drawn.value(p);
+        const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+        dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
+        dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
+        // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
+        // their hand holds when it happens, is not read from the board.
+        dctx.assumeUnknownDrawStep = true;
+        dctx.assumeUnknownHand = true;
+        const effectsupport::DrawReplacementPlan plan = effectsupport::planDrawReplacement(
+            ctx.game, *ctx.library, p, amount, dctx, effectsupport::DrawBodies::Allow);
+        if (plan.refusedBy) {
+            return plan.refusalReason;
+        }
+        if (plan.loseLife > 0) {
+            return QStringLiteral("this draw also loses life; draw by hand");
+        }
+        const auto addDraw = [&](Server_Player *who, int draws) {
+            if (draws <= 0) {
+                return;
+            }
+            out.append(std::make_shared<BodyEffect>(
+                request.outer.game, std::make_shared<DrawBodyEffect>(QList<Server_Player *>{who}, draws)));
+            use.drawn[who] += draws;
+        };
+        if (plan.outcomes.isEmpty()) {
+            addDraw(p, plan.draws);
+            continue;
+        }
+        for (const effectsupport::DrawOutcome &outcome : plan.outcomes) {
+            if (outcome.body) {
+                return QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(outcome.body));
+            }
+            Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : p;
+            if (!who) {
+                return QStringLiteral("this draw is replaced by a player the server can't find; draw by hand");
+            }
+            addDraw(who, outcome.draws);
+        }
+    }
+    return {};
+}
+
+/// t5b: plans one link of a DamageDone run chain. Token and Dig links go through the effect registry; the
+/// players-only links are planned here since the resolver runs them itself (no handler family).
+QString planDamageChainLink(const ReplacementBodyRequest &request,
+                            const rules::ScriptAbility &link,
+                            const EffectPlanContext &ctx,
+                            ChainLibraryUse &use,
+                            QList<std::shared_ptr<PlannedEffect>> &out)
+{
+    if (link.api == QLatin1String("PutCounter")) {
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        QList<EffectTarget> cards;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(who.isEmpty() ? QStringLiteral("Self") : who), ctx, ZoneNames::TABLE, cards);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.size() != 1) {
+            return QStringLiteral("this puts counters on %1 cards; put them on by hand").arg(cards.size());
+        }
+        int amount = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
+            amount <= 0) {
+            return QStringLiteral("this counter amount is not one the server can read; put them on by hand");
+        }
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        if (type.isEmpty()) {
+            return QStringLiteral("this counter has no type; put it on by hand");
+        }
+        Server_Card *const placed = cards.first().card;
+        if (ctx.library) {
+            // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
+            // counter line the server can't apply refuses the resolve; the caller records the gap.
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    nullptr, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, placed, {}, {}, false,
+                    false, nameOf(request.source), link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                       request.controller, placed, type, amount)));
+        return {};
+    }
+    if (link.api == QLatin1String("DealDamage")) {
+        // t5b: the reflected damage goes to a player the body names; a creature's damage keeps its own path.
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
+        if (named.size() != 1) {
+            return QStringLiteral("this reflected damage names no single player; deal it by hand");
+        }
+        int amount = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
+            return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
+        }
+        // t8-613: DamageSource$ EffectSource: the replacing Effect's card deals it, with its own keywords.
+        const bool fromEffect = link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("EffectSource");
+        if (fromEffect && (!request.source || !request.controller)) {
+            return QStringLiteral("this reflected damage has no source card the server can name; deal it by hand");
+        }
+        Server_Card *const damageSource = fromEffect ? request.source : request.replacedSourceCard;
+        const int damageSourceController =
+            fromEffect ? request.controller->getPlayerId() : request.replacedSourceControllerId;
+        effectsupport::KeywordDamage keywordDamage;
+        if (request.outer.library && damageSource) {
+            const rules::CardFace *sourceFace = serverrules::faceOf(*request.outer.library, damageSource);
+            keywordDamage = effectsupport::keywordDamageOf(sourceFace ? sourceFace->keywords : QStringList());
+        }
+        if (keywordDamage.poison && named.first()->getPoisonCounterId() < 0) {
+            return QStringLiteral("%1 has no poison counter; deal the damage by hand")
+                .arg(named.first()->getPlayerName());
+        }
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, named.first(), nullptr);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, damageSource, damageSourceController,
+                                    named.first(), amount, fromEffect ? false : request.combat, keywordDamage)));
+        return {};
+    }
+    if (link.api == QLatin1String("HealDamage")) {
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        QList<EffectTarget> cards;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(who.isEmpty() ? QStringLiteral("Self") : who), ctx, ZoneNames::TABLE, cards);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.size() != 1 || !cards.first().card) {
+            return QStringLiteral("this healing names %1 cards; heal them by hand").arg(cards.size());
+        }
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<HealDamageBodyEffect>(cards.first().card)));
+        return {};
+    }
+    if (link.api == QLatin1String("RemoveCounter")) {
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        int amount = 0;
+        if (type.isEmpty() ||
+            !effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
+            amount <= 0) {
+            return QStringLiteral("this counter removal has an amount the server can't work out; do it by hand");
+        }
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        QList<EffectTarget> cards;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(who.isEmpty() ? QStringLiteral("Self") : who), ctx, ZoneNames::TABLE, cards);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.size() != 1) {
+            return QStringLiteral("this removes counters from %1 cards; do it by hand").arg(cards.size());
+        }
+        if (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True")) {
+            const int counterId = cards.first().card->counterIdForType(Server_Card::normalizeCounterType(type));
+            use.removedFrom = cards.first().card;
+            use.removedBefore = counterId < 0 ? 0 : cards.first().card->getCounter(counterId);
+            use.removedWanted = amount;
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RemoveCounterBodyEffect>(cards.first().card, type, amount)));
+        return {};
+    }
+    if (link.api != QLatin1String("GainLife") && link.api != QLatin1String("Mill") &&
+        link.api != QLatin1String("Draw")) {
+        return {};
+    }
+    const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
+    if (named.isEmpty()) {
+        return QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
+    }
+    int amount = 0;
+    const QString key =
+        link.api == QLatin1String("GainLife") ? QStringLiteral("LifeAmount") : QStringLiteral("NumCards");
+    if (!effectsupport::amountOf(link, key, ctx, &amount, QStringLiteral("1")) || amount < 0) {
+        return QStringLiteral("%1 has an amount the server can't work out; resolve it by hand").arg(link.api);
+    }
+    if (amount == 0) {
+        return {};
+    }
+    if (link.api == QLatin1String("GainLife")) {
+        out.append(
+            std::make_shared<BodyEffect>(request.outer.game, std::make_shared<GainLifeBodyEffect>(named, amount)));
+    } else if (link.api == QLatin1String("Mill")) {
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<MillBodyEffect>(named, amount, ctx.library, request.outer.players)));
+        for (const Server_Player *p : named) {
+            // A mill takes at most what the library still holds after the cards already planned off it.
+            const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+            const int left = std::max(0, (deck ? int(deck->getCards().size()) : 0) - takenBefore - use.drawn.value(p) -
+                                             use.milled.value(p));
+            use.milled[p] += std::min(amount, left);
+        }
+    } else {
+        // #2054: the draw goes through the draw gate (CR 614.5), not straight to the library.
+        return planChainDraw(request, ctx, named, amount, use, out);
+    }
+    return {};
 }
 
 } // namespace
@@ -254,10 +1083,21 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     }
 
     // A fresh context: copying the outer one and patching it would let any field added later leak through.
-    RememberedCards remembered;
+    // #2054: shared, so definedPlayers (which guards copy and run later) never reads a destroyed local.
+    const auto remembered = std::make_shared<RememberedCards>();
     // S2a1: the card a Moved replacement already sent elsewhere is the chain's Remembered card for its follow-ups.
-    remembered.cards = request.seededRemembered;
-    remembered.produced = !request.seededRemembered.isEmpty();
+    remembered->cards = request.seededRemembered;
+    remembered->produced = !request.seededRemembered.isEmpty();
+    // t8-484: a number an earlier part of the replacement produced (counters off a damage-removal line) is what the
+    // body's `Count$RememberedNumber` / `Count$RememberedSize` read.
+    if (request.seededRememberedAmount >= 0) {
+        remembered->amount = request.seededRememberedAmount;
+        remembered->produced = true;
+    }
+    // t5b: a DamageDone body reads the damage it replaces as `ReplaceCount$DamageAmount`: bind it (as `X` too) so
+    // the ordinary amount readers can work it out.
+    const QMap<QString, QString> boundSvars =
+        request.replacedAmount > 0 ? bindDamageAmounts(request.face.svars, request.replacedAmount) : request.face.svars;
     EffectPlanContext ctx;
     ctx.game = outer.game;
     ctx.library = outer.library;
@@ -272,33 +1112,56 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.isDamaged = outer.isDamaged;
     ctx.markDamaged = outer.markDamaged;
     ctx.plannedDrawn = outer.plannedDrawn;
+    ctx.plannedDiscarded = outer.plannedDiscarded;
     ctx.readLibraryCards = outer.readLibraryCards;
     ctx.caster = request.controller;
     ctx.spell = request.source;
     ctx.sourcePermanent = request.source;
-    ctx.svars = &request.face.svars;
-    ctx.remembered = &remembered;
+    ctx.svars = &boundSvars;
+    ctx.remembered = remembered.get();
     Server_Player *const controller = request.controller;
     Server_Player *const replaced = request.replacedPlayer;
+    const int sourceControllerId = request.replacedSourceControllerId;
     const QList<Server_Player *> players = outer.players;
-    ctx.definedPlayers = [controller, replaced, players](const QString &defined) {
+    // #2054: everything the lambda reads is captured by value (guards copy definedPlayers and run it after this
+    // function returns, so it must not refer to the local ctx).
+    Server_Game *const game = outer.game;
+    Server_Card *const source = request.source;
+    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, game, source,
+                          remembered](const QString &defined) {
         QList<Server_Player *> result;
         if (defined == QLatin1String("You")) {
             result.append(controller);
-        } else if (defined == QLatin1String("ReplacedPlayer")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget")) {
             if (replaced) {
                 result.append(replaced);
             }
-        } else if (defined == QLatin1String("Opponent")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedSourceController")) {
             for (Server_Player *p : players) {
-                if (p != controller) {
+                if (p->getPlayerId() == sourceControllerId) {
                     result.append(p);
                 }
             }
-        } else if (defined == QLatin1String("Player")) {
-            result = players;
+            return result;
         }
-        return result; // anything else names nobody, so the link refuses
+        // Any other player word is read the way the ordinary resolver reads it (`You`, `Opponent`, `Player`, ...),
+        // from this context: the body's controller is the caster, the replacing permanent is the source and the
+        // remembered cards/players are what earlier links of the body produced.
+        EffectPlanContext lookup;
+        lookup.game = game;
+        lookup.players = players;
+        lookup.caster = controller;
+        lookup.spell = source;
+        lookup.sourcePermanent = source;
+        lookup.remembered = remembered.get();
+        if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), lookup, result).isEmpty()) {
+            result.clear();
+        }
+        return result;
     };
     // The question that was not answered yet stops the chain: later links would ask out of order.
     bool pending = false;
@@ -312,6 +1175,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     }
 
     QList<std::shared_ptr<PlannedEffect>> planned;
+    // #2054: shared with the other bodies of this resolve when the caller keeps one.
+    ChainLibraryUse ownChainUse;
+    ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     QSet<QString> seen;
     rules::ScriptAbility link = request.spec.runChain->body;
     for (int count = 1; !pending; ++count) {
@@ -371,9 +1237,15 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             link = rules::ScriptAbility::parse(request.face.svars.value(chosen));
             continue;
         }
-        if (link.api == QLatin1String("Token")) {
+        if (link.api == QLatin1String("Cleanup")) {
+            // Forge's bookkeeping tail: the memory it clears is plan-local, so the server only forgets it here.
+            if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+                remembered->cleared = true;
+                remembered->amount.reset();
+            }
+        } else if (link.api == QLatin1String("Token")) {
             // S2a1: a plain Token link; the token planner reads its script and who owns the tokens.
-            const rules::TokenEffect effect = rules::TokenEffect::parse(link, &request.face.svars);
+            const rules::TokenEffect effect = rules::TokenEffect::parse(link, &boundSvars);
             if (!effect.unsupported.isEmpty() || !effect.attachedTo.isEmpty()) {
                 return refuse(request, link.api,
                               QStringLiteral("this token is not resolved by the server yet; resolve it by hand"));
@@ -416,6 +1288,126 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             if (!batches.isEmpty()) {
                 planned.append(
                     std::make_shared<BodyEffect>(outer.game, std::make_shared<TokenBodyEffect>(owner, batches)));
+            }
+        } else if (link.api == QLatin1String("ChangeZone") && link.params.size() == 3 &&
+                   link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+                   link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+                   link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+            // t8-597: "the Effect is used up": only an Effect's line has one to retire.
+            if (request.retireEffectId < 0) {
+                return refuse(request, link.api,
+                              QStringLiteral("this body ends an Effect the line does not belong to; resolve it by "
+                                             "hand"));
+            }
+            planned.append(std::make_shared<BodyEffect>(
+                outer.game, std::make_shared<RetireEffectBodyEffect>(outer.game, request.retireEffectId)));
+        } else if (link.api == QLatin1String("RemoveCounter") &&
+                   link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True")) {
+            // t8-597: the removal a Sacrifice gate reads: planned here so the counters before it are noted.
+            if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
+            }
+        } else if (link.api == QLatin1String("Destroy")) {
+            // t8-597: `Destroy` of the replaced creature (Kill-Suit Cultist). The card goes to the graveyard through
+            // the move handler; an indestructible victim is refused (the move would ignore it), so is a regenerating
+            // one.
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            if (!request.outer.library ||
+                (defined != QLatin1String("Remembered") && defined != QLatin1String("Self"))) {
+                return refuse(request, link.api,
+                              QStringLiteral("this destroy can't run inside a replacement body; resolve it by hand"));
+            }
+            const QList<Server_Card *> victims =
+                defined == QLatin1String("Self")
+                    ? QList<Server_Card *>{request.source}
+                    : (request.hasRemembered ? request.rememberedCards : request.source->getRememberedCards());
+            for (const Server_Card *victim : victims) {
+                if (victim &&
+                    combatKeywordsOf(*request.outer.library, victim).contains(QStringLiteral("Indestructible"))) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("the destroyed permanent is indestructible; resolve it by hand"));
+                }
+                // A regeneration shield, or the card's own self-regeneration, would replace the destruction (the
+                // keyword has no NoRegen here); the move below would destroy it anyway, so it stays manual.
+                const rules::CardFace *victimFace =
+                    victim && !victim->getFaceDown() ? serverrules::faceOf(*request.outer.library, victim) : nullptr;
+                if (victim && victim->getZone() && request.outer.game &&
+                    (request.outer.game->regenShieldsOf(victim->getZone()->getPlayer()->getPlayerId(),
+                                                        victim->getId()) > 0 ||
+                     (victimFace && rules::ReplacementSpec::hasSelfRegeneration(*victimFace)))) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("the destroyed permanent would regenerate; resolve it by hand"));
+                }
+            }
+            const rules::ScriptAbility move = rules::ScriptAbility::parse(
+                QStringLiteral("DB$ ChangeZone | Defined$ %1 | Origin$ Battlefield | Destination$ Graveyard")
+                    .arg(defined));
+            const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
+            if (!handler || !handler->handles(move)) {
+                return refuse(request, link.api,
+                              QStringLiteral("this destroy can't run inside a replacement body; resolve it by hand"));
+            }
+            EffectPlan plan;
+            if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
+            }
+            if (plan.placesSpell) {
+                return refuse(
+                    request, link.api,
+                    QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+            }
+            for (const auto &effect : plan.effects) {
+                planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+            }
+        } else if (link.api == QLatin1String("Sacrifice")) {
+            // t8-597: `SacValid$ Self` (Underdark Beholder: "if you can't, sacrifice it"). Gated on fewer counters
+            // having come off than were asked for, read from the removal link before it. The holder goes to the
+            // graveyard through the move handler, so the leaves-the-battlefield rules and the undo come with it.
+            if (link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+                return refuse(request, link.api,
+                              QStringLiteral("this sacrifice needs a choice inside a damage replacement; resolve it "
+                                             "by hand"));
+            }
+            bool sacrifice = true;
+            if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+                if (!chainUse.removedFrom) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this sacrifice reads counters no earlier link removed; resolve it "
+                                                 "by hand"));
+                }
+                sacrifice = chainUse.removedBefore < chainUse.removedWanted;
+            }
+            if (sacrifice) {
+                const rules::ScriptAbility move = rules::ScriptAbility::parse(
+                    QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Graveyard"));
+                const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
+                if (!handler || !handler->handles(move)) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this sacrifice can't run inside a replacement body; resolve it by "
+                                                 "hand"));
+                }
+                EffectPlan plan;
+                if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                    return refuse(request, link.api, reason);
+                }
+                if (plan.placesSpell) {
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+                }
+                for (const auto &effect : plan.effects) {
+                    planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+                }
+            }
+        } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
+                   (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
+                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter") ||
+                    link.api == QLatin1String("RemoveCounter") || link.api == QLatin1String("DealDamage") ||
+                    link.api == QLatin1String("HealDamage")) &&
+                   (!plain || !plain->handles(link))) {
+            // t5b: the links the resolver runs itself have no handler family to plan them.
+            if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
             }
         } else {
             const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
@@ -479,11 +1471,33 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         return nullptr;
     };
     QList<std::shared_ptr<PlannedEffect>> planned;
+    ChainLibraryUse chainUse; // #2054: what each body's Draw and Mill links take, seen by the bodies after it
     // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
     // resolve, or an outcome before or after it in this plan) draws from or changes a library.
     bool libraryUsed = ctx.libraryChangedBefore;
     for (qsizetype index = 0; index < plan.outcomes.size(); ++index) {
         const effectsupport::DrawOutcome &outcome = plan.outcomes.at(index);
+        if (outcome.skipInstead) {
+            // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): ask before skipping; "no" draws.
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId();
+            may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask || !ctx.ask(may, mayKeys)) {
+                out.append(planned);
+                return {};
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                const int draws = std::max(1, outcome.replacedDraws);
+                planned.append(makeDraw(drawer, draws));
+                chainUse.drawn[drawer] += draws;
+                libraryUsed = true;
+            }
+            continue;
+        }
         if (!outcome.body) {
             libraryUsed = libraryUsed || outcome.draws > 0;
             Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : drawer;
@@ -493,16 +1507,26 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (outcome.draws > 0) {
                 planned.append(makeDraw(who, outcome.draws));
+                chainUse.drawn[who] += outcome.draws; // #2054: a later body's Draw link sees these cards gone
             }
             continue;
         }
         Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);
         Server_Player *bodyController = playerNamed(outcome.bodyController);
         const rules::CardFace *bodyFace = ctx.library ? serverrules::faceOf(*ctx.library, bodyCard) : nullptr;
-        if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
-            outcome.lineIndex >= bodyFace->replacements.size()) {
+        // t8-341: a line a static granted is not in the face's replacements; it carries its own line and face.
+        const bool lineHeld = outcome.lineIndex < 0 && outcome.line.isValid();
+        const rules::CardFace *readFace = lineHeld && outcome.lineFace ? outcome.lineFace : bodyFace;
+        if (!bodyController || !bodyFace ||
+            (!lineHeld && (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
             return refuseDraw(nameOf(bodyCard),
                               QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard)));
+        }
+        if (outcome.effectId >= 0) {
+            // D3: a once-only Effect line is retired by the main draw gate; another handler that plans its own draw
+            // leaves it to the player rather than run the body without using the Effect up.
+            return refuseDraw(nameOf(bodyCard),
+                              QStringLiteral("%1 is held by an effect; draw by hand").arg(nameOf(bodyCard)));
         }
         if (outcome.optional) {
             PromptSpec may;
@@ -518,14 +1542,18 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
                 planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
+                chainUse.drawn[drawer] += std::max(1, outcome.replacedDraws);
                 libraryUsed = true;
                 continue;
             }
         }
         const rules::ReplacementSpec bodySpec =
-            rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
-        ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
+            lineHeld ? rules::ReplacementSpec::parse(*readFace, outcome.line)
+                     : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+        ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *readFace, bodySpec};
         request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
+        request.lineIndex = lineHeld ? -1 : outcome.lineIndex;
+        request.chainUse = &chainUse;
         request.libraryChangedBefore = libraryUsed;
         request.libraryTouchedLater = ctx.libraryTouchedLater || index + 1 < plan.outcomes.size();
         libraryUsed = true; // whatever the body does to a library, a later outcome can't plan from the real top
@@ -548,8 +1576,17 @@ QString planMoveBodyFollowUp(Server_Game *game,
                              Server_Player *replacedPlayer,
                              QList<std::shared_ptr<PlannedEffect>> &out)
 {
-    if (!followUp.face || followUp.svar.isEmpty() || !followUp.source) {
+    if (!followUp.source || (!followUp.svar.isEmpty() && !followUp.face)) {
         return QStringLiteral("this replacement's follow-up is not known; resolve it by hand");
+    }
+    // T8-003: counters the move puts on the card where it lands run first, as part of the move itself.
+    if (!followUp.counterType.isEmpty() && followUp.counterAmount > 0 && followUp.moved) {
+        out.append(std::make_shared<BodyEffect>(
+            game, std::make_shared<MovedCountersBodyEffect>(const_cast<Server_Card *>(followUp.moved),
+                                                            followUp.counterType, followUp.counterAmount)));
+    }
+    if (followUp.svar.isEmpty()) {
+        return {};
     }
     // A replacement body names the moved card `Remembered`, and its controller `ReplacedPlayer`; the handlers read
     // the face's SVars with those names.
@@ -566,12 +1603,27 @@ QString planMoveBodyFollowUp(Server_Game *game,
     outer.library = &library;
     outer.players = players;
     outer.ask = ask;
-    ReplacementBodyRequest request{
-        outer, const_cast<Server_Card *>(followUp.source), controller, replacedPlayer, face, spec, false};
+    ReplacementBodyRequest request{outer,
+                                   const_cast<Server_Card *>(followUp.source),
+                                   controller,
+                                   replacedPlayer,
+                                   face,
+                                   spec,
+                                   /*lineIndex=*/-1,
+                                   /*usedReplacements=*/nullptr,
+                                   /*chainUse=*/nullptr,
+                                   /*libraryTakenBefore=*/nullptr,
+                                   /*enforceAllowList=*/false};
     if (followUp.moved) {
         request.seededRemembered = {const_cast<Server_Card *>(followUp.moved)};
     }
-    return planReplacementBody(request, out);
+    QList<std::shared_ptr<PlannedEffect>> links;
+    const QString reason = planReplacementBody(request, links);
+    if (!reason.isEmpty()) {
+        return reason;
+    }
+    out.append(links);
+    return {};
 }
 
 bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -596,7 +1648,8 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
     // Effect-held redirect stays manual: the damage gate blocks it, so the caller must not bypass the gate.
     bool effectRedirect = false;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &line : entry.lines) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ScriptAbility &line = entry.lines[i];
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
             if (!(spec.events & rules::ReplacementSpec::DamageEvent)) {
                 continue;
@@ -604,11 +1657,22 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
             const bool effectRead = spec.isInert() || (spec.kind == rules::ReplacementSpec::DamagePrevention &&
                                                        spec.prevention.supported());
             if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
-                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered) {
+                // S5b: a redirect to the remembered set is planned; T8-402: so is one to the damage source's
+                // controller when that source is the set the Effect remembers (Mirror Strike, Reverberation).
+                const bool sourceRemembered = entry.needsRemembered[i].first;
+                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                    (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::SourceController &&
+                     sourceRemembered)) {
                     effectRedirect = true;
                     continue;
                 }
                 return false;
+            }
+            // t8-483: an Effect-held run chain the damage chain planner can run is planned like a permanent's
+            // (Soul Echo's "remove an echo counter instead").
+            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face)) {
+                effectRedirect = true;
+                continue;
             }
             if (!effectRead) {
                 return false;
@@ -631,7 +1695,8 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
                 if (!(spec.events & rules::ReplacementSpec::DamageEvent)) {
                     continue;
                 }
-                if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
+                if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect ||
+                    spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain) {
                     found = true;
                 } else if (!sharesTheEvent(spec)) {
                     return false;
@@ -642,6 +1707,14 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
     return found || effectRedirect;
 }
 
+/// t8-482: whether a body link's `Defined$ ReplacedTarget` names a player (then it means the damaged card's
+/// controller) rather than the damaged card itself.
+bool namesPlayerForReplacedTarget(const QString &api)
+{
+    static const QSet<QString> apis = {"Draw", "Mill", "GainLife", "Discard", "DealDamage"};
+    return apis.contains(api);
+}
+
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const rules::CardScriptLibrary &library,
                                               const QList<Server_Player *> &players,
@@ -649,16 +1722,22 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               Server_Card *source,
                                               int sourceControllerId,
                                               Server_Player *victim,
-                                              int amount)
+                                              const Server_Card *victimCard,
+                                              int amount,
+                                              bool combat,
+                                              const Server_Card *damageSource)
 {
     DamageRedirectBodyPlan out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return out;
     }
+    // T8-402: an Effect-held line's holder is the Effect's card, not the card dealing the damage; the held-set
+    // selectors (ValidSource$ ...IsRemembered) are matched against the damage's own source.
+    const Server_Card *const matchingSource = damageSource ? damageSource : source;
     // The existing scan matches the filters, the remembered/imprinted sets and the other effects that would change
-    // this damage; it refuses a card victim and a second line, which is what non-combat damage does today.
-    const effectsupport::DamageBodyHit hit =
-        effectsupport::damageBody(game, library, source, sourceControllerId, victim, nullptr, amount, false);
+    // this damage; it refuses a second line, which is what non-combat damage does today.
+    const effectsupport::DamageBodyHit hit = effectsupport::damageBody(
+        game, library, matchingSource, sourceControllerId, victim, victimCard, amount, combat);
     if (!hit.refusal.isEmpty()) {
         out.refusal = hit.refusal;
         return out;
@@ -672,23 +1751,69 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
         out.refusal = reason;
         return out;
     };
-    if (hit.body.api != rules::ReplacementSpec::DamageBody::Redirect) {
+    if (hit.body.api != rules::ReplacementSpec::DamageBody::Redirect &&
+        hit.body.api != rules::ReplacementSpec::DamageBody::Chain) {
         return refuse(QStringLiteral("%1 replaces this damage; deal it by hand").arg(nameOf(hit.holder)));
     }
     const rules::CardFace *face = serverrules::faceOf(library, hit.holder);
     // S5b: an Effect's line came from its own face; a permanent's line is looked up on the holder again (a granted line
     // lives on the grantor's face, not the receiver's).
-    const std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0
-                                                           ? std::optional<rules::ReplacementSpec>(hit.spec)
-                                                       : face ? redirectSpecOf(*face, hit.body)
-                                                              : std::nullopt;
+    std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0 ? std::optional<rules::ReplacementSpec>(hit.spec)
+                                                 : face            ? redirectSpecOf(*face, hit.body)
+                                                                   : std::nullopt;
     if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));
     }
-    ReplacementBodyRequest request{outer, hit.holder, hit.holderController, victim, *face, *spec};
+    // t8-482: a damage victim that is a card is bound as `Remembered` (like a Moved body binds the moved card), so a
+    // body link naming `Defined$ ReplacedTarget` reaches it. A link naming a player keeps `ReplacedTarget`, which
+    // the body reads as the damaged card's controller; a chain that does both is ambiguous and stays manual.
+    rules::CardFace boundFace;
+    const rules::CardFace *bodyFace = face;
+    if (victimCard && spec->runChain) {
+        bool cardTarget = false;
+        bool playerTarget = false;
+        rules::ScriptAbility link = spec->runChain->body;
+        QSet<QString> seen;
+        while (link.isValid()) {
+            if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedTarget")) {
+                if (namesPlayerForReplacedTarget(link.api)) {
+                    playerTarget = true;
+                } else {
+                    cardTarget = true;
+                }
+            }
+            const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+            if (next.isEmpty() || seen.contains(next)) {
+                break;
+            }
+            seen.insert(next);
+            link = rules::ScriptAbility::parse(face->svars.value(next));
+        }
+        if (playerTarget && cardTarget) {
+            return refuse(QStringLiteral("%1 replaces this damage with a body naming both the damaged card and its "
+                                         "controller; deal it by hand")
+                              .arg(nameOf(hit.holder)));
+        }
+        if (cardTarget) {
+            boundFace = *face;
+            for (QString &value : boundFace.svars) {
+                value.replace(QLatin1String("Defined$ ReplacedTarget"), QLatin1String("Defined$ Remembered"));
+            }
+            spec->runChain->body = rules::ScriptAbility::parse(boundFace.svars.value(spec->runChain->svar));
+            bodyFace = &boundFace;
+        }
+    }
+    ReplacementBodyRequest request{outer, hit.holder, hit.holderController, victim, *bodyFace, *spec};
     request.replacedAmount = amount;
+    request.retireEffectId = hit.effectId;
+    request.replacedPlayer = victim;
     request.replacedSourceControllerId = sourceControllerId;
+    request.replacedSourceCard = const_cast<Server_Card *>(matchingSource);
+    request.combat = combat;
+    if (victimCard) {
+        request.seededRemembered = {const_cast<Server_Card *>(victimCard)};
+    }
     if (hit.effectId >= 0) {
         request.rememberedCards = hit.rememberedCards;
         request.rememberedPlayers = hit.rememberedPlayers;
@@ -699,7 +1824,10 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
         return out;
     }
     out.applied = true;
-    out.redirected = spec->damageBody.split > 0 ? qMin(spec->damageBody.split, amount) : amount;
+    out.updated = hit.body.updated;
+    out.redirected = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount
+                     : spec->damageBody.split > 0 ? qMin(spec->damageBody.split, amount)
+                                                  : amount;
     return out;
 }
 

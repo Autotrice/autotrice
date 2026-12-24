@@ -13,6 +13,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -22,12 +23,16 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -80,9 +85,14 @@ public:
             if (!each.card || !each.controller) {
                 continue;
             }
+            // A `Mode$ CantPhaseOut` static keeps the card phased in.
+            if (!serverrules::canPhaseOut(each.card)) {
+                continue;
+            }
             for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
-                const int ownerId = card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId()
-                                                                                     : each.controller->getPlayerId();
+                const int ownerId = card->getZone() && card->getZone()->getPlayer()
+                                        ? card->getZone()->getPlayer()->getPlayerId()
+                                        : each.controller->getPlayerId();
                 changedEntries.append(entry(card, ownerId));
                 if (card->getAttacking()) {
                     wasAttacking.append(QStringLiteral("%1:%2").arg(ownerId).arg(card->getId()));
@@ -97,6 +107,10 @@ public:
         QList<Server_Card *> returned;
         for (const EffectTarget &each : returning) {
             if (!each.card || !each.controller || !each.card->getPhasedOut()) {
+                continue;
+            }
+            // A `Mode$ CantPhaseIn` static keeps the card phased out.
+            if (!serverrules::canPhaseIn(each.card)) {
                 continue;
             }
             const bool indirectly = each.card->getPhasedOutIndirectly();
@@ -150,6 +164,38 @@ private:
     QList<EffectTarget> returning; ///< these phase in
 };
 
+/// Exiles the spells and abilities @p items on the stack (the resolving one is not among them: it is put away by the
+/// resolve itself).
+void exileStackItems(const QList<Server_Card *> &items, GameEventStorage &ges)
+{
+    for (Server_Card *spell : items) {
+        Server_CardZone *stack = spell->getZone();
+        Server_Player *owner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+        Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+        if (exile) {
+            if (spell->isOfferedAbility()) {
+                spell->setActivationCounted(false); // an exiled ability no longer counts for ActivationLimit$
+            }
+            effectsupport::moveCards(ges, owner, stack, {spell}, exile, 0);
+        }
+    }
+}
+
+/// Every card on the stack but the resolving one.
+QList<Server_Card *> stackItemsExcept(const EffectPlanContext &ctx)
+{
+    QList<Server_Card *> spells;
+    for (Server_Player *player : ctx.players) {
+        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (card != ctx.spell) {
+                spells.append(card);
+            }
+        }
+    }
+    return spells;
+}
+
 /// EndTurn: exile the spells and abilities on the stack (the resolving one stays, it is put away by the resolve), then
 /// end the turn.
 class EndTurnEffect : public PlannedEffect
@@ -161,17 +207,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Card *spell : items) {
-            Server_CardZone *stack = spell->getZone();
-            Server_Player *owner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
-            Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
-            if (exile) {
-                if (spell->isOfferedAbility()) {
-                    spell->setActivationCounted(false); // an exiled ability no longer counts for ActivationLimit$
-                }
-                effectsupport::moveCards(ges, owner, stack, {spell}, exile, 0);
-            }
-        }
+        exileStackItems(items, ges);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
@@ -188,19 +224,155 @@ private:
 
 QString planEndTurn(const EffectPlanContext &ctx, EffectPlan &out)
 {
-    QList<Server_Card *> spells;
-    for (Server_Player *player : ctx.players) {
-        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
-        for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
-            if (card == ctx.spell) {
-                continue;
-            }
-            spells.append(card);
-        }
-    }
-    out.effects.append(std::make_shared<EndTurnEffect>(ctx.game, spells));
+    out.effects.append(std::make_shared<EndTurnEffect>(ctx.game, stackItemsExcept(ctx)));
     return {};
 }
+
+/// EndOfTurn: arms one end-step duty per Defined$ permanent (AtEOT$ Sacrifice / Exile / Destroy), the delayed
+/// trigger "at the beginning of the next end step".
+class EndOfTurnEffect : public PlannedEffect
+{
+public:
+    EndOfTurnEffect(Server_Game *_game, QList<EffectTarget> _subjects, int _action, QString _source)
+        : game(_game), subjects(std::move(_subjects)), action(_action), source(std::move(_source))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (const EffectTarget &each : subjects) {
+            if (!each.card || !each.controller || !serverrules::exists(each.card)) {
+                continue;
+            }
+            EndStepDuty duty;
+            duty.playerId = each.controller->getPlayerId();
+            duty.cardId = each.card->getId();
+            duty.card = each.card;
+            duty.action = action;
+            duty.source = source;
+            game->addEndStepDuty(duty);
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Handler;
+            step.handler = kFamily;
+            step.playerId = duty.playerId;
+            step.cardId = duty.cardId;
+            step.data.insert(QStringLiteral("endStepDuty"), true);
+            step.data.insert(QStringLiteral("source"), source);
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<EffectTarget> subjects;
+    int action;
+    QString source;
+};
+
+QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &link, EffectPlan &out)
+{
+    const rules::TokenEffect::EndStep action = rules::TokenEffect::endStepFromName(link.param(QStringLiteral("AtEOT")));
+    if (action == rules::TokenEffect::EndStep::None) {
+        return QStringLiteral("EndOfTurn has an AtEOT$ the server does not run; resolve it by hand");
+    }
+    QList<EffectTarget> subjects;
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    if (const QString reason = definedresolver::resolveCards(
+            rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx, ZoneNames::TABLE,
+            subjects);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    QList<EffectTarget> kept;
+    for (const EffectTarget &each : subjects) {
+        if (each.card && each.controller && serverrules::exists(each.card)) {
+            kept.append(each);
+        }
+    }
+    if (!kept.isEmpty()) {
+        const QString source = ctx.spell             ? nameOf(ctx.spell)
+                               : ctx.sourcePermanent ? nameOf(ctx.sourcePermanent)
+                                                     : QString();
+        out.effects.append(std::make_shared<EndOfTurnEffect>(ctx.game, kept, int(action), source));
+    }
+    return {};
+}
+
+/// EndCombatPhase: exile the stack (CR 723-like: every other spell and ability), then leave combat for the
+/// postcombat main. Ending the phase can't be taken back.
+class EndCombatPhaseEffect : public PlannedEffect
+{
+public:
+    EndCombatPhaseEffect(Server_Game *_game, QList<Server_Card *> _items) : game(_game), items(std::move(_items))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        exileStackItems(items, ges);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.data.insert(QStringLiteral("endCombat"), true);
+        undoSteps.append(step);
+        ges.flushToGame(game);
+        const int phase = game->getActivePhase();
+        if (phase >= combat::FIRST_PHASE && phase <= combat::LAST_PHASE) {
+            game->setActivePhase(9); // the postcombat main: the combat phase is over
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Card *> items;
+};
+
+QString planEndCombatPhase(const EffectPlanContext &ctx, const rules::ScriptAbility &link, EffectPlan &out)
+{
+    if (link.has(QStringLiteral("ConditionPhases"))) {
+        QList<int> phases;
+        if (!rules::LinkGate::parsePhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
+            return QStringLiteral("EndCombatPhase has a ConditionPhases$ the server does not know; resolve it by hand");
+        }
+        if (!phases.contains(ctx.game->getActivePhase())) {
+            return {}; // the condition failed: the link does nothing, like any other Condition*
+        }
+    }
+    out.effects.append(std::make_shared<EndCombatPhaseEffect>(ctx.game, stackItemsExcept(ctx)));
+    return {};
+}
+
+/// ReverseTurnOrder: the turn order toggle the manual command also uses.
+class ReverseTurnOrderEffect : public PlannedEffect
+{
+public:
+    ReverseTurnOrderEffect(Server_Game *_game, int _playerId) : game(_game), playerId(_playerId)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const bool reversed = game->reverseTurnOrder();
+        sendOrder(ges, reversed);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = playerId;
+        step.data.insert(QStringLiteral("reverseTurn"), reversed);
+        undoSteps.append(step);
+    }
+
+    void sendOrder(GameEventStorage &ges, bool reversed)
+    {
+        Event_ReverseTurn event;
+        event.set_reversed(reversed);
+        ges.enqueueGameEvent(event, playerId);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+};
 
 Server_Card *findCard(Server_Game *game, int playerId, int cardId)
 {
@@ -229,6 +401,36 @@ QString planTargetPlayer(const EffectPlanContext &ctx, QList<EffectTarget> &subj
     return {};
 }
 
+/// "All nontoken artifacts phase out": every permanent on any battlefield that matches the link's AllValid$ selector.
+/// A card the selector can't be judged on refuses the whole link, so nothing is half phased out.
+QString planMass(const EffectPlanContext &ctx, const QString &selectorText, QList<EffectTarget> &subjects)
+{
+    if (!ctx.library) {
+        return QStringLiteral("no card scripts; resolve it by hand");
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    if (!selector.isSupported()) {
+        return QStringLiteral("the AllValid$ selector is not one the server can read; resolve it by hand");
+    }
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            const rules::Match match = selector.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                    .arg(nameOf(card), selectorText);
+            }
+            if (match == rules::Match::Yes) {
+                subjects.append({nullptr, card, player});
+            }
+        }
+    }
+    if (subjects.size() > kMassCap) {
+        subjects.clear();
+        return QStringLiteral("too many permanents to phase out at once; resolve it by hand");
+    }
+    return {};
+}
+
 /// "All phased-out creatures phase in and all creatures with phasing phase out". A creature that phased out indirectly
 /// phases in with its host, never by itself (CR 702.26g).
 QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QList<EffectTarget> &returning)
@@ -249,14 +451,16 @@ QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QLi
             }
             if (card->getPhasedOut()) {
                 const Server_Card *host = card->getPhasedOutIndirectly() ? card->getParentCard() : nullptr;
-                if (!host || !host->getPhasedOut()) {
+                if ((!host || !host->getPhasedOut()) && serverrules::canPhaseIn(card)) {
                     returning.append({nullptr, card, player});
                 }
                 continue;
             }
             bool unknown = false;
             if (combatKeywordsOf(*ctx.library, card, &unknown).contains(QStringLiteral("Phasing"))) {
-                leaving.append({nullptr, card, player});
+                if (serverrules::canPhaseOut(card)) {
+                    leaving.append({nullptr, card, player});
+                }
             } else if (unknown) {
                 return QStringLiteral("can't tell whether %1 has phasing; resolve it by hand").arg(nameOf(card));
             }
@@ -275,7 +479,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Phases"), QStringLiteral("EndTurn")};
+        return {QStringLiteral("Phases"), QStringLiteral("EndTurn"), QStringLiteral("EndOfTurn"),
+                QStringLiteral("EndCombatPhase"), QStringLiteral("ReverseTurnOrder")};
     }
 
     bool multipleTargets() const override
@@ -288,11 +493,25 @@ public:
         if (link.api == QLatin1String("EndTurn")) {
             return planEndTurn(ctx, out);
         }
+        if (link.api == QLatin1String("EndOfTurn")) {
+            return planEndOfTurn(ctx, link, out);
+        }
+        if (link.api == QLatin1String("EndCombatPhase")) {
+            return planEndCombatPhase(ctx, link, out);
+        }
+        if (link.api == QLatin1String("ReverseTurnOrder")) {
+            out.effects.append(std::make_shared<ReverseTurnOrderEffect>(ctx.game, ctx.caster->getPlayerId()));
+            return {};
+        }
         QList<EffectTarget> subjects;
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
+            const bool massBySelector = !link.has(QStringLiteral("PhaseInOrOut")) &&
+                                        !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"));
             const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
-                                                                            : planTargetPlayer(ctx, subjects);
+                                   : massBySelector
+                                       ? planMass(ctx, link.param(QStringLiteral("AllValid")).trimmed(), subjects)
+                                       : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }
@@ -320,6 +539,18 @@ public:
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
                     }
+                    subjects.append(each);
+                }
+            }
+            // `Defined$ Self & Targeted` (U.S.S. Defiant): the parts beside the link's own targets.
+            QList<EffectTarget> besides;
+            if (const QString reason = definedresolver::resolvePartsBesideTargets(link, ctx, ZoneNames::TABLE, besides);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : besides) {
+                if (std::none_of(subjects.cbegin(), subjects.cend(),
+                                 [&each](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
                 }
             }
@@ -365,6 +596,21 @@ public:
                 kept.append(byKey.value(key));
             }
         }
+        // RememberAffected / RememberValids: the permanents this link phases out (or in, for the swap), for the
+        // later links of the resolve (`Defined$ Remembered`). Collected once nothing can refuse any more.
+        const auto flag = [&link](const char *key) {
+            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
+        };
+        if ((flag("RememberAffected") || flag("RememberValids")) && ctx.remembered) {
+            for (const QList<EffectTarget> *list : {&kept, &returning}) {
+                for (const EffectTarget &each : *list) {
+                    if (each.card && !ctx.remembered->cards.contains(each.card)) {
+                        ctx.remembered->cards.append(each.card);
+                    }
+                }
+            }
+            ctx.remembered->produced = true;
+        }
         if (!kept.isEmpty() || !returning.isEmpty()) {
             out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning));
         }
@@ -375,6 +621,19 @@ public:
     {
         if (step.data.contains(QStringLiteral("endTurn"))) {
             return QStringLiteral("the turn has ended and can't be taken back");
+        }
+        if (step.data.contains(QStringLiteral("endCombat"))) {
+            return QStringLiteral("the combat phase has ended and can't be taken back");
+        }
+        if (step.data.contains(QStringLiteral("endStepDuty"))) {
+            // The duty is gone once the end step ran: the permanent was sacrificed, exiled or destroyed by then.
+            for (const EndStepDuty &duty : game->getEndStepDuties()) {
+                if (duty.playerId == step.playerId && duty.cardId == step.cardId &&
+                    duty.source == step.data.value(QStringLiteral("source")).toString()) {
+                    return {};
+                }
+            }
+            return QStringLiteral("the end step has already dealt with it");
         }
         for (const QString &item : step.data.value(QStringLiteral("cards")).toStringList()) {
             const QStringList parts = item.split(QLatin1Char(':'));
@@ -401,6 +660,17 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("reverseTurn"))) {
+            const bool reversed = game->reverseTurnOrder();
+            Event_ReverseTurn event;
+            event.set_reversed(reversed);
+            ges.enqueueGameEvent(event, step.playerId);
+            return;
+        }
+        if (step.data.contains(QStringLiteral("endStepDuty"))) {
+            game->removeEndStepDuty(step.playerId, step.cardId, step.data.value(QStringLiteral("source")).toString());
+            return;
+        }
         const auto restore = [&](const char *key, bool phasedOut) {
             for (const QString &item : step.data.value(QLatin1String(key)).toStringList()) {
                 const QStringList parts = item.split(QLatin1Char(':'));

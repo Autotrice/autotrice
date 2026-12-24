@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_MANA_ABILITY_H
 #define COCKATRICE_RULES_MANA_ABILITY_H
 
@@ -10,6 +12,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -72,13 +75,27 @@ struct ManaAbility
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
+    /// MANA-X-SAC: the N is `X` (`Sac<X/Valid>`): the player picks at least one permanent and X is how many they
+    /// sacrificed. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
+    bool sacAmountIsX = false;
+    QString sacRaw; ///< the whole cost part as written, for naming it in a reason
+    /// `Exile<1/Valid>` (Food Chain): the pick in sacValid is exiled, not sacrificed; the amount may read it as
+    /// `Exiled$CardManaCost`.
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>` in the cost: the player taps N untapped permanents they control that match
     /// tapSelector. Picked like the sacrifice above (numeric entries of Command_TapForMana::choice); a cost never has
     /// both. Empty when the cost has none.
     QString tapValid;
     ValidSelector tapSelector;
-    int tapAmount = 1;      ///< MANA-TAPX: the N of `tapXType<N/Valid>` (1 for the older single-pick form)
+    int tapAmount = 1; ///< MANA-TAPX: the N of `tapXType<N/Valid>` (1 for the older single-pick form)
+    /// MANA-X-TAP: the N is `X` (`tapXType<X/Valid>`): the player picks at least one permanent and X is how many they
+    /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
+    bool tapAmountIsX = false;
+    /// MANA-UNTAP-PICK: the pick is `untapYType<N/Valid>`: the permanents must be tapped already (they may be an
+    /// opponent's) and become untapped, instead of the reverse.
+    bool tapUntaps = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
+    QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
     /// player picks N matching cards from the hand (or the graveyard for ExileFromGrave), sent like the tap picks
     /// above; a cost has at most one of these today.
@@ -88,6 +105,9 @@ struct ManaAbility
         QString valid;
         ValidSelector selector;
         int amount = 1;
+        /// `CollectEvidence<N>`: `amount` is the least summed mana value of the picks (any number of cards), not the
+        /// count of them.
+        bool totalManaValue = false;
         /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
         bool wholeHand = false;
         QString description; ///< the cost's own words, empty when it has none
@@ -103,8 +123,9 @@ struct ManaAbility
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
     int activationLimit = 0;
-    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
-    /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
+    /// STORAGE-MANA: `SubCounter<X/TYPE>` (or `X1+`, the same X with a minimum of one) in the cost with `Amount$ X`
+    /// (`SVar:X:Count$xPaid`): the player picks X from 1 to the TYPE counters on the permanent, removes them and adds X
+    /// mana. Empty when the cost has none.
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;
@@ -118,6 +139,12 @@ struct ManaAbility
     bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    /// MANA-ACTIVATION-GATES: `SorcerySpeed$ True` — the casting timing: only in the controller's own main phase
+    /// with nothing on the stack. The server refuses the tap otherwise; play by hand still works.
+    bool sorcerySpeed = false;
+    /// MANA-ACTIVATION-GATES: `ActivationPhases$` — the server phase numbers (1 = upkeep .. 10 = end step) the
+    /// ability may be activated in; empty = any. A present but unreadable value is a parse reason instead.
+    QSet<int> activationPhases;
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
     bool counted = false;
@@ -131,6 +158,17 @@ struct ManaAbility
     /// `Valid$ Defined.Imprinted` (Chrome Mox): the colours of the cards imprinted on the source, not of permanents on
     /// the table. reflectValid is then unused.
     bool reflectImprinted = false;
+    /// `Valid$ Defined.ValidGraveyard <sel>` (Corrupted Grafstone, The Grey Havens): the colours of the matching cards
+    /// in the activator's graveyard. reflectValid is the selector after `ValidGraveyard`.
+    bool reflectGraveyard = false;
+    /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
+    /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
+    bool reflectExiledWith = false;
+    /// MANA-REFLECT-PICK: `Valid$ Defined.Sacrificed` / `Defined.Untapped`: the colours of the permanent the cost
+    /// sacrifices or untaps (Squandered Resources, Benthic Explorers). The server reads the pick; before it is made it
+    /// offers the colours of every candidate. reflectValid is then unused.
+    bool reflectSacrificed = false;
+    bool reflectUntapped = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -209,6 +247,9 @@ struct TypeGrant
     TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
+    /// `AddType$ AllNonBasicLandType`: every land type but the five basics (Planar Nexus). The server expands it from
+    /// the library's land types, since the parser has no library.
+    bool allNonBasicLandTypes = false;
     /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: each affected creature is every creature type (changeling).
     bool allCreatureTypes = false;
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
@@ -224,7 +265,7 @@ struct TypeGrant
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty() &&
-               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes);
+               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes || allNonBasicLandTypes);
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,
@@ -255,8 +296,21 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
-    /// `Produced$ Any` / `Combo Any`: one mana of a colour (WUBRG) the tapping player picks. `fixed` is then empty.
+    /// `Produced$ Any` / `Combo Any`: `anyColorAmount` mana of colours (WUBRG) the tapping player picks. `fixed` is
+    /// then empty.
     bool anyColor = false;
+    int anyColorAmount = 1;
+    /// `IsPresent$` / `PresentDefined$` (and the other gate keys) on the trigger: the bonus applies only while the
+    /// condition holds, judged on the board when the permanent is tapped ("you" is the tapping player).
+    StaticCondition gate;
+    /// `CheckDefinedPlayer$` as written (`You.isMonarch`, ...): a designation the server tracks. Empty when none.
+    QString checkDefinedPlayer;
+    /// `TriggerZones$ Command`: the bonus is held by a card in the command zone (a vanguard, a plane), so the mana path
+    /// applies it from there only, and a battlefield permanent's bonus never applies from the command zone.
+    bool commandZone = false;
+    /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
+    bool counted = false;
+    CountExpr count;
     QStringList unsupported; ///< why the server cannot add it
     int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };

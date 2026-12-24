@@ -37,6 +37,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped test: the `rng` the server_remote library references is defined once by movecard_rng.cpp.
+extern RNG_Abstract *rng;
 
 namespace
 {
@@ -89,27 +91,26 @@ public:
     }
 };
 
-// The Attach line of each card is the real Forge text; the rest of a card is trimmed to what the check reads.
+// The Attach line of each card is Forge syntax; the rest of a card is trimmed to what the check reads.
 const char *kScripts[][2] = {
-    {"crown", "Name:Crown of the Ages\nManaCost:2\nTypes:Artifact\n"
+    {"crown", "Name:Test Artifact Alpha\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Attach | Cost$ 4 T | ValidTgts$ Aura.AttachedTo Creature | TgtPrompt$ Select target Aura attached "
               "to a creature | Object$ Targeted | Choices$ Creature | Move$ True | StackDescription$ "
-              "SpellDescription | SpellDescription$ Attach target Aura attached to a creature to another creature.\n"
-              "AI:RemoveDeck:All\n"},
-    {"mystic", "Name:Kitsune Mystic\nManaCost:3 W\nTypes:Creature Fox Monk\nPT:2/3\n"
+              "SpellDescription | SpellDescription$ Attach target Aura attached to a creature to another creature.\n"},
+    {"mystic", "Name:Test Creature Bravo\nManaCost:3 W\nTypes:Creature Fox Monk\nPT:2/3\n"
                "A:AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | TgtPrompt$ Select target Aura attached "
                "to a creature | Object$ Targeted | Choices$ Creature | Move$ True | StackDescription$ "
                "SpellDescription | SpellDescription$ Attach target Aura attached to a creature to another "
                "creature.\n"},
     {"alteration",
-     "Name:Enchantment Alteration\nManaCost:3 U\nTypes:Instant\n"
+     "Name:Test Instant Charlie\nManaCost:3 U\nTypes:Instant\n"
      "A:SP$ Attach | ValidTgts$ Aura.AttachedTo Creature,Aura.AttachedTo Land | TgtPrompt$ Select target Aura "
      "attached to a creature or land | Object$ Targeted | Choices$ Creature.sharesCardTypeWith AttachedBy "
      "Targeted.Creature,Land.sharesCardTypeWith AttachedBy Targeted.Land | Move$ True | AILogic$ MoveTgtAura | "
      "StackDescription$ SpellDescription | SpellDescription$ Attach target Aura attached to a creature or land to "
      "another permanent of that type.\n"},
     {"fumble",
-     "Name:Fumble\nManaCost:3 U\nTypes:Sorcery\n"
+     "Name:Test Sorcery Delta\nManaCost:3 U\nTypes:Sorcery\n"
      "A:SP$ Charm | Choices$ GainControl\n"
      "SVar:GainControl:DB$ GainControl | Defined$ AttachedTo Targeted.Aura,Equipment | NewController$ You | "
      "SubAbility$ "
@@ -117,7 +118,7 @@ const char *kScripts[][2] = {
      "SVar:DBAttach:DB$ Attach | Object$ AttachedTo Targeted.Aura,Equipment | Choices$ Creature | StackDescription$ "
      "None\n"},
     {"spinners",
-     "Name:Glamer Spinners\nManaCost:4 U\nTypes:Creature Faerie Wizard\nPT:3/3\n"
+     "Name:Test Creature Echo\nManaCost:4 U\nTypes:Creature Faerie Wizard\nPT:3/3\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAuraAttach | "
      "TriggerDescription$ When CARDNAME enters, attach all Auras enchanting target permanent to another permanent "
      "with the same controller.\n"
@@ -125,36 +126,36 @@ const char *kScripts[][2] = {
      "Object$ Valid Aura.AttachedTo Targeted | Choices$ Permanent.sharesControllerWith Targeted | Move$ True | "
      "AILogic$ Unenchanted\n"},
     {"guildmage",
-     "Name:Simic Guildmage\nManaCost:G U\nTypes:Creature Elf Wizard\nPT:2/2\n"
+     "Name:Test Creature Foxtrot\nManaCost:G U\nTypes:Creature Elf Wizard\nPT:2/2\n"
      "A:AB$ Attach | Cost$ 1 U | ValidTgts$ Aura.AttachedTo Permanent | TgtPrompt$ Select target aura to move | "
      "Object$ Targeted | Choices$ Permanent.sharesControllerWith AttachedBy Targeted | Move$ True | StackDescription$ "
      "SpellDescription | SpellDescription$ Attach target Aura attached to a permanent to another permanent with the "
      "same controller.\n"},
     {"graft",
-     "Name:Aura Graft\nManaCost:1 U\nTypes:Instant\n"
+     "Name:Test Instant Golf\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ GainControl | ValidTgts$ Aura.AttachedTo Permanent | TgtPrompt$ Select target Aura attached to a "
      "permanent | SubAbility$ ReEnchant | StackDescription$ SpellDescription | SpellDescription$ Gain control of "
      "target Aura that's attached to a permanent. Attach it to another permanent it can enchant.\n"
      "SVar:ReEnchant:DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent | StackDescription$ None\n"},
-    {"holy", "Name:Holy Strength\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+    {"holy", "Name:Test Aura Hotel\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 1 | AddToughness$ 2 | "
              "Description$ Enchanted creature gets +1/+2.\n"},
     {"mine", "Name:Test Own Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature.YouCtrl\n"},
-    {"wildgrowth", "Name:Wild Growth\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"},
+    {"wildgrowth", "Name:Test Aura India\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bears", "Name:Test Creature Juliet\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Crown of the Ages", "Holy Strength", "Test Own Aura", "Wild Growth", "Forest"}) {
+    for (const char *name : {"Test Artifact Alpha", "Test Aura Hotel", "Test Own Aura", "Test Aura India", "Forest"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Grizzly Bears", "main");
+        deck.addCard("Test Creature Juliet", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -344,7 +345,7 @@ protected:
     /// Activates Crown of the Ages at @p aura and resolves it up to the question (or the end).
     Response::ResponseCode crownAt(Server_Card *aura, GameEventStorage &ges, Server_Card *&token)
     {
-        Server_Card *crown = put(players[0], "Crown of the Ages", ZoneNames::TABLE);
+        Server_Card *crown = put(players[0], "Test Artifact Alpha", ZoneNames::TABLE);
         token = activate(crown, 0);
         if (!token) {
             return Response::RespInternalError;
@@ -357,10 +358,10 @@ protected:
 TEST_F(AttachMoveAuraTest, TheTargetedAuraGoesToTheChosenCreatureNotOfferedItsHost)
 {
     startGame();
-    Server_Card *hostA = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *hostB = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *enemy = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Holy Strength", ZoneNames::TABLE);
+    Server_Card *hostA = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *hostB = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *enemy = put(players[1], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura Hotel", ZoneNames::TABLE);
     attachTo(aura, hostA);
 
     GameEventStorage ges;
@@ -386,9 +387,9 @@ TEST_F(AttachMoveAuraTest, TheTargetedAuraGoesToTheChosenCreatureNotOfferedItsHo
 TEST_F(AttachMoveAuraTest, ACreatureTheAuraCannotEnchantIsNotOffered)
 {
     startGame();
-    Server_Card *hostA = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *hostB = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *enemy = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *hostA = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *hostB = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *enemy = put(players[1], "Test Creature Juliet", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Own Aura", ZoneNames::TABLE); // Enchant creature you control
     attachTo(aura, hostA);
 
@@ -406,8 +407,8 @@ TEST_F(AttachMoveAuraTest, ACreatureTheAuraCannotEnchantIsNotOffered)
 TEST_F(AttachMoveAuraTest, WithNoOtherLegalCreatureTheAuraStaysAndNothingIsAttached)
 {
     startGame();
-    Server_Card *hostA = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *enemy = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *hostA = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *enemy = put(players[1], "Test Creature Juliet", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Own Aura", ZoneNames::TABLE);
     attachTo(aura, hostA);
 
@@ -423,8 +424,8 @@ TEST_F(AttachMoveAuraTest, AnAuraOnANonCreatureIsNotALegalTarget)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Wild Growth", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura India", ZoneNames::TABLE);
     attachTo(aura, forest);
 
     GameEventStorage ges;
@@ -437,9 +438,9 @@ TEST_F(AttachMoveAuraTest, AnAuraOnANonCreatureIsNotALegalTarget)
 TEST_F(AttachMoveAuraTest, AnUnattachedAuraIsNotALegalTarget)
 {
     startGame();
-    put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Holy Strength", ZoneNames::TABLE);
+    put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura Hotel", ZoneNames::TABLE);
     GameEventStorage ges;
     Server_Card *token = nullptr;
     EXPECT_NE(crownAt(aura, ges, token), Response::RespOk);
@@ -461,15 +462,16 @@ TEST_F(AttachMoveAuraTest, SupportCheckOfEveryCardWithAnAttachedToAttachLine)
         }
         return true;
     };
-    EXPECT_TRUE(supported("Crown of the Ages"));
-    EXPECT_TRUE(supported("Kitsune Mystic"));
-    // The server doesn't judge these clauses ("another permanent of that type", "same controller"): manual.
-    EXPECT_FALSE(supported("Enchantment Alteration"));
-    EXPECT_FALSE(supported("Fumble"));
-    EXPECT_FALSE(supported("Glamer Spinners"));
-    EXPECT_FALSE(supported("Simic Guildmage"));
+    EXPECT_TRUE(supported("Test Artifact Alpha"));
+    EXPECT_TRUE(supported("Test Creature Bravo"));
+    // The server doesn't judge these clauses ("another permanent of that type", several Auras): manual.
+    EXPECT_FALSE(supported("Test Instant Charlie"));
+    EXPECT_FALSE(supported("Test Sorcery Delta"));
+    EXPECT_FALSE(supported("Test Creature Echo"));
+    // "Same controller as the permanent the Aura is attached to" is read by the Attach handler.
+    EXPECT_TRUE(supported("Test Creature Foxtrot"));
     // GainControl takes the Aura first, so the planned attach finds nothing and would leave it where it was.
-    EXPECT_FALSE(supported("Aura Graft"));
+    EXPECT_FALSE(supported("Test Instant Golf"));
 }
 
 } // namespace

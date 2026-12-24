@@ -114,13 +114,19 @@ const char *kScripts[][2] = {
                "IsCombat$ True | ActiveZones$ Command\n"
                "SVar:Make:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot\n"
                "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"fullshield", "Name:Test Full Ward\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Shield\n"
+                   "SVar:Shield:Event$ DamageDone | ValidTarget$ You | PreventionEffect$ True | ReplaceWith$ Make | "
+                   "ActiveZones$ Command\n"
+                   "SVar:Make:DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Ink Ward"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Ink Ward", "Test Full Ward", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -354,7 +360,7 @@ protected:
 
 } // namespace
 
-TEST(PreventDamageTokenSpec, OnlyTheCombatTokenFormIsSupported)
+TEST(PreventDamageTokenSpec, TokenBodiesAreReadUnlessALaterLinkIsRefused)
 {
     const QMap<QString, QString> svars{
         {"Make", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot"},
@@ -362,15 +368,22 @@ TEST(PreventDamageTokenSpec, OnlyTheCombatTokenFormIsSupported)
         {"Shield", kShield},
         {"Any", QString(kShield).remove("IsCombat$ True | ")},
         {"Chain", QString(kShield).replace("Make", "More")},
-        {"More", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Y"}};
+        {"More", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Heal"},
+        {"Heal", "DB$ GainLife | LifeAmount$ 1"},
+        {"Refused", QString(kShield).replace("Make", "Worse")},
+        {"Worse", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_blot | SubAbility$ Drop"},
+        {"Drop", "DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose"}};
     const auto supported = [&](const char *name) {
         const rules::ScriptAbility link =
             rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | ReplacementEffects$ ") + name);
         return rules::EffectStaticSpec::parse(link, svars).supported();
     };
     EXPECT_TRUE(supported("Shield"));
-    EXPECT_FALSE(supported("Any"));
-    EXPECT_FALSE(supported("Chain"));
+    // All damage, not only combat damage, since #2844. AllDamageIsPreventedAndMakesTokens checks what it does.
+    EXPECT_TRUE(supported("Any"));
+    // A link after the token is read when a damage body can run it.
+    EXPECT_TRUE(supported("Chain"));
+    EXPECT_FALSE(supported("Refused"));
 }
 
 TEST_F(PreventDamageTokenTest, PreventsTheDamageMakesThatManyTokensAndUndoes)
@@ -402,4 +415,54 @@ TEST_F(PreventDamageTokenTest, PreventsTheDamageMakesThatManyTokensAndUndoes)
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u), Response::RespOk);
     EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(PreventDamageTokenTest, AllDamageIsPreventedAndMakesTokens)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *ward = put(players[1], "Test Full Ward", ZoneNames::STACK);
+    const auto resolve = [&](Server_Player *player, const Server_Card *card) {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    };
+    const auto undo = [&] {
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        return players[0]->cmdUndoResolve(Command_UndoResolve(), rc, ges);
+    };
+    const auto tokens = [&] { return zone(players[1], ZoneNames::TABLE)->getCards().size(); };
+    ASSERT_EQ(resolve(players[1], ward), Response::RespOk);
+
+    // Damage from a spell.
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(0);
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(bolt->getId());
+    arrow.set_target_player_id(1);
+    GameEventStorage a;
+    ResponseContainer arc(0);
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arc, a), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], bolt), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(tokens(), 3);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(tokens(), 0);
+
+    // Combat damage.
+    attackAndAdvance({first});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(tokens(), 2);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(tokens(), 0);
 }

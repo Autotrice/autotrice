@@ -106,7 +106,7 @@ TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B")); // Q3c
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
     EXPECT_FALSE(
         supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ChooseFromDefinedCards$ Remembered"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ChooseFromList$ A,B"));
@@ -215,13 +215,14 @@ TEST(NameCardSpecTest, ASpellNamesACardAndAGraveyardMoveReadsIt)
 
 TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
 {
-    EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
-                                "SVar:DBD:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard"));
+    // An amount is worked out at resolve time with the name stored: the server can do that.
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
+                               "SVar:DBD:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard"));
+    // A selector the Pump handler would have to be handed the name for is not.
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
                                 "SVar:DBD:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
     const CardFace face =
-        CardScript::parse(QStringLiteral("Name:T\nSVar:DBD:DB$ GainLife | LifeAmount$ Count$Valid Card.NamedCard\n"))
-            .faces[0];
+        CardScript::parse(QStringLiteral("Name:T\nSVar:DBD:DB$ Pump | ValidTgts$ Card.NamedCard\n")).faces[0];
     EXPECT_TRUE(chosenNameSpellReaderReasons(ScriptAbility::parse(QStringLiteral("SP$ NameCard | SubAbility$ DBD")),
                                              &face.svars)
                     .contains("choose:spell-reader"));
@@ -404,23 +405,27 @@ TEST(NameCardSpecTest, ANameConjuredByAMakeCardOfTheSameChainIsSupported)
                             "SVar:X:Count$Valid Creature.YouCtrl"));
 }
 
-TEST(NameCardSpecTest, OtherReadersOfTheNameKeepTheReaderReason)
+TEST(NameCardSpecTest, AMakeCardOrPlayOfTheNameIsSupported)
 {
     const QMap<QString, QString> play = {{"X", "Count$xPaid"}, {"DBP", "DB$ Play | CopyFromChosenName$ True"}};
-    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", play)
-                    .reasons.contains("choose:name-reader"));
+    EXPECT_FALSE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", play)
+                     .reasons.contains("choose:name-reader"));
     const QMap<QString, QString> token = {{"X", "Count$xPaid"},
                                           {"DBM", "DB$ MakeCard | Name$ ChosenName | Zone$ None"}};
-    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", token)
-                    .reasons.contains("choose:name-reader"));
+    EXPECT_FALSE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", token)
+                     .reasons.contains("choose:name-reader"));
     const QMap<QString, QString> notConjure = {{"X", "Count$xPaid"},
                                                {"DBM", "DB$ MakeCard | Name$ ChosenName | Zone$ Hand"}};
-    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", notConjure)
-                    .reasons.contains("choose:name-reader"));
+    EXPECT_FALSE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", notConjure)
+                     .reasons.contains("choose:name-reader"));
     const QMap<QString, QString> conjure = {{"X", "Count$xPaid"},
                                             {"DBM", "DB$ MakeCard | Name$ ChosenName | Conjure$ True | Zone$ Hand"}};
     EXPECT_FALSE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", conjure)
                      .reasons.contains("choose:name-reader"));
+    // A value reader that is not a MakeCard still is one.
+    const QMap<QString, QString> value = {{"X", "Count$xPaid"}, {"DBP", "DB$ Pump | KW$ ChosenName"}};
+    EXPECT_TRUE(specWith("NameCard | AtRandom$ True | ValidCards$ Creature.cmcEQX", value)
+                    .reasons.contains("choose:name-reader"));
 }
 
 TEST(NameCardSpecTest, AMakeCardNeedsANameCardInItsFaceToReadChosenName)

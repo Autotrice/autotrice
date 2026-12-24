@@ -66,6 +66,8 @@ message ServerInfo_Game {
     optional bool sealed_commander = 21 [default = false];
     // the event's resume code, shown to the host so an event can be reopened after a restart
     optional string prerelease_event_code = 23;
+    // Commander Party ruleset id; empty when the game is not a Commander Party
+    optional string commander_party_ruleset = 26;
 
     // Bitmask of what this server's rules automation offers (bits in server_rules_capabilities.h:
     // 0 forge_scripts_loaded, 1 active_face, 2 creature_damage, 3 valid_targets, 4 prompt_protocol, 5 combat_model,

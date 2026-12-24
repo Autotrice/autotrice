@@ -67,7 +67,12 @@ TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
 
 TEST(ChoosesourcePreventionSpec, UnreadNarrowingStaysManual)
 {
-    EXPECT_FALSE(parse(line("Card.ChosenCardStrict+SharesColorWith Remembered"), kBody).prevention.supported());
+    // The facts carry no colours for a remembered (or sacrificed, exiled, discarded) set, so the shield could never
+    // judge the source (#2288).
+    for (const char *ref : {"Remembered", "Sacrificed", "Exiled", "Discarded", "TriggeredCards", "TriggeredAttacker"}) {
+        const QString source = QStringLiteral("Card.ChosenCardStrict+SharesColorWith ") + QLatin1String(ref);
+        EXPECT_FALSE(parse(line(source), kBody).prevention.supported()) << ref;
+    }
     EXPECT_FALSE(parse(line("Emblem.ChosenCard+Red"), kBody).prevention.supported());
 }
 
@@ -80,10 +85,10 @@ TEST(ChoosesourcePreventionSpec, PlainPreventAllThisTurn)
     EXPECT_TRUE(spec.prevention.chosenSource);
     EXPECT_FALSE(spec.prevention.nextOnly);
     EXPECT_TRUE(spec.prevention.supported());
-    // No ValidTarget$: the shield would have to be keyed on the source alone, which the server does not do yet.
+    // No ValidTarget$: the shield is keyed on the source alone and covers any victim (t8-407).
     const QString anyTarget =
         QStringLiteral("Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | Prevent$ True");
-    EXPECT_FALSE(parse(anyTarget, QString()).prevention.supported());
+    EXPECT_TRUE(parse(anyTarget, QString()).prevention.supported());
 }
 
 TEST(ChoosesourcePreventionSpec, OtherTargetStaysManual)
@@ -158,13 +163,13 @@ QString onceLine(const QString &source, const QString &target = QString())
 const QString kChosen = QStringLiteral("Card.ChosenCardStrict,Emblem.ChosenCard");
 } // namespace
 
-TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
+TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsRead)
 {
     // Penance / Pilgrim of Justice: no ValidTarget (any victim). One event can hit several victims at once and the
-    // shield would be used up by the first, so it stays manual.
+    // once-only shield covers all of them and is used up after the event (#3290).
     const EffectStaticSpec spec =
         effectSpec("", onceLine("Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource"));
-    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     const EffectReplacementLine read =
         effectReplacementLine(onceLine("Card.ChosenCardStrict+RedSource"), {{"ExileEffect", kTail}});
     EXPECT_TRUE(read.retiresEffect);
@@ -173,7 +178,7 @@ TEST(EffectOnceShieldSpec, ChosenSourceNoVictimStaysRefused)
     const ReplacementSpec parsed = ReplacementSpec::parse(face, read.line);
     EXPECT_TRUE(parsed.prevention.chosenSource);
     EXPECT_TRUE(parsed.prevention.nextOnly) << "the rewritten line must still be a once-only shield";
-    EXPECT_FALSE(parsed.prevention.supported());
+    EXPECT_TRUE(parsed.prevention.supported());
 }
 
 TEST(EffectOnceShieldSpec, ChosenSourceImprintedCardVictim)
@@ -229,9 +234,9 @@ TEST(EffectOnceShieldSpec, NonChosenOncePreventionReadsHeldSets)
 
 TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 {
-    // Circle of Solace: the type the host card chose is not kept when the Effect is made, so it stays manual.
+    // Circle of Solace: the type the host card chose is now kept when the Effect is made.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.ChosenType+inZoneBattlefield", "You"));
-    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.supported());
 }
 
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
@@ -239,4 +244,30 @@ TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
     // A `PreventionEffect$ True` line with some other body is RX2, not this slice.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
     EXPECT_FALSE(spec.supported());
+}
+
+TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsAccepted)
+{
+    auto parseWithFace = [](const QString &repLine, const QString &body) {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse(repLine));
+        face.svars.insert("Body", body);
+        return std::pair{face, ReplacementSpec::parse(face, face.replacements[0])};
+    };
+
+    // A DamageDone replacement whose only link is a self-exile tail must be refused.
+    const auto [exileFace, exileOnly] =
+        parseWithFace(QStringLiteral("Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Body | Description$ x"),
+                      kBody);
+    EXPECT_FALSE(exileOnly.bodySupported(exileFace));
+
+    // A single real replacement step (like Purity's gain-life body) must remain accepted.
+    CardFace purityFace;
+    purityFace.replacements.append(ScriptAbility::parse(
+        QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x")));
+    purityFace.svars.insert(QStringLiteral("Body"),
+                            QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"));
+    purityFace.svars.insert(QStringLiteral("X"), QStringLiteral("ReplaceCount$DamageAmount"));
+    const ReplacementSpec purity = ReplacementSpec::parse(purityFace, purityFace.replacements[0]);
+    EXPECT_TRUE(purity.bodySupported(purityFace));
 }

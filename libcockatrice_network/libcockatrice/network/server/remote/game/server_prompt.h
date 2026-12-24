@@ -79,6 +79,9 @@ struct PromptSpec
     /// The resolve counted cards inside a library (Count$ValidLibrary), so the numbers and the text may give that
     /// count away: only the responder gets them (Server_Game::fillPrompt).
     bool hidesAmounts = false;
+    /// The source card is in a hidden zone (a card in hand): the prompt sent to the other players carries no
+    /// card id or name (Server_Game::fillPrompt).
+    bool hidesSource = false;
     /// Set when re-planning a condition that is no longer payable: consumes/validates a buffered answer if one
     /// exists, or returns true with empty keys without opening a new prompt if unanswered.
     bool noPromptIfUnanswered = false;
@@ -192,6 +195,12 @@ public:
         return next >= answers.size();
     }
 
+    /// The stored answer the next question would take, without taking it; null when none is stored.
+    [[nodiscard]] const QStringList *peekNext() const
+    {
+        return next < answers.size() ? &answers.at(next) : nullptr;
+    }
+
     /// True when buffered answers remain unused after an effect finished planning.
     bool hasUnusedAnswers() const
     {
@@ -245,9 +254,19 @@ struct PendingResolve
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
+    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (a morph form, an
+    /// Aura's attach, a copy). The card is face up on the battlefield; the answer applies it and the TurnFaceUp
+    /// event is offered after it (server_enter_copy.cpp).
+    bool turnUpChoice = false;
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
+    /// PAY-BEFORE: with enterCopy, the question is a card's "sacrifice <N> permanents as it enters or it goes to the
+    /// graveyard" (PICK_CARDS, min 0); the answer sacrifices them and keeps the card only if it got N.
+    bool enterPayBefore = false;
+    /// BACKUP: with enterCopy, the question is a card's "put N +1/+1 counters on target creature" enters trigger
+    /// (PICK_CARDS, one of the creatures it can target); the answer puts the counters and grants the Backup abilities.
+    bool enterBackup = false;
     /// AURA-HOST (CR 303.4f): with enterCopy, an Aura entering without being cast chooses what it enchants
     /// (PICK_CARDS for a permanent, PICK_PLAYER for a Curse); the answer attaches it.
     bool enterAttachHost = false;
@@ -282,6 +301,9 @@ struct PendingResolve
     {
         NoCastChoice = 0,
         CastModes = 1,
+        /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
+        /// index). Asked first; answering it reopens the question for the modes.
+        CastExtraCost = 2,
     } castChoice = NoCastChoice;
 };
 

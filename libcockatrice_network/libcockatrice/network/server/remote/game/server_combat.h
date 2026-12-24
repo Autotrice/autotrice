@@ -32,6 +32,9 @@ class Server_Card;
 struct PendingResolve;
 struct ResolveRecord;
 
+/// A RemoveKeyword$ walk is judging its lines: a card read now still shows the keywords it may be about to lose.
+bool keywordRemovalWalkActive();
+
 /// The keywords (K: lines) of the card's own face, plus those granted until end of turn (Pump/PumpAll) and those
 /// granted by continuous statics on the battlefield (computed from the board on each call, only in an automated
 /// game). Script-less tokens are unseen; face-down cards have none. When @p unknown is given it is set if a
@@ -64,8 +67,14 @@ struct CombatIssue
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class CombatState
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole-state comparison for undo snapshots
 private:
     QList<CombatAttack> attacks;
     bool attackersConfirmed_ = false;
@@ -77,10 +86,17 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
-    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the
-    /// attacker returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it
-    /// clears with it.
-    QMap<int, QPair<int, int>> ninjutsuDefenders_;
+    /// #2069: block events an effect raised before the blockers were confirmed (Noble Ox entering in the declare
+    /// attackers step, Dazzling Beauty before the defender confirms). Confirming the blockers offers the whole combat,
+    /// so it skips these to fire each event once: the attackers (player id, card id) that already offered "becomes
+    /// blocked", and the (attacker, blocker) pairs that already offered "blocked by" / "blocks". Per combat.
+    QSet<QPair<int, int>> effectBlockedOffered_;
+    QSet<QPair<QPair<int, int>, QPair<int, int>>> effectBlockPairsOffered_;
+    /// KW-NINJUTSU / KW-SNEAK: (payer player id, card id) (an ability token on the activator's stack, or a spell cast
+    /// for its Sneak cost) -> (defender player id, defender card id) of the attacker returned to pay for it; the card
+    /// put onto the battlefield attacks the same defender. Card ids are only unique per player, so the payer is part of
+    /// the key. Per combat, so it clears with it.
+    QMap<QPair<int, int>, QPair<int, int>> ninjutsuDefenders_;
 
 public:
     /// The trigger tokens (player id, card id) confirming the attackers offered; unconfirming removes them.
@@ -100,6 +116,32 @@ public:
     void setBlockOffers(const QList<QPair<int, int>> &offers)
     {
         blockOffers_ = offers;
+    }
+    /// #2069: the block events an effect already offered before the blockers were confirmed.
+    bool effectOfferedBlocked(const QPair<int, int> &attacker) const
+    {
+        return effectBlockedOffered_.contains(attacker);
+    }
+    bool effectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker) const
+    {
+        return effectBlockPairsOffered_.contains({attacker, blocker});
+    }
+    void noteEffectOfferedBlocked(const QPair<int, int> &attacker)
+    {
+        effectBlockedOffered_.insert(attacker);
+    }
+    void noteEffectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker)
+    {
+        effectBlockPairsOffered_.insert({attacker, blocker});
+    }
+    /// A block taken back: its pair's events may fire again if it is made again, and an attacker left unblocked
+    /// may become blocked again (CR 509.3c).
+    void forgetEffectOffers(const QPair<int, int> &attacker, const QPair<int, int> &blocker, bool nowUnblocked)
+    {
+        effectBlockPairsOffered_.remove({attacker, blocker});
+        if (nowUnblocked) {
+            effectBlockedOffered_.remove(attacker);
+        }
     }
     bool isActive() const
     {
@@ -139,17 +181,17 @@ public:
     {
         return tappedByDeclare_;
     }
-    const QMap<int, QPair<int, int>> &getNinjutsuDefenders() const
+    const QMap<QPair<int, int>, QPair<int, int>> &getNinjutsuDefenders() const
     {
         return ninjutsuDefenders_;
     }
-    void setNinjutsuDefender(int tokenId, int defenderPlayerId, int defenderCardId)
+    void setNinjutsuDefender(int payerId, int tokenId, int defenderPlayerId, int defenderCardId)
     {
-        ninjutsuDefenders_.insert(tokenId, {defenderPlayerId, defenderCardId});
+        ninjutsuDefenders_.insert({payerId, tokenId}, {defenderPlayerId, defenderCardId});
     }
-    void clearNinjutsuDefender(int tokenId)
+    void clearNinjutsuDefender(int payerId, int tokenId)
     {
-        ninjutsuDefenders_.remove(tokenId);
+        ninjutsuDefenders_.remove({payerId, tokenId});
     }
     const CombatAttack *findAttack(int attackerPlayerId, int attackerCardId) const;
     /// Adds the attack, or retargets the one by the same attacker.
@@ -248,6 +290,11 @@ struct CombatAdvance
         int cardId = -1;
         int zoneChanges = 0;
     };
+    struct KeptPt
+    {
+        Flag card;
+        QString pt;
+    };
     struct ExpiredStatic
     {
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
@@ -267,13 +314,14 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
     QString flagsAfter, combatAfter; ///< attacking flags and the combat after the hops
-    QString ptBefore, ptAfter;       ///< derived power/toughness (only compared when no effect expired)
+    QString ptAfter;                 ///< derived power/toughness (only compared when no effect expired)
     QMap<int, QString> effectFlagsBefore, effectFlagsAfter; ///< fired/armed state of every effect, by id
     std::shared_ptr<const rules::TurnHistory> historyBefore, historyAfter;
 };
@@ -328,6 +376,25 @@ QString confirmCombat(Server_Game *game,
                       GameEventStorage &ges);
 
 void sendChanged(Server_Game *game, GameEventStorage &ges);
+/// How many creatures @p card can block: one, plus what `CanBlockAmount$` statics add; `CanBlockAny$` is unlimited.
+int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
+/// and/or @p blocker blocks it.
+struct BlockChange
+{
+    int attackerPlayerId = -1;
+    int attackerCardId = -1;
+    int blockerPlayerId = -1;
+    int blockerCardId = -1;
+    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    bool becomesBlocked = true;
+};
+/// Offers the Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers: of the
+/// whole combat when @p changes is empty (the blockers were confirmed), or of the @p changes an effect made.
+void offerBlockTriggers(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        const QList<BlockChange> &changes = {});
 /// A token (or other permanent) put onto the battlefield attacking (rule 508.4): joins the combat as attacking
 /// the player (and their planeswalker or battle, or -1), flagged so it never counts as a declared attacker.
 /// Returns the name of what it attacks, or an empty string when the defender is gone (nothing changes).
@@ -344,7 +411,7 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 /// was blocking stays blocked unless @p unblockSoleBlocked and it was the only blocker. Unlike cardLeft(), attacks
 /// aimed at it as a planeswalker stay. Returns whether it was in combat; the caller snapshots the state for undo.
 bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked);
-/// Ends the combat: forgets it, clears the attacking flag of every declared attacker and tells the clients.
+/// Ends the combat: forgets it, clears every attacking flag (declared or set by hand) and tells the clients.
 void reset(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
@@ -389,8 +456,14 @@ public:
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// Asks the attacking player how each multi-blocker attacker divides its combat damage (rule 510.1c),
+    /// recording the answers in `divisionChosen` for the plan.
+    QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
     /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
     QSet<QPair<int, int>> unblockedChosen;
+    /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
+    QMap<QPair<int, int>, QList<int>> divisionChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

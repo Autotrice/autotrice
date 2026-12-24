@@ -1,12 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
 // triggering card), `Spellbook$` and `Booster$` stay manual. `Name$ ChosenName` conjures the name a NameCard link of
 // the same resolve chose (Q3c; ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
-// (`LibraryPosition$ 0`: on top).
+// (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
 #include "../effect_registry.h"
+#include "../script_support.h"
+#include "../zone_move_spec.h"
 #include "seek_make_card.h"
 
 namespace rules
@@ -14,22 +18,12 @@ namespace rules
 
 QString makeCardZone(const QString &forgeZone)
 {
-    if (forgeZone == QLatin1String("Hand")) {
-        return QStringLiteral("hand");
-    }
-    if (forgeZone == QLatin1String("Graveyard")) {
-        return QStringLiteral("grave");
-    }
-    if (forgeZone == QLatin1String("Exile")) {
-        return QStringLiteral("rfg");
-    }
-    if (forgeZone == QLatin1String("Battlefield")) {
-        return QStringLiteral("table");
-    }
-    if (forgeZone == QLatin1String("Library")) {
-        return QStringLiteral("deck");
-    }
-    return {};
+    // The zones a conjured card can be made in, named by the shared zone-word reader (ZoneMoveSpec): the server's
+    // make_card_handler knows these five and nothing else.
+    static const QStringList conjurable = {QStringLiteral("hand"), QStringLiteral("grave"), QStringLiteral("rfg"),
+                                           QStringLiteral("table"), QStringLiteral("deck")};
+    const QString zone = ZoneMoveSpec::serverZoneName(forgeZone);
+    return conjurable.contains(zone) ? zone : QString();
 }
 
 QStringList seekTypesList(const QString &types)
@@ -41,14 +35,16 @@ QStringList seekTypesList(const QString &types)
     return out;
 }
 
+QStringList draftSpellbook(const QString &spellbook);
+
 namespace
 {
 
 QStringList
 checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"Name",         "Amount",  "Zone",           "Conjure",
-                                          "RememberMade", "Defined", "LibraryPosition"};
+    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",  "Conjure", "RememberMade",
+                                          "Defined", "LibraryPosition", "Tapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));
@@ -81,6 +77,16 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
          ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("0"))) {
         reasons.append(QStringLiteral("param:MakeCard.LibraryPosition"));
     }
+    // TAPPED: a conjured permanent enters the battlefield tapped. Off the battlefield a tap flag changes nothing,
+    // so only the battlefield form is read; the handler taps the cards it makes there.
+    const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    if (tapped == QLatin1String("True")) {
+        if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("table")) {
+            reasons.append(QStringLiteral("param:MakeCard.Tapped"));
+        }
+    } else if (!tapped.isEmpty() && tapped != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:MakeCard.Tapped"));
+    }
     if (ability.has(QStringLiteral("Amount"))) {
         bool ok = false;
         const int n = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
@@ -91,7 +97,89 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
     return reasons;
 }
 
+// DRAFT-REMEMBER: `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
+// `ChangeZone | Origin$ Hand | Destination$ Battlefield|Exile | Defined$ Remembered` (Tapped$ True on the battlefield
+// only) and the links after it only clear the memory. The drafted card does not exist while the chain is planned, so
+// the Draft conjures it straight into that destination (the handler folds the move in). Any other later reader of
+// the remembered card stays manual.
+bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (!svars) {
+        return false;
+    }
+    const auto next = [&](const ScriptAbility &from) {
+        const QString name = from.param(QStringLiteral("SubAbility")).trimmed();
+        return name.isEmpty() || !svars->contains(name) ? ScriptAbility() : ScriptAbility::parse(svars->value(name));
+    };
+    const ScriptAbility move = next(ability);
+    if (!move.isValid() || move.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    static const QSet<QString> moveKeys = {"Origin", "Destination", "Defined", "Tapped", "SubAbility"};
+    for (const auto &pair : move.params) {
+        if (!moveKeys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+            return false;
+        }
+    }
+    const QString destination = move.param(QStringLiteral("Destination")).trimmed();
+    const bool tapped = move.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+    if (move.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Hand") ||
+        move.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
+        (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) ||
+        (move.has(QStringLiteral("Tapped")) && (!tapped || destination != QLatin1String("Battlefield")))) {
+        return false;
+    }
+    const ScriptAbility tail = next(move);
+    if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
+        return false;
+    }
+    if (tail.isValid()) {
+        if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility"))) {
+            return false;
+        }
+        for (const auto &pair : tail.params) {
+            if (pair.first != QLatin1String("ClearRemembered") && !isIgnoredParam(pair.first)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Draft (Alchemy): the caster is offered up to three cards drawn at random from `Spellbook$` and conjures the one they
+// pick into their hand. `RememberDrafted$` is read only in the chain shape above; every other parameter stays manual.
+QStringList checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+{
+    static const QSet<QString> allowed = {"Spellbook", "RememberDrafted"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("targets:Draft"));
+    }
+    if (draftSpellbook(ability.param(QStringLiteral("Spellbook"))).isEmpty()) {
+        reasons.append(QStringLiteral("param:Draft.Spellbook"));
+    }
+    if (ability.has(QStringLiteral("RememberDrafted")) &&
+        (ability.param(QStringLiteral("RememberDrafted")).trimmed() != QLatin1String("True") ||
+         !draftRememberedChainOk(ability, svars))) {
+        reasons.append(QStringLiteral("param:Draft.RememberDrafted"));
+    }
+    return reasons;
+}
+
 } // namespace
+
+QStringList draftSpellbook(const QString &spellbook)
+{
+    QStringList names;
+    for (const QString &part : spellbook.split(QLatin1Char(','))) {
+        // Forge writes a comma inside a card name as ';' (the list itself is comma-separated).
+        const QString name = QString(part).replace(QLatin1Char(';'), QLatin1Char(',')).trimmed();
+        if (!name.isEmpty() && !names.contains(name)) {
+            names.append(name);
+        }
+    }
+    return names;
+}
 
 void registerMakeCardChecks(EffectRegistry &registry)
 {
@@ -103,6 +191,12 @@ void registerMakeCardChecks(EffectRegistry &registry)
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);
+
+    EffectCheck draft;
+    draft.check = [](const ScriptAbility &ability, bool playerChosen) { return checkDraft(ability, playerChosen); };
+    draft.checkWithSvars = checkDraft;
+    draft.changesHand = true;
+    registry.add(QStringLiteral("Draft"), draft);
 }
 
 } // namespace rules

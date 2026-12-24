@@ -47,13 +47,39 @@ option(
   ON
 )
 
-# Shared PCH for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC).
-add_executable(cockatrice_pch_tests EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
-target_link_libraries(cockatrice_pch_tests PRIVATE Threads::Threads ${GTEST_BOTH_LIBRARIES} ${QT_CORE_MODULE})
-if(NOT GTEST_FOUND)
-  add_dependencies(cockatrice_pch_tests gtest gtest_main)
+# Programs with timing checks (cockatrice_add_test tells them by their file names) ignore this and keep the build
+# type's own level, so that a time limit means the same everywhere.
+set(COCKATRICE_TEST_OPTIMIZATION
+    ""
+    CACHE STRING "Optimization flag for the test programs' own sources, such as -O1 (empty keeps the build type's own)"
+)
+
+# The Server Tests workflow turns this on. Other builds keep the one small header all tests share.
+option(COCKATRICE_TEST_PRECOMPILE_HEADERS
+       "Precompile what most rules and server tests include, even if CMAKE_DISABLE_PRECOMPILE_HEADERS is on" OFF
+)
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  set(CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
 endif()
-target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h>)
+
+# Shared PCHs for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC). Each links what
+# its users link and is declared in their folder, because a PCH only works for sources with the same definitions
+# (Qt6::Test defines the build folder). GCC ignores one that doesn't fit, which is slower than having none; with
+# COCKATRICE_TEST_PRECOMPILE_HEADERS that is an error.
+function(cockatrice_add_test_pch NAME)
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "HEADERS;LIBS")
+  add_executable(${NAME} EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
+  target_link_libraries(${NAME} PRIVATE ${ARG_LIBS} Threads::Threads ${GTEST_BOTH_LIBRARIES})
+  if(NOT GTEST_FOUND)
+    add_dependencies(${NAME} gtest gtest_main)
+  endif()
+  target_precompile_headers(${NAME} PRIVATE ${ARG_HEADERS})
+  target_compile_options(${NAME} PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
+endfunction()
+
+cockatrice_add_test_pch(
+  cockatrice_pch_tests HEADERS "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h> LIBS ${QT_CORE_MODULE}
+)
 
 # --- Test registration ----------------------------------------------------------
 #
@@ -89,6 +115,11 @@ target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmak
 # Resolved here, at include time, because CMAKE_CURRENT_SOURCE_DIR inside the function is the caller's.
 set(COCKATRICE_TEST_SUPPORT_DIR ${CMAKE_CURRENT_LIST_DIR})
 
+if(WIN32)
+  add_library(cockatrice_test_no_crash_dialogs OBJECT ${COCKATRICE_TEST_SUPPORT_DIR}/test_support/no_crash_dialogs.cpp)
+  set_target_properties(cockatrice_test_no_crash_dialogs PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+endif()
+
 function(cockatrice_add_test)
   cmake_parse_arguments(
     PARSE_ARGV 0 ARG "MANUAL;NO_SANITIZE" "NAME" "SOURCES;LIBS;LABELS;DEFINITIONS;INCLUDE_DIRS;EXTRA_LIBS"
@@ -98,12 +129,56 @@ function(cockatrice_add_test)
     message(FATAL_ERROR "cockatrice_add_test requires at least NAME and SOURCES")
   endif()
 
-  add_executable(${ARG_NAME} ${ARG_SOURCES})
+  # A repeated NAME in the same directory adds its new sources to the existing test. Every rules PR edits the one
+  # long `card_script_test` line, and a merge that kept both versions used to stop the whole configure. Everything
+  # but the sources has to match, so nothing is dropped without an error.
+  set(_settings
+      "LIBS=${ARG_LIBS}|LABELS=${ARG_LABELS}|DEFINITIONS=${ARG_DEFINITIONS}|INCLUDE_DIRS=${ARG_INCLUDE_DIRS}|EXTRA_LIBS=${ARG_EXTRA_LIBS}|MANUAL=${ARG_MANUAL}|NO_SANITIZE=${ARG_NO_SANITIZE}"
+  )
+  if(TARGET ${ARG_NAME})
+    get_target_property(_type ${ARG_NAME} TYPE)
+    get_target_property(_first_dir ${ARG_NAME} SOURCE_DIR)
+    get_target_property(_first_settings ${ARG_NAME} COCKATRICE_TEST_SETTINGS)
+    if(NOT _type STREQUAL "EXECUTABLE"
+       OR NOT _first_dir STREQUAL CMAKE_CURRENT_SOURCE_DIR
+       OR NOT _first_settings STREQUAL _settings
+    )
+      message(FATAL_ERROR "${ARG_NAME} is already registered in ${_first_dir} with different settings or as a group")
+    endif()
+    get_target_property(_known_sources ${ARG_NAME} SOURCES)
+    list(REMOVE_ITEM ARG_SOURCES ${_known_sources})
+    message(WARNING "${ARG_NAME} is registered more than once; its source lists were combined. Please merge the lines.")
+    if(ARG_SOURCES)
+      target_sources(${ARG_NAME} PRIVATE ${ARG_SOURCES})
+    endif()
+    return()
+  endif()
 
-  # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. Added as
-  # a source, not a library, so the linker keeps the static initializer.
+  add_executable(${ARG_NAME} ${ARG_SOURCES})
+  set_target_properties(${ARG_NAME} PROPERTIES COCKATRICE_TEST_SETTINGS "${_settings}")
+
+  # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. The object
+  # file is compiled once in cockatrice_test_no_crash_dialogs and added to each executable's link line
+  # as an object, not through a static library, so the linker keeps the static initializer.
   if(WIN32)
-    target_sources(${ARG_NAME} PRIVATE ${COCKATRICE_TEST_SUPPORT_DIR}/test_support/no_crash_dialogs.cpp)
+    target_sources(${ARG_NAME} PRIVATE $<TARGET_OBJECTS:cockatrice_test_no_crash_dialogs>)
+  endif()
+
+  # Test sources contain no Q_OBJECT, Q_GADGET, Q_NAMESPACE, signals or slots, so the three autogen
+  # steps (and their per-target autogen targets) are dead weight. A target that compiles a source
+  # from outside tests/ (a production .cpp, whose header may declare Q_OBJECT) keeps AUTOMOC. A
+  # generator expression or a relative path with `..` also counts as outside.
+  set(_needs_autogen FALSE)
+  foreach(_src IN LISTS ARG_SOURCES)
+    if(_src MATCHES "^\\$<")
+      continue()
+    endif()
+    if(_src MATCHES "\\.\\./" OR (IS_ABSOLUTE "${_src}" AND NOT _src MATCHES "^${CMAKE_SOURCE_DIR}/tests/"))
+      set(_needs_autogen TRUE)
+    endif()
+  endforeach()
+  if(NOT _needs_autogen)
+    set_target_properties(${ARG_NAME} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
   endif()
 
   if(ARG_INCLUDE_DIRS)
@@ -118,14 +193,50 @@ function(cockatrice_add_test)
     ${ARG_NAME} ${ARG_LIBS} Threads::Threads ${GTEST_BOTH_LIBRARIES} ${TEST_QT_MODULES} ${ARG_EXTRA_LIBS}
   )
 
+  # Debug builds keep far deeper frames than Release (CostPayer::pay alone asks for more than 1 MB), which the
+  # default 1 MB stack cannot hold. Give every test process room for them.
+  if(MSVC)
+    target_link_options(${ARG_NAME} PRIVATE /STACK:16777216)
+  endif()
+
   # Only needed when gtest was downloaded and add_subdirectory'd above. An imported gtest
   # target already carries its own dependency, so this must stay conditional.
   if(NOT GTEST_FOUND)
     add_dependencies(${ARG_NAME} gtest gtest_main)
   endif()
 
+  # The whole program counts, not only the timed file: the linker keeps one copy of each shared inline function, and
+  # that copy may come from any of the program's files.
+  set(_optimization "${COCKATRICE_TEST_OPTIMIZATION}")
+  set(_run_alone "")
+  if(ARG_SOURCES MATCHES "(_perf_test|_performance_test|benchmark[a-z_]*|sim_runner)\\.cpp")
+    set(_optimization "")
+    # CTest runs these without other tests beside them, so that a time limit measures the server and not the neighbours.
+    set(_run_alone RUN_SERIAL TRUE)
+  endif()
+  target_compile_options(${ARG_NAME} PRIVATE ${_optimization})
+
   if(NOT ARG_DEFINITIONS AND NOT ARG_NO_SANITIZE AND NOT ARG_NAME STREQUAL "gap_guard_test")
-    target_precompile_headers(${ARG_NAME} REUSE_FROM cockatrice_pch_tests)
+    set(_pch cockatrice_pch_tests)
+    if(NOT COCKATRICE_TEST_PRECOMPILE_HEADERS)
+      # Keep the shared one.
+    elseif(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/movecard_tests" AND "libcockatrice_network_server_remote"
+                                                                                        IN_LIST ARG_LIBS
+    )
+      set(_pch cockatrice_pch_movecard_tests)
+    elseif(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/rules" AND ARG_LIBS STREQUAL "libcockatrice_rules")
+      set(_pch cockatrice_pch_rules_tests)
+    endif()
+    if("${_optimization}" STREQUAL "${COCKATRICE_TEST_OPTIMIZATION}")
+      target_precompile_headers(${ARG_NAME} REUSE_FROM ${_pch})
+      if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+        target_compile_options(${ARG_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Werror=invalid-pch>)
+      endif()
+    else()
+      # A precompiled header only works for sources with the same optimization level.
+      get_target_property(_headers ${_pch} PRECOMPILE_HEADERS)
+      target_precompile_headers(${ARG_NAME} PRIVATE ${_headers})
+    endif()
   endif()
 
   # MANUAL targets are built but deliberately kept out of ctest: benchmarks that need a card
@@ -166,7 +277,7 @@ function(cockatrice_add_test)
   gtest_discover_tests(
     ${ARG_NAME} DISCOVERY_MODE POST_BUILD DISCOVERY_TIMEOUT ${_discovery_timeout}
     PROPERTIES LABELS "${ARG_LABELS}"
-    TIMEOUT 60
+    TIMEOUT 60 ${_run_alone}
   )
 endfunction()
 
@@ -370,6 +481,17 @@ cockatrice_add_test(
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
   rate_limiter_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  email_parser_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
+  email_parser_test.cpp
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
   LABELS
@@ -824,6 +946,18 @@ cockatrice_add_test(
   libcockatrice_rng
   DEFINITIONS
   COCKATRICE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_test_players_test
+  SOURCES
+  server_test_players_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
   LABELS
   server
 )

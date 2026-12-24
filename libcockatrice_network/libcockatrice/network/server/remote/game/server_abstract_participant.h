@@ -25,6 +25,7 @@ class Command_LeaveGame;
 class Command_GameSay;
 class Command_Shuffle;
 class Command_Mulligan;
+class Command_CommanderParty;
 class Command_RollDie;
 class Command_DrawCards;
 class Command_UndoDraw;
@@ -63,6 +64,8 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_KeepHandSize;
+class Command_RewindVote;
 class Command_SetPhaseStops;
 class Command_SetFreeformBattlefield;
 class Command_SetCardPrinting;
@@ -74,6 +77,8 @@ class Command_DealCombatDamage;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
+class Command_AddTestPlayer;
+class Command_RemoveTestPlayer;
 
 class Server_AbstractParticipant : public Server_ArrowTarget, public ServerInfo_User_Container
 {
@@ -84,9 +89,14 @@ protected:
     int pingTime;
     int playerId;
     GameRoleInfo roleInfo;
+    /// #2325: the player id of the admin seat that controls this test player, or -1 for a normal seat.
+    int testPlayerControllerId = -1;
+    /// #2325: the controlling admin's user id, whose saved decks this test player loads.
+    int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
     /// Routes @p command to its cmdX handler; processGameCommand wraps this.
-    Response::ResponseCode dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     mutable QMutex playerMutex;
 
 public:
@@ -109,7 +119,8 @@ public:
     void disconnectClient(Server_AbstractUserInterface *expectedUi = nullptr);
 
     /// Step auto-advance memory: the turn draw was made by hand in the draw step (in the turn whose history epoch this
-    /// is) but a trigger, stack item or prompt held the hop to main 1 back. Resolving or declining what waits finishes it.
+    /// is) but a trigger, stack item or prompt held the hop to main 1 back. Resolving or declining what waits finishes
+    /// it.
     int pendingDrawHopEpoch = -1;
 
     int getPlayerId() const
@@ -127,6 +138,24 @@ public:
     bool isJudge() const
     {
         return roleInfo.isJudge;
+    }
+    /// #2325: an admin-only test player, a seat with no session of its own.
+    bool isTestPlayer() const
+    {
+        return testPlayerControllerId != -1;
+    }
+    int getTestPlayerControllerId() const
+    {
+        return testPlayerControllerId;
+    }
+    int getTestPlayerDeckOwnerId() const
+    {
+        return testPlayerDeckOwnerId;
+    }
+    void markAsTestPlayer(int controllerPlayerId, int deckOwnerUserId)
+    {
+        testPlayerControllerId = controllerPlayerId;
+        testPlayerDeckOwnerId = deckOwnerUserId;
     }
     Server_Game *getGame() const
     {
@@ -158,6 +187,8 @@ public:
     virtual Response::ResponseCode
     cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
+    cmdCommanderParty(const Command_CommanderParty &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdQueryValidTargets(const Command_QueryValidTargets &cmd, ResponseContainer &rc, GameEventStorage &ges);
@@ -179,13 +210,21 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
-    virtual Response::ResponseCode cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
-                                                             ResponseContainer &rc,
-                                                             GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// #2325: seat / remove an admin-only test player (Server_Game::testPlayerCommandAllowed gates both).
+    Response::ResponseCode
+    cmdAddTestPlayer(const Command_AddTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
+    Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    cmdKeepHandSize(const Command_KeepHandSize &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const
     {
         return 0;
@@ -193,8 +232,7 @@ public:
     virtual void addOffersToLastMana(const QList<QPair<int, int>> & /*offers*/)
     {
     }
-    virtual Response::ResponseCode
-    cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

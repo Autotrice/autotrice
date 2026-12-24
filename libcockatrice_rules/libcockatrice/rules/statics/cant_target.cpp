@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "../cant_target.h"
 
 #include "../cant_prevent_static.h"
@@ -22,6 +24,18 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
     if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &face.svars); prevent.present) {
         for (const QString &reason : prevent.reasons) {
             reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
+        }
+        return true;
+    }
+    // IGNORE-PROTECTION: the server reads a printed line from the face-up permanent carrying it
+    // (ignoresTargetProtection). A remembered Activator$ needs an Effect's remembered players, so it stays manual.
+    if (const IgnoreProtectionStatic ignore = IgnoreProtectionStatic::parse(ability); ignore.present) {
+        if (ignore.isSupported() && !ignore.rememberedActivator) {
+            return true;
+        }
+        reasons.append(QStringLiteral("static:mode.") + ability.api);
+        for (const QString &reason : ignore.reasons) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
         }
         return true;
     }

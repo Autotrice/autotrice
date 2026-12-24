@@ -1,8 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Amass: the support side. The resolve side is game/effects/amass_handler.cpp in the network library.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../repeat_each.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -25,10 +29,22 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 }
 
 /// `Amass` with a creature type (`Type$`) and a count (`Num$`, a number or an amount worked out at resolve time), for
-/// the caster. Anything else keeps it manual.
+/// the caster. `RememberAmass$ True` remembers the Army it amassed on, for a later link of the same resolve. Anything
+/// else keeps it manual.
 QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Type", "Num"};
+    QSet<QString> allowed = {"Type", "Num"};
+    // ACTING-PLAYER: `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
+    // controller). Only a form naming one player is read, and never beside this link's own `ValidTgts$`; the
+    // server plans the amass for that player.
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (!defined.isEmpty() && !ability.has(QStringLiteral("ValidTgts")) &&
+        PlayerSpec::parse(defined).namesOnePlayer()) {
+        allowed.insert(QStringLiteral("Defined"));
+    }
+    if (ability.param(QStringLiteral("RememberAmass")).trimmed() == QLatin1String("True")) {
+        allowed.insert(QStringLiteral("RememberAmass")); // only the True form is resolved
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
@@ -50,17 +66,25 @@ QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QM
 }
 
 /// `Blight` (put N -1/-1 counters on a creature each named player controls): `Num$` (a number, or an amount worked out
-/// at resolve time) and `Defined$ You` or `Defined$ Opponent`. No targets; the cost form is another thing.
+/// at resolve time) and `Defined$ You` or `Defined$ Opponent`, or `ValidTgts$` naming one player ("target opponent
+/// blights 2": that player chooses the creature). No other targets; the cost form is another thing.
 QStringList checkBlight(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Num", "Defined"};
+    const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    const bool playerTarget = ability.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
+                              !target.hasCards && target.isSupported() && !ability.has(QStringLiteral("Defined"));
+    QSet<QString> allowed = {"Num", "Defined"};
+    if (playerTarget) {
+        allowed.insert(QStringLiteral("ValidTgts"));
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.has(QStringLiteral("ValidTgts")) && !playerTarget) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     // A Ward or Unless cost names the one payer as a remembered player (UnlessSpec::paymentLinks).
-    if (defined != QLatin1String("You") && defined != QLatin1String("Opponent") && !isRememberedPlayer(defined)) {
+    if (!playerTarget && defined != QLatin1String("You") && defined != QLatin1String("Opponent") &&
+        !isRememberedPlayer(defined)) {
         reasons.append(QStringLiteral("defined:%1").arg(ability.api));
     }
     if (!isComputedAmount(ability, QStringLiteral("Num"), svars)) {

@@ -10,6 +10,8 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -55,13 +57,62 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
         facts.sourceChosenKnown = true;
         facts.sourceChosenName = *remembered->plannedChosenName;
     }
+    // CHOOSE-EVEN-ODD: `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
+    if (remembered && remembered->chosenEvenOdd) {
+        facts.chosenEvenOdd = remembered->chosenEvenOdd;
+    }
 }
+
+/// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
+/// the names of the cards this resolve remembered. Known only once the memory produced something; a face-down card
+/// shares no name and is skipped.
+void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
+
+/// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
+/// on a card @p controller controls. Left Unknown when nothing remembered a player.
+void applyRememberedPlayers(rules::CardFacts &facts,
+                            const RememberedCards *remembered,
+                            const Server_Player *controller);
 
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *card,
                         const Server_Player *cardController);
+
+/// True when a battlefield `Event$ TurnFaceUp | Layer$ CantHappen` line (Karlov Watchdog, Unable to Scream) keeps
+/// @p card from being turned face up by @p cardController.
+bool turnFaceUpBlocked(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       const Server_AbstractPlayer *cardController);
+
+/// Why turning @p card face up by @p controller is refused right now: a `Layer$ CantHappen` line keeps it down, or
+/// the counters its turn-face-up line would put on it can't be read. Empty when the turn-up can be automated.
+QString turnFaceUpRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          Server_Player *controller);
+
+/// The counters a `Event$ TurnFaceUp | ValidCard$ Card.Self` line puts on @p card as it is turned face up, read
+/// against the board (a computed amount and the counter doublers). std::nullopt when such a line's amount can't be
+/// read; an empty list when the face has none.
+std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *game,
+                                                                 const rules::CardScriptLibrary &library,
+                                                                 Server_Card *card,
+                                                                 Server_Player *controller);
+
+/// Adds @p counters to @p card (one mutator call per type), or takes them off again for an undo.
+void applyTurnFaceUpCounters(GameEventStorage &ges,
+                             int playerId,
+                             Server_CardZone *table,
+                             Server_Card *card,
+                             const QList<std::pair<QString, int>> &counters);
+void undoTurnFaceUpCounters(GameEventStorage &ges,
+                            int playerId,
+                            Server_CardZone *table,
+                            Server_Card *card,
+                            const QList<std::pair<QString, int>> &counters);
 
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
@@ -83,10 +134,15 @@ struct TokenPlan
     rules::PlayerSpec owner{rules::PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player spec
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None;    ///< TokenAttacking$
     int attackPlayerId = -1;
+    bool blockingTriggeredAttacker = false; ///< TokenBlocking$ TriggeredAttacker
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
+    bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
+    /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
+    QString counterType;
+    int counterAmount = 0;
     QStringList pumpKeywords;        ///< W11-TOKEN-PUMP: `PumpKeywords$` each new token gains
     bool pumpUntilEndOfTurn = false; ///< `PumpDuration$ EOT`; otherwise the tokens keep them
     int total = 0;
@@ -97,7 +153,8 @@ struct TokenPlan
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
-                   const EffectPlanContext *ctx = nullptr);
+                   const EffectPlanContext *ctx = nullptr,
+                   bool countersHandled = false);
 
 /// What one token of @p script will be once it is on the battlefield, for counts later in the same resolve.
 rules::CardFacts
@@ -117,7 +174,10 @@ bool amountOf(const rules::ScriptAbility &link,
               const QString &fallback = {});
 
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
-bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+bool evalAmount(const QString &text,
+                const EffectPlanContext &ctx,
+                int *out,
+                const Server_Player *readableHand = nullptr);
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
 /// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the
@@ -125,8 +185,12 @@ bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
 std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx);
 
 /// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
-/// worked out (empty when it can, or when the selector has no X test).
-QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx);
+/// worked out (empty when it can, or when the selector has no X test). @p readableHand is a player whose hand the
+/// link itself reads (a Discard picks from it): its cards are listed for the count even without a reveal.
+QString bindSelectorX(rules::ValidSelector &selector,
+                      const QString &valid,
+                      const EffectPlanContext &ctx,
+                      const Server_Player *readableHand = nullptr);
 
 /// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
 /// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
@@ -142,6 +206,9 @@ void repeatPasses(const rules::ScriptAbility &link,
 /// RP1: a Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
 /// pass and the resolver keeps the link as a marker; at the marker repeatVerdict measures the planned state.
 bool hasRepeatStop(const rules::ScriptAbility &link);
+
+/// The most passes an optional Repeat runs, one more than a Commander library has cards. The passes made stay.
+constexpr int kMaxOptionalPasses = 100;
 
 enum class RepeatVerdict
 {
@@ -172,19 +239,31 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
+/// Moves permanents of @p owner from @p holder's battlefield straight to @p owner's zone @p destination. They must not
+/// pass through their owner's battlefield: their leaves and dies triggers belong to @p holder, who last controlled them
+/// (CR 603.10a). The owner makes the move, so what only they may see is sent to them. Returns the move's answer.
+Response::ResponseCode leaveBattlefield(GameEventStorage &ges,
+                                        Server_Player *holder,
+                                        Server_Player *owner,
+                                        const QList<Server_Card *> &cards,
+                                        const QString &destination,
+                                        int x);
+
 /// The owner of @p card (the "Owner: name" annotation of a card that changed hands), else @p battlefield; null when the
 /// annotation names nobody in the game. Unlike findOwner it refuses nothing: "your" in a duration reads it.
 Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield);
 
 /// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
 /// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
-void moveCards(GameEventStorage &ges,
-               Server_Player *mover,
-               Server_CardZone *from,
-               const QList<Server_Card *> &cards,
-               Server_CardZone *to,
-               int x,
-               const QString &activeFace = QString());
+/// Returns the move's answer. One missing card stops the whole list (RespNameNotFound), so check it for a list whose
+/// cards something else may have moved.
+Response::ResponseCode moveCards(GameEventStorage &ges,
+                                 Server_Player *mover,
+                                 Server_CardZone *from,
+                                 const QList<Server_Card *> &cards,
+                                 Server_CardZone *to,
+                                 int x,
+                                 const QString &activeFace = QString());
 
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
@@ -299,6 +378,38 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// T8-543: what noncombat damage from a source with these keywords does to its victim. Infect deals damage to a
+/// creature as -1/-1 counters and to a player as poison counters (CR 120.3a, 120.3d); Wither deals damage to a
+/// creature as -1/-1 counters and leaves a player's damage alone (CR 120.3h). Anything else is ordinary damage.
+struct KeywordDamage
+{
+    bool minusCounters = false; ///< a creature victim gets -1/-1 counters instead of marked damage
+    bool poison = false;        ///< a player victim gets poison counters instead of losing life
+};
+KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
+
+/// T8-543: puts @p amount -1/-1 counters on @p card on @p controller's battlefield (the caller applies the counter
+/// replacement lines first) and records the change as one undo step. Returns how many landed.
+int putMinusOneCounters(GameEventStorage &ges,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        int amount,
+                        QList<ResolveUndoStep> &undoSteps);
+
+/// T8-543: gives @p player @p amount poison counters (the caller applies the player counter replacement lines
+/// first) and records the change as one undo step. Returns how many landed.
+int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, QList<ResolveUndoStep> &undoSteps);
+
+/// MILL-REPLACE: how many cards @p miller really mills when milling @p count, after every face-up battlefield
+/// line the layer reads (rules::ReplacementSpec::MillAmount: "mills twice that many", "plus four instead"). The
+/// milling player orders the lines, so the server uses the order that mills the fewest. When a line the server
+/// can't apply could apply, @p count is returned unchanged and @p unknownReplacer names the card.
+int replacedMillCount(const rules::CardScriptLibrary &library,
+                      const QList<Server_Player *> &players,
+                      const Server_Player *miller,
+                      int count,
+                      const Server_Card **unknownReplacer = nullptr);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
@@ -306,6 +417,10 @@ struct MoveFollowUp
     QString svar;                          ///< the first link after the move (an SVar of @c face)
     const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
     const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
+    /// T8-003: counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
+    /// the links. Empty when the body puts none.
+    QString counterType;
+    int counterAmount = 0;
 };
 
 /// F2-5: one result of a move that several replacement lines can change in different ways.
@@ -406,6 +521,10 @@ int usePreventShields(Server_Game *game,
                       const Server_Card *damageSource = nullptr,
                       const rules::CardScriptLibrary *library = nullptr);
 
+/// A once-only shield with no victim filter that stopped damage stays on (spent) for the rest of that damage event.
+/// Called when the event is over: removes every spent shield and records one undo step each in @p record.
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
+
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
@@ -476,11 +595,18 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 /// UNPREVENTABLE-EFFECTS: when the damage can't be prevented (CR 615.12) that line prevents nothing: with
 /// `AlwaysReplace$ True` ("that many") the damage is dealt in full and @p counters gets the same number, once per
 /// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come.
+/// Several such lines with the same result put the counters once. When the result depends on the order a player picks
+/// (CR 616.1), @p refusal gets the reason (already in the gap log), no counters are reported and the caller must refuse
+/// the damage: every caller that passes @p counters passes @p refusal too.
 /// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line, applied
 /// after the permanents' "prevent N" lines and before any doubling (CR 616.1: the damaged side picks the order, and
 /// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
 /// takes that much from the shields (usePreventShields) or plans a Prevent step, and the return value already has it
 /// off. With card effects off nothing else applies and only the shield comes off.
+/// t8-588: @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
+/// that source would deal damage, it deals double instead") that applies is added to it, and one already listed is
+/// skipped; the caller retires the added Effects (retireEffectStatic) as part of the same undo unit. Without it the
+/// line applies and nothing retires (a preview).
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -495,7 +621,9 @@ int replacedDamageAmount(Server_Game *game,
                          QString *counterType = nullptr,
                          int shield = 0,
                          int *shieldUsed = nullptr,
-                         bool forceUnpreventable = false);
+                         bool forceUnpreventable = false,
+                         QString *refusal = nullptr,
+                         QList<int> *retire = nullptr);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you
@@ -571,6 +699,8 @@ struct DamageTokenPrevention
     Server_Player *controller = nullptr; ///< who gets the tokens; null when no such line applies
     QString tokenScript;
     QString effectName;
+    /// t8-487: the EffectStatic the line belongs to when the line retires it after the tokens are made, else -1.
+    int effectId = -1;
 };
 DamageTokenPrevention effectTokenPrevention(Server_Game *game,
                                             const rules::CardScriptLibrary &library,
@@ -584,6 +714,10 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
 /// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are
 /// skipped.
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
+
+/// DRAW-REVEAL: the public notice for a draw that reveals what it drew (`Reveal$ True/All`): @p drawnCardIds are
+/// the cards now in @p drawer's hand.
+void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<int> &drawnCardIds);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges,
@@ -627,6 +761,30 @@ void withdrawOffers(Server_Game *game,
 /// G1a: shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
+
+/// #3103: whether the trigger @p line of @p face is one its controller decides on creature by creature: an optional
+/// trigger on something entering the battlefield whose effect reads what entered ("you may discover X, where X is that
+/// creature's toughness"). Such triggers get an offer each, named after what entered.
+bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face);
+
+/// #3103: starts the text of every offer of a triggerNamesEntered() trigger with what entered and the number the
+/// effect reads from it ("Trigger: [Big Lizard, toughness 7] ..."), as they are now. Nothing for a token that stands
+/// for several. Run at the end of each command, so the number follows the board.
+void refreshOfferNames(Server_Game *game, GameEventStorage &ges);
+
+/// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
+/// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers
+/// beside @p survivor in the game-wide stack order (Server_Game::getStackOrder) merges; any other object, from any
+/// player, ends the run, so no stack object changes place. An offer with a per-watcher limit only merges with offers
+/// from the same watcher; Ward, state, static-run, effect and ability offers never merge. An offer that would take the
+/// group past @p memberLimit, or that @p keepApart holds back, stays as it is and ends the run. Returns how many
+/// tokens were taken in.
+int mergeOffers(Server_Player *owner,
+                Server_Card *survivor,
+                const rules::CardScriptLibrary &library,
+                int memberLimit,
+                GameEventStorage &ges,
+                const std::function<bool(const Server_Card *)> &keepApart = {});
 
 /// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
 /// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the
@@ -696,6 +854,17 @@ struct DrawOutcome
     const Server_Player *drawer = nullptr;
     /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
     int replacedDraws = 1;
+    /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
+    /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
+    bool skipInstead = false;
+    /// D3: with a body held by an Effect: the EffectStatic that holds the line (retired once the body ran, -1 for a
+    /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
+    int effectId = -1;
+    rules::ScriptAbility line;
+    /// t8-341: with @ref line carried for a line the face does not hold itself (a static's grant): the face whose
+    /// SVars define the body, so the planner reads the same script the rules reader did.
+    const rules::CardFace *lineFace = nullptr;
+    QList<const Server_Card *> remembered;
 };
 
 struct DrawReplacementPlan

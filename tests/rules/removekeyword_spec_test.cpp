@@ -45,7 +45,10 @@ TEST(RemovekeywordSpecTest, AffectedDefinedSelfIsSupported)
 
 TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 {
-    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Card.Red"));
+    // A parameterised keyword the keyword walk carries is removed like the printed one: automated by #2097.
+    EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Card.Red"));
+    // One it cannot read (a player quality) stays manual.
+    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Player.Opponent"));
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Ward:2"));
 }
 
@@ -60,10 +63,15 @@ TEST(RemovekeywordSpecTest, EmptyRemovalStaysManual)
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ "));
 }
 
+// #3004: the keyword layer reads the removed and the granted keyword of one line.
+TEST(RemovekeywordSpecTest, RemovalBesideAKeywordGrantIsRead)
+{
+    EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | AddKeyword$ Flying"));
+}
+
 TEST(RemovekeywordSpecTest, OtherFormsStayManual)
 {
-    // Mixed with a grant or a gate, outside the battlefield, or with a selector that reads keywords.
-    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | AddKeyword$ Flying"));
+    // With a gate, outside the battlefield, with a selector that reads keywords, or beside a loss of all abilities.
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | "
                        "IsPresent$ Creature.YouCtrl"));
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | "

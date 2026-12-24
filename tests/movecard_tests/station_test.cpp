@@ -38,13 +38,14 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// A grouped test: the `RNG_Abstract *rng` the server library references is defined once for the whole group in
+// movecard_rng.cpp.
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -110,6 +111,24 @@ S:Mode$ Continuous | AffectedDefined$ Self | Station$ 5 | AddStaticAbility$ Wing
 SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1 | AddToughness$ 1
 )";
 const char *kShip = "Name:Test Ship\nManaCost:2\nTypes:Artifact Spacecraft\nK:Station\n";
+// TAP-POWER-VALUE for the Station payment: a plain Station term, a Spacecraft-only one, and a non-Spacecraft
+// permanent with the Station keyword so the qualifier can be told apart.
+const char *kStationer = "Name:Test Stationer\nManaCost:1\nTypes:Creature Artificer\nPT:1/2\n"
+                         "S:Mode$ TapPowerValue | ValidSA$ Activated.Station | ValidCard$ Card.Self | Value$ 2\n";
+const char *kSpaceStationer =
+    "Name:Test Space Stationer\nManaCost:1\nTypes:Creature Artificer\nPT:1/2\n"
+    "S:Mode$ TapPowerValue | ValidSA$ Activated.Station+Spacecraft | ValidCard$ Card.Self | Value$ 2\n";
+// t8-669: TapPowerValue for the creatures its controller controls, and for a computed Value.
+const char *kCaptain = "Name:Test Captain\nManaCost:1\nTypes:Creature Pilot\nPT:2/3\n"
+                       "S:Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle,Activated.Station | ValidCard$ "
+                       "Creature.YouCtrl | Value$ 2\n";
+const char *kWarden = "Name:Test Warden\nManaCost:1\nTypes:Creature Robot\nPT:1/4\n"
+                      "S:Mode$ TapPowerValue | ValidCard$ Creature.powerLTtoughness+YouCtrl | ValidSA$ "
+                      "Activated.Station | Value$ Toughness\n";
+const char *kTripler = "Name:Test Tripler\nManaCost:1\nTypes:Creature Pilot\nPT:2/2\n"
+                       "S:Mode$ TapPowerValue | ValidSA$ Activated.Station+Spacecraft,Activated.Crew+Vehicle | "
+                       "ValidCard$ Card.Self | Value$ X\nSVar:X:Count$CardPower/Twice\n";
+const char *kRelic = "Name:Test Relic\nManaCost:2\nTypes:Artifact\nK:Station\n";
 
 QString realScript(const QString &file)
 {
@@ -122,7 +141,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear"}) {
+         {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear", "Test Stationer",
+          "Test Space Stationer", "Test Relic", "Test Captain", "Test Warden", "Test Tripler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -146,6 +166,12 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("ship", kShip);
+        server.library.addScript("stationer", kStationer);
+        server.library.addScript("spacestationer", kSpaceStationer);
+        server.library.addScript("relic", kRelic);
+        server.library.addScript("captain", kCaptain);
+        server.library.addScript("warden", kWarden);
+        server.library.addScript("tripler", kTripler);
         server.library.addScript("flagship", kFlagship);
         server.library.addScript("giant", kGiant);
         const QString sawship = realScript("g/galvanizing_sawship.txt");
@@ -489,4 +515,106 @@ TEST_F(StationTest, AGrantedStaticHoldsOnlyAtItsChargeThreshold)
     EXPECT_FALSE(flies());
 }
 
+// TAP-POWER-VALUE for Station: a creature stations as though its power were higher.
+TEST_F(StationTest, TapPowerValueRaisesThePowerAStationingCreaturePays)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && stationer);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1); // the Spacecraft is not its own station
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_TRUE(stationer->getTapped());
+    EXPECT_EQ(charge(ship), 3); // its 1 power plus 2
+}
+
+// `Activated.Station+Spacecraft` is a Station term only for a Spacecraft permanent.
+TEST_F(StationTest, ASpacecraftOnlyTapPowerValueAppliesOnlyToAStationingSpacecraft)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Space Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && stationer);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(ship), 3);
+}
+
+TEST_F(StationTest, ASpacecraftOnlyTapPowerValueSkipsANonSpacecraft)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Space Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(relic && stationer);
+    ASK_STATION(relic, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(relic), 1); // no bonus: the relic is no Spacecraft
+}
+
 } // namespace
+
+// t8-669: `ValidCard$ Creature.YouCtrl` lifts every creature its controller controls, not just the source.
+TEST_F(StationTest, ACreatureYouControlTapPowerValueRaisesAnotherCreaturesPayment)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *captain = put(players[0], "Test Captain", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && captain && bear);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 2);
+    GameEventStorage done;
+    // Options follow the table order: the Captain, then the Bear.
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(charge(ship), 4); // the bear's 2 power plus 2
+}
+
+// `Creature.powerLTtoughness+YouCtrl` with `Value$ Toughness`: only a creature with toughness above power pays by it.
+TEST_F(StationTest, AToughnessTapPowerValueAppliesOnlyToACreatureWithToughnessAbovePower)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *warden = put(players[0], "Test Warden", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && warden);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(ship), 4); // its toughness
+}
+
+TEST_F(StationTest, AToughnessTapPowerValueSkipsACreatureWithToughnessNotAbovePower)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *warden = put(players[0], "Test Warden", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && warden && bear);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(charge(ship), 2); // the bear is 2/2: no change
+}
+
+// `Value$ X` with `Count$CardPower/Twice`: the creature pays as though its power were tripled.
+TEST_F(StationTest, ATripledPowerTapPowerValueAddsTwiceThePower)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *tripler = put(players[0], "Test Tripler", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && tripler);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(ship), 6);
+}

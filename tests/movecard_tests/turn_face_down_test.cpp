@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -33,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -44,7 +47,6 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 #include <vector>
-
 
 namespace
 {
@@ -71,8 +73,9 @@ public:
         events.clear();
     }
 
-    /// Whether @p name was sent in anything but the log line of an ability of that card resolving. That line names the
-    /// ability on the stack, which everyone saw being activated; it has no card id, so it doesn't point at a permanent.
+    /// Whether @p name was sent in anything but a record of an ability of that card resolving: the log line, and
+    /// (since #2012) the resolve history entry. Both name the ability on the stack, which everyone saw being activated
+    /// while its source was face up; neither has a card id, so neither points at the face-down permanent.
     [[nodiscard]] bool wasTold(const std::string &name) const
     {
         for (const GameEvent &event : events) {
@@ -80,6 +83,19 @@ public:
                 const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
                 if (notice.notice_type() == Event_GameLogNotice::CARD_RESOLVED && !notice.has_card_id() &&
                     notice.card_name() == name && notice.reason().find(name) == std::string::npos) {
+                    continue;
+                }
+            }
+            if (event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                // Entries carry a record id and a label, no card id. Only the history is excused, not anything else.
+                bool otherMention = false;
+                for (const ServerInfo_ResolveHistoryEntry &entry :
+                     event.GetExtension(Event_ResolveHistoryChanged::ext).entries()) {
+                    const bool resolvedAbility =
+                        entry.kind() == ServerInfo_ResolveHistoryEntry::SPELL && entry.label() == name;
+                    otherMention = otherMention || (!resolvedAbility && entry.label().find(name) != std::string::npos);
+                }
+                if (!otherMention) {
                     continue;
                 }
             }
@@ -146,7 +162,7 @@ const char *kScripts[][2] = {
     {"hide", "Name:Test Hide\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown\n"},
     {"custom", "Name:Test Custom\nManaCost:1 U\nTypes:Instant\n"
-               "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownPower$ 2 | FaceDownToughness$ 2\n"},
+               "A:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceDown | FaceDownPower$ 4 | FaceDownToughness$ 4\n"},
     {"brute", "Name:Test Brute\nManaCost:4 G\nTypes:Creature Beast\nPT:5/5\nK:Morph:G\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
@@ -452,14 +468,20 @@ TEST_F(TurnFaceDownTest, AlreadyFaceDownIsLeftAlone)
     EXPECT_FALSE(wall->getFaceDown());
 }
 
-TEST_F(TurnFaceDownTest, UndoIsRefusedOnceItWasTurnedUp)
+// Since #2131 every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
+// undo turns the Brute face down again and the second undoes the Slide. Undo never skips past the turn-up.
+TEST_F(TurnFaceDownTest, UndoTakesBackTheTurnUpBeforeTheSlide)
 {
     Server_Player *p = players[0];
     Server_Card *brute = put(p, "Test Brute");
     ASSERT_EQ(castAt(p, "Test Slide", brute), Response::RespOk);
     ASSERT_EQ(flip(p, brute, false), Response::RespOk);
-    EXPECT_NE(undo(p), Response::RespOk);
+    ASSERT_FALSE(brute->getFaceDown());
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_TRUE(brute->getFaceDown());
+    ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_FALSE(brute->getFaceDown());
+    EXPECT_EQ(brute->getPT(), "5/5");
 }
 
 TEST_F(TurnFaceDownTest, RefusalsChangeNothing)
@@ -469,7 +491,7 @@ TEST_F(TurnFaceDownTest, RefusalsChangeNothing)
     EXPECT_NE(castAt(p, "Test Hide", villager), Response::RespOk); // double-faced
     EXPECT_FALSE(villager->getFaceDown());
     Server_Card *brute = put(p, "Test Brute");
-    EXPECT_NE(castAt(p, "Test Custom", brute), Response::RespOk); // FaceDownPower$
+    EXPECT_NE(castAt(p, "Test Custom", brute), Response::RespOk); // FaceDownPower$ 4: only the 2/2 default is read
     EXPECT_FALSE(brute->getFaceDown());
     Server_Card *copy = put(p, "Test Brute");
     copy->setCopyOf("Test Wall");

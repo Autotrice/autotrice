@@ -28,8 +28,8 @@ AbilitySupport triggerOf(const char *trigger, const char *subLine, const char *e
 TEST(DigDefinedPlayerSpecTest, UnscopedPlayerFormsSupportedOnDigUntilAndDig)
 {
     for (const char *who :
-         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "EnchantedPlayer", "Player.EnchantedBy",
-          "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
+         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "Player.Active", "EnchantedPlayer",
+          "Player.EnchantedBy", "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
         const QString digUntil = QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(who);
         EXPECT_TRUE(abilityOf(digUntil.toUtf8().constData()).supported) << who;
 
@@ -167,8 +167,7 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
 
 TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
 {
-    for (const char *bad : {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft",
-                            "Player.Active", "BogusPlayer"}) {
+    for (const char *bad : {"TriggeredController", "NonTriggeredCardController", "BogusPlayer"}) {
         const AbilitySupport untilSup =
             abilityOf(QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(bad).toUtf8().constData());
         EXPECT_FALSE(untilSup.supported) << bad;
@@ -207,15 +206,15 @@ TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
 
 TEST(DigDefinedPlayerSpecTest, RevealFamilyParentTargetNeedsALoneParent)
 {
-    // ParentTarget is the link just before this one: a targeting link two steps back does not count.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
-                           "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
-                           "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
-                     .supported);
-    // A link with a target of its own does not also read the parent's.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
-                           "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
-                     .supported);
+    // ParentTarget follows the latest targeting link across untargeted links (#1902).
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
+                          "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
+                          "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
+                    .supported);
+    // A link with a target of its own reads that target too.
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
+                          "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
+                    .supported);
     // A player target of the link itself still works as before.
     EXPECT_TRUE(abilityOf("SP$ RevealHand | ValidTgts$ Opponent").supported);
 }

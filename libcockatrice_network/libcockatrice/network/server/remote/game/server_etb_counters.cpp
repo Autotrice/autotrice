@@ -4,14 +4,18 @@
 
 #include "effect_support.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
@@ -46,7 +50,7 @@ bool choosesAsItEnters(const rules::CardFace &face)
         return true;
     }
     for (const QString &keyword : face.keywords) {
-        if (keyword.startsWith(QLatin1String("Devour"))) {
+        if (keyword.startsWith(QLatin1String("Devour")) || keyword.startsWith(QLatin1String("Amplify"))) {
             return true;
         }
     }
@@ -54,7 +58,8 @@ bool choosesAsItEnters(const rules::CardFace &face)
         const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(face, line);
         if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
             (spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife ||
-             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal)) {
+             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
+             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl)) {
             return true;
         }
     }
@@ -137,6 +142,45 @@ void applyEtbCounters(Server_Game *game,
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
     ctx.svars = &face.svars;
     ctx.players = serverrules::livePlayers(game);
+    // Compleated: the starting loyalty was put on first; 2 fewer for each Phyrexian symbol paid with life (never below
+    // 0). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
+    if (face.keywords.contains(QStringLiteral("Compleated"))) {
+        const int loyaltyId = card->counterIdForType(QStringLiteral("loyalty"));
+        const int loyalty = card->getCounter(loyaltyId);
+        const bool cast = !card->getEnteredCastFrom().isEmpty();
+        if (cast && card->getManaSpent().isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
+                              QStringLiteral("Compleated: payment not recorded (manual cast)"),
+                              QStringLiteral("enter"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            notice.set_reason(
+                "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life");
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        } else if (cast && card->getSpentFrom().phyrexianLife > 0 && loyalty > 0) {
+            const int lowered = qMax(0, loyalty - 2 * card->getSpentFrom().phyrexianLife);
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(card->getId());
+            cmd.set_counter_type("loyalty");
+            cmd.set_counter_value(lowered);
+            ResponseContainer rc(0);
+            controller->cmdSetCardCounter(cmd, rc, ges);
+            serverrules::invalidateActiveEvalCache(game);
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            notice.set_reason(QStringLiteral("Compleated: enters with %1 fewer loyalty counters")
+                                  .arg(loyalty - lowered)
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
+    }
     for (const QString &keyword : face.keywords) {
         const rules::EtbCounter etb = rules::EtbCounter::parse(keyword, face.svars);
         if (!etb.isValid()) {
@@ -153,6 +197,8 @@ void applyEtbCounters(Server_Game *game,
                     value = !from.isEmpty();
                 } else if (name == QLatin1String("wasCastFromYourHandByYou")) {
                     value = from == QLatin1String(ZoneNames::HAND);
+                } else if (name == QLatin1String("impended")) {
+                    value = card->isImpended();
                 } else { // escaped: cast from the graveyard by a card that has Escape
                     bool hasEscape = false;
                     for (const QString &kw : face.keywords) {
@@ -213,7 +259,8 @@ void applyEtbCounters(Server_Game *game,
         serverrules::invalidateActiveEvalCache(game);
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
-    // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as source.
+    // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
+    // source.
     {
         serverrules::BoardEvalScope evalScope(game, library);
         auto checkHolder = [&](Server_Player *holderController, const Server_Card *holder) {
@@ -228,8 +275,8 @@ void applyEtbCounters(Server_Game *game,
                     continue;
                 }
                 const rules::ValidSelector selector = rules::ValidSelector::parse(other.selector);
-                const rules::CardFacts facts = serverrules::factsOf(library, card, holderController == controller,
-                                                                    false, false, holder);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderController == controller, false, false, holder);
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -285,8 +332,8 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any enters
-    // trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
+    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any
+    // enters trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
         for (const QString &keyword : face.keywords) {
             if (rules::EtbPrepared::parse(keyword, face.svars).isValid()) {
@@ -297,4 +344,38 @@ void applyEtbCounters(Server_Game *game,
         }
     }
     card->setEtbCountersApplied(true);
+}
+
+void applyBackupCounters(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Player *controller,
+                         Server_Card *source,
+                         Server_Card *target,
+                         int count,
+                         GameEventStorage &ges,
+                         ResolveRecord &record)
+{
+    Server_CardZone *table = target ? target->getZone() : nullptr;
+    auto *targetController = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+    if (!controller || !target || !targetController || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+        !table->getCards().contains(target) || count <= 0) {
+        return;
+    }
+    // The counters are put as the creature enters, so the permanents entering with it do not change how many land
+    // (CR 614.12), except the target's own lines.
+    const QString type = QStringLiteral("+1/+1");
+    const int amount =
+        effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), target, targetController, type,
+                                            count, controller, enteringWith(game, source));
+    if (amount <= 0) {
+        return;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CardCounter;
+    step.playerId = targetController->getPlayerId();
+    const int before = target->getCounter(target->counterIdForType(type));
+    if (mutators::setCardCounterByType(ges, targetController->getPlayerId(), table, target, type, before + amount,
+                                       &step)) {
+        record.steps.append(step);
+    }
 }

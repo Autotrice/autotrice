@@ -140,19 +140,29 @@ const char *kScripts[][2] = {
     {"stasis", "Name:Test Stasis\nManaCost:2 U\nTypes:Enchantment\n"
                "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True | "
                "Description$ Players skip their untap steps.\n"},
+    {"slayer", "Name:Test Slayer\nManaCost:2\nTypes:Artifact\n"
+               "R:Event$ Moved | ValidLKI$ Creature.DamagedBy | Destination$ Graveyard | ActiveZones$ Battlefield | "
+               "ReplaceWith$ DBExile\n"
+               "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile\n"},
     {"booster", "Name:Test Booster\nManaCost:2\nTypes:Enchantment\n"
                 "R:Event$ Moved | ValidCard$ Creature.IsRemembered | Destination$ Battlefield | "
                 "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
                 "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
                 "CounterNum$ 2 | SubAbility$ DBExile\n"
                 "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile\n"},
+    // Wheel of Sun and Moon's line (#2304).
+    {"wheel", "Name:Test Wheel\nManaCost:G W\nTypes:Enchantment\n"
+              "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy "
+              "Player.EnchantedBy | ReplaceWith$ Reveal\n"
+              "SVar:Reveal:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | "
+              "Defined$ ReplacedCard | LibraryPosition$ -1 | Reveal$ True | Shuffle$ False\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause",
-                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis"}) {
+                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis", "Test Slayer", "Test Wheel"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -331,12 +341,23 @@ TEST_F(ReplaceMoved2Test, NothingIsTappedWithAutomationOff)
     EXPECT_FALSE(put(players[1], "Test Bear")->getTapped());
 }
 
-TEST_F(ReplaceMoved2Test, ACauseFilteredLineStaysManual)
+TEST_F(ReplaceMoved2Test, ACauseFilteredLineIsRead)
 {
     const auto lookup = server.library.find(QStringLiteral("Test Cause"));
     ASSERT_TRUE(lookup);
     const rules::CardFace &face = lookup.script->faces.at(0);
-    EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
+    const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::EntersTappedLine);
+    EXPECT_EQ(spec.enterTapped.causes, QStringList{"LandAbility.OppCtrl"});
+    // The cause is judged from the move: an opponent's land play matches, the holder's own does not.
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, false),
+              rules::Match::Yes);
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, true),
+              rules::Match::No);
+    // A cause the server does not track keeps the line manual.
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause({QStringLiteral("LandAbility.MayPlaySource")},
+                                                      QStringLiteral("Exile"), true, true),
+              rules::Match::Unknown);
 }
 
 TEST_F(ReplaceMoved2Test, AnEntersTappedWithStunCountersLineIsAppliedNotRefused)
@@ -436,6 +457,69 @@ TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
     game->setActivePlayer(1);
     game->setActivePlayer(0);
     EXPECT_TRUE(bear->getTapped());
+}
+
+// T5B: `Creature.DamagedBy` is read from this turn's damage record when the card would die.
+TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByTheHolderIsExiled)
+{
+    startGame();
+    Server_Card *slayer = put(players[0], "Test Slayer");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(slayer, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const QList<Server_Player *> all = {players[0], players[1]};
+    const auto verdict = [&]() {
+        return effectsupport::moveVerdict(server.library, all, bear, players[1], players[1],
+                                          QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    };
+    EXPECT_TRUE(verdict().zone.isEmpty()); // no damage this turn: nothing replaces the move
+    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(slayer), slayer->getZoneChanges()});
+    const effectsupport::MoveVerdict redirected = verdict();
+    EXPECT_EQ(redirected.blocker, nullptr);
+    EXPECT_EQ(redirected.zone, QString(ZoneNames::EXILE));
+}
+
+TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
+{
+    startGame();
+    Server_Card *slayer = put(players[0], "Test Slayer");
+    Server_Card *other = put(players[0], "Test Rock");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(slayer, nullptr);
+    ASSERT_NE(other, nullptr);
+    ASSERT_NE(bear, nullptr);
+    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(other), other->getZoneChanges()});
+    const effectsupport::MoveVerdict verdict =
+        effectsupport::moveVerdict(server.library, {players[0], players[1]}, bear, players[1], players[1],
+                                   QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(verdict.blocker, nullptr);
+    EXPECT_TRUE(verdict.zone.isEmpty());
+}
+
+// #2304: `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
+// bottom of their library, and nobody else's move is replaced (or left to the player).
+TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Test Wheel");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(wheel, nullptr);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    wheel->setEnchantedPlayerId(players[1]->getPlayerId());
+    const QList<Server_Player *> all = {players[0], players[1]};
+    const effectsupport::MoveVerdict redirected =
+        effectsupport::moveVerdict(server.library, all, theirs, players[1], players[1], QStringLiteral("Battlefield"),
+                                   QStringLiteral("Graveyard"));
+    EXPECT_EQ(redirected.blocker, nullptr);
+    EXPECT_EQ(redirected.redirector, wheel);
+    EXPECT_EQ(redirected.zone, QString(ZoneNames::DECK));
+    EXPECT_EQ(redirected.libraryPosition, -1);
+    const effectsupport::MoveVerdict untouched = effectsupport::moveVerdict(
+        server.library, all, mine, players[0], players[0], QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(untouched.blocker, nullptr);
+    EXPECT_TRUE(untouched.zone.isEmpty());
 }
 
 // The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.

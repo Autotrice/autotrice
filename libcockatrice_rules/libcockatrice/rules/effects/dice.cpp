@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RollDice and FlipCoin: the support side. The resolve side is game/effects/dice_handler.cpp in the network library.
 
 #include "../count_expr.h"
@@ -18,6 +20,14 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+/// The server rolls before any later link runs, so a count that reads the cards an earlier link remembered (Danse
+/// Macabre's `RememberedLKI$...`) has nothing to read yet: those stay manual.
+bool readsRemembered(const QString &text, const QMap<QString, QString> &svars)
+{
+    const QString body = svars.contains(text) ? svars.value(text) : text;
+    return body.contains(QLatin1String("Remembered"));
+}
+
 } // namespace
 
 DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
@@ -31,14 +41,21 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         static const QSet<QString> shared = {"SubAbility",   "Cost",        "SpellDescription", "StackDescription",
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides",      "ResultSubAbilities", "Defined",         "Amount",
-                                           "Modifier",   rolledParam(),        rolledDiceParam(), rolledStoreParam(),
-                                           "ResultSVar", "ChosenSVar",         "OtherSVar",       "EvenOddResults"};
+        static const QSet<QString> dice = {
+            "Sides",       "ResultSubAbilities", "Defined",          "Amount",         "Modifier",
+            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",     "ChosenSVar",
+            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",    "MaxRollsResults",
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam()};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
                                            rolledStoreParam()};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
+            continue;
+        }
+        // PER-API routing: a coin's target (read by its win/lose branches) is picked in the zones the shared reader
+        // routes for FlipCoin; anything else stays manual.
+        if (spec.isCoin && key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue;
         }
         // Everything else (Flipper, ValidTgts, Remember*, ...) is manual.
@@ -56,14 +73,36 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         veto(QStringLiteral("Defined"));
     }
-    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls: only when the caller
-    // gave the face's SVars and the count is one the server reads, and never a count of the target.
+    // An amount that is not a literal (`X`, `Count$...`) is counted by the server when it rolls or flips: only when
+    // the caller gave the face's SVars and the count is one the server reads, and never a count of the target.
     const auto computable = [&](const QString &text) {
         if (!svars || text.isEmpty()) {
             return false;
         }
         const CountExpr expr = CountExpr::parseAmount(text, *svars);
-        return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget();
+        return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !readsRemembered(text, *svars);
+    };
+    // A Modifier$ may also be spelled with Forge's `/Negative` suffix ("subtract the cards in your hand"). Returns the
+    // count as inline text the server evaluates when it rolls, or empty when it can't be read. A count of the chain's
+    // target stays manual: the roll happens before the spell's targets are checked (CR 608.2b).
+    const auto modifierCount = [&](const QString &text) -> QString {
+        if (!svars || !svars->contains(text)) {
+            return {};
+        }
+        QString body = svars->value(text).trimmed();
+        if (!body.endsWith(QLatin1String("/Negative"))) {
+            return {};
+        }
+        body.chop(9);
+        if (body.isEmpty() || body.contains(QLatin1Char('/'))) {
+            return {}; // the order of chained operations isn't modelled
+        }
+        const QString inlineText = QStringLiteral("-") + body;
+        const CountExpr expr = CountExpr::parseAmount(inlineText, *svars);
+        if (!expr.isSupported() || expr.usesTarget() || expr.usesParentTarget() || readsRemembered(body, *svars)) {
+            return {};
+        }
+        return inlineText;
     };
     if (ability.has(QStringLiteral("Amount"))) {
         // A literal count (1..20) of dice or coin flips is automated; so is a dice count the server can work out.
@@ -75,7 +114,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             } else {
                 spec.amount = amount;
             }
-        } else if (!spec.isCoin && computable(text)) {
+        } else if (computable(text)) {
             spec.amountText = text;
         } else {
             veto(QStringLiteral("Amount"));
@@ -130,6 +169,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             }
         } else if (computable(text)) {
             spec.modifierText = text;
+        } else if (const QString inlineText = modifierCount(text); !inlineText.isEmpty()) {
+            spec.modifierText = inlineText;
         } else {
             veto(QStringLiteral("Modifier"));
             spec.modifier = 0;
@@ -154,6 +195,37 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             spec.evenOdd = true;
         } else if (flag != QLatin1String("False")) {
             veto(QStringLiteral("EvenOddResults"));
+        }
+    }
+    // The result counts a roll can store for the links after it (see the name helpers in dice_spec.h).
+    const auto flagOf = [&](const QString &key, bool &on) {
+        if (!ability.has(key)) {
+            return;
+        }
+        const QString flag = ability.param(key).trimmed();
+        if (flag == QLatin1String("True")) {
+            on = true;
+        } else if (flag != QLatin1String("False")) {
+            veto(key);
+        }
+    };
+    flagOf(QStringLiteral("DifferentResults"), spec.different);
+    flagOf(QStringLiteral("MaxRollsResults"), spec.maxRolls);
+    flagOf(QStringLiteral("NoteDoubles"), spec.noteDoubles);
+    flagOf(QStringLiteral("SubsForEach"), spec.subsForEach);
+    flagOf(QStringLiteral("UseHighestRoll"), spec.useHighestRoll);
+    if (spec.subsForEach && spec.useHighestRoll) {
+        // One runs a branch per die, the other picks one die's result: they can't both pick a branch.
+        veto(QStringLiteral("SubsForEach"));
+        spec.subsForEach = false;
+        spec.useHighestRoll = false;
+    }
+    if (ability.has(QStringLiteral("IgnoreLower"))) {
+        // "Roll two d20 and ignore the lower roll": the N lowest dice don't count (they are still rolled and shown).
+        if (!parseInt(ability.param(QStringLiteral("IgnoreLower")), spec.ignoreLower) || spec.ignoreLower < 1 ||
+            spec.ignoreLower > 19) {
+            veto(QStringLiteral("IgnoreLower"));
+            spec.ignoreLower = 0;
         }
     }
     if (ability.has(QStringLiteral("Sides"))) {
@@ -204,6 +276,15 @@ void declareRollResults(CardFace &face)
                              link.param(QStringLiteral("OtherSVar")).trimmed()};
         if (link.param(QStringLiteral("EvenOddResults")).trimmed() == QLatin1String("True")) {
             names << evenResultsName() << oddResultsName();
+        }
+        if (link.param(QStringLiteral("DifferentResults")).trimmed() == QLatin1String("True")) {
+            names << differentResultsName();
+        }
+        if (link.param(QStringLiteral("MaxRollsResults")).trimmed() == QLatin1String("True")) {
+            names << maxRollsName();
+        }
+        if (link.param(QStringLiteral("NoteDoubles")).trimmed() == QLatin1String("True")) {
+            names << doublesName();
         }
         for (const QString &name : std::as_const(names)) {
             if (!name.isEmpty()) {

@@ -1,6 +1,6 @@
 # Protocol number registry
 
-Numbers in use on `commander-rules`, plus a pointer for numbers reserved by branches still in flight.
+Numbers in use on `develop`, plus a pointer for numbers reserved by branches still in flight.
 `tests/protocol/check_proto_numbers.cmake` (CTest `proto_numbers_test`) scans every `.proto` file under
 `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
 inside one enum. Keep this file in step when you add a number.
@@ -33,11 +33,15 @@ line there when you reserve one.
 | | 1365 | `Command_SetCardPrinting` |
 | | 1366 | `Command_ProposeShortcut` |
 | | 1367 | `Command_StopShortcut` |
+| | 1368 | `Command_CommanderParty` |
+| | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
+| | 1372 | `Command_KeepHandSize` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | | 1311 | `Response_CombatDamagePlan` |
 | | 1312 | `Response_PayCost` (`PAY_COST`) |
+| | 1317 | `Response_AddTestPlayer` (`ADD_TEST_PLAYER`, TEST-PLAYERS) |
 | | 1118 | `Response_Draft` (`DRAFT`) |
 | `extend RoomCommand` | 1007-1010 | `Command_DraftStart`, `Command_DraftSubmitPacks`, `Command_DraftPick`, `Command_DraftStatus` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
@@ -48,6 +52,7 @@ line there when you reserve one.
 | | 2025 | `Event_PromptClosed` |
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
+| | 2041 | `Event_ResolveHistoryChanged` |
 | | 2055-2056 | `Event_DraftStarted`, `Event_DraftState` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | | 15 | `LIBRARY_LOOKED` |
@@ -100,11 +105,17 @@ line there when you reserve one.
 | | 35 | `extra_phases` |
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
 | | 18 | `shared_address_count` (SHARED-IP) |
+| | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
+| | 40 | `commander_party` |
+| | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
 | `Command_ResolveCard` field | 2 | `face_name` |
+| `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 | | 22 | `draft_event` (DRAFT-COMMANDER) |
 | `Command_CreateGame` field | 19 | `draft_event` (DRAFT-COMMANDER) |
+| `CommandContainer` field | 11 | `acting_player_id` (TEST-PLAYERS) |
+| `Event_ServerIdentification` field | 13 | `supports_test_players` (TEST-PLAYERS) |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per
@@ -166,3 +177,12 @@ extendee, so the same number may appear under different extendees.
 - U6S-VALID-MINMAX (train-u6s-validtargets-minmax, 2026-12-18): message-local only: Response_ValidTargets fields 6 `min_targets`, 7 `max_targets`. No global numbers.
 - SHARED-IP (shared-ip, 2026-12-18): message-local only: ServerInfo_PlayerProperties field 18 `shared_address_count`. No global numbers.
 - DRAFT-COMMANDER (draft-commander, 2026-12-18): Command_CreateGame field 19 `draft_event`; ServerInfo_Game field 22 `draft_event`; RoomCommand ext 1007-1010 `Command_DraftStart`/`SubmitPacks`/`Pick`/`Status`; Response ext 1118 `Response_Draft` (DRAFT); GameEvent ext 2055 `Event_DraftStarted`, 2056 `Event_DraftState`. Message-local: the draft messages' fields and `Response_Draft.Status`. No others.
+- COMMANDER-PARTY (commander-party, 2026-12-19): GameCommand ext 1368 `Command_CommanderParty` (COMMANDER_PARTY); Event_GameStateChanged field 40 `commander_party`; Command_CreateGame field 26 `commander_party_ruleset`; ServerInfo_Game field 26 `commander_party_ruleset`; ServerInfo_Room field 13 `commander_party_rulesets`; new serverinfo_commander_party.proto (message-local). No others.
+- QOL-TRIGGER-MERGE (qol-trigger-group-merge, 2026-12-20): NoticeType 76 `OFFERS_MERGED`. Message-local: Command_ResolveCard field 4 `merge`. No others.
+- QOL-UNDO-TO-POINT (qol-undo-to-point, 2026-12-20): GameEvent ext 2041 `Event_ResolveHistoryChanged`; Event_GameStateChanged field 41 `resolve_history`; Command_UndoResolve field 1 `to_record_id`; new event_resolve_history_changed.proto (message-local ServerInfo_ResolveHistoryEntry). No others.
+- UNDO-S4 (feat/undo-rewind-vote, 2026-12-20): GameCommand ext 1369 `Command_RewindVote` (REWIND_VOTE); GameEvent ext 2058 `Event_RewindRequested`, 2059 `Event_RewindApprovalAsked`, 2060 `Event_RewindResolved`; new command_rewind_vote.proto, event_rewind_vote.proto. No others.
+- CREATE-TOKEN-COUNT (fix-2102-createtoken-count, 2026-12-21): message-local only: Command_CreateToken field 16 `count`. No global numbers.
+- TEST-PLAYERS (feat-2325-test-players, 2026-12-21): GameCommand ext 1370 `Command_AddTestPlayer` (ADD_TEST_PLAYER), 1371 `Command_RemoveTestPlayer` (REMOVE_TEST_PLAYER); Response ext 1317 `Response_AddTestPlayer` (ADD_TEST_PLAYER); CommandContainer field 11 `acting_player_id`; ServerInfo_PlayerProperties fields 19 `test_player`, 20 `test_player_controller_id`; Event_ServerIdentification field 13 `supports_test_players`. New command_test_player.proto, response_add_test_player.proto (message-local). No others.
+- TARGET-META (target-meta, 2026-12-21): message-local only: Response_ValidTargets.CardRef field 4 `ward_costs`; Response_ValidTargets fields 8 `prompt_text`, 9 `target_zones`, 10 `allow_duplicate_targets`. No global numbers.
+- HAND-SIZE-HOLD (feat/hand-size-hold, 2026-12-21): GameCommand ext 1372 `Command_KeepHandSize` (KEEP_HAND_SIZE); NoticeType 77 `HAND_SIZE_KEPT`; Event_GameLogNotice field 10 `limit`; Event_GameStateChanged field 42 `hand_size_hold` (new message `HandSizeHold`, message-local). No others.
+- MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.

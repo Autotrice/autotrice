@@ -7,10 +7,10 @@ class Server_Card;
 class Server_Player;
 
 /**
- * CANT-ACTION: the `CantDraw`, `CantSacrifice`, `CantPutCounter` and `IgnoreLegendRule` statics (rules::CantDrawStatic
- * and kin) read from the live board on every call. Nothing is stored, so there is nothing to clear on a zone change,
- * undo or reconnect, and a restriction ends when its source leaves. Every answer is permissive with automation off,
- * and a static whose selector or condition can't be answered restricts nothing.
+ * CANT-ACTION: the `CantDraw`, `CantSacrifice`, `CantPutCounter`, `IgnoreLegendRule` and `DrawFromBottom` statics
+ * (rules::CantDrawStatic and kin) read from the live board on every call. Nothing is stored, so there is nothing to
+ * clear on a zone change, undo or reconnect, and a restriction ends when its source leaves. Every answer is permissive
+ * with automation off, and a static whose selector or condition can't be answered restricts nothing.
  */
 namespace serverrules
 {
@@ -18,8 +18,25 @@ namespace serverrules
 /// The most cards @p player may draw this turn, or -1 when no static limits them. A CantDraw without DrawLimit$ is 0.
 int drawLimit(const Server_Player *player);
 
-/// True while @p card can't be sacrificed: for a cost (@p forCost) or by an effect.
-bool canSacrifice(const Server_Card *card, bool forCost);
+/// True while @p player draws from the bottom of their library (a DrawFromBottom static names them).
+bool drawsFromBottom(const Server_Player *player);
+
+/// True while @p card can't be sacrificed: for a cost (@p forCost) or by an effect. @p causePlayer is the player
+/// whose spell or ability causes the sacrifice (null when unknown); a `ValidCause$ SpellAbility.OppCtrl` static only
+/// stops one they control as an opponent of the static's controller, and an unknown cause is never allowed.
+bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer = nullptr);
+
+/// True while @p card may crew or saddle: no `Mode$ ...CantCrew...` static covers it.
+bool canCrew(const Server_Card *card);
+
+/// True while @p card may phase out: no `Mode$ CantPhaseOut` static covers it.
+bool canPhaseOut(const Server_Card *card);
+
+/// True while @p card may phase in: no `Mode$ CantPhaseIn` static covers it.
+bool canPhaseIn(const Server_Card *card);
+
+/// True while @p card may transform: no `Mode$ ...CantTransform...` static covers it.
+bool canTransform(const Server_Card *card);
 
 /// True while a counter of @p counterType (any server spelling) may be put on @p card.
 bool canPutCounter(const Server_Card *card, const QString &counterType);

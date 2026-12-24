@@ -19,6 +19,7 @@
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/settings/cards_display_settings.h"
+#include "libcockatrice/utility/clamped_arithmetic.h"
 #include "player_info.h"
 #include "player_logic.h"
 
@@ -38,6 +39,7 @@
 #include <QVariantList>
 #include <QtGlobal>
 #include <algorithm>
+#include <climits>
 #include <functional>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
@@ -1342,10 +1344,11 @@ void PlayerActions::actIncPT(QList<CardState *> selectedCards, int deltaP, int d
         if (ptList.isEmpty()) {
             newpt = QString::number(deltaP) + (deltaT ? "/" + QString::number(deltaT) : "");
         } else if (ptList.size() == 1) {
-            newpt = QString::number(ptList.at(0).toInt() + deltaP) + (deltaT ? "/" + QString::number(deltaT) : "");
+            newpt = QString::number(addClamped(ptList.at(0).toInt(), deltaP, INT_MIN, INT_MAX)) +
+                    (deltaT ? "/" + QString::number(deltaT) : "");
         } else {
-            newpt =
-                QString::number(ptList.at(0).toInt() + deltaP) + "/" + QString::number(ptList.at(1).toInt() + deltaT);
+            newpt = QString::number(addClamped(ptList.at(0).toInt(), deltaP, INT_MIN, INT_MAX)) + "/" +
+                    QString::number(addClamped(ptList.at(1).toInt(), deltaT, INT_MIN, INT_MAX));
         }
 
         auto *cmd = new Command_SetCardAttr;
@@ -1426,7 +1429,7 @@ void PlayerActions::actSetPT(QList<CardState *> selectedCards, const QString &pt
             for (const auto &_item : ptList) {
                 if (_item.typeId() == QMetaType::Type::Int) {
                     int oldItem = ptIter < oldpt.size() ? oldpt.at(ptIter).toInt() : 0;
-                    newpt += '/' + QString::number(oldItem + _item.toInt());
+                    newpt += '/' + QString::number(addClamped(oldItem, _item.toInt(), INT_MIN, INT_MAX));
                 } else {
                     newpt += '/' + _item.toString();
                 }
@@ -1521,7 +1524,7 @@ void PlayerActions::actReduceLifeByPower(QList<CardState *> selectedCards)
         QVariantList parsed = CardState::parsePT(card->getPT());
         if (!parsed.isEmpty()) {
             int power = parsed.first().toInt(); // toInt will default to 0 if it's not an int
-            total += qMax(power, 0);
+            total = addClamped(total, qMax(power, 0), 0, INT_MAX);
         }
     }
 

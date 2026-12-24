@@ -29,7 +29,8 @@ TEST(ChangecombatantsSpecTest, TargetedAttackerPicksNewDefender)
 
 TEST(ChangecombatantsSpecTest, UnsupportedFormsStayManual)
 {
-    // A card made earlier in the chain (Kari Zev's conjured Ragavan).
+    // A card made earlier in the chain (Kari Zev's conjured Ragavan): the handler reads only the source or the
+    // link's target (#2283).
     EXPECT_FALSE(supported("DB$ ChangeCombatants | Defined$ Remembered | Attacking$ True"));
     // No attacker named at all.
     EXPECT_FALSE(supported("DB$ ChangeCombatants | Attacking$ True"));

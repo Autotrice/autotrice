@@ -53,8 +53,14 @@ public:
         Grave, ///< a nonland card put into the graveyard
     };
 
-    ExploreEffect(Server_Player *_controller, Server_Card *_subject, int _topCardId, Destination _destination, int _counters)
-        : controller(_controller), subject(_subject), topCardId(_topCardId), destination(_destination), counters(_counters)
+    ExploreEffect(Server_Player *_controller,
+                  Server_Card *_subject,
+                  int _topCardId,
+                  Destination _destination,
+                  int _counters,
+                  const rules::CardScriptLibrary *_library)
+        : controller(_controller), subject(_subject), topCardId(_topCardId), destination(_destination),
+          counters(_counters), library(_library)
     {
     }
 
@@ -76,6 +82,15 @@ public:
             return;
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
+        // P5d: the revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
+        rules::CardFacts exploredFacts;
+        bool exploredKnown = false;
+        if (top && topCardId >= 0 && top->getId() == topCardId) {
+            exploredKnown = true;
+            if (library) {
+                exploredFacts = serverrules::factsOf(*library, top, true, false);
+            }
+        }
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
             rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
             notice.set_value(0);
@@ -162,6 +177,22 @@ public:
         notice.set_value(top ? 1 : 0);
         notice.set_reason(what.toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
+        // P5d: Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
+        // (ValidExplored$), noted once the explore is done.
+        if (subject) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::Explores;
+            event.subject = subject;
+            event.subjectZoneChanges = subject->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = subject->getName();
+            event.activeFace = subject->getActiveFace();
+            event.providerId = subject->getProviderId();
+            event.exploredCard = top;
+            event.exploredFacts = exploredFacts;
+            event.exploredKnown = exploredKnown;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:
@@ -170,6 +201,7 @@ private:
     int topCardId;
     Destination destination;
     int counters;
+    const rules::CardScriptLibrary *library; ///< to read the revealed card's facts
 };
 
 class ExploreHandler : public EffectHandler
@@ -223,6 +255,24 @@ public:
         }
         if (named.isEmpty()) {
             return QStringLiteral("no creature is left to explore; resolve it by hand");
+        }
+        // Num$ N: every explorer explores N times in a row (CR 701.44: "explores twice" is two separate explores).
+        int times = 1;
+        if (link.has(QStringLiteral("Num")) &&
+            (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
+            return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+        }
+        if (times != 1) {
+            const QList<EffectTarget> once = named;
+            named.clear();
+            for (const EffectTarget &entry : once) {
+                for (int i = 0; i < times; ++i) {
+                    named.append(entry);
+                }
+            }
+            if (named.isEmpty()) {
+                return {};
+            }
         }
         // Each creature explores in turn. A land leaves the library and so does a card put into the graveyard; a card
         // left on top is revealed again by the next explorer. `used[controller]` is how many cards of that library the
@@ -286,13 +336,22 @@ public:
                 destination = keys.value(0) == QLatin1String("grave") ? ExploreEffect::Grave : ExploreEffect::Top;
             }
             if (top && destination != ExploreEffect::Top) {
+                // The revealed card moves out of the library: a replacement that changes that move stays manual.
+                const QString to = destination == ExploreEffect::Hand ? QString(ZoneNames::HAND)
+                                                                       : QString(ZoneNames::GRAVE);
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, top,
+                        QStringLiteral("Library"), effectsupport::forgeZone(to))) {
+                    return QStringLiteral("%1 changes where the revealed card goes; resolve it by hand")
+                        .arg(nameOf(replacer));
+                }
                 // Gone from the library: the next explorer of this library reads the card after it. A kept card is
                 // revealed again, so it does not move the index.
                 // (The card stays at index `skipped` in the real library until the effects run, hence the offset.)
                 used[controller] = skipped + 1;
             }
-            out.effects.append(
-                std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1, destination, counters));
+            out.effects.append(std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1,
+                                                               destination, counters, ctx.library));
         }
         return {};
     }

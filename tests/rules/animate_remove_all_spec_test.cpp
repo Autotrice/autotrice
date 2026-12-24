@@ -39,6 +39,12 @@ TEST(AnimateRemoveAllSpecTest, ParsesIntoRemoveAllAbilities)
 TEST(AnimateRemoveAllSpecTest, OtherFormsStayManual)
 {
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ False"));
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Keywords$ Flying"));
+    // One effect: the removal applies first, then the keyword grant (the buff is read as the same line).
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Keywords$ Flying"));
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Duration$ Perpetual"));
+    // Town-Razer Tyrant: only some abilities go, which the animation doesn't read (#3020).
+    EXPECT_FALSE(supported("Animate | ValidTgts$ Land.nonBasic+YouDontCtrl | RemoveNonManaAbilities$ True | "
+                           "Duration$ Permanent"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Land.nonBasic+YouDontCtrl | RemoveAllAbilities$ True | "
+                          "Duration$ Permanent"));
 }

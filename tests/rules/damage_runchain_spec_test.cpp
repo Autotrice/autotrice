@@ -61,17 +61,20 @@ TEST(DamageRunchainSpecTest, GainLifeForTheVictimIsApplied)
 
 TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
 {
-    // A fixed amount is not "that many".
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3")).kind,
-              ReplacementSpec::Unsupported);
-    // A body with a further link.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X | "
-                                              "SubAbility$ Next\nSVar:X:ReplaceCount$DamageAmount\n"
-                                              "SVar:Next:DB$ Draw"))
-                  .kind,
-              ReplacementSpec::Unsupported);
-    // An API the slice does not run.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Draw | Defined$ Opponent | NumCards$ X\n"
+    // A fixed amount is not "that many" for the Mill body, but the run chain reads it as an ordinary amount.
+    const ReplacementSpec fixed =
+        parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3"));
+    EXPECT_EQ(fixed.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(fixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    // A body with a further link is a run chain now (t5b): both links are planned in order.
+    const ReplacementSpec chained = parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | "
+                                                                    "NumCards$ X | SubAbility$ Next\n"
+                                                                    "SVar:X:ReplaceCount$DamageAmount\n"
+                                                                    "SVar:Next:DB$ Draw | Defined$ You | NumCards$ 1"));
+    EXPECT_EQ(chained.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(chained.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    // A reflected damage link that names no player the body can read.
+    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Targeted | NumDmg$ X\n"
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
@@ -80,10 +83,16 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // Damage to any target, or to a card, is not a player-only line.
-    EXPECT_EQ(
-        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars).kind,
-        ReplacementSpec::Unsupported);
+    // Damage to a creature runs its body as a chain since #2810 (Weeping Angel). A filter nobody can read stays
+    // manual.
+    const ReplacementSpec creature =
+        parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars);
+    EXPECT_EQ(creature.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(creature.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature.noSuchFilter | ReplaceWith$ Hit"),
+                        kMillSvars)
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(DamageRunchainSpecTest, PutCountersOnTheHolderForTheAmountIsApplied)
@@ -122,11 +131,11 @@ TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
                                              "CounterNum$ 1"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // A further link.
+    // A further link is a run chain now (t5b).
     EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ OIL | "
                                              "CounterNum$ 1 | SubAbility$ Next\nSVar:Next:DB$ Draw"))
                   .kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageBodyLine);
     // No counter type, or zero counters.
     EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterNum$ 1")).kind,
               ReplacementSpec::Unsupported);
@@ -166,15 +175,29 @@ TEST(DamageRunchainSpecTest, OnceEffectLineWithGainLifeBodyRetiresAndGainsLife)
 
 TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
 {
-    // A fixed amount, another player, another API, and a body with no self-exile tail are not read.
+    // A fixed amount, another player and another API are not read.
     for (const QString &gain : {QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ Exile"),
                                 QStringLiteral("DB$ GainLife | Defined$ Opponent | LifeAmount$ X | SubAbility$ Exile"),
-                                QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"),
                                 QStringLiteral("DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile")}) {
         const EffectReplacementLine read = effectReplacementLine(kOnceLine, onceSvars(gain));
         EXPECT_FALSE(read.gainsLife) << gain.toStdString();
         EXPECT_FALSE(read.retiresEffect) << gain.toStdString();
     }
+}
+
+TEST(DamageRunchainSpecTest, GainLifeBodyWithNoTailGainsLifeAndDoesNotRetire)
+{
+    // Chant of Vitu-Ghazi (#2780): with no self-exile tail the shield lasts the turn.
+    const EffectReplacementLine read =
+        effectReplacementLine(kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X")));
+    EXPECT_TRUE(read.gainsLife);
+    EXPECT_FALSE(read.retiresEffect);
+    // A tail that is not the self-exile is still not read.
+    auto drawTail = onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Other"));
+    drawTail.insert(QStringLiteral("Other"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    const EffectReplacementLine other = effectReplacementLine(kOnceLine, drawTail);
+    EXPECT_FALSE(other.gainsLife);
+    EXPECT_FALSE(other.retiresEffect);
 }
 
 TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
@@ -333,8 +356,9 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
              "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
              // Anthem of Rakdos
              "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
-             "ValidSource$ Creature.EquippedBy",                                                // Mjölnir
-             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl",                                    // Fire Servant
+             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting (#3119)
+             "ValidSource$ Creature.EquippedBy",             // Mjölnir
+             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl", // Fire Servant
          }) {
         const ReplacementSpec spec = twice(QString::fromLatin1(filters));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
@@ -346,8 +370,6 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
 
 TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFilter)
 {
-    // Curse of Bloodletting: the player the Aura enchants is no target form the damage check reads.
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::Unsupported);
     // Bitter Feud: a source controlled by a chosen or remembered player, and the other chosen player.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.RememberedPlayerCtrl,Emblem.RememberedPlayerCtrl | "
                                    "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen"))
@@ -361,15 +383,15 @@ TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFi
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
-    // Obosh, the Preypiercer: a CMC filter the card selector does not read yet.
+    // Obosh, the Preypiercer: the CMC filter is read now.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
 }
 
-TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
+TEST(DamageRunchainSpecTest, DoublingBodyHeldInTheCommandZoneIsRead)
 {
-    // Approach My Molten Realm, Goblin Goliath, Mishra, Stronghold Furnace: the doubling is in the Command zone,
-    // where the damage check reads no amount line.
+    // Approach My Molten Realm, Goblin Goliath, Mishra, Stronghold Furnace: the doubling sits on a Command-zone
+    // holder (an Effect, or a Vanguard / Plane card), which the server's damage scan reads now.
     for (const char *filters :
          {"ValidSource$ Card,Emblem | ValidTarget$ Permanent,Player",
           "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Opponent", "ValidSource$ Creature.YouCtrl"}) {
@@ -378,8 +400,16 @@ TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
                           QStringLiteral(" | ReplaceWith$ DmgTwice"),
                       QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                                      "SVar:X:ReplaceCount$DamageAmount/Twice"));
-        EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << filters;
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
+        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << filters;
     }
+    // Lines whose ActiveZones name another zone stay out of scope (manual).
+    const ReplacementSpec elsewhere =
+        parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Graveyard | ValidSource$ Card | ValidTarget$ Player "
+                                 "| ReplaceWith$ DmgTwice"),
+                  QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                                 "SVar:X:ReplaceCount$DamageAmount/Twice"));
+    EXPECT_EQ(elsewhere.kind, ReplacementSpec::Unsupported);
 }
 
 TEST(DamageRunchainSpecTest, DoublingBodyWithAFollowUpLinkStaysUnsupported)

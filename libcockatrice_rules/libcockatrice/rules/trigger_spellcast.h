@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_SPELLCAST_H
 #define COCKATRICE_RULES_TRIGGER_SPELLCAST_H
 
@@ -6,6 +8,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -30,6 +33,9 @@ struct SpellFacts
     bool paidKnown = false;
     int manaSpent = 0;   ///< total mana spent to cast it (the `ManaSpent <op><N>` prop)
     int timesKicked = 0; ///< times the kicker was paid (the `Kicked` prop)
+    /// The per-colour spent mana was recorded (only the paid event has it), so @c coloredManaSpent is an answer.
+    bool manaTypesKnown = false;
+    int coloredManaSpent = 0; ///< mana of the five colours spent on it (`NoColoredMana$`)
     /// M1-4: whether the permission of the watcher being judged is one the spell was cast through
     /// (`Card.CastSa Spell.MayPlaySource`, `ValidSA$ Spell.MayPlaySource`). Set per watcher by the server.
     bool sourceKnown = false;
@@ -47,7 +53,9 @@ struct SpellFacts
 class SpellFilter
 {
 public:
-    static SpellFilter parse(const QString &text);
+    /// @p allowX accepts stat tests against an SVar (`Card.cmcEQX`, `Card.cmcEQY`); only a caller that binds the
+    /// named value when the spell is judged may pass it (ValidCard$, not ValidSA$).
+    static SpellFilter parse(const QString &text, bool allowX = false);
 
     /// Parts neither ValidSelector nor the colour props understand, e.g. `wasCastFromExile`.
     QStringList unsupported;
@@ -56,8 +64,18 @@ public:
         return unsupported.isEmpty();
     }
     [[nodiscard]] Match matches(const SpellFacts &spell) const;
+    /// Each comma alternative judged on its own, in order (`ActivatorThisTurnCastEach$` counts them separately).
+    [[nodiscard]] QList<Match> matchesEach(const SpellFacts &spell) const;
     /// Some alternative asks for a spell cast through the watcher's own permission (`MayPlaySource`).
     [[nodiscard]] bool usesSource() const;
+    /// Some alternative tests a stat against an SVar (`Card.cmcEQX`): the caller must bind the value before
+    /// matching, or the test answers Unknown.
+    [[nodiscard]] bool usesX() const;
+    /// The one SVar every X test names ("X", "Y", ...); empty when none does or alternatives name different ones
+    /// (only one value can be bound).
+    [[nodiscard]] QString xVar() const;
+    /// SVar tests the watcher's @p svars cannot count (`x:X`): the coverage reason for keeping the trigger manual.
+    [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
 private:
     struct Alternative
@@ -106,6 +124,13 @@ private:
 /// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. Anything the server cannot
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
+
+/// One `ValidSA$` alternative of the activated-ability kind (`Activated[.<props>]` / `SpellAbility[.<props>]`): the
+/// activation kind, whether mana abilities count, the tap cost, the extra cost kinds and who controls the ability.
+/// AbilityCast and SpellAbilityCast read them the same way. @p controller is narrowed by `YouCtrl` / `OppCtrl`
+/// (1 you, -1 opponent, 0 unnamed). Returns false when a prop is one the server can't judge; @p spec then keeps what
+/// was read.
+bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller);
 
 /// `Mode$ SpellAbilityCast` as the Magus Lucea Kane effect writes it (`ValidSA$ Activated,Spell | HasXManaCost$ True`):
 /// a SpellCast trigger that also listens for activated abilities, with {X} in the spell's mana cost or the ability's

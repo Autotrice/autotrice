@@ -60,14 +60,16 @@ TEST(StaticTriggerSupport, CleanupOnlyStillAccepted)
     EXPECT_EQ(reasonsFor(line, {"DBCleanup:DB$ Cleanup | ClearRemembered$ True"}), QStringList{});
 }
 
-TEST(StaticTriggerSupport, RememberingBookkeepingStaysManual)
+TEST(StaticTriggerSupport, RememberingBookkeepingIsRead)
 {
+    // A memory line the resolve runs: RememberObjects$ of the trigger's own card is kept on the source.
+    EXPECT_TRUE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | RememberObjects$ TriggeredCard"}).isEmpty());
     EXPECT_FALSE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | NoteNumber$ X"}).isEmpty());
-    EXPECT_FALSE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | RememberObjects$ TriggeredCard"}).isEmpty());
     EXPECT_FALSE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | ForgetObjects$ You"}).isEmpty());
-    EXPECT_FALSE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | Defined$ TriggeredCard | "
-                                          "ForgetImprinted$ TriggeredCard"})
-                     .isEmpty());
+    // A forget of the same card needs no run: the moved card is already dropped, whatever it was held as.
+    EXPECT_TRUE(
+        reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping | Defined$ TriggeredCard | ForgetImprinted$ TriggeredCard"})
+            .isEmpty());
     EXPECT_FALSE(reasonsFor(kForgetLine, {"DBForget:DB$ Bookkeeping"}).isEmpty());
 }
 
@@ -87,23 +89,30 @@ TEST(StaticTriggerSupport, NearMissLinesStayUnsupported)
     const auto stays = [&](const QString &line) {
         return reasonsFor(line, forget).contains("trigger-param:ChangesZone.Static");
     };
-    // Not Static$ True, or a different origin, destination, selector or extra parameter.
+    // Not Static$ True, a selector naming no held card, or an extra parameter the line can't judge.
     EXPECT_FALSE(reasonsFor("Mode$ ChangesZone | Origin$ Exile | Destination$ Any | "
                             "ValidCard$ Card.IsRemembered+ExiledWithSource | Execute$ DBForget | Static$ False",
                             forget)
                      .isEmpty());
-    EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Any | Destination$ Any | Static$ True | "
-                      "ValidCard$ Card.IsRemembered+ExiledWithSource | Execute$ DBForget"));
-    EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Exile | Destination$ Hand | Static$ True | "
-                      "ValidCard$ Card.IsRemembered+ExiledWithSource | Execute$ DBForget"));
-    EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | "
-                      "ValidCard$ Card.IsRemembered | Execute$ DBForget"));
     EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | "
                       "ValidCard$ Card.ExiledWithSource | Execute$ DBForget"));
     EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | "
-                      "ValidCard$ Card.IsRemembered+ExiledWithSource+YouCtrl | Execute$ DBForget"));
-    EXPECT_TRUE(stays("Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | "
                       "ValidCard$ Card.IsRemembered+ExiledWithSource | OptionalDecider$ You | Execute$ DBForget"));
+}
+
+TEST(StaticTriggerSupport, ForgetOfAMovedCardIsNoopInAnyZone)
+{
+    // The card that moved is a new object, so a chain that only forgets it changes nothing: the origin, the
+    // destination and the other properties of the selector do not matter.
+    const QStringList forget = {kForget};
+    for (const char *line : {"Mode$ ChangesZone | Origin$ Any | Destination$ Any | Static$ True | "
+                             "ValidCard$ Card.IsRemembered+ExiledWithSource | Execute$ DBForget",
+                             "Mode$ ChangesZone | Origin$ Exile | Destination$ Hand | Static$ True | "
+                             "ValidCard$ Card.IsRemembered | Execute$ DBForget",
+                             "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | Static$ True | "
+                             "ValidCard$ Card.IsRemembered+YouCtrl | Execute$ DBForget"}) {
+        EXPECT_EQ(reasonsFor(QString::fromLatin1(line), forget), QStringList{}) << line;
+    }
 }
 
 TEST(StaticTriggerSupport, OtherChainReportsItsOwnBlockers)
@@ -129,7 +138,9 @@ const QMap<QString, QString> kEndSvars{
     {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile"},
     {"ExileSelfDefined", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
     {"ExileMore", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | SubAbility$ ExileSelf"},
-    {"ExileHand", "DB$ ChangeZone | Origin$ Command | Destination$ Hand"},
+    // #2161 reads an origin-less `Origin$ Command` move as the caster's commander pick, so the near miss names the
+    // Effect itself.
+    {"ExileHand", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Hand"},
     {"AnyCast", "Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ ExileSelfDefined | "
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},
@@ -287,10 +298,17 @@ TEST(StaticTriggerSupport, TargetedOrChosenStaticStaysManual)
 
 TEST(StaticTriggerSupport, OtherModesKeepTheirReason)
 {
-    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3.
+    // A mode the runner does not cover keeps the static reason; a Phase line runs in every step since M1-3, and a
+    // Drawn line is noted while the drawing command runs so its chain decides (T5B-TRIG-STATIC-CHAIN).
+    EXPECT_TRUE(reasonsFor("Mode$ BecomesTarget | ValidSource$ Card.Self | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .contains(kStaticReason.arg("BecomesTarget")));
+    EXPECT_TRUE(reasonsFor("Mode$ Attacks | ValidCard$ Card.Self | Static$ True | Execute$ DBRun",
+                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
+                    .isEmpty());
     EXPECT_TRUE(reasonsFor("Mode$ Drawn | ValidCard$ Card.YouCtrl | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains(kStaticReason.arg("Drawn")));
+                    .isEmpty());
     EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ Untap | ValidPlayer$ You | Static$ True | Execute$ DBRun",
                            {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
                     .isEmpty());
@@ -405,13 +423,13 @@ TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)
               QStringList{});
 }
 
-TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferStaysManual)
+TEST(StaticTriggerSupport, MovedCardsControllerOnAnOrdinaryOfferIsRead)
 {
-    // Without Static$ True the offer would be put on another player's stack.
-    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
-                           "TriggerController$ TriggeredCardController | Execute$ DBRun",
-                           {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"})
-                    .contains("trigger-param:ChangesZone.TriggerController"));
+    // #2487 puts the offer on the moved card's controller's stack (ChangeZoneTriggerControllerTest).
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Creature | "
+                         "TriggerController$ TriggeredCardController | Execute$ DBRun",
+                         {"DBRun:DB$ Draw | Defined$ You | NumCards$ 1"}),
+              QStringList{});
 }
 
 TEST(StaticTriggerSupport, MovedCardsControllerWithAGateStaysManual)

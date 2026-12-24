@@ -456,10 +456,16 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
               QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
-    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+    // Cards in exile are read since #3062; another zone is not.
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+                      "CounterNum$ 1"),
+              QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Graveyard | CounterType$ TIME | "
                          "CounterNum$ 1")
                      .isEmpty());
-    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1").isEmpty());
+    // #2235: CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1"), QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | CounterType$ P1P1 | AllCounters$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterType$ P1P1").isEmpty());
@@ -584,9 +590,12 @@ TEST_F(CounterDefinedTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1")), QStringList{});
     // What stays manual, and why.
-    // CHOSEN-STATE made Defined$ ChosenCard readable; a Defined$ form the resolver doesn't know still stays manual.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
-                    .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
+    // CHOSEN-STATE made Defined$ ChosenCard readable; #1989 read DelayTriggerRemembered as the remembered set.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
+                     .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
+    // A Defined$ form the resolver doesn't know still stays manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Convoked | CounterType$ P1P1"))
+                    .contains(QStringLiteral("defined:PutCounter.Convoked")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ 1 | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Adapt-with-CounterType")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ N"))
@@ -1082,8 +1091,7 @@ TEST_F(CounterDefinedTest, SupportCheckAndExpansion)
 }
 
 TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
-{
-    startGame();
+{    startGame();
     Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *untouched = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -1098,6 +1106,17 @@ TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(first, "+1/+1"), 0);
     EXPECT_EQ(countOf(second, "+1/+1"), 0);
+}
+
+// TargetMin$ 0 (support is "up to N"): resolving with no target chosen does nothing instead of refusing.
+TEST_F(CounterDefinedTest, SupportWithNoTargetDoesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Supporter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
 }
 
 TEST_F(CounterDefinedTest, RealSupportCardsAreSupportedWhenTheCardsFolderIsSet)
