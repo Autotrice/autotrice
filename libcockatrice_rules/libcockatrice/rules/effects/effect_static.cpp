@@ -72,6 +72,9 @@ bool effectRememberPlayerForm(const QString &form)
         // FX-S4-PARTS: the chain's targeted player (a `TargetedPlayer` part), and the offered trigger's activator.
         case PlayerSpec::Kind::TargetedPlayer:
         case PlayerSpec::Kind::TriggeredActivator:
+        // The player an attack trigger names as attacked (`TriggeredDefendingPlayer`): the resolver reads it from the
+        // offer.
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
             return true;
         default:
             return false;
@@ -79,7 +82,8 @@ bool effectRememberPlayerForm(const QString &form)
 }
 
 /// Whether a selector in @p line reads the number an Effect stamped with `SetChosenNumber$`: `Creature.cmcEQChosen`, or
-/// `Creature.powerLEX` with `X:Count$ChosenNumber`. Such a static has a reader the server runs once it binds the number.
+/// `Creature.powerLEX` with `X:Count$ChosenNumber`. Such a static has a reader the server runs once it binds the
+/// number.
 bool selectorReadsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     for (const auto &[key, value] : line.params) {

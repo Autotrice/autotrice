@@ -647,6 +647,28 @@ QString refuse(const ReplacementBodyRequest &request, const QString &api, const 
     return reason;
 }
 
+/// #2992: why Infect or Wither damage (@p kind) to @p player, or to @p card when it is given, can't be put as counters:
+/// a counter line the server can't apply. Empty when it can, or when the damage puts no counters.
+QString counterRefusal(const EffectPlanContext &ctx,
+                       const effectsupport::KeywordDamage &kind,
+                       const Server_Player *player,
+                       const Server_Card *card)
+{
+    if (!ctx.library || !(card ? kind.minusCounters : kind.poison && player)) {
+        return {};
+    }
+    if (card) {
+        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+        if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
+            return {};
+        }
+    }
+    const Server_Card *replacer =
+        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card);
+    return replacer ? QStringLiteral("%1 changes how counters are put; deal the damage by hand").arg(nameOf(replacer))
+                    : QString();
+}
+
 /// S2b: plans the one effect of a redirect body: who the damage is dealt to instead.
 QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::shared_ptr<PlannedEffect>> &out)
 {
@@ -676,22 +698,28 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                 request, {},
                 QStringLiteral("%1 has no poison counter; deal the damage by hand").arg(player->getPlayerName()));
         }
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, player, nullptr); !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RedirectDamageEffect>(
                                     request.outer.game, request.outer.library, request.replacedSourceCard,
                                     request.replacedSourceControllerId, player, send, request.combat, keywordDamage)));
         return {};
     };
-    const auto planForCard = [&](Server_Card *card) {
+    const auto planForCard = [&](Server_Card *card) -> QString {
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, nullptr, card); !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RedirectDamageEffect>(
                                     request.outer.game, request.outer.library, request.replacedSourceCard,
                                     request.replacedSourceControllerId, card, send, request.combat, keywordDamage)));
+        return {};
     };
     switch (request.spec.damageBody.redirectTo) {
         case Body::Holder:
-            planForCard(request.source);
-            return {};
+            return planForCard(request.source);
         case Body::Controller:
             return planFor(request.controller);
         case Body::SourceController: {
@@ -716,8 +744,7 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                     request, {},
                     QStringLiteral("the permanent this redirect is attached to can't be found; deal it by hand"));
             }
-            planForCard(host);
-            return {};
+            return planForCard(host);
         }
         case Body::Remembered: {
             // S5b: an Effect's memory lives in its EffectStatic, not on the source card; the caller passes it in.
@@ -740,8 +767,7 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                                   .arg(cards.size() + rememberedPlayers.size()));
             }
             if (cards.size() == 1) {
-                planForCard(cards.first());
-                return {};
+                return planForCard(cards.first());
             }
             return planFor(rememberedPlayers.first());
         }
@@ -911,6 +937,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (keywordDamage.poison && named.first()->getPoisonCounterId() < 0) {
             return QStringLiteral("%1 has no poison counter; deal the damage by hand")
                 .arg(named.first()->getPlayerName());
+        }
+        if (const QString reason = counterRefusal(request.outer, keywordDamage, named.first(), nullptr);
+            !reason.isEmpty()) {
+            return reason;
         }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game,

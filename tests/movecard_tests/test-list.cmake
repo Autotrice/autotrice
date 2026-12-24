@@ -3,6 +3,7 @@
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
   ability_cast_kinds_test
+  acting_player_defined_test
   activate_ability_test
   activate_cost_undo_test
   activation_phases_rest_test
@@ -737,6 +738,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_158_rest_of_effect_options_5_small_new_test
   t8_209_triggered_attackers_blockers_and_attacked_play_test
   t8_129_rest_of_enforce_activation_limits_on_mana_test
+  train_t8_200_statics_counts_cast_bans_command_zone_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test

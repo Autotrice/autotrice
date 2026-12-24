@@ -2047,8 +2047,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && !allowed.contains(key)) {
             // ACTING-PLAYER: a group effect that sweeps one player's permanents reads `Defined$` as that player
             // (TapAll / UntapAll: Power Sink's target spell controller, Sands of Time's upkeep player; the
-            // server's sweep loop is restricted to them). PumpAll reads only the target-player word: the pump
-            // arm already sweeps the targeted player's permanents, and the chain supplies that target.
+            // server's sweep loop is restricted to them). PumpAll reads only the target-player word, which the pump
+            // arm resolves to the chain's target. The graveyard keyword pumps have their own handler, which reads no
+            // player, so a PumpZone$ stays manual.
             const QString who = value.trimmed();
             const bool group = ability.api == QLatin1String("TapAll") || ability.api == QLatin1String("UntapAll");
             if (group && PlayerSpec::parse(who).namesOnePlayer()) {
@@ -2056,16 +2057,17 @@ void checkParams(const ScriptAbility &ability,
                 // Triggered* word names (definedresolver), and a word it can't name refuses rather than guesses.
                 continue;
             }
-            if (ability.api == QLatin1String("PumpAll") &&
+            if (ability.api == QLatin1String("PumpAll") && !ability.has(QStringLiteral("PumpZone")) &&
                 (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) &&
                 chainTargetPlayerSupported(ability, who, hasTarget)) {
                 continue;
             }
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("Cloak")) &&
             !PlayerSpec::topOfLibraryPlayer(value).isEmpty()) {
-            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`)
-            // is read as `DefinedPlayer$ P` by the handler; the card selector itself is not a DefinedSpec form.
+            // ACTING-PLAYER: the top card of one player's library (`ValidLibrary Card.TopLibrary+ControlledBy P`) is
+            // read by the manifest handler alone; the card selector itself is not a DefinedSpec form.
             continue;
         }
         if (ability.kind != QLatin1String("AB") &&
