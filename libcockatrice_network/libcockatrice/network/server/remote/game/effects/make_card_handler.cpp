@@ -171,6 +171,17 @@ public:
             name = *ctx.remembered->plannedChosenName;
             noNameLeft = name.isEmpty();
         }
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard")) {
+            // A duplicate of the card whose event set this trigger off: its name, read while it is still that card.
+            const Server_Card *event = ctx.spell ? ctx.spell->getOfferedEvent().cardPtr() : nullptr;
+            if (!event) {
+                const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            name = event->getName();
+        }
         if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;

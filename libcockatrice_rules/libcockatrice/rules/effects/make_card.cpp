@@ -43,8 +43,8 @@ namespace
 QStringList
 checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",  "Conjure", "RememberMade",
-                                          "Defined", "LibraryPosition", "Tapped"};
+    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",   "Conjure",    "RememberMade",
+                                          "Defined", "LibraryPosition", "Tapped", "DefinedName"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));
@@ -62,7 +62,17 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
             namedByLink = namedByLink || (link.isValid() && link.api == QLatin1String("NameCard"));
         }
     }
-    if (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink)) {
+    // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
+    // from the offered event and refuses at resolve when the trigger has no live card). Every other reference
+    // (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
+    const bool namedByTrigger =
+        !ability.has(QStringLiteral("Name")) &&
+        ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
+        ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger) {
+        reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
+    }
+    if (!namedByTrigger && (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
     if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
