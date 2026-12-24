@@ -36,8 +36,17 @@ struct CostModifier
         Any,          ///< no `Type$` and no `ValidSpell$`
         Spell,        ///< `Type$ Spell`
         Ability,      ///< `Type$ Ability`, or `ValidSpell$ Activated...`
-        SpecialAction ///< `ValidSpell$ Static...`: a special action (turning a morph face up), never a spell or ability
+        SpecialAction ///< `Type$ Foretell` or `ValidSpell$ Static...`: a special action, never a spell or ability
     };
+
+    /// Which special action a cost static prices. Only meaningful when applies == Applies::SpecialAction.
+    enum class SpecialActionKind
+    {
+        Any,      ///< no specific kind named (e.g. generic `ValidSpell$ Static...`)
+        Foretell, ///< `Type$ Foretell` â only discounts the foretell special action
+        MorphUp,  ///< `ValidSpell$ Static.MorphUp` â only discounts turning a morph face up
+    };
+
     enum class Activator
     {
         Any,        ///< no `Activator$`
@@ -52,6 +61,7 @@ struct CostModifier
 
     Kind kind = Kind::Reduce;
     Applies applies = Applies::Any;
+    SpecialActionKind specialActionKind = SpecialActionKind::Any;
     Activator activator = Activator::Any;
     QString activatorText;
     ValidSelector validCard; ///< `ValidCard$`; every card when absent
