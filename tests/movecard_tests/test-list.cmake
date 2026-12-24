@@ -742,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_150_key_sharedrestrictions_param_across_4_effects_test
   t8_079_card_valued_references_attachedto_test
   train_t8_200_statics_counts_cast_bans_command_zone_test
+  t8_419_zone_filters_on_mass_effects_test
   train_t8_443_trigger_flags_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
@@ -803,6 +804,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
+  train_t8_595_selector_words_and_target_shapes_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
