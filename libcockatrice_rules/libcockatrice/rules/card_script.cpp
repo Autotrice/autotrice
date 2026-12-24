@@ -751,6 +751,24 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-EMERGE: `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
+    // <valid> permanent) and paying <cost> reduced by its mana value. The sacrifice is the one pick of the generic
+    // AlternativeCost static (Emerge$ marks it); the payment prices the reduction once the pick is made.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Emerge:"))) {
+                continue;
+            }
+            const QStringList fields = keyword.split(QLatin1Char(':'));
+            const QString valid = fields.size() > 2 && !fields.at(2).trimmed().isEmpty() ? fields.at(2).trimmed()
+                                                                                         : QStringLiteral("Creature");
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 Sac<1/%2> | EffectZone$ All | Emerge$ True")
+                    .arg(fields.at(1).trimmed(), valid)));
+            break;
+        }
+    }
     // KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
     // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
     // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),
@@ -802,7 +820,7 @@ CardScript CardScript::parse(const QString &text)
             }
             face.statics.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
-                               "Cost$ %1 | EffectZone$ Hand | Dash$ True")
+                               "Cost$ %1 | EffectZone$ All | Dash$ True")
                     .arg(keyword.mid(5).trimmed())));
             face.statics.append(ScriptAbility::parse(QStringLiteral(
                 "Mode$ Continuous | Affected$ Card.Self+dashed | AddKeyword$ Haste | Description$ It has haste while "

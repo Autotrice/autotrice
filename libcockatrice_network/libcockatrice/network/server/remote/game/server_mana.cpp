@@ -3596,11 +3596,9 @@ void grantSpentManaKeywords(Server_Game *game,
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
-    QStringLiteral("Affinity"),     QStringLiteral("Emerge"),
-    QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),      QStringLiteral("Flashback"),
-    QStringLiteral("Escape"),       QStringLiteral("AlternativeCost"),
-    QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
+    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
@@ -3935,7 +3933,7 @@ void considerCostStatic(CostChanges &out,
             return;
         }
         const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
-                                                                         : QStringLiteral("Battlefield");
+                                                                       : QStringLiteral("Battlefield");
         if (forSpecialAction || !zoneListHas(effectZone, sourceZone)) {
             return;
         }
@@ -5141,6 +5139,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
+    bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
@@ -5697,6 +5696,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
+        emergeAsked = chosen->emerge;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
         result.surgeCharged = chosen->surge;
@@ -5816,6 +5816,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             }
+        }
+        // KW-EMERGE: the sacrificed permanent's mana value comes off the generic mana of the cost (CR 702.119). The
+        // pick is made before any mana is paid, so the price is known when the pool is charged; a mana value that
+        // can't be read refuses the payment rather than charging the full price.
+        if (chosen->emerge && altPickSpec && !altNeeded.needed && !altChosen.isEmpty() && library) {
+            Server_CardZone *emergeTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+            const Server_Card *sacrificed = emergeTable ? emergeTable->getCard(altChosen.first()) : nullptr;
+            const rules::CardFacts facts =
+                sacrificed ? serverrules::factsOf(*library, sacrificed, true) : rules::CardFacts();
+            if (!sacrificed || !facts.cmcKnown || sacrificed->getFaceDown()) {
+                gaplog::recordGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
+                                  QStringLiteral("the sacrificed permanent's mana value is not known"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("emerge: the sacrificed permanent's mana value can't be "
+                                                             "read: pay by hand"));
+            }
+            changes.modifiers.append(rules::CostModifier::fromEmergeSacrifice(facts.cmc));
+            changes.adjustments.append({sacrificed->getId(), sacrificed->getName(), false});
+            result.issues << QStringLiteral("emerge: %1 is sacrificed, the cost is %2 less")
+                                 .arg(sacrificed->getName())
+                                 .arg(qMax(0, facts.cmc));
         }
         // SHOAL-X: `Announce$ X` with a `cmcEQX` pick: the X is the mana value of the card the payer exiled, and the
         // spell's effect reads it back as `Count$xPaid`.
@@ -7020,6 +7041,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.altPick = altNeeded;
         result.issues << QStringLiteral("choose the creature to tap for harmonize (none is fine)");
         payNow = false;
+    }
+    if (emergeAsked && altNeeded.needed && !payNow && !request.preview && ges) {
+        // KW-EMERGE: the price depends on the creature sacrificed, so the pick is asked even while the pool alone is
+        // short; the payment is priced again with the answer.
+        result.altPick = altNeeded;
+        result.issues << QStringLiteral("choose what to sacrifice for emerge");
     }
     // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
     // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays

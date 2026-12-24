@@ -167,6 +167,9 @@ struct CostModifier
     /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
     /// read by the server; 0 or less changes nothing).
     static CostModifier fromHarmonizeTap(int power);
+    /// KW-EMERGE (CR 702.119): the spell costs @p manaValue less generic mana, the mana value of the creature
+    /// sacrificed for it. Made by the payment once the sacrifice is picked, never parsed from a script.
+    static CostModifier fromEmergeSacrifice(int manaValue);
 
     /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
     /// Spell.MayPlaySource` ("if you cast it this way, it has affinity for ..."): the Affinity keyword line a spell

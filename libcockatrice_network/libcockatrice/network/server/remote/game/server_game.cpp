@@ -394,7 +394,8 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         !withOptions &&
         std::any_of(pending.spec.options.begin(), pending.spec.options.end(), [](const PromptOption &option) {
             return option.zoneName == QLatin1String(ZoneNames::HAND) ||
-                   option.zoneName == QLatin1String(ZoneNames::DECK);
+                   option.zoneName == QLatin1String(ZoneNames::DECK) ||
+                   option.zoneName == QLatin1String(ZoneNames::SIDEBOARD);
         });
     // Whole-hand choices (Balance, Connive) already hide the hand size through hidesAmounts. A choice from a hidden
     // zone also hides how many cards match (#3131).
