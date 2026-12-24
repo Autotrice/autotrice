@@ -679,6 +679,54 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // Amplify-like: the controller reveals any number of matching cards from their hand and the card enters with
+    // counters for each (`DB$ Reveal | AnyNumber$ True | RevealValid$ ... | RememberRevealed$ True` then PutCounter).
+    if (body.api == QLatin1String("Reveal") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        const ScriptAbility followUp =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (body.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True") ||
+            followUp.api != QLatin1String("PutCounter")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Reveal;
+        out.svar = svar;
+        static const QSet<QString> revealKeys = {"AnyNumber",  "RevealValid",      "RememberRevealed",
+                                                 "SubAbility", "SpellDescription", "StackDescription"};
+        const QString valid = body.param(QStringLiteral("RevealValid")).trimmed();
+        if (!onlyKeys(body, revealKeys) ||
+            body.param(QStringLiteral("RememberRevealed")).trimmed() != QLatin1String("True") ||
+            valid != QLatin1String("Card.sharesCreatureTypeWith") || !ValidSelector::parse(valid).isSupported()) {
+            out.reasons.append(QStringLiteral("etbreveal:shape"));
+            return true;
+        }
+        out.sacrificeSelector = valid;
+        static const QSet<QString> putKeys = {
+            "Defined", "ETB", "CounterType", "CounterNum", "SubAbility", "SpellDescription", "StackDescription"};
+        if (!followUp.isValid() || followUp.kind != QLatin1String("DB") || !onlyKeys(followUp, putKeys) ||
+            followUp.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self") ||
+            followUp.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            followUp.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1") ||
+            !followUp.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            out.reasons.append(QStringLiteral("etbreveal:counters"));
+            return true;
+        }
+        const QString num = face.svars.value(followUp.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        static const QRegularExpression times(QStringLiteral("^Count\\$RememberedSize(?:/Times\\.(\\d{1,2}))?$"));
+        const QRegularExpressionMatch m = times.match(num);
+        if (!m.hasMatch()) {
+            out.reasons.append(QStringLiteral("etbreveal:amount"));
+            return true;
+        }
+        out.perSacrifice = m.captured(1).isEmpty() ? 1 : m.captured(1).toInt();
+        if (out.perSacrifice <= 0) {
+            out.reasons.append(QStringLiteral("etbreveal:amount"));
+        }
+        return true;
+    }
+
     // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
     if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
         QSet<QString> keys = commonKeys;
@@ -1996,6 +2044,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 out.targetPlayer = true;
             } else if (alt == QLatin1String("Opponent") || alt == QLatin1String("Player.Opponent")) {
                 out.targetOpponent = true;
+            } else if (alt == QLatin1String("Player.EnchantedBy")) {
+                // The player the holder (a Curse) enchants: only a permanent's own line has one, so an Effect's line
+                // keeps the reason. The server judges it in damageLineHits.
+                out.targetEnchantedPlayer = true;
+                reasons.append(QStringLiteral("prevent:ValidTarget"));
             } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
                        holderRelative(alt)) {
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
@@ -2142,7 +2195,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // RX1: a once-only shield also reads damage to anything (no ValidTarget$) and to a card the Effect holds (the
     // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
     // shield that lasts the turn.
-    const bool onlyCard = out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent;
+    const bool onlyCard =
+        out.hasTargetCard && !out.targetYou && !out.targetPlayer && !out.targetOpponent && !out.targetEnchantedPlayer;
     // t8-407: a line that names no victim at all filters only the source: the shield stops that source's damage to
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
@@ -2855,7 +2909,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         out.filter.condition = gate;
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
-    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard;
+    const bool hasVictim =
+        f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
     if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
         (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||
@@ -3282,7 +3337,8 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
     // A player or a card can be the damaged victim (a creature is a card).
-    if (!f.permanentSupported() || !(f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard)) {
+    if (!f.permanentSupported() ||
+        !(f.targetYou || f.targetPlayer || f.targetOpponent || f.targetEnchantedPlayer || f.hasTargetCard)) {
         return false;
     }
     out.api = ReplacementSpec::DamageBody::Chain;

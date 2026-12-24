@@ -90,8 +90,17 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool digAfterShuffle =
             shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+        // T8-601: a Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
+        // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
+        const QString playDefined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
+                                        !link.param(QStringLiteral("ValidZone")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Valid")).contains(QLatin1String("Library")) &&
+                                        !playDefined.contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
         if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
-            !exchangeBeforeShuffle) {
+            !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -494,13 +503,12 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         if (who.kind == PlayerSpec::Kind::OriginalHostController) {
             // It names the controller of the card Defined$ OriginalHost reads; without that card there is nobody.
             resolvedPlayer = hostController;
-        } else if (who.kind == PlayerSpec::Kind::TargetedController ||
-                   who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TargetedPlayer ||
-                   who.kind == PlayerSpec::Kind::TargetedOrController) {
+        } else if (who.kind == PlayerSpec::Kind::TargetedController || who.kind == PlayerSpec::Kind::TargetedOwner ||
+                   who.kind == PlayerSpec::Kind::TargetedPlayer || who.kind == PlayerSpec::Kind::TargetedOrController) {
             // The server reads these from this link's target, or from one an earlier link took (Defined$ Targeted).
             resolvedPlayer =
                 hasValid || (hasDefined && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind ==
-                                              DefinedSpec::Targeted);
+                                               DefinedSpec::Targeted);
         }
         if (controller != QLatin1String("You") && !resolvedPlayer) {
             reasons.append(QStringLiteral("param:SacrificeAll.Controller"));

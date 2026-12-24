@@ -500,7 +500,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const QString amt = ability.param(QStringLiteral("Amount")).trimmed();
         bool ok = false;
         const int n = amt.toInt(&ok);
-        if (amt != QLatin1String("All") && (!ok || n < 1)) {
+        // T8-601: `Amount$ X` is "up to X" cards, X read from an SVar the server can work out (Wand of Wonder's roll).
+        const bool computedX =
+            !ok && svars && svars->contains(amt) && CountExpr::parseAmount(amt, *svars).isSupported();
+        if (amt != QLatin1String("All") && !computedX && (!ok || n < 1)) {
             reasons.append(QStringLiteral("expr:Play.Amount"));
         }
     }

@@ -543,6 +543,7 @@ struct ReplacementSpec
         bool targetYou = false;      ///< `You`: the effect's controller
         bool targetPlayer = false;   ///< `Player`: any player
         bool targetOpponent = false; ///< `Opponent`
+        bool targetEnchantedPlayer = false; ///< `Player.EnchantedBy`: the player the holder enchants
         bool hasTargetCard = false;
         ValidSelector targetCard; ///< the card alternatives of ValidTarget$
         QStringList reasons;      ///< why the server can't apply it as an Effect's line; empty when supported
@@ -784,6 +785,7 @@ struct ReplacementSpec
         {
             None,
             Devour,
+            Reveal, ///< Amplify: reveal matching cards from hand, a counter each (no zone change)
             Copy,
             Choice,
             ChoosePlayer,
