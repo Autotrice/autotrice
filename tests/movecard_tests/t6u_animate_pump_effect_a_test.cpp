@@ -312,6 +312,9 @@ TEST_F(T6uAnimatePumpEffectATest, LaceChangesASpellsColorOnTheStack)
     ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const rules::CardFacts facts = serverrules::factsOf(server.library, bear, true);
     EXPECT_TRUE(facts.colors.contains("Red")) << facts.colors.join(',').toStdString();
+    EXPECT_FALSE(facts.colors.contains("Green")) << facts.colors.join(',').toStdString();
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
 }
 
 // The battlefield half of the same link still overwrites a permanent's colour.
