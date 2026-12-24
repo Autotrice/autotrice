@@ -91,6 +91,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <numeric>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -8252,6 +8253,9 @@ QString runResolveSegment(SegmentContext &seg,
     // #2837: set when the order of the lines on this damage is a player's choice; the callers that damage a card
     // refuse.
     QString replacedRefusal;
+    // #3166: one DealDamage/DamageAll link snapshots the retired list once, so every creature and player it hits sees
+    // the same once-only doublers. Empty outside a damage link.
+    std::optional<QList<int>> damageLinkRetired;
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
                                     bool keepShield = false, const QList<int> *stepRetired = nullptr) {
         int stopped = 0;
@@ -8267,7 +8271,8 @@ QString runResolveSegment(SegmentContext &seg,
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
         // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
-        QList<int> victimRetiredEffects = stepRetired ? *stepRetired : retiredBefore;
+        QList<int> victimRetiredEffects =
+            stepRetired ? *stepRetired : (damageLinkRetired ? *damageLinkRetired : retiredBefore);
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
             &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal,
@@ -11680,6 +11685,7 @@ QString runResolveSegment(SegmentContext &seg,
             excessStored = 0;
             excessRedirected = 0;
             dealExcessToPlayer = nullptr;
+            damageLinkRetired = retiredEffects;
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
@@ -11693,7 +11699,6 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a);
                 // Wither leaves a player's damage alone.
-                const QList<int> stepRetired = retiredEffects;
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
                     if (bodyFirst) {
@@ -11741,7 +11746,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         continue;
                     }
-                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount, false, &stepRetired);
+                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount, false);
                     if (replaced <= 0) {
                         continue;
                     }
@@ -11851,7 +11856,6 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!divideAmong(hit, total, QStringLiteral("damage"), split)) {
                     return prompts.refusal; // empty when cursor->needed holds the question to ask
                 }
-                const QList<int> stepRetired = retiredEffects;
                 for (int i = 0; i < hit.size() && i < split.size(); ++i) {
                     if (hit[i].card) {
                         reason = damageCard(hit[i].card, hit[i].controller, split[i]);
@@ -11881,7 +11885,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             continue;
                         }
-                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i], false, &stepRetired);
+                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i], false);
                         if (replaced <= 0) {
                             continue;
                         }
@@ -11935,6 +11939,7 @@ QString runResolveSegment(SegmentContext &seg,
                     reason = damagePlayers(definedPlayers(defined), amount);
                 }
             }
+            damageLinkRetired.reset();
             if (!reason.isEmpty()) {
                 return halted ? prompts.refusal : reason;
             }

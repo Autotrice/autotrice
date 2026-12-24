@@ -93,6 +93,7 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     // Curse of Bloodletting shape.
@@ -110,6 +111,9 @@ const char *kScripts[][2] = {
               "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
     // Multi-victim instant: hits every opponent in one damage step (#3166).
     {"quake", "Name:Test Quake\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 3\n"},
+    // Mixed sweep: every creature and every player (#3166, Rancid Earth shape).
+    {"sweep", "Name:Test Sweep\nManaCost:R\nTypes:Instant\n"
+              "A:SP$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | ValidPlayers$ Player\n"},
     // Two-link instant: deals damage twice in separate steps of one resolve (#3166).
     {"doubletap",
      "Name:Test Double Tap\nManaCost:R\nTypes:Instant\n"
@@ -121,10 +125,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Curse", "Test Bolt", "Test Bolt", "Test Bolt", "Test Twice", "Test Quake",
-                             "Test Double Tap"}) {
+                             "Test Sweep", "Test Double Tap", "Test Wall", "Test Wall"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; i < 19; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -419,4 +423,27 @@ TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleOnlyDoublesFirstDamageLin
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Double Tap", players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40 - 6 - 3);
+}
+
+// #3166: one doubler doubles every creature and every player a single DamageAll link hits.
+TEST_F(T8588DamageReplacementBodiesTest, OnceOnlyDoubleDoublesEveryCreatureAndPlayerOfOneDamageAll)
+{
+    startGame();
+    Server_Card *bearA = put(players[1], "Test Wall");
+    Server_Card *bearB = put(players[1], "Test Wall");
+    ASSERT_NE(bearA, nullptr);
+    ASSERT_NE(bearB, nullptr);
+    Server_Card *twice = put(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(twice, nullptr);
+    GameEventStorage setup;
+    ASSERT_EQ(resolve(players[0], twice, setup), Response::RespOk) << noticeText(setup).toStdString();
+
+    Server_Card *sweep = put(players[0], "Test Sweep", ZoneNames::STACK);
+    ASSERT_NE(sweep, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sweep, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(bearA->getDamage(), 2);
+    EXPECT_EQ(bearB->getDamage(), 2);
+    EXPECT_EQ(life(players[0]), 40 - 2);
+    EXPECT_EQ(life(players[1]), 40 - 2);
 }
