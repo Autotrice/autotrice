@@ -165,14 +165,14 @@ jobs:
 
       # Only develop saves the cache, so only develop has to collect it.
       - name: "Pack compiler cache"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci-3283-split-server-tests') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/develop' }}
         shell: bash
         run: |
           ccache --evict-older-than "$(( $(date +%s) - BUILD_STARTED ))s"
           tar -cf ccache.tar .ccache
 
       - name: "Upload compiler cache"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci-3283-split-server-tests') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/develop' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ccache-shard-${{ matrix.shard }}
@@ -211,7 +211,7 @@ jobs:
     name: Save compiler cache
     needs: [libraries, shards]
     # Failing tests are fine, an incomplete build is not: the first step wants the cache of every shard.
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci-3283-split-server-tests') && needs.libraries.result == 'success' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/develop' && needs.libraries.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
