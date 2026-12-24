@@ -4519,6 +4519,26 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
             // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
             const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, expandFace->svars);
+            if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+                plan.over != rules::RepeatEachPlan::Over::Types) {
+                // M374: the caster's one "may" before the passes. The passes are spliced here, ahead of the generic
+                // Optional$ prompt, so ask it now; a declined loop runs no pass and only its SubAbility$ goes on.
+                PromptSpec optionalSpec;
+                optionalSpec.kind = PromptSpec::Confirm;
+                const QString optionalText = link.param(QStringLiteral("OptionPrompt")).trimmed();
+                optionalSpec.text = optionalText.isEmpty() ? QStringLiteral("Do you want to do this?") : optionalText;
+                optionalSpec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                        {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList optionalKeys;
+                if (!ask(optionalSpec, optionalKeys)) {
+                    return;
+                }
+                if (optionalKeys.value(0) != QLatin1String("yes")) {
+                    choiceResolvedToNoOp = true;
+                    followSubAbility(link);
+                    return;
+                }
+            }
             if (plan.deferred) {
                 // REPEAT-TARGETED: the cards are the earlier link's targets, read after this expansion; the link stays
                 // in the chain as a marker and is spliced once the arrows are read (spliceDeferredRepeats below).
