@@ -1478,7 +1478,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
         game->markLandPlayBatch(const_cast<Server_Card *>(card), check.startZone);
         if (game->getAutomateCardEffects()) {
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
-                                check.startZone);
+                                check.startZone, QString(), played);
         }
         const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {
