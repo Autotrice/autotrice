@@ -15,6 +15,7 @@
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -182,6 +183,7 @@ protected:
         for (auto *ui : uis) {
             delete ui;
         }
+        serverrules::setMutateLeavingSupportedForTest(false);
         rng = nullptr;
     }
 
@@ -437,6 +439,40 @@ TEST_F(T8586MutateTest, MutatePaymentIsRefusedUntilTheMergedCardCanLeaveWithItsH
     EXPECT_FALSE(paid.response.paid());
     EXPECT_FALSE(spell->isMutateCast());
     EXPECT_EQ(pool(p, "g"), 4) << "nothing was spent";
+}
+
+TEST_F(T8586MutateTest, PayingTheMutateCostMarksTheSpellAndUndoingThePaymentClearsIt)
+{
+    serverrules::setMutateLeavingSupportedForTest(true);
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Host");
+    ASSERT_NE(host, nullptr);
+    CAST(spell, "Test Mutator", p);
+    setPool(p, "g", 4);
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_TRUE(paid.response.paid());
+    EXPECT_TRUE(spell->isMutateCast());
+    EXPECT_LT(pool(p, "g"), 4);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_EQ(pool(p, "g"), 4);
+}
+
+TEST_F(T8586MutateTest, ATargetTheServerCannotMergeRefusesTheResolveInsteadOfEntering)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Host");
+    ASSERT_NE(host, nullptr);
+    host->setFaceDown(true);
+    CAST_MUTATE(spell, p, host);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(spell->getId()), nullptr);
 }
 
 TEST_F(T8586MutateTest, TheSpellsArrowIsGoneAfterTheMergeAndUndoDrawsItAgain)

@@ -2879,7 +2879,8 @@ private:
 QString mutateTargetProblem(const rules::CardScriptLibrary &library,
                             const Server_Player *caster,
                             const Server_Card *host,
-                            const Server_Card *spell)
+                            const Server_Card *spell,
+                            bool &unknown)
 {
     if (host->getOwnerPlayerId() != spell->getOwnerPlayerId()) {
         return QStringLiteral("the target is not owned by the spell's owner");
@@ -2891,11 +2892,17 @@ QString mutateTargetProblem(const rules::CardScriptLibrary &library,
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
     Server_Player *controller = nullptr;
     QString reason;
-    if (cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell) !=
-        Legality::Legal) {
+    const Legality legality = cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell);
+    if (legality == Legality::Unknown) {
+        unknown = true;
+        return reason.isEmpty() ? QStringLiteral("the server can't tell whether the target is legal") : reason;
+    }
+    if (legality != Legality::Legal) {
         return reason.isEmpty() ? QStringLiteral("the target is not a legal non-Human creature") : reason;
     }
-    return serverrules::mergeBlock(library, host, spell);
+    const QString block = serverrules::mergeBlock(library, host, spell);
+    unknown = !block.isEmpty(); // a legal target the merge can't take: resolve by hand, don't silently enter
+    return block;
 }
 
 QString resolvePermanentSpellImpl(Server_Game *game,
@@ -2934,7 +2941,15 @@ QString resolvePermanentSpellImpl(Server_Game *game,
                 break;
             }
         }
-        if (candidate && mutateTargetProblem(library, caster, candidate, card).isEmpty()) {
+        bool unknown = false;
+        const QString problem = candidate ? mutateTargetProblem(library, caster, candidate, card, unknown) : QString();
+        if (candidate && unknown) {
+            // Not an illegal target (CR 702.140b would enter the spell): one the server can't judge or merge.
+            gaplog::recordGap(game, QStringLiteral("refused:mutate-target"), card->getName(), {}, {}, problem,
+                              QStringLiteral("resolve"));
+            return QStringLiteral("mutate: %1; resolve it by hand").arg(problem);
+        }
+        if (candidate && problem.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
             spec.text = QStringLiteral("Put %1 on top of %2?").arg(card->getName(), candidate->getName());

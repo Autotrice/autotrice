@@ -5641,7 +5641,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
-            if (alt.mutate) {
+            if (alt.mutate && !serverrules::mutateLeavingSupported()) {
                 // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
                 // later slice), so a mutate cast would lose it for the game: pay by hand until then.
                 gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
