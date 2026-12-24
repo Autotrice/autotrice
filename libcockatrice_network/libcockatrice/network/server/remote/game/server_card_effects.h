@@ -222,6 +222,9 @@ struct EndOfTurnBuff
     bool livePower = false;
     bool liveToughness = false;
     bool liveCda = false;
+    /// A `staticAbilities$` `AddPower$ X` / `AddToughness$ X` count (layer 7c): read against the board on every pass.
+    std::shared_ptr<const rules::CountExpr> liveAddPowerExpr;
+    std::shared_ptr<const rules::CountExpr> liveAddToughnessExpr;
     std::shared_ptr<const rules::CountExpr> livePowerExpr;
     std::shared_ptr<const rules::CountExpr> liveToughnessExpr;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
@@ -310,14 +313,15 @@ struct EndOfTurnBuff
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
                setToughness == o.setToughness && livePower == o.livePower && liveToughness == o.liveToughness &&
-               liveCda == o.liveCda && livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr &&
-               addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
-               addAbilities == o.addAbilities && addStatics == o.addStatics && grantProviderId == o.grantProviderId &&
-               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
-               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
-               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
-               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
-               enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               liveCda == o.liveCda && liveAddPowerExpr == o.liveAddPowerExpr &&
+               liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
+               liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
+               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
+               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
+               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
+               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
+               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
+               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
                keptOnZoneChanges == o.keptOnZoneChanges;
     }
