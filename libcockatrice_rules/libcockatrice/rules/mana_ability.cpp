@@ -592,8 +592,7 @@ bool usesStackPath(const CardFace &face, const ScriptAbility &ability)
     if (ability.api != QLatin1String("Mana") || ability.kind != QLatin1String("AB")) {
         return false;
     }
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (isLoyaltyAbility(ability)) {
         return true;
     }
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
@@ -1182,7 +1181,7 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
     // which cards it names.
     static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
                                         "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
-                                        "IsRemembered",
+                                        "IsRemembered", "impended",
                                         // Supertypes and the controller/owner references are not card types: a
                                         // layer-4 change leaves them as they were.
                                         "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};

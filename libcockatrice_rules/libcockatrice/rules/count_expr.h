@@ -182,6 +182,9 @@ struct BoardView
     /// The attackers an AttackersDeclared trigger's declaration named, as the watcher's counts see them
     /// (`TriggerObjectsAttackers$Valid <selector>`); unset outside those triggers.
     std::optional<QList<CardFacts>> triggeredAttackers;
+    /// Only the attackers an AttackersDeclared trigger's ValidAttackers$ (and AttackedTarget$) matched
+    /// (`TriggerObjectsAttackers$CardPower`, `$GreatestCardPower`); unset outside those triggers.
+    std::optional<QList<CardFacts>> triggeredMatchedAttackers;
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
@@ -294,6 +297,8 @@ struct BoardView
     int relativePlayerId = -1;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
+    /// Whether you have the initiative (`Count$Initiative.A.B`); unset when the game does not track it.
+    std::optional<bool> youHaveInitiative;
     /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
     std::optional<bool> youHaveCitysBlessing;
     /// Your speed, 0..4 (`Count$YourSpeed`, `Condition$ MaxSpeed`); unset when the game does not track it.

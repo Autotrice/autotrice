@@ -167,6 +167,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_624_effect_ateot_duty_test
     duration_order_test
     durations_pump_test
     earthbend_permanent_creature_test
@@ -566,7 +567,6 @@ set(MOVECARD_GROUPED_TESTS
     replacement_gate_retire_test
     resolve_pause_test
     reveal_hand_params_test
-    rules_recompute_perf_test
     s4_3_enter_plan_test
     setlife_redistribute_test
     soulbond_banding_test

@@ -330,6 +330,9 @@ struct AlternativeCostStatic
     /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
     /// which its haste and return-to-hand riders read
     bool dash = false;
+    /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
+    /// spell impended, which its time counters and loss of creature type read
+    bool impending = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
@@ -357,6 +360,8 @@ struct AlternativeCostStatic
     /// cost plus returning an unblocked attacker you control (the one pick): a permanent enters tapped and attacking
     /// the defender of that attacker.
     bool sneak = false;
+    /// `CastMode$` (Spectacle, Web-slinging): the mode the cast records on the spell when this cost is paid.
+    QString castMode;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
