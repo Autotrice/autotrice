@@ -57,7 +57,9 @@ jobs:
         run: |
           python3 .ci/server_test_shards.py libs --shards "$SHARDS" \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
-          xargs -a targets.txt ninja -C build
+          # Without setarch -R every build of a precompiled header has different bytes, and ccache then
+          # misses every file that uses it.
+          xargs -a targets.txt setarch -R ninja -C build
           ccache -s
 
       - name: "Pack compiler cache"
@@ -109,9 +111,10 @@ jobs:
         run: |
           for archive in ccache-libraries/*/ccache.tar; do tar -xf "$archive"; done
           rm -rf ccache-libraries
+          ccache -z
           python3 .ci/server_test_shards.py shard \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
-          xargs -a targets.txt ninja -C build
+          xargs -a targets.txt setarch -R ninja -C build
           ccache -s
 
       - name: "Run tests"
@@ -137,6 +140,13 @@ jobs:
           mkdir -p reports
           echo "$rc" > reports/sim-gate
           exit "$rc"
+
+      - name: "Add build times to the report"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p reports
+          cp build/.ninja_log "reports/ninja-log-${{ matrix.shard }}.txt"
 
       - name: "Upload report"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

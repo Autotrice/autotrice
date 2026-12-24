@@ -28,9 +28,11 @@ NOT_BUILT = "_NOT_BUILT"  # gtest_discover_tests() registers <program>_NOT_BUILT
 SERVER_LIB = "liblibcockatrice_network_server_remote.a"
 SIM_PROGRAM = "sim_runner"
 
-# Rough costs in CPU seconds. They only decide how even the shards are, never what is built or run.
-LINK_COST = 1.5
-SIM_COST = 600  # three long games, played once by ctest and again by the sim gate
+# Rough costs in hundredths of a CPU second. They only decide how even the shards are, never what is built or run.
+# Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
+# the order of the terms, which differs from one Python process to the next.
+LINK_COST = 150
+SIM_COST = 60000  # three long games, played once by ctest and again by the sim gate
 
 
 def fail(message):
@@ -90,14 +92,16 @@ class Graph:
         return re.match(r"C(XX)?_COMPILER", self.rule[node]) is not None
 
 
-def object_cost(graph, node, uses_server):
-    source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
-    kilobytes = os.path.getsize(source) / 1024 if source and os.path.exists(source) else 1
+def library_cost(node):
     if node.endswith(".pb.cc.o"):
-        return 4
-    if uses_server:
-        return 7.5 + 0.17 * kilobytes
-    return 1 + 0.5 * kilobytes
+        return 120
+    return 1000 if "/server/remote/" in node else 400
+
+
+def test_cost(graph, node, uses_server):
+    source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
+    size = os.path.getsize(source) if source and os.path.exists(source) else 1024
+    return 750 + size * 17 // 1024 if uses_server else 100 + size * 50 // 1024
 
 
 # --- The plan --------------------------------------------------------------------------------------------------
@@ -120,12 +124,12 @@ class Plan:
         for program in programs:
             uses_server = any(n.endswith(SERVER_LIB) for n in closures[program])
             own = [n for n in closures[program] if users[n] == 1 and graph.is_object(n)]
-            costs[program] = LINK_COST + sum(object_cost(graph, n, uses_server) for n in own)
+            costs[program] = LINK_COST + sum(test_cost(graph, n, uses_server) for n in own)
             if os.path.basename(program) == SIM_PROGRAM:
                 costs[program] += SIM_COST
 
         # Largest first, each to the shard with the least work so far. Ties go by name, so every job agrees.
-        self.members, self.load = [[] for _ in range(shards)], [0.0] * shards
+        self.members, self.load = [[] for _ in range(shards)], [0] * shards
         for program in sorted(programs, key=lambda p: (-costs[p], p)):
             shard = min(range(shards), key=lambda s: (self.load[s], s))
             self.members[shard].append(program)
@@ -148,10 +152,10 @@ class Plan:
 
     def library_part(self, part, parts):
         """Neighbouring objects stay together, because they share precompiled headers."""
-        costs = [object_cost(self.graph, n, "/server/remote/" in n) for n in self.shared]
-        total, before, chosen = sum(costs), 0.0, []
+        costs = [library_cost(n) for n in self.shared]
+        total, before, chosen = sum(costs), 0, []
         for node, cost in zip(self.shared, costs):
-            if min(parts - 1, int(before * parts / total)) == part:
+            if min(parts - 1, before * parts // total) == part:
                 chosen.append(node)
             before += cost
         return chosen
@@ -163,13 +167,18 @@ class Plan:
 def list_tests(build_dir, *options):
     command = ["ctest", "--test-dir", build_dir, "--show-only=json-v1", *options]
     output = subprocess.run(command, check=True, capture_output=True).stdout
-    return [t["name"] for t in json.loads(output.decode(errors="replace"))["tests"]]
+    return json.loads(output.decode(errors="replace"))["tests"]
+
+
+def names(tests):
+    return [t["name"] for t in tests]
 
 
 def run_shard(args):
     plan = Plan(args.build_dir, args.count)
     mine = {os.path.basename(p) for p in plan.members[args.index] if plan.graph.is_program(p)}
-    entries = list_tests(args.build_dir)
+    tests = list_tests(args.build_dir)
+    entries = names(tests)
     unbuilt = {n[: -len(NOT_BUILT)] for n in entries if n.endswith(NOT_BUILT)}
     if unbuilt & mine:
         fail(f"these programs of this shard were not built: {sorted(unbuilt & mine)}")
@@ -180,9 +189,12 @@ def run_shard(args):
     # Tests that are not a program of ours (a CMake script, for example) exist on every shard. The first runs them.
     registered = registered_programs(args.build_dir)
     loose = sorted(registered["loose"])
+    empty = (registered["programs"] & mine) - {os.path.basename(t["command"][0]) for t in tests if "command" in t}
+    if empty:
+        fail(f"no tests were found in these programs: {sorted(empty)}")
     skip = [re.escape(n) for n in loose] if args.index else []
     options = ["-LE", "bench", "-E", f"^({'|'.join(['.*' + NOT_BUILT, *skip])})$"]
-    expected = collections.Counter(list_tests(args.build_dir, *options))
+    expected = collections.Counter(names(list_tests(args.build_dir, *options)))
 
     reports = Path(args.reports)
     reports.mkdir(parents=True, exist_ok=True)
@@ -279,7 +291,7 @@ def print_targets(args):
     else:
         plan = Plan(args.build_dir, args.count)
         targets = plan.members[args.index]
-        print(f"Planned CPU seconds per shard: {[round(x) for x in plan.load]}", file=sys.stderr)
+        print(f"Planned CPU seconds per shard: {[x // 100 for x in plan.load]}", file=sys.stderr)
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 output.write(f"has_sim={str(plan.names.get(SIM_PROGRAM) in targets).lower()}\n")

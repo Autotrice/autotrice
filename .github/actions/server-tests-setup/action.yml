@@ -43,6 +43,11 @@ runs:
         key: server-tests-ccache-${{ runner.os }}-none
         restore-keys: server-tests-ccache-${{ runner.os }}-
 
+    # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
+    # library jobs repeat each other's work.
+    # COCKATRICE_TEST_OPTIMIZATION: tests compile about a fifth faster at -O1. The libraries keep -O2. Don't use
+    # -O0: the linker may then keep the tests' slow copies of shared inline functions, which doubled the time of
+    # the sim games.
     - name: "Configure"
       shell: bash
       run: |
@@ -51,4 +56,5 @@ runs:
         cmake -S . -B build -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
           -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
-          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON
+          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON \
+          -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF -DCOCKATRICE_TEST_OPTIMIZATION=-O1

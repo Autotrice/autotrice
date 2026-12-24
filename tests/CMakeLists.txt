@@ -47,6 +47,15 @@ option(
   ON
 )
 
+set(COCKATRICE_TEST_OPTIMIZATION
+    ""
+    CACHE STRING "Optimization flag for the test sources only, such as -O1 (empty keeps the build type's own)"
+)
+# Set before the first target: a precompiled header only works for sources with the same optimization level.
+if(COCKATRICE_TEST_OPTIMIZATION)
+  add_compile_options(${COCKATRICE_TEST_OPTIMIZATION})
+endif()
+
 # Shared PCH for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC).
 add_executable(cockatrice_pch_tests EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
 target_link_libraries(cockatrice_pch_tests PRIVATE Threads::Threads ${GTEST_BOTH_LIBRARIES} ${QT_CORE_MODULE})
