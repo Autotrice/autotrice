@@ -28,8 +28,8 @@ CardFacts land(const QStringList &types, bool mine = true)
 QStringList manaReasons(const QString &amount, const QString &svar)
 {
     const QMap<QString, QString> svars = {{QStringLiteral("X"), svar}};
-    const rules::ScriptAbility ability = rules::ScriptAbility::parse(
-        QStringLiteral("AB$ Mana | Cost$ T | Produced$ C | Amount$ %1").arg(amount));
+    const rules::ScriptAbility ability =
+        rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ C | Amount$ %1").arg(amount));
     return rules::checkAbilityLink(ability, false, &svars);
 }
 

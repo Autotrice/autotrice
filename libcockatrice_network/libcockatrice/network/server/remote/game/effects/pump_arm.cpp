@@ -304,7 +304,8 @@ QString planPumpArm(PlanArmContext &arm,
             }
             const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
             if (doubleAtt) {
-                proto.addPower = qMax(0, (facts.power + planned) * attMultiple); // doubling a negative power changes nothing
+                proto.addPower =
+                    qMax(0, (facts.power + planned) * attMultiple); // doubling a negative power changes nothing
             }
             if (doubleDef) {
                 proto.addToughness = qMax(0, facts.toughness * defMultiple);
