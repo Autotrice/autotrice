@@ -578,7 +578,8 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
                     continue;
                 }
                 // RIOT: the counter-or-haste choice the server asked and applied as the card entered.
-                if (card->getEtbReplacementApplied() && lower == QLatin1String("riot") &&
+                if (card->getEtbReplacementApplied() &&
+                    (lower == QLatin1String("riot") || lower == QLatin1String("unleash")) &&
                     rules::EtbChooseSpec::parse(*face).isReadable()) {
                     continue;
                 }

@@ -520,6 +520,27 @@ inline void parseTurnFilter(const ScriptAbility &trigger, TriggerSpec &spec, con
     }
 }
 
+/// `ValidCause$ SpellAbility[.YouCtrl|.OppCtrl]`: the spell or ability that caused the event, judged by its
+/// controller (read into spec.validCauseSpellAbility / validCausePlayer). Any other cause is left unread and recorded
+/// as `trigger-param:<mode>.ValidCause`, keeping the trigger manual. Nothing happens when the key is absent.
+inline void readValidCause(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode)
+{
+    if (!trigger.has(QStringLiteral("ValidCause"))) {
+        return;
+    }
+    const QStringList parts = trigger.param(QStringLiteral("ValidCause")).trimmed().split(QLatin1Char('.'));
+    const QString who = parts.size() == 2 ? parts[1] : QString();
+    if (parts.size() > 2 || parts.first() != QLatin1String("SpellAbility") ||
+        (!who.isEmpty() && who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl"))) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidCause"));
+        return;
+    }
+    spec.validCauseSpellAbility = true;
+    spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
+                            : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
+                                                              : TriggerSpec::PlayerFilter::Any;
+}
+
 } // namespace eventparams
 } // namespace rules
 

@@ -1,5 +1,6 @@
 #include "server_keyword_statics.h"
 
+#include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -1135,6 +1136,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                                                       line.source->getParentCard() == card, line.source);
         facts.ownerKnown = true;
         facts.youOwn = mine;
+        if (line.effect) {
+            serverrules::markRemembered(facts, *line.effect, card); // `Card.IsRemembered`: the spell it targeted
+        }
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
@@ -1233,8 +1237,21 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     const QStringList keywords = combatKeywordsOf(library, card, &kwUnknown);
     const bool opponent = controller != caster;
     bool unknown = false;
+    // IGNORE-PROTECTION: an Effect lets the caster target this card as though it had no shroud / hexproof.
+    Server_Game *ignoreGame =
+        card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
+    const bool ignoreShroud =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
+    const bool ignoreHexproof =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud") && ignoreShroud) {
+            continue;
+        }
+        if (name == QLatin1String("Hexproof") && ignoreHexproof) {
+            continue;
+        }
         if (name == QLatin1String("Shroud")) {
             reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(card->getName());
             return TargetKeywordVerdict::Blocked;
@@ -1300,11 +1317,11 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         }
         for (const QString &kw : uncertain) {
             const QString name = kw.section(QLatin1Char(':'), 0, 0).trimmed();
-            if (name == QLatin1String("Shroud")) {
+            if (name == QLatin1String("Shroud") && !ignoreShroud) {
                 unknown = true;
                 break;
             }
-            if (name == QLatin1String("Hexproof") && opponent) {
+            if (name == QLatin1String("Hexproof") && opponent && !ignoreHexproof) {
                 const QString quality = kw.section(QLatin1Char(':'), 1, 1).trimmed();
                 if (quality.isEmpty()) {
                     unknown = true;

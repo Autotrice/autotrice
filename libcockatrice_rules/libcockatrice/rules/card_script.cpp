@@ -3,6 +3,7 @@
 #include "card_script.h"
 
 #include "class_spec.h"
+#include "combat_restriction.h"
 #include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
@@ -1453,7 +1454,7 @@ CardScript CardScript::parse(const QString &text)
         int decayed = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString text = keyword.trimmed();
-            if (sentences.contains(text)) {
+            if (sentences.contains(text) || CombatRestriction::isCompanionOrFilteredKeyword(text)) {
                 face.statics.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ %1").arg(text)));
             } else if (text == QLatin1String("Decayed")) {
@@ -1559,6 +1560,32 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("RiotHaste"),
                           QStringLiteral("DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent | "
                                          "SpellDescription$ Haste"));
+    }
+    // KW-UNLEASH (CR 702.98): "you may have this creature enter with a +1/+1 counter on it. It can't block as long as
+    // it has a +1/+1 counter on it." An enters replacement asking a choice between the counter and nothing, plus a
+    // static that reads the creature's current counters (so a counter put on it later stops its blocking too). Written
+    // for a face with exactly one plain `Unleash` line, and only while the face has none of the SVar names (otherwise
+    // manual).
+    for (CardFace &face : script.faces) {
+        auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
+        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(),
+                                         [](const QString &k) { return k.trimmed() == QLatin1String("Unleash"); }) == 1;
+        if (!plain || !free("UnleashChoice") || !free("UnleashCounter") || !free("UnleashNone")) {
+            continue;
+        }
+        face.replacements.append(ScriptAbility::parse(QStringLiteral(
+            "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ UnleashChoice | "
+            "Description$ Unleash (You may have this creature enter with a +1/+1 counter on it.)")));
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantBlock | ValidCard$ Card.Self+counters_GE1_P1P1 | Description$ Unleash (This "
+                           "creature can't block as long as it has a +1/+1 counter on it.)")));
+        face.svars.insert(QStringLiteral("UnleashChoice"),
+                          QStringLiteral("DB$ GenericChoice | Defined$ You | Choices$ UnleashCounter,UnleashNone"));
+        face.svars.insert(QStringLiteral("UnleashCounter"),
+                          QStringLiteral("DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | "
+                                         "CounterNum$ 1 | SpellDescription$ +1/+1 counter"));
+        face.svars.insert(QStringLiteral("UnleashNone"),
+                          QStringLiteral("DB$ Pump | Defined$ Self | SpellDescription$ No counter"));
     }
     // KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
     // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger

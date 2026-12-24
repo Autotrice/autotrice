@@ -1386,20 +1386,7 @@ void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
                              {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
-    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
-    if (!cause.isEmpty()) {
-        const QString base = cause.section(QLatin1Char('.'), 0, 0);
-        const QString who = cause.section(QLatin1Char('.'), 1);
-        if (base != QLatin1String("SpellAbility") ||
-            (who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl") && !who.isEmpty())) {
-            spec.unsupported.append(QStringLiteral("trigger-param:Countered.ValidCause"));
-        } else {
-            spec.validCauseSpellAbility = true;
-            spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
-                                    : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
-                                                                      : TriggerSpec::PlayerFilter::Any;
-        }
-    }
+    eventparams::readValidCause(trigger, spec, QStringLiteral("Countered"));
     const QString sa = trigger.param(QStringLiteral("ValidSA")).trimmed();
     if (!sa.isEmpty()) {
         // `Spell` and `Spell.<props>` are the card the spell is (as SpellCast reads them); a card type stands alone.

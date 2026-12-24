@@ -191,6 +191,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2106_archon_valor_cast_test
   fix_2121_charm_targets_test
   fix_2579_mana_ability_facts_test
+  fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
   gain_control_newcontroller_test
   game_state_snapshot_test
@@ -742,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_348_condition_gates_smaller_keys_p2_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
   t8_158_rest_of_effect_options_5_small_new_test
+  t8_157_rest_of_persist_chosen_player_on_permanent_test
   t8_209_triggered_attackers_blockers_and_attacked_play_test
   t8_129_rest_of_enforce_activation_limits_on_mana_test
   t8_150_key_sharedrestrictions_param_across_4_effects_test
@@ -791,6 +793,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_539_riot_enter_choice_with_counter_or_haste_test
   train_t8_536_amplify_reveal_from_hand_enter_prompt_test
   fix_3130_amplify_from_stack_test
+  train_t8_540_unleash_optional_counter_can_t_block_while_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
@@ -817,6 +820,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
+  train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test

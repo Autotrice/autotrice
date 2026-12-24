@@ -2476,8 +2476,12 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(
+    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Other | SetMaxHandSize$ 4"))
             .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.

@@ -594,6 +594,11 @@ bool parseEnterGrantBranch(const ScriptAbility &branch)
         return onlyKeys(branch, keys) && branch.param(QStringLiteral("ETB")).trimmed() == QLatin1String("True") &&
                !branch.param(QStringLiteral("CounterType")).trimmed().isEmpty() && numOk && n >= 1;
     }
+    if (branch.api == QLatin1String("Pump")) {
+        // Unleash's "no counter" branch: it changes nothing.
+        static const QSet<QString> keys = {"Defined", "SpellDescription", "StackDescription"};
+        return onlyKeys(branch, keys);
+    }
     if (branch.api == QLatin1String("Animate")) {
         static const QSet<QString> keys = {"Defined", "Keywords", "Duration", "SpellDescription", "StackDescription"};
         return onlyKeys(branch, keys) && branch.param(QStringLiteral("Keywords")).trimmed() == QLatin1String("Haste") &&
@@ -811,7 +816,8 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
             for (const QString &raw : branchNames) {
                 const ScriptAbility b = ScriptAbility::parse(face.svars.value(raw.trimmed()));
                 if (!b.isValid() || b.kind != QLatin1String("DB") ||
-                    (b.api != QLatin1String("PutCounter") && b.api != QLatin1String("Animate"))) {
+                    (b.api != QLatin1String("PutCounter") && b.api != QLatin1String("Animate") &&
+                     b.api != QLatin1String("Pump"))) {
                     return false;
                 }
             }

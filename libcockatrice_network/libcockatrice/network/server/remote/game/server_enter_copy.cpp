@@ -148,11 +148,12 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         // KW-RIOT: a branch that gives the card a counter or haste as it enters instead of changing its form.
         const bool grantsCounter = branch.api == QLatin1String("PutCounter");
         const bool grantsHaste = branch.api == QLatin1String("Animate");
-        if (!spec.branchSvars.contains(keys.first()) ||
-            (!grantsCounter && !grantsHaste && !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
+        const bool grantsNothing = branch.api == QLatin1String("Pump"); // KW-UNLEASH: "no counter"
+        if (!spec.branchSvars.contains(keys.first()) || (!grantsCounter && !grantsHaste && !grantsNothing &&
+                                                         !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
             return Response::RespContextError;
         }
-        if (grantsCounter || grantsHaste) {
+        if (grantsCounter || grantsHaste || grantsNothing) {
             Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
             if (!table || table->getCard(card->getId()) != card) {
                 game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
@@ -171,7 +172,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 step.playerId = controller->getPlayerId();
                 step.cardId = card->getId();
                 record.steps.append(step);
-            } else {
+            } else if (grantsCounter) {
                 const QString type =
                     Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
                 int amount = branch.param(QStringLiteral("CounterNum")).trimmed().toInt();
@@ -216,6 +217,27 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, record.steps, &branchSpec);
             game->pushResolveRecord(record);
         }
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
+    if (spec.playerChoice) {
+        QList<int> live;
+        for (Server_Player *p : serverrules::livePlayers(game)) {
+            live.append(p->getPlayerId());
+        }
+        const QList<int> options = spec.choosablePlayerIds(live, controller->getPlayerId());
+        const int chosenId = keys.first().startsWith(QLatin1Char('p')) ? keys.first().mid(1).toInt() : -1;
+        if (!options.contains(chosenId)) {
+            return Response::RespContextError; // the player's mistake: the prompt stays open
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::makeChosenPlayerEffect(card, chosenId)->execute(ges, record.steps);
+        game->pushResolveRecord(record);
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
@@ -1008,6 +1030,43 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         for (const QString &name : spec.branchSvars) {
             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
             pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+        }
+        return pending;
+    }
+    if (spec.playerChoice) {
+        QList<int> live;
+        for (Server_Player *p : serverrules::livePlayers(game)) {
+            live.append(p->getPlayerId());
+        }
+        const QList<int> options = spec.choosablePlayerIds(live, controller->getPlayerId());
+        if (options.isEmpty()) {
+            refuse(game, controller, card, QStringLiteral("there is no player to choose"), ges, what);
+            settled = true;
+            refused = true;
+            return std::nullopt;
+        }
+        if (options.size() == 1) { // nothing to ask
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::makeChosenPlayerEffect(card, options.first())->execute(ges, record.steps);
+            game->pushResolveRecord(record);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec.kind = PromptSpec::PickPlayer;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = spec.link.param(QStringLiteral("ChoiceTitle"),
+                                            QStringLiteral("Choose a player for %1").arg(card->getName()));
+        for (int id : options) {
+            if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
+                pending.spec.options.append(
+                    {QStringLiteral("p%1").arg(id), QString::fromStdString(p->getUserInfo()->name()), id});
+            }
         }
         return pending;
     }
