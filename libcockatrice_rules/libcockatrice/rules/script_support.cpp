@@ -4134,6 +4134,20 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
     return false;
 }
 
+/// #2900: whether every link after @p ability but the last runs straight through, as pausableChain wants.
+static bool tailRunsStraight(const CardFace &face, const ScriptAbility &ability)
+{
+    QString key = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; depth < 16 && !key.isEmpty(); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(key));
+        key = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (!key.isEmpty() && !plainBeforePause(link.api) && !isOptionalRepeat(link)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -4180,6 +4194,11 @@ void checkChain(const CardFace &face,
                    !readsStoredMemory(face)) {
             linkReasons.append(QStringLiteral("newController:RememberedController"));
         }
+    }
+    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+        // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
+        // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
+        linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
@@ -7106,7 +7125,7 @@ bool changesTypes(const ScriptAbility &ability)
 /// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
 /// separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup follows the end step and the
 /// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
-static QSet<int> activationPhases(const QString &text)
+QSet<int> activationPhaseNumbers(const QString &text)
 {
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
@@ -7213,7 +7232,7 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     printedOnly(QStringLiteral("Boast"), r.boast);
     r.oncePerGame = ability.param(QStringLiteral("GameActivationLimit")).trimmed() == QLatin1String("1");
     printedOnly(QStringLiteral("GameActivationLimit"), r.oncePerGame);
-    r.phases = activationPhases(ability.param(QStringLiteral("ActivationPhases")));
+    r.phases = activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
     if (ability.has(QStringLiteral("Activator"))) {
         // I6: read only where the server checks who activates (a printed activated ability), so a granted line with

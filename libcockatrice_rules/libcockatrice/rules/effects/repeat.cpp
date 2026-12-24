@@ -7,14 +7,16 @@
 // in a row, N worked out once when the spell resolves (a literal, X paid, or a Count$ the server computes). The
 // stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time (RP1): the resolver plans
 // one pass, measures the stop condition against the planned state, and plans another pass or stops. They are
-// supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported without a
-// stop condition: the resolver asks between passes. A Repeat link's own ValidTgts$ is picked once, before the first
-// pass, as a TargetOnly link; the passes read it as Targeted.
+// supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported when every
+// link of the pass runs straight through: the resolver runs the pass, pauses, and asks on what the pass did (#2900).
+// A Repeat link's own ValidTgts$ is picked once, before the first pass, as a TargetOnly link; the passes read it as
+// Targeted.
 
 #include "../card_script.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_facts.h"
+#include "../paused_pick.h"
 #include "../planned_set_zones.h"
 #include "../script_support.h"
 #include "../static_condition.h"
@@ -420,16 +422,23 @@ QStringList checkRepeat(const ScriptAbility &ability,
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     const bool stopParam = ability.has(QStringLiteral("RepeatCheckSVar")) ||
                            ability.has(QStringLiteral("RepeatDefined")) || ability.has(QStringLiteral("RepeatPresent"));
-    // T8-514: RepeatOptional$ is a pass, then a yes/no question between passes. The stop forms are measured at a
-    // marker instead, so the two ways of ending the loop stay apart.
+    // T8-514: RepeatOptional$ is a pass, then a yes/no question, asked at the marker the stop forms are measured at.
     const QString optional = ability.param(QStringLiteral("RepeatOptional")).trimmed();
-    const bool repeatOptional = optional == QLatin1String("True");
-    if (ability.has(QStringLiteral("RepeatOptional")) && !repeatOptional) {
+    const bool repeatOptional = isOptionalRepeat(ability);
+    if (ability.has(QStringLiteral("RepeatOptional")) && optional != QLatin1String("True")) {
         reasons << QStringLiteral("param:Repeat.RepeatOptional:%1").arg(optional);
     }
     if (repeatOptional && ability.has(QStringLiteral("RepeatOptionalDecider"))) {
         // who answers the between-passes question is not read yet
         reasons << QStringLiteral("param:Repeat.RepeatOptionalDecider");
+    }
+    if (repeatOptional) {
+        // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
+        for (const ScriptAbility &link : pass) {
+            if (splicedPassBlocker(link) || !plainInOptionalPass(link.api)) {
+                reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
+            }
+        }
     }
     if (max.isEmpty()) {
         if (!stopParam && !repeatOptional) {

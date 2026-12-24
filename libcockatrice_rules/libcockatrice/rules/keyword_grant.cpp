@@ -350,6 +350,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
                                           "AddSVar", "Goad", "SetColor", "AddColor",
+                                          // CONT-REMOVE-KEYWORD: RemoveKeyword$/CantHaveKeyword$ are KeywordRemoval's;
+                                          // a line grants a keyword and removes another at once (Sky Tether).
+                                          "RemoveKeyword", "CantHaveKeyword",
                                           // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
                                           // granted beside it still applies.
                                           "CharacteristicDefining",
@@ -510,7 +513,10 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "RemoveKeyword", "CantHaveKeyword",
                                           "AffectedZone", "EffectZone",
                                           // ANIM-SPEC-KEYS: the P/T reader judges these; the removal is still read.
-                                          "AddPower", "AddToughness"};
+                                          "AddPower", "AddToughness",
+                                          // CONT-REMOVE-KEYWORD: AddKeyword$ is KeywordGrant's; a line grants a
+                                          // keyword and removes another at once (Sky Tether).
+                                          "AddKeyword"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
