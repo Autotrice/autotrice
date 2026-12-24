@@ -1308,6 +1308,20 @@ CardScript CardScript::parse(const QString &text)
                                         .arg(amount));
         }
     }
+    // KW-SPLIT-SECOND (CR 702.61): while the spell is on the stack, players can't cast spells or activate abilities
+    // that aren't mana abilities. Triggered abilities, mana abilities and special actions stay allowed.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Split second"))) {
+            continue;
+        }
+        // Card.Other: the split-second spell itself is being cast or paid for while it sits on the stack.
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantBeCast | ValidCard$ Card.Other | Caster$ Player | EffectZone$ Stack")));
+        // AffectedZone$: every zone an ability can be activated from, not just the battlefield (cycling, graveyard...).
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | ValidSA$ Activated.!ManaAbility | "
+                           "Activator$ Player | AffectedZone$ Battlefield,Hand,Graveyard,Exile | EffectZone$ Stack")));
+    }
     // KW-SOULSHIFT (CR 702.95): `K:Soulshift:<N>` is "when this permanent dies, you may return target Spirit card
     // with mana value N or less from your graveyard to your hand".
     for (CardFace &face : script.faces) {
@@ -1469,8 +1483,8 @@ CardScript CardScript::parse(const QString &text)
                 face.svars.insert(trig, QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
                                                        "RememberObjects$ Self | Execute$ %1")
                                             .arg(sac));
-                // The delayed trigger has no source permanent: it finds the creature by what it remembered (that object only,
-                // so a blinked Decayed creature is a new object and stays), and its controller sacrifices it.
+                // The delayed trigger has no source permanent: it finds the creature by what it remembered (that object
+                // only, so a blinked Decayed creature is a new object and stays), and its controller sacrifices it.
                 face.svars.insert(sac, QStringLiteral("DB$ SacrificeAll | Defined$ Remembered | Controller$ You"));
                 ++decayed;
             }
@@ -1539,13 +1553,13 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-RIOT (CR 702.136): "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
     // scripts it: an enters replacement asking a GenericChoice whose branches put the counter or grant haste. Written
-    // for a face with exactly one plain `Riot` line, and only while the face has none of the SVar names (otherwise manual).
+    // for a face with exactly one plain `Riot` line, and only while the face has none of the SVar names (otherwise
+    // manual).
     for (CardFace &face : script.faces) {
         auto free = [&face](const char *name) { return !face.svars.contains(QLatin1String(name)); };
         // Several Riot lines (CR 702.136b) are not expanded; they stay manual.
-        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(), [](const QString &k) {
-                               return k.trimmed() == QLatin1String("Riot");
-                           }) == 1;
+        const bool plain = std::count_if(face.keywords.cbegin(), face.keywords.cend(),
+                                         [](const QString &k) { return k.trimmed() == QLatin1String("Riot"); }) == 1;
         if (!plain || !free("RiotChoice") || !free("RiotCounter") || !free("RiotHaste")) {
             continue;
         }
