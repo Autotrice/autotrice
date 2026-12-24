@@ -50,8 +50,8 @@ TEST(T8_595HostStatX, ASelectorWithNoXSVarStaysManual)
     EXPECT_FALSE(supported(kTrigger, QStringLiteral("SVar:Q:Count$CardPower")));
 }
 
-// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the card's controller was attacked this turn by
-// at least n matching creatures. The server fills CardFacts::controllerAttackers from the turn history.
+// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the controller was dealt combat damage by
+// at least n matching creatures. The server fills CardFacts::controllerDamagers from the damage record.
 namespace
 {
 CardFacts attackerFacts(bool pirate)
@@ -88,9 +88,9 @@ TEST(T8_595DamagedController, MatchesOnlyAfterEnoughPirates)
     target.types = {QStringLiteral("Creature")};
     target.controllerId = 1;
     EXPECT_EQ(sel.matches(target), Match::Unknown); // history not read
-    target.controllerAttackersKnown = true;
-    target.controllerAttackers = {attackerFacts(true), attackerFacts(true), attackerFacts(false)};
+    target.controllerDamagersKnown = true;
+    target.controllerDamagers = {attackerFacts(true), attackerFacts(true), attackerFacts(false)};
     EXPECT_EQ(sel.matches(target), Match::No);
-    target.controllerAttackers.push_back(attackerFacts(true));
+    target.controllerDamagers.push_back(attackerFacts(true));
     EXPECT_EQ(sel.matches(target), Match::Yes);
 }

@@ -3291,15 +3291,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.controllerIsCorruptedKnown = true;
             const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
-            // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: this turn's attackers of that player.
-            const std::shared_ptr<const rules::TurnHistory> attackHistory =
+            // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the distinct sources that dealt
+            // combat damage to that player this turn (one entry per source, however many times it hit).
+            const std::shared_ptr<const rules::TurnHistory> damageHistory =
                 controller->getGame() ? controller->getGame()->getTurnHistory() : nullptr;
-            if (attackHistory && !attackHistory->attackersTruncated) {
-                facts.controllerAttackersKnown = true;
-                for (const rules::TurnAttacker &attacker : attackHistory->attackers) {
-                    if (attacker.defenderId == controller->getPlayerId()) {
-                        facts.controllerAttackers.push_back(attacker.facts);
+            if (damageHistory && !damageHistory->damageTruncated) {
+                facts.controllerDamagersKnown = true;
+                facts.controllerDamagers.clear(); // facts can be filled more than once
+                QSet<QPair<quintptr, int>> seen;
+                for (const rules::TurnDamageEvent &damage : damageHistory->damageEvents) {
+                    if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != controller->getPlayerId() ||
+                        seen.contains(damage.source)) {
+                        continue;
                     }
+                    seen.insert(damage.source);
+                    facts.controllerDamagers.push_back(damage.sourceFacts);
                 }
             }
         }

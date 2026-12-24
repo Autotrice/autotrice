@@ -102,9 +102,10 @@ struct CardFacts
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
     /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the attackers this turn that attacked the
-    /// card's controller, as declared. Known only where the caller read the turn history (and it is not truncated).
-    bool controllerAttackersKnown = false;
-    std::vector<CardFacts> controllerAttackers;
+    /// card's controller was dealt combat damage by this turn: one entry per distinct source. Known only where the
+    /// caller read the turn history (and it is not truncated).
+    bool controllerDamagersKnown = false;
+    std::vector<CardFacts> controllerDamagers;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.

@@ -3820,12 +3820,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             int damagedCount = 0;
             Match controlled = Match::Unknown;
             if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
-                // The controller was attacked by enough matching creatures this turn (the turn history's record).
-                if (card.controllerAttackersKnown) {
+                // Enough matching sources dealt combat damage to the controller this turn (the damage record).
+                if (card.controllerDamagersKnown) {
                     const ValidSelector attackerSel = ValidSelector::parse(damagedSel);
                     int hits = 0;
                     bool unknown = false;
-                    for (const CardFacts &attacker : card.controllerAttackers) {
+                    for (const CardFacts &attacker : card.controllerDamagers) {
                         const Match am = attackerSel.matches(attacker);
                         unknown = unknown || am == Match::Unknown;
                         hits += am == Match::Yes ? 1 : 0;
