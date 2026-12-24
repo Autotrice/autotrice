@@ -202,6 +202,9 @@ struct ChooseNumberSpec
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
     bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
+    /// A single player the shared player resolver names (`Defined$ EnchantedController`); the server finds them when
+    /// the choice is made and they answer. Empty for the caster or a RepeatEach pass player.
+    QString chooserDefined;
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
