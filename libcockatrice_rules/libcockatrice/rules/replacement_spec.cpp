@@ -526,10 +526,9 @@ bool parsePayBefore(const CardFace &face,
         out.reasons.append(QStringLiteral("etbpaybefore:line"));
         return true;
     }
-    static const QSet<QString> discardKeys = {"DiscardValid",       "Mode",       "RememberDiscarded",
-                                              "Optional",           "AILogic",    "SubAbility",
-                                              "SpellDescription",   "StackDescription", "NumCards",
-                                              "Defined"};
+    static const QSet<QString> discardKeys = {"DiscardValid", "Mode",       "RememberDiscarded", "Optional",
+                                              "AILogic",      "SubAbility", "SpellDescription",  "StackDescription",
+                                              "NumCards",     "Defined"};
     const QString definedWho = body.param(QStringLiteral("Defined")).trimmed();
     if (!onlyKeys(body, discard ? discardKeys : sacKeys) ||
         (discard ? (!definedWho.isEmpty() && definedWho != QLatin1String("You") &&

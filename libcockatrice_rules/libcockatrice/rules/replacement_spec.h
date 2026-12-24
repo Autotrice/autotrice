@@ -1151,9 +1151,10 @@ struct ReplacementSpec
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
                kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == EnterLoseLifeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

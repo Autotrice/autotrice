@@ -4173,13 +4173,14 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
             if (ownAbilitiesUncertain) {
                 plan.manualFallback = true;
-                emitPreMoveRefusal(game, controller, card,
-                                   {lookahead.uncertaintyReason, QStringLiteral("loses life as it enters"),
-                                    QStringLiteral("enter")},
-                                   ges);
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("loses life as it enters"), QStringLiteral("enter")},
+                    ges);
                 continue;
             }
-            const int loss = spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
+            const int loss =
+                spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
             if (loss > 0 && controller->hasLifeCounter()) {
                 ResolveUndoStep lifeStep;
                 mutators::changeLife(controller, ges, -loss, &lifeStep);

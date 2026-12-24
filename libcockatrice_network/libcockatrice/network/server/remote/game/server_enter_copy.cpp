@@ -336,9 +336,8 @@ QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
 }
 
 /// The cards in @p controller's hand that match @p selectorText: what an enter discard may take (Mox Diamond).
-QList<Server_Card *> discardCandidates(const rules::CardScriptLibrary &library,
-                                       const QString &selectorText,
-                                       Server_Player *controller)
+QList<Server_Card *>
+discardCandidates(const rules::CardScriptLibrary &library, const QString &selectorText, Server_Player *controller)
 {
     QList<Server_Card *> candidates;
     const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
@@ -1080,7 +1079,8 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
     if (rules::checkSupport(*face).etbVetoed) {
         return std::nullopt;
     }
-    const QString what = spec.payDiscard ? QStringLiteral("enters with a discard") : QStringLiteral("enters with a sacrifice");
+    const QString what =
+        spec.payDiscard ? QStringLiteral("enters with a discard") : QStringLiteral("enters with a sacrifice");
     if (several || spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
         refuse(game, controller, card,
                several ? QStringLiteral("more than one enter sacrifice") : unreadable.join(QStringLiteral(", ")), ges,
@@ -1089,9 +1089,9 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    const QList<Server_Card *> candidates = spec.payDiscard
-                                                ? discardCandidates(library, spec.paySelector, controller)
-                                                : sacrificeCandidates(game, library, spec.paySelector, controller, card);
+    const QList<Server_Card *> candidates =
+        spec.payDiscard ? discardCandidates(library, spec.paySelector, controller)
+                        : sacrificeCandidates(game, library, spec.paySelector, controller, card);
     PendingResolve pending = questionFor(controller, card);
     pending.enterPayBefore = true;
     pending.spec.kind = PromptSpec::PickCards;

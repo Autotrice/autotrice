@@ -109,16 +109,16 @@ TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsRememberedBesideTheCas
 TEST(T8410ZoneMoveReplacements, DiscardOrGraveyardLineIsAnEnterPrompt)
 {
     // Mox Diamond: "you may discard a land card instead; if you do, put it onto the battlefield, else graveyard".
-    const ReplacementSpec s = parseLine(
-        "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB",
-        "SVar:PayBeforeETB:DB$ Discard | DiscardValid$ Land | Mode$ TgtChoose | RememberDiscarded$ True | "
-        "Optional$ True | AILogic$ Always | SubAbility$ ToGrave\n"
-        "SVar:ToGrave:DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard | "
-        "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ ToField\n"
-        "SVar:ToField:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
-        "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | SubAbility$ DBCleanup\n"
-        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-        "SVar:X:Remembered$Amount");
+    const ReplacementSpec s =
+        parseLine("R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB",
+                  "SVar:PayBeforeETB:DB$ Discard | DiscardValid$ Land | Mode$ TgtChoose | RememberDiscarded$ True | "
+                  "Optional$ True | AILogic$ Always | SubAbility$ ToGrave\n"
+                  "SVar:ToGrave:DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard | "
+                  "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ ToField\n"
+                  "SVar:ToField:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+                  "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:Remembered$Amount");
     ASSERT_EQ(s.kind, ReplacementSpec::EnterPromptLine);
     EXPECT_EQ(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
     EXPECT_TRUE(s.enterPrompt.reasons.isEmpty());
@@ -139,10 +139,10 @@ TEST(T8410ZoneMoveReplacements, AnyNumberDiscardIsNotAPayBeforePrompt)
 
 TEST(T8410ZoneMoveReplacements, EnterLoseLifeLineIsRead)
 {
-    const ReplacementSpec s = parseLine(
-        "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LoseLife | "
-        "ReplacementResult$ Updated",
-        "SVar:LoseLife:DB$ LoseLife | LifeAmount$ LifeTotal\nSVar:LifeTotal:Count$YourLifeTotal");
+    const ReplacementSpec s =
+        parseLine("R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LoseLife | "
+                  "ReplacementResult$ Updated",
+                  "SVar:LoseLife:DB$ LoseLife | LifeAmount$ LifeTotal\nSVar:LifeTotal:Count$YourLifeTotal");
     EXPECT_EQ(s.kind, ReplacementSpec::EnterLoseLifeLine);
     EXPECT_TRUE(s.isApplied());
     EXPECT_TRUE(s.enterLoseLife.allLife);
