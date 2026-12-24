@@ -229,9 +229,9 @@ struct CountExpr::Node
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
-    QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
-    bool devotionBonus = true;   ///< false for `Count$Chroma`: Devotion-raising statics don't touch it
-    bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
+    QString devotionColors;             ///< Devotion: colour letters in WUBRG whose symbols count
+    bool devotionBonus = true;          ///< false for `Count$Chroma`: Devotion-raising statics don't touch it
+    bool devotionChosen = false;        ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool castGreatestManaValue = false; ///< HistoryCast `$GreatestCardManaCost`: the largest mana value, not the number
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     /// `$CardTypesPermanent`: like `$CardTypes`, but only the permanent card types count (Matzalantli, Korvold).
@@ -1162,10 +1162,7 @@ std::optional<int> countHandCards(const Node &node, const BoardView &board)
         if (cmc ? !card.cmcKnown : !card.powerKnown) {
             return std::nullopt;
         }
-        total = qMax(total,
-                     cmc                                       ? card.cmc
-                     : node.greatest == QLatin1String("CardPower") ? card.power
-                                                                   : card.toughness);
+        total = qMax(total, cmc ? card.cmc : node.greatest == QLatin1String("CardPower") ? card.power : card.toughness);
     }
     return total;
 }
@@ -2376,10 +2373,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HistoryLandsPlayed:
             if (board.turnHistory) {
                 // PlayerCountPropertyYou$ is viewer-scoped: only the viewer's own land plays count.
-                value = node.selectorGiven
-                            ? board.turnHistory->countLandPlays(node.selector, board.viewerId,
-                                                               TurnHistory::SacrificeScope::You)
-                            : std::optional<int>(board.turnHistory->landPlays.value(board.viewerId, 0));
+                value = node.selectorGiven ? board.turnHistory->countLandPlays(node.selector, board.viewerId,
+                                                                               TurnHistory::SacrificeScope::You)
+                                           : std::optional<int>(board.turnHistory->landPlays.value(board.viewerId, 0));
             }
             break;
         case Node::HistoryActivated:
@@ -3290,43 +3286,42 @@ bool selectorOnlyOwnedCommanders(const QString &arg)
 /// `!attacking` matches every non-attacking card, hand and library included - keeps the ordinary caster guard.
 bool selectorNeedsCombatFacts(const QString &arg)
 {
-    static const QSet<QString> words = {
-        QStringLiteral("attacking"),
-        QStringLiteral("attackedThisCombat"),
-        QStringLiteral("blockedThisCombat"),
-        QStringLiteral("blocking"),
-        QStringLiteral("unblocked"),
-        QStringLiteral("blocked"),
-        QStringLiteral("attackingYou"),
-        QStringLiteral("attackingYouOrYourPW"),
-        QStringLiteral("attackingYouOrYourPWLKI"),
-        QStringLiteral("blockingSource"),
-        QStringLiteral("blockedBySource"),
-        QStringLiteral("blockedBySourceLKI"),
-        QStringLiteral("blockingTriggeredAttacker"),
-        QStringLiteral("blockingRemembered"),
-        QStringLiteral("blockedRemembered"),
-        QStringLiteral("blockedByRemembered"),
-        QStringLiteral("isBlockedByRemembered"),
-        QStringLiteral("blockingSelf"),
-        QStringLiteral("blockingCreatureYouCtrl"),
-        QStringLiteral("blockingEnchanted"),
-        QStringLiteral("blockingEquipped"),
-        QStringLiteral("IsGoaded"),
-        QStringLiteral("enlisted"),
-        QStringLiteral("enlistedThisCombat"),
-        QStringLiteral("attackersBandedWith"),
-        QStringLiteral("attackingAlone"),
-        QStringLiteral("blockingAlone"),
-        QStringLiteral("hadToAttackThisCombat"),
-        QStringLiteral("TriggeredAttackers"),
-        QStringLiteral("NotDefinedTriggeredAttackers"),
-        QStringLiteral("attackingSame"),
-        QStringLiteral("blockedBySourceThisTurn"),
-        QStringLiteral("blockedByThisTurn"),
-        QStringLiteral("gotBlockedThisTurn"),
-        QStringLiteral("attackedYouThisTurn"),
-        QStringLiteral("attackedBattleThisTurn")};
+    static const QSet<QString> words = {QStringLiteral("attacking"),
+                                        QStringLiteral("attackedThisCombat"),
+                                        QStringLiteral("blockedThisCombat"),
+                                        QStringLiteral("blocking"),
+                                        QStringLiteral("unblocked"),
+                                        QStringLiteral("blocked"),
+                                        QStringLiteral("attackingYou"),
+                                        QStringLiteral("attackingYouOrYourPW"),
+                                        QStringLiteral("attackingYouOrYourPWLKI"),
+                                        QStringLiteral("blockingSource"),
+                                        QStringLiteral("blockedBySource"),
+                                        QStringLiteral("blockedBySourceLKI"),
+                                        QStringLiteral("blockingTriggeredAttacker"),
+                                        QStringLiteral("blockingRemembered"),
+                                        QStringLiteral("blockedRemembered"),
+                                        QStringLiteral("blockedByRemembered"),
+                                        QStringLiteral("isBlockedByRemembered"),
+                                        QStringLiteral("blockingSelf"),
+                                        QStringLiteral("blockingCreatureYouCtrl"),
+                                        QStringLiteral("blockingEnchanted"),
+                                        QStringLiteral("blockingEquipped"),
+                                        QStringLiteral("IsGoaded"),
+                                        QStringLiteral("enlisted"),
+                                        QStringLiteral("enlistedThisCombat"),
+                                        QStringLiteral("attackersBandedWith"),
+                                        QStringLiteral("attackingAlone"),
+                                        QStringLiteral("blockingAlone"),
+                                        QStringLiteral("hadToAttackThisCombat"),
+                                        QStringLiteral("TriggeredAttackers"),
+                                        QStringLiteral("NotDefinedTriggeredAttackers"),
+                                        QStringLiteral("attackingSame"),
+                                        QStringLiteral("blockedBySourceThisTurn"),
+                                        QStringLiteral("blockedByThisTurn"),
+                                        QStringLiteral("gotBlockedThisTurn"),
+                                        QStringLiteral("attackedYouThisTurn"),
+                                        QStringLiteral("attackedBattleThisTurn")};
     const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
     static const QRegularExpression separators(QStringLiteral("[,.+]"));
     const QStringList alternatives = selector.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -3540,8 +3535,18 @@ bool parseCardProp(const QString &prop,
             reasons.append(sub);
             return false;
         }
-        if (!trailing.isEmpty() && !parseCardProp(trailing, node, reasons, svars, depth)) {
-            return false;
+        if (!trailing.isEmpty()) {
+            // The trailing property replaces `Valid` as what is summed, so the selector narrows the list as a filter
+            // (it would otherwise be ignored: `Valid Card.YouCtrl$CardToughness` counts only your cards).
+            if (node.hasListFilter) {
+                reasons.append(QStringLiteral("count:%1$Valid").arg(node.listName));
+                return false;
+            }
+            node.listFilter = node.selector;
+            node.hasListFilter = true;
+            if (!parseCardProp(trailing, node, reasons, svars, depth)) {
+                return false;
+            }
         }
         return true;
     }
@@ -6510,9 +6515,8 @@ bool CountExpr::libraryReadsOnlyCommanders() const
     bool onlyCommanders = true;
     if (root) {
         anyNode(*root, [&](const Node &node) {
-            const bool libraryRead =
-                node.kind == Node::LibraryCards || node.kind == Node::TopOfLibraryCmc ||
-                (node.kind == Node::Cards && node.library);
+            const bool libraryRead = node.kind == Node::LibraryCards || node.kind == Node::TopOfLibraryCmc ||
+                                     (node.kind == Node::Cards && node.library);
             if (libraryRead) {
                 any = true;
                 onlyCommanders = onlyCommanders && node.kind == Node::Cards && node.commandersOnly;
