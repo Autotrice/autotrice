@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -109,6 +110,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"wand", kWandScript},
+    {"hero", "Name:Test Hero\nManaCost:2\nTypes:Creature Human Hero\nPT:2/2\n"},
+    {"rally",
+     "Name:Test Rally\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ Effect | RememberObjects$ Targeted | ReplacementEffects$ ETBCreat | ExileOnMoved$ Graveyard | "
+     "SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Battlefield\n"
+     "SVar:ETBCreat:Event$ Moved | ValidCard$ Hero.IsRemembered | Destination$ Battlefield | ReplaceWith$ DBPutP1P1 | "
+     "ReplacementResult$ Updated | Description$ Test.\n"
+     "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ 1\n"},
 };
 
 class T8601ZoneMovesTest : public ::testing::Test
@@ -153,7 +163,9 @@ protected:
         for (int i = 0; i < 6; ++i) {
             deck.addCard("Test Bolt", "main");
         }
-        for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Hero", "main");
+        deck.addCard("Test Rally", "main");
+        for (int i = 0; i < 28; ++i) {
             deck.addCard("Test Bear", "main");
         }
         return deck.writeToString_Native().toStdString();
@@ -372,6 +384,32 @@ TEST_F(T8601ZoneMovesTest, HeadEffectRememberingTargetedWithNoTargetingLinkStays
         anyUnsupported = anyUnsupported || !ability.supported;
     }
     EXPECT_TRUE(anyUnsupported);
+}
+
+// Resolving a head Effect that remembers the returned Hero: the return puts it on the battlefield with the +1/+1
+// counter the effect's enter replacement gives it, though the Hero was in the graveyard when remembered.
+TEST_F(T8601ZoneMovesTest, ReturnedRememberedHeroEntersWithTheEffectsCounter)
+{
+    startGame();
+    Server_Card *hero = put(players[0], "Test Hero", ZoneNames::GRAVE);
+    ASSERT_NE(hero, nullptr);
+    Server_Card *spell = put(players[0], "Test Rally", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::GRAVE);
+    arrow.set_target_card_id(hero->getId());
+    ResponseContainer arrowRc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, arrowRc, arrowGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(hero));
+    const int id = hero->counterIdForType(QStringLiteral("P1P1"));
+    EXPECT_TRUE(id >= 0 && hero->getCounter(id) == 1) << "the returned Hero gets its +1/+1 counter";
 }
 
 // Resolving: the opponents' unfound cards are shuffled back into their libraries, so only the found instants stay
