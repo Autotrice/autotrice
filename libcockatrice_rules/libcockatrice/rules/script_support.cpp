@@ -4138,9 +4138,6 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                                       : TargetSpec();
     const bool drawsToTarget = draw.has(QStringLiteral("ValidTgts")) && drawTarget.isSupported() &&
                                drawTarget.players != TargetSpec::None && !drawTarget.hasCards;
-    const QString drawer = draw.param(QStringLiteral("Defined")).trimmed();
-    bool secondDrawAllowed =
-        (drawer.isEmpty() || drawer == QLatin1String("You")) && !draw.has(QStringLiteral("ValidTgts"));
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -4149,19 +4146,9 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
             link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
             link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
-        // A second RememberDrawn draw adds the other players' cards to the same remembered list (Explosion of
-        // Riches): safe when the first draw is the caster's own (`Defined$ You`) and this one is the others', so the
-        // libraries the plan reads the top of are never the same one twice.
-        const bool othersDraw = link.api == QLatin1String("Draw") && secondDrawAllowed &&
-                                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Player.Other") &&
-                                !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Upto")) &&
-                                link.param(QStringLiteral("RememberDrawn")).trimmed() == how;
         if (!link.isValid() || !(followers.contains(link.api) || ifNoneDrawn) ||
-            (link.has(QStringLiteral("RememberDrawn")) && !othersDraw)) {
+            link.has(QStringLiteral("RememberDrawn"))) {
             return false;
-        }
-        if (othersDraw) {
-            secondDrawAllowed = false;
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
         // the hand as the draw leaves it; a `Mode$ Defined` discard of exactly the drawn cards (`DefinedCards$
@@ -4336,10 +4323,7 @@ void checkChain(const CardFace &face,
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
-        ((!flow.earlier.isEmpty() && !flow.branchRoot &&
-          !(flow.earlier == QLatin1String("draw") &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Player.Other"))) ||
-         !drawRememberChainSupported(face, ability))) {
+        ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
     // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
