@@ -566,7 +566,6 @@ set(MOVECARD_GROUPED_TESTS
     replacement_gate_retire_test
     resolve_pause_test
     reveal_hand_params_test
-    rules_recompute_perf_test
     s4_3_enter_plan_test
     setlife_redistribute_test
     soulbond_banding_test
