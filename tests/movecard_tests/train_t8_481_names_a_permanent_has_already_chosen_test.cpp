@@ -354,6 +354,31 @@ TEST_F(NamesTest, AfterEveryNameIsChosenTheAbilityDoesNothingAndAsksNothing)
     EXPECT_EQ(namer->getChosenNames().size(), 6);
 }
 
+// Issue #2806: with every name chosen, a later step must not fall back to the last name and offer it again.
+TEST_F(NamesTest, AfterEveryNameIsChosenNoMoreCopiesAreOffered)
+{
+    startGame();
+    Server_Card *namer = put(players[0], "Test Namer");
+    ASSERT_NE(namer, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(run(namer, 1, ges), Response::RespOk) << i;
+        if (pendingId() != 0u) {
+            GameEventStorage done;
+            ASSERT_EQ(answer(0, done), Response::RespOk) << i;
+        }
+    }
+    ASSERT_EQ(namer->getChosenNames().size(), 3);
+    const auto stackSize = [this] { return zone(players[0], ZoneNames::STACK)->getCards().size(); };
+    const auto before = stackSize();
+
+    GameEventStorage fourth;
+    EXPECT_EQ(run(namer, 1, fourth), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(stackSize(), before) << "no copy of the last name is offered, and the ability leaves the stack";
+    EXPECT_EQ(namer->getChosenNames().size(), 3);
+}
+
 TEST_F(NamesTest, UndoGivesTheNameBack)
 {
     startGame();
