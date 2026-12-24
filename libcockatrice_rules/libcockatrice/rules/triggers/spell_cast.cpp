@@ -166,13 +166,13 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         }
     } else if (filterTargets && context.spellTargetEvent) {
         // A plain alternative that matched the cast already offered this trigger for this spell.
-        const bool alreadyAtCast = (spec.spellFilter.usesTargeting()
-                                        ? spec.spellFilter.matchesNonTargeting(context.spell) == Match::Yes
-                                        : spec.spellFilter.matches(context.spell) == Match::Yes) &&
-                                   (!spec.hasSpellAbilityFilter ||
-                                    (spec.spellAbilityFilter.usesTargeting()
-                                         ? spec.spellAbilityFilter.matchesNonTargeting(context.spell) == Match::Yes
-                                         : spec.spellAbilityFilter.matches(context.spell) == Match::Yes));
+        const bool alreadyAtCast =
+            (spec.spellFilter.usesTargeting() ? spec.spellFilter.matchesNonTargeting(context.spell) == Match::Yes
+                                              : spec.spellFilter.matches(context.spell) == Match::Yes) &&
+            (!spec.hasSpellAbilityFilter ||
+             (spec.spellAbilityFilter.usesTargeting()
+                  ? spec.spellAbilityFilter.matchesNonTargeting(context.spell) == Match::Yes
+                  : spec.spellAbilityFilter.matches(context.spell) == Match::Yes));
         if (alreadyAtCast) {
             return false;
         }

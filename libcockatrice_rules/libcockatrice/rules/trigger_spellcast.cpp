@@ -266,7 +266,10 @@ bool readsUnrecordedAltCostKind(const QString &raw)
 
 } // namespace
 
-Match manaFromPropMatches(const QString &prop, const SpentProvenance &spent, bool hostKnown, int hostId,
+Match manaFromPropMatches(const QString &prop,
+                          const SpentProvenance &spent,
+                          bool hostKnown,
+                          int hostId,
                           int hostZoneChanges)
 {
     int atLeast = 1;

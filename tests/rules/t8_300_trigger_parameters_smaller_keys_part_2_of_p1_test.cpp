@@ -10,7 +10,6 @@
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/triggers/event_params.h>
-
 #include <memory>
 
 using namespace rules;
@@ -63,13 +62,11 @@ const TriggerEventRule *ruleFor(TriggerSpec::Event event)
 // False and the True form only matches a tap marked as teamwork).
 TEST(T8300TriggerParameters, TapsReadsTeamwork)
 {
-    const TriggerSpec spec =
-        parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ True | Execute$ X");
+    const TriggerSpec spec = parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ True | Execute$ X");
     EXPECT_TRUE(spec.supported()) << joined(spec.unsupported).toStdString();
     EXPECT_EQ(spec.tapTeamwork, 1);
 
-    const TriggerSpec notTeamwork =
-        parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ False | Execute$ X");
+    const TriggerSpec notTeamwork = parseTrigger("Mode$ Taps | ValidCard$ Card.Self | Teamwork$ False | Execute$ X");
     EXPECT_TRUE(notTeamwork.supported()) << joined(notTeamwork.unsupported).toStdString();
     EXPECT_EQ(notTeamwork.tapTeamwork, -1);
 
@@ -136,8 +133,8 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
     EXPECT_EQ(active, 1);
     EXPECT_TRUE(notRemembered);
 
-    const TriggerSpec chosen = parseTrigger(
-        "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
+    const TriggerSpec chosen =
+        parseTrigger("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
     EXPECT_TRUE(chosen.supported()) << joined(chosen.unsupported).toStdString();
     EXPECT_EQ(chosen.activator, TriggerSpec::PlayerFilter::Chosen);
 
@@ -183,8 +180,8 @@ TEST(T8300TriggerParameters, SpellCastValidSaReadsManaSpentAgainstAnSVar)
 
     CardFace face;
     face.name = QStringLiteral("Cellarspawn Test");
-    const ScriptAbility line = ScriptAbility::parse(QStringLiteral(
-        "Mode$ SpellCast | ValidCard$ Card | ValidSAonCard$ Spell.ManaSpent LTX | Execute$ TrigGain"));
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSAonCard$ Spell.ManaSpent LTX | Execute$ TrigGain"));
     face.triggers.append(line);
     face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$CardManaCost"));
     face.svars.insert(QStringLiteral("TrigGain"), QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1"));
@@ -194,8 +191,8 @@ TEST(T8300TriggerParameters, SpellCastValidSaReadsManaSpentAgainstAnSVar)
     missing.svars.remove(QStringLiteral("X"));
     EXPECT_TRUE(checkTriggerLine(missing, line).contains(QStringLiteral("trigger-param:SpellCast.ValidSA")));
 
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaSpent LTX | Execute$ X");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.ManaSpent LTX | Execute$ X");
     const TriggerEventRule *rule = ruleFor(TriggerSpec::Event::SpellCast);
     ASSERT_NE(rule, nullptr);
     TriggerContext context;
@@ -215,9 +212,9 @@ TEST(T8300TriggerParameters, SpellCastValidSaReadsManaSpentAgainstAnSVar)
 // also matches the plain alternative (an Equipment) is offered once, at the cast.
 TEST(T8300TriggerParameters, SpellCastValidSaIsTargetingIsJudgedOnTheTargetEvent)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ SpellCast | ValidSA$ Spell.Equipment,Spell.IsTargeting Valid Creature.YouCtrl | "
-        "ValidActivatingPlayer$ You | Execute$ X | ActivationLimit$ 1");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ SpellCast | ValidSA$ Spell.Equipment,Spell.IsTargeting Valid Creature.YouCtrl | "
+                     "ValidActivatingPlayer$ You | Execute$ X | ActivationLimit$ 1");
     EXPECT_TRUE(spec.supported()) << joined(spec.unsupported).toStdString();
     EXPECT_TRUE(spec.hasSpellAbilityFilter);
     EXPECT_TRUE(spec.spellAbilityFilter.usesTargeting());
@@ -306,8 +303,8 @@ TEST(T8300TriggerParameters, SpellAbilityCastReadsManaFromTreasureOnSpellsAndAbi
 // readable as `TriggerCount$ScryBottom` in the Execute$ chain.
 TEST(T8300TriggerParameters, ScryReadsToBottomAndItsCount)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ Scry | ValidPlayer$ You | ToBottom$ True | TriggerZones$ Battlefield | Execute$ TrigGain");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | TriggerZones$ Battlefield | Execute$ TrigGain");
     EXPECT_TRUE(spec.supported()) << joined(spec.unsupported).toStdString();
     EXPECT_EQ(spec.lookToBottom, 1);
 
