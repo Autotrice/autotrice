@@ -2,6 +2,7 @@
 // P/T, ability grant, gains-abilities), one case per value form the coverage dump named. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -65,4 +66,20 @@ TEST(T8_180TopCardOfLibraryIs, KeywordGrantGated)
     const QStringList r = reasonsOf(
         QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | TopCardOfLibraryIs$ Land"));
     EXPECT_FALSE(topCardRaised(r)) << r.join(QLatin1String(", ")).toStdString();
+}
+
+TEST(T8_180TopCardOfLibraryIs, AbilityGrantReadsTheGate)
+{
+    const CardFace face = CardScript::parse(QStringLiteral(
+        "Name:Test Top\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | TopCardOfLibraryIs$ Land\n"
+        "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n")).faces[0];
+    const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
+    EXPECT_TRUE(grant.hasTopCard);
+    EXPECT_TRUE(grant.supported()) << grant.unsupported.join(QLatin1String(", ")).toStdString();
+    const AbilityGrant bad = AbilityGrant::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | "
+                                            "TopCardOfLibraryIs$ Creature.cmcEQX")),
+        face);
+    EXPECT_FALSE(bad.supported());
 }

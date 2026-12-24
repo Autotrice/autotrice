@@ -362,7 +362,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
             // TOP-CARD-GATE: KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
-            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard) {
+            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard && !abilityGrant.hasTopCard) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {

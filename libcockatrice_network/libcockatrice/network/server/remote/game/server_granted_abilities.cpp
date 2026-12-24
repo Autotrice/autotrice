@@ -277,8 +277,27 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
     return result;
 }
 
-void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visit)
+void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine)
 {
+    // TOP-CARD-GATE: an AddAbility$ / AddTrigger$ line with `TopCardOfLibraryIs$` applies only while the top card of
+    // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
+    // serves them all; an undecidable (face-down) top card makes the line uncertain.
+    const auto visit = [&](ContinuousStatic line) {
+        if (line.ability->has(QStringLiteral("TopCardOfLibraryIs")) &&
+            (line.ability->has(QStringLiteral("AddAbility")) || line.ability->has(QStringLiteral("AddTrigger")))) {
+            const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+            if (grant.hasTopCard) {
+                const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
+                if (top == rules::Match::No) {
+                    return;
+                }
+                if (top == rules::Match::Unknown) {
+                    line.uncertain = true;
+                }
+            }
+        }
+        visitLine(line);
+    };
     serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
     // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
     if (cache) {
