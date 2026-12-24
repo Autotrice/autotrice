@@ -34,6 +34,8 @@ QStringList seekTypesList(const QString &types)
     return out;
 }
 
+QStringList draftSpellbook(const QString &spellbook);
+
 namespace
 {
 
@@ -94,7 +96,36 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
     return reasons;
 }
 
+// Draft (Alchemy): the caster is offered up to three cards drawn at random from `Spellbook$` and conjures the one they
+// pick into their hand. Only that plain form is read: `RememberDrafted$` (the drafted card does not exist while the
+// chain is planned) and every other parameter stay manual.
+QStringList
+checkDraft(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> * = nullptr)
+{
+    static const QSet<QString> allowed = {"Spellbook"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("targets:Draft"));
+    }
+    if (draftSpellbook(ability.param(QStringLiteral("Spellbook"))).isEmpty()) {
+        reasons.append(QStringLiteral("param:Draft.Spellbook"));
+    }
+    return reasons;
+}
+
 } // namespace
+
+QStringList draftSpellbook(const QString &spellbook)
+{
+    QStringList names;
+    for (const QString &part : spellbook.split(QLatin1Char(','))) {
+        const QString name = part.trimmed();
+        if (!name.isEmpty() && !names.contains(name)) {
+            names.append(name);
+        }
+    }
+    return names;
+}
 
 void registerMakeCardChecks(EffectRegistry &registry)
 {
@@ -106,6 +137,12 @@ void registerMakeCardChecks(EffectRegistry &registry)
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);
+
+    EffectCheck draft;
+    draft.check = [](const ScriptAbility &ability, bool playerChosen) { return checkDraft(ability, playerChosen); };
+    draft.checkWithSvars = checkDraft;
+    draft.changesHand = true;
+    registry.add(QStringLiteral("Draft"), draft);
 }
 
 } // namespace rules
