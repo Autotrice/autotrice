@@ -463,6 +463,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         facts.topOfZoneKnown = false;
         facts.isTopOfZone = false;
+        facts.topCreatureKnown = false;
+        facts.isTopCreatureOfZone = false;
         facts.bottomOfZoneKnown = false;
         facts.isBottomOfZone = false;
         if (incoming.contains(card)) {

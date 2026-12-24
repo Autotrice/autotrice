@@ -51,6 +51,19 @@ const char *kAllNum = "Name:Sweep\nManaCost:2 B\nTypes:Sorcery\n"
 const char *kDigOne = "Name:Pick\nManaCost:4 G\nTypes:Sorcery\n"
                       "A:SP$ DigMultiple | DigNum$ 7 | Reveal$ True | ChangeValid$ Card.withFlying,Card.withHaste | "
                       "SourceZone$ Library | ChooseAmount$ 1 | DestinationZone$ Hand | DestinationZone2$ Graveyard\n";
+const char *kDigOneChosen =
+    "Name:Pick1\nManaCost:4 G\nTypes:Sorcery\n"
+    "A:SP$ DigMultiple | DigNum$ 7 | Reveal$ True | ChangeValid$ Card.withFlying,Card.withHaste | "
+    "SourceZone$ Library | ChooseAmount$ 1 | ChosenZone$ Hand | DestinationZone$ Hand | DestinationZone2$ Graveyard\n";
+const char *kAllOneOther = "Name:Sweep1\nManaCost:2 B\nTypes:Sorcery\n"
+                           "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+                           "ChangeNum$ 1\n";
+const char *kRememberedOne =
+    "Name:Rem\nManaCost:1\nTypes:Artifact\n"
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+    "Execute$ Back\n"
+    "SVar:Back:DB$ ChangeZone | Origin$ Graveyard | Destination$ Library | "
+    "Defined$ Remembered | ChangeNum$ 1 | Mandatory$ True\n";
 const char *kDigTwo = "Name:Pick2\nManaCost:4 G\nTypes:Sorcery\n"
                       "A:SP$ DigMultiple | DigNum$ 7 | Reveal$ True | ChangeValid$ Card.withFlying,Card.withHaste | "
                       "SourceZone$ Library | ChooseAmount$ 2 | DestinationZone$ Hand | DestinationZone2$ Graveyard\n";
@@ -65,16 +78,24 @@ TEST(T8293ChangeNumOne, DefinedMoveWithRedundantChangeNumIsRead)
 TEST(T8293ChangeNumOne, DefinedMoveOfSeveralCardsStaysRefused)
 {
     EXPECT_FALSE(reasonsOf(kBigNum).isEmpty());
+    // A Defined$ that can name several cards moves them all: ChangeNum$ 1 does not limit it.
+    EXPECT_TRUE(has(reasonsOf(kRememberedOne), "param:ChangeZone.ChangeNum"))
+        << reasonsOf(kRememberedOne).join(",").toStdString();
 }
 
 TEST(T8293ChangeNumOne, ChangeZoneAllLiteralOneIsRead)
 {
     EXPECT_FALSE(has(reasonsOf(kBone), "param:ChangeZoneAll.ChangeNum")) << reasonsOf(kBone).join(",").toStdString();
     EXPECT_TRUE(has(reasonsOf(kAllNum), "param:ChangeZoneAll.ChangeNum"));
+    // The mass move ignores ChangeNum$: only a selector naming one card makes the 1 a restatement.
+    EXPECT_TRUE(has(reasonsOf(kAllOneOther), "param:ChangeZoneAll.ChangeNum"));
 }
 
 TEST(T8293ChangeNumOne, DigMultipleChooseAmountOne)
 {
-    EXPECT_TRUE(reasonsOf(kDigOne).isEmpty()) << reasonsOf(kDigOne).join(",").toStdString();
+    // ChooseAmount$ 1 is read only beside ChosenZone$; alone the resolver would take one per kind, so it stays refused.
+    EXPECT_FALSE(has(reasonsOf(kDigOneChosen), "param:DigMultiple.ChooseAmount"))
+        << reasonsOf(kDigOneChosen).join(",").toStdString();
+    EXPECT_TRUE(has(reasonsOf(kDigOne), "param:DigMultiple.ChooseAmount"));
     EXPECT_TRUE(has(reasonsOf(kDigTwo), "param:DigMultiple.ChooseAmount"));
 }

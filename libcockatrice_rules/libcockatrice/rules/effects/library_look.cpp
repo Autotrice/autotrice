@@ -401,9 +401,9 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     asDig.params.clear();
     for (const auto &pair : ability.params) {
         // T8-293: `ChooseAmount$ 1` is how many of the picked cards go to ChosenZone$; the literal 1 is the one-card
-        // form, read with ChosenZone$ (refused below until the resolver runs it), so the amount itself is not a gap.
-        const bool oneChosen =
-            pair.first == QLatin1String("ChooseAmount") && pair.second.trimmed() == QLatin1String("1");
+        // form, read only with ChosenZone$ (the resolver ignores ChooseAmount$ and takes up to one per kind otherwise).
+        const bool oneChosen = pair.first == QLatin1String("ChooseAmount") &&
+                               pair.second.trimmed() == QLatin1String("1") && ability.has(QStringLiteral("ChosenZone"));
         if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") && !oneChosen) {
             asDig.params.append(pair);
         }
@@ -468,7 +468,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     };
     dig.checkWithSvars = checkDig;
     dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
-    dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
+    dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
     digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {

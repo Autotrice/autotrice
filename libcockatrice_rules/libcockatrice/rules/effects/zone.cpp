@@ -2516,10 +2516,14 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
 
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    // T8-293 REDUNDANT-CHANGENUM: `ChangeNum$ 1` beside `Defined$` (and no `ChangeType$` pick) only restates that one
-    // defined card moves; the move acts on whatever Defined$ names, so the key is dropped before the shapes read it.
+    // T8-293 REDUNDANT-CHANGENUM: `ChangeNum$ 1` beside a `Defined$` that names exactly one card (and no `ChangeType$`
+    // pick) only restates that one card moves, so the key is dropped before the shapes read it. A Defined$ that can
+    // name several cards (Remembered, TriggeredCards, ExiledWith, ...) moves them all, so its ChangeNum$ stays refused.
+    static const QSet<QString> singleCardDefined = {"Self", "ParentTarget", "TriggeredCard", "TriggeredCardLKICopy",
+                                                    "TriggeredNewCardLKICopy"};
     if (ability.has(QStringLiteral("ChangeNum")) && ability.has(QStringLiteral("Defined")) &&
         !ability.has(QStringLiteral("ChangeType")) &&
+        singleCardDefined.contains(ability.param(QStringLiteral("Defined")).trimmed()) &&
         ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1")) {
         ScriptAbility stripped = ability;
         stripped.params.removeIf(
