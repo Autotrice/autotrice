@@ -1116,18 +1116,25 @@ bool parseEnterDayTime(const CardFace &face, const ScriptAbility &r, Replacement
 
 /// Reads the subject of a Moved replacement: `ValidCard$`, or `ValidLKI$` (the card as it last existed) which names
 /// the same card. A single alternative carrying the `Other` property means "every match except the holder".
+/// `Card.CastSa Spell.MayPlaySource` is not a selector: it names a spell cast through a play permission, which the
+/// move verdict judges against the cast's sources (CAST-VIA-MAYPLAY).
 void readMovedSubject(const ScriptAbility &r,
                       bool &selfOnly,
                       ValidSelector &validCard,
                       bool &excludeHolder,
                       bool &ownerFilterOpponent,
-                      QStringList &reasons)
+                      QStringList &reasons,
+                      bool &castMayPlay)
 {
     const bool lki = r.has(QStringLiteral("ValidLKI"));
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    if (subject == QLatin1String("Card.CastSa Spell.MayPlaySource")) {
+        castMayPlay = true;
+        return;
+    }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.
     if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
@@ -1179,8 +1186,12 @@ bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention
         return false;
     }
     bool ownerFilterOpponent = false;
+    bool castMayPlay = false;
     QStringList reasons;
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons, castMayPlay);
+    if (castMayPlay) {
+        reasons.append(QStringLiteral("valid:MayPlaySource")); // a prevention never reads a cast's permission
+    }
     if (!reasons.isEmpty() || !out.validCard.isSupported()) {
         return false;
     }
@@ -1277,7 +1288,12 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
     // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    bool castMayPlay = false;
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     castMayPlay);
+    if (castMayPlay) {
+        out.reasons.append(QStringLiteral("valid:MayPlaySource")); // the redirect never reads a cast's permission
+    }
     return out;
 }
 
@@ -1442,7 +1458,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     out.castMayPlay);
     out.present = true;
     return true;
 }

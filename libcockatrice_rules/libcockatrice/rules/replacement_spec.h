@@ -324,6 +324,9 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        /// CAST-VIA-MAYPLAY: the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
+        /// a play permission (a may-play static), which the move verdict judges against the cast's sources.
+        bool castMayPlay = false;
         QString newDestination;           ///< `Exile` or `Library` (Forge names)
         int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
