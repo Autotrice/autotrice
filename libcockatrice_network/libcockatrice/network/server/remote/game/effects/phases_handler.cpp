@@ -507,13 +507,11 @@ public:
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
             const bool massBySelector = !link.has(QStringLiteral("PhaseInOrOut")) &&
-                                        !link.has(QStringLiteral("ValidTgts")) &&
-                                        !link.has(QStringLiteral("Defined"));
-            const QString reason = link.has(QStringLiteral("PhaseInOrOut"))
-                                       ? planSwap(ctx, subjects, returning)
-                                   : massBySelector ? planMass(ctx, link.param(QStringLiteral("AllValid")).trimmed(),
-                                                               subjects)
-                                                    : planTargetPlayer(ctx, subjects);
+                                        !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"));
+            const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
+                                   : massBySelector
+                                       ? planMass(ctx, link.param(QStringLiteral("AllValid")).trimmed(), subjects)
+                                       : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }

@@ -33,8 +33,9 @@ TEST(AllValidPhases, SelectorFormsAreSupported)
 
 TEST(AllValidPhases, ExistingShapesStillSupported)
 {
-    EXPECT_TRUE(reasonsOf(QStringLiteral("SP$ Phases | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | Cost$ 1"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("SP$ Phases | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | Cost$ 1"))
+            .isEmpty());
     EXPECT_FALSE(reasonsOf(QStringLiteral("SP$ Phases | AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | "
                                           "PhaseInOrOut$ True | Cost$ 1"))
                      .contains(QStringLiteral("param:Phases.AllValid")));
