@@ -14000,7 +14000,8 @@ QString runResolveSegment(SegmentContext &seg,
         }
         for (const PreCardSnap &pre : preMovedFromLib) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
-            if (ref.cardId >= 0) {
+            // A card back in a library after these steps can be found there again.
+            if (ref.cardId >= 0 && ref.zone != ZoneNames::DECK) {
                 resume->remembered.movedFromLibrary.append(ref);
             }
         }

@@ -159,6 +159,14 @@ const char *kScripts[][2] = {
                  "LibraryPosition$ -1 | RandomOrder$ True | SubAbility$ DBPick\n"
                  "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBGain\n"
                  "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$CardManaCost\n"},
+    // A sought card goes back to the library before the pause, and is sought again after it.
+    {"seekagain", "Name:Test Seek Again\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ Seek | Type$ Planeswalker | RememberFound$ True | SubAbility$ DBBack\n"
+                  "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | Destination$ Library | "
+                  "LibraryPosition$ -1 | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBPick\n"
+                  "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBSeek\n"
+                  "SVar:DBSeek:DB$ Seek | Type$ Planeswalker\n"},
     {"bouncediscard", "Name:Test Bounce Discard\nManaCost:1 U\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | "
                       "SubAbility$ DBPick\n"
@@ -219,38 +227,17 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (const char *name : {"Test Bear",
-                             "Test Rock",
-                             "Test Twice Discard",
-                             "Test Mill Back",
-                             "Test Bounce Discard",
-                             "Test Leaf",
-                             "Test Enchantment",
-                             "Test Ench Bear",
-                             "Test Desert",
-                             "Test Forest",
-                             "Test Dryad",
-                             "Test Walker",
-                             "Test Serum",
-                             "Test Nightmares",
-                             "Test Recoil",
-                             "Test Fording",
-                             "Test Smallpox",
-                             "Test Death Cloud",
-                             "Test Blightning",
-                             "Test Trailing Life",
-                             "Test Draw Dis Gain",
-                             "Test Token Sac Scry",
-                             "Test Witness",
-                             "Test Destroy Sac",
-                             "Test Parent Discard",
-                             "Test Parent Sac",
-                             "Test Clash Discard",
-                             "Test Watcher",
-                             "Test Recoil Untapped",
-                             "Test Scry Dmg",
-                             "Test Rem Grave",
-                             "Test Rem Steal"}) {
+    for (const char *name : {"Test Bear",          "Test Rock",           "Test Twice Discard",
+                             "Test Mill Back",     "Test Seek Again",     "Test Bounce Discard",
+                             "Test Leaf",          "Test Enchantment",    "Test Ench Bear",
+                             "Test Desert",        "Test Forest",         "Test Dryad",
+                             "Test Walker",        "Test Serum",          "Test Nightmares",
+                             "Test Recoil",        "Test Fording",        "Test Smallpox",
+                             "Test Death Cloud",   "Test Blightning",     "Test Trailing Life",
+                             "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",
+                             "Test Destroy Sac",   "Test Parent Discard", "Test Parent Sac",
+                             "Test Clash Discard", "Test Watcher",        "Test Recoil Untapped",
+                             "Test Scry Dmg",      "Test Rem Grave",      "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -639,6 +626,21 @@ TEST_F(F17PauseMultiTest, RememberedCardsBackInTheLibraryAreStillThoseCardsAfter
     ASSERT_NE(game->getPendingResolve(), nullptr) << noticeReason(ges).toStdString();
     ASSERT_EQ(answer(players[0], {0}, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life + 5);
+}
+
+TEST_F(F17PauseMultiTest, ACardBackInTheLibraryIsFoundAgainAfterAPause)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Seek Again", ZoneNames::STACK);
+    put(players[0], "Test Walker", ZoneNames::EXILE);
+    clearHand(players[0]);
+    ASSERT_EQ(names(players[0], ZoneNames::DECK).count("Test Walker"), 1) << "only one card can be sought";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << noticeReason(ges).toStdString();
+    ASSERT_EQ(names(players[0], ZoneNames::DECK).count("Test Walker"), 1) << noticeReason(ges).toStdString();
+    ASSERT_EQ(answer(players[0], {0}, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::HAND).count("Test Walker"), 1);
 }
 
 TEST_F(F17PauseMultiTest, ARememberingDiscardAfterABounceReadsTheChosenCard)

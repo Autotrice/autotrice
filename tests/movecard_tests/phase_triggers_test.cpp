@@ -1060,6 +1060,7 @@ TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
         cmd.set_card_id(token->getId());
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve() != nullptr, handSize > 0) << "only a hand of cards has an order";
         if (const PendingResolve *pending = game->getPendingResolve()) {
             EXPECT_EQ(pending->responderId, players[1]->getPlayerId()) << "the hand's owner picks the order";
             Command_PromptResponse reply;
@@ -1079,6 +1080,9 @@ TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
             EXPECT_TRUE(library.contains(each));
         }
         EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), mine);
+        const QList<Server_Card *> bottom = deck->getCards().mid(deck->getCards().size() - handSize);
+        const QList<Server_Card *> reversed(before.crbegin(), before.crend());
+        EXPECT_EQ(bottom, reversed) << "in the order picked";
         if (handSize > 0) {
             Command_UndoResolve undo;
             GameEventStorage undoGes;
@@ -1086,6 +1090,8 @@ TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
             for (Server_Card *each : before) {
                 EXPECT_TRUE(hand->getCards().contains(each));
             }
+            EXPECT_EQ(hand->getCards().size(), handSize + drawn);
+            EXPECT_EQ(deck->getCards(), library.mid(drawn)) << "the drawn cards are back on top";
         }
         delete game;
         game = nullptr;
