@@ -1743,10 +1743,13 @@ std::optional<bool> controlsUrzaSet(const BoardView &board)
         tower = tower || card.types.contains(QLatin1String("Tower"));
         plant = plant || card.types.contains(QLatin1String("Power-Plant"));
     }
+    if (mine && tower && plant) {
+        return true; // the full set among the known lands holds whatever the unknown permanents are
+    }
     if (unknown) {
         return std::nullopt;
     }
-    return mine && tower && plant;
+    return false;
 }
 
 std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board)

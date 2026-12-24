@@ -88,4 +88,17 @@ TEST(T8296AmountReader, UrzaLandsUnknownOrMutableTypesAreNotGuessed)
     EXPECT_FALSE(expr.evaluate(board).has_value());
 }
 
+TEST(T8296AmountReader, UrzaLandsCompleteKnownSetHoldsDespiteUnknownPermanent)
+{
+    const CountExpr expr = amountOf("Count$UrzaLands.2.1");
+    BoardView board;
+    board.battlefield.append(landFacts({"Land", "Urza's", "Mine"}));
+    board.battlefield.append(landFacts({"Land", "Urza's", "Tower"}));
+    board.battlefield.append(landFacts({"Land", "Urza's", "Power-Plant"}));
+    CardFacts unknown = landFacts({});
+    unknown.typesKnown = false;
+    board.battlefield.append(unknown);
+    EXPECT_EQ(expr.evaluate(board), 2);
+}
+
 } // namespace
