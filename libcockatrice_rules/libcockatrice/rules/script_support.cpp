@@ -6494,7 +6494,22 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // t8-023: ImprintCards$ Targeted is the same parent target (EffectStaticSpec::remembersParentTarget).
         const QString keptForm = ability.param(QStringLiteral("RememberObjects")).trimmed();
         const QString imprintedForm = ability.param(QStringLiteral("ImprintCards")).trimmed();
-        if (ability.api == QLatin1String("Effect") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+        // t8-601: a head Effect's `Targeted` names the target a LATER link of the chain chose (the trigger's targets
+        // are all chosen when it goes on the stack), so a later ValidTgts link keeps it too.
+        bool laterLinkTargets = false;
+        if (ability.api == QLatin1String("Effect") && !hasTarget && svars) {
+            QString later = ability.param(QStringLiteral("SubAbility")).trimmed();
+            for (int depth = 0; !later.isEmpty() && depth < 8 && svars->contains(later); ++depth) {
+                const ScriptAbility laterLink = ScriptAbility::parse(svars->value(later));
+                if (laterLink.has(QStringLiteral("ValidTgts"))) {
+                    laterLinkTargets = true;
+                    break;
+                }
+                later = laterLink.param(QStringLiteral("SubAbility")).trimmed();
+            }
+        }
+        if (ability.api == QLatin1String("Effect") && (hasTarget || laterLinkTargets) &&
+            !ability.has(QStringLiteral("ValidTgts")) &&
             (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
              imprintedForm == QLatin1String("Targeted"))) {
             registeredReasons.removeAll(QStringLiteral("targets:none"));

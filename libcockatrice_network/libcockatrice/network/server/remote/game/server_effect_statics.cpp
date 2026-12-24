@@ -80,11 +80,14 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
 
 namespace
 {
-/// A spell an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) that has since resolved onto a
-/// battlefield: the same object, one zone change on from when it was remembered.
+/// A card an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) or in a graveyard (`Targeted` by a
+/// return-from-graveyard link of the same chain) that has since entered a battlefield: the same object, one zone
+/// change on from when it was remembered. The enter replacement the effect carries (Winter Soldier's +1/+1 counter)
+/// reads it after the move.
 bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
 {
-    if (object.zone != QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+    if ((object.zone != QLatin1String(ZoneNames::STACK) && object.zone != QLatin1String(ZoneNames::GRAVE)) ||
+        object.zoneChanges < 0) {
         return false;
     }
     const Server_Card *card = rememberedCard(game, object);
