@@ -226,6 +226,11 @@ public:
                 return reason;
             }
         }
+        // "Up to one target" with none chosen: there is no fight (the earlier cases return the same way).
+        if (ctx.targeted && ctx.targets.isEmpty() &&
+            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            return {};
+        }
         if (ctx.targeted) {
             fighterTargets.append(ctx.targets);
         }
@@ -411,6 +416,24 @@ public:
         }
         if (!excessSVar.isEmpty() && ctx.setSVar) {
             ctx.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessTotal));
+        }
+        // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
+        // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
+        const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+        if (!dying.isEmpty()) {
+            if ((dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) ||
+                !ctx.markDyingExile) {
+                const QString reason =
+                    QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(dying);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                if (each.card && each.controller) {
+                    ctx.markDyingExile(each.card, each.controller);
+                }
+            }
         }
         out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1]));
         return {};

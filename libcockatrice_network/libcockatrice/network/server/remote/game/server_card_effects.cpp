@@ -8723,6 +8723,9 @@ QString runResolveSegment(SegmentContext &seg,
         handlerContext,    target,  allTargets,       definedPlayersFn, askFn,
         leaveFn,           prompts, remembered,       plannedDrawn,     tokensPlanned,
         plannedTokenFacts, steps,   supportedEffects, skippedWarnings};
+    handlerContext.markDyingExile = [&armContext](Server_Card *c, Server_Player *controller) {
+        resolvearms::markDyingExile(armContext, c, controller);
+    };
     bool spellSelfExile = seg.spellSelfExile;              // an `Origin$ Stack | Destination$ Exile` link
     rules::ZoneMoveSpec exileCounters = seg.exileCounters; // CHANGEZONE-V3: its WithCounters* (Arc Blade)
     bool handChangedByOther = false;

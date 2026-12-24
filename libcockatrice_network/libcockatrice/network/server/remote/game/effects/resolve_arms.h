@@ -203,6 +203,9 @@ void noteExploited(Server_Game *game,
 /// DAMAGE-PARAMS (effects/deal_damage_arm.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after its
 /// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
+/// Marks one creature to be exiled instead of dying this turn (the single-card half of planDyingExile), for handlers
+/// that read `ReplaceDyingDefined$` themselves (Fight).
+void markDyingExile(PlanArmContext &arm, Server_Card *creature, Server_Player *controller);
 /// DR2g (effects/deal_damage_arm.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the permanents
 /// the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the chain's
 /// Remembered list.
