@@ -5,6 +5,7 @@
 #include "script_support.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <optional>
 
@@ -280,6 +281,11 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
             card.chop(inZone.size());
             result.watcherOnBattlefield = true;
         }
+    }
+    static const QRegularExpression rememberedWord(QStringLiteral("[.+]IsRemembered\\b"));
+    if (!disable && card.contains(rememberedWord)) {
+        result.watcherRemembered = true;
+        card.remove(rememberedWord);
     }
     result.validCard = ValidSelector::parse(card);
     if (card.isEmpty() || !result.validCard.isSupported()) {

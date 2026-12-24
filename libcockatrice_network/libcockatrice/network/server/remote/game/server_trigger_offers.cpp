@@ -636,8 +636,7 @@ void offerTriggers(Server_Game *game,
                     }
                     // M1-3: Untap has no priority, so a line there that the runner cannot run is never an
                     // ordinary offer either.
-                    if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 &&
-                        !spec.staticRuns) {
+                    if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 && !spec.staticRuns) {
                         spec.unsupported.append(QStringLiteral("chain"));
                     }
                     // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
@@ -914,6 +913,9 @@ void offerTriggers(Server_Game *game,
         Server_Player *controller;
         rules::PanharmoniconStatic spec;
         bool lossUnknown = false;
+        /// PANHARMONICON-EFFECT: the doubler is an Effect's static; @ref spec reads `IsRemembered` from this list.
+        bool fromEffect = false;
+        QList<const Server_Card *> remembered = {};
     };
     QList<Doubler> doublers;
     // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
@@ -961,6 +963,19 @@ void offerTriggers(Server_Game *game,
                 }
             }
         }
+    }
+    // PANHARMONICON-EFFECT: an Effect's Panharmonicon static ("for as long as it remains tapped, triggered abilities of
+    // the chosen creature trigger an additional time"). Its host card is the Effect's source.
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
+        if (!effect.card || !effect.controller || !effect.remembers) {
+            continue;
+        }
+        const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(effect.ability);
+        if (!st.isSupported() || st.disable || !st.watcherRemembered || st.condition.conditional) {
+            continue;
+        }
+        Doubler doubler{const_cast<Server_Card *>(effect.card), effect.controller, st, false, true, effect.remembered};
+        doublers.append(doubler);
     }
     // S4-2: a card that left while its question was open did enter, and it is judged as it was when it did. The same
     // card back on the battlefield is another object.
@@ -1178,6 +1193,10 @@ void offerTriggers(Server_Game *game,
         watched.sourceChosenKnown = true; // `ChosenType` is the static's own choice
         watched.sourceChosenType = st.card->getChosenType();
         watched.sourceChosenColor = st.card->getChosenColor();
+        if (st.spec.watcherRemembered &&
+            (!st.fromEffect || !watcher.card || !st.remembered.contains(watcher.card.data()))) {
+            return false; // `IsRemembered` is only the cards the hosting Effect remembers
+        }
         return st.spec.validCard.matches(watched) == rules::Match::Yes;
     };
     // Judges one of the static's extra card filters (ValidCause$, ValidSource$, ValidTarget$, ValidTurned$) against a
