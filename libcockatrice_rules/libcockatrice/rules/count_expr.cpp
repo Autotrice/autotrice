@@ -231,6 +231,7 @@ struct CountExpr::Node
     QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
     QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
+    bool castGreatestManaValue = false; ///< HistoryCast `$GreatestCardManaCost`: the largest mana value, not the number
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     /// `$CardTypesPermanent`: like `$CardTypes`, but only the permanent card types count (Matzalantli, Korvold).
     bool cardTypesPermanent = false;
@@ -2920,8 +2921,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         casterId = board.triggeredActivator->id;
                     }
                 } else {
-                    value =
-                        board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
+                    value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types,
+                                                          node.castGreatestManaValue);
                     break;
                 }
                 if (casterId) {
@@ -2932,7 +2933,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                             theirs.casts.append(cast);
                         }
                     }
-                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
+                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types,
+                                              node.castGreatestManaValue);
                 }
             }
             break;
@@ -3403,7 +3405,9 @@ QString countListName(const QString &word)
         {QStringLiteral("ParentTargeted"), QStringLiteral("ParentTargeted")},
         {QStringLiteral("TriggerRemembered"), QStringLiteral("TriggerRemembered")},
         // The exploited creature is the event's subject card, read like `TriggeredCard$` (Henry Wu).
-        {QStringLiteral("TriggeredExploited"), QStringLiteral("TriggeredCard")}};
+        {QStringLiteral("TriggeredExploited"), QStringLiteral("TriggeredCard")},
+        // The devoured creature is the event's subject card too (Kresh the Bloodbraided: its power as it was).
+        {QStringLiteral("TriggeredDevoured"), QStringLiteral("TriggeredCard")}};
     const QString base = word.section(QLatin1Char('.'), 0, 0);
     if (legacy.contains(base)) {
         return legacy.value(base);
@@ -5365,6 +5369,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                 text->chop(10);
                 node->cardTypes = true;
             }
+            // `$GreatestCardManaCost`: the largest mana value among the matching casts (Rootha, Mastering the Moment).
+            if (text->endsWith(QLatin1String("$GreatestCardManaCost")) ||
+                *text == QLatin1String("GreatestCardManaCost")) {
+                text->chop(21);
+                node->castGreatestManaValue = true;
+            }
         }
         bool theirCasts = false;
         bool activatorCasts = false;
@@ -6126,6 +6136,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
         trimmed.startsWith(QLatin1String("TriggeredExploited$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredDevoured$")) ||
         trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
         trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
         trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||

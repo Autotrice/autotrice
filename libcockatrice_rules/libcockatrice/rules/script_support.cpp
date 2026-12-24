@@ -1135,6 +1135,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::Exploited:
+        case TriggerSpec::Event::Devoured: // the devoured creature's facts ride on the event (noted with them)
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
@@ -2000,10 +2001,16 @@ void checkParams(const ScriptAbility &ability,
             }
             const CountExpr size = CountExpr::parseAmount(expr, *svars);
             // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
-            const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            // The link's own ValidTgts$ is that target too (Inscription of Insight: "target player creates an X/X
+            // token, where X is the cards in their hand"); tokenOwnerReadsTarget lets the server take it first.
+            const bool noTarget = size.usesTarget() && !hasTarget && !ability.has(QStringLiteral("ValidTgts"));
             if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
                 reasons.append(attributedParamReason(ability.api, QString::fromLatin1(reason)));
             }
+        }
+        // TOKEN-BLOCKING: `TokenBlocking$ TriggeredAttacker` reads the attacker the trigger's event names.
+        if (token.blockingTriggeredAttacker && !triggerScope.hasTriggeredAttacker) {
+            reasons.append(QStringLiteral("token-param:Token.TokenBlocking"));
         }
         // TOKEN-GENERIC-GATES: the token-specific keys are judged above; the shared gate, activation, target and
         // X-bound keys are judged below for every API (TokenEffect::parse leaves them to this reader).

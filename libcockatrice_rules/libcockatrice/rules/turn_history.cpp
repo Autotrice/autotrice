@@ -234,7 +234,8 @@ TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector
 std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
                                            int viewerId,
                                            std::optional<quintptr> sourceCard,
-                                           const QStringList &distinctTypes) const
+                                           const QStringList &distinctTypes,
+                                           bool greatestManaValue) const
 {
     // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
@@ -250,6 +251,7 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
         }
     }
     int total = 0;
+    int greatest = 0;
     QSet<QString> typesSeen;
     for (const TurnCast &cast : casts) {
         SpellFacts spell = cast.spell;
@@ -272,6 +274,13 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
             continue;
         }
         ++total;
+        if (greatestManaValue) {
+            // `$GreatestCardManaCost`: the largest mana value among the matching casts (0 when none match).
+            if (!spell.card.cmcKnown) {
+                return std::nullopt;
+            }
+            greatest = qMax(greatest, spell.card.cmc);
+        }
         if (!distinctTypes.isEmpty()) {
             if (!spell.card.typesKnown || spell.card.typesMutable) {
                 return std::nullopt; // the type line can't be trusted, so the distinct count would be a guess
@@ -285,6 +294,9 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
     }
     if (castsTruncated) {
         return std::nullopt;
+    }
+    if (greatestManaValue) {
+        return greatest;
     }
     return distinctTypes.isEmpty() ? std::optional<int>(total) : std::optional<int>(typesSeen.size());
 }

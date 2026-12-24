@@ -396,7 +396,8 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
                                                 int viewerId,
                                                 std::optional<quintptr> sourceCard = std::nullopt,
-                                                const QStringList &distinctTypes = {}) const;
+                                                const QStringList &distinctTypes = {},
+                                                bool greatestManaValue = false) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).
