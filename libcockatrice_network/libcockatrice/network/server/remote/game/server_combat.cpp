@@ -1946,7 +1946,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal((deathtouch && amount > 0) ||
                       (toughnessKnown && amount > 0 &&
-                       (asCounters ? amount >= toughness : target->getDamage() + amount >= toughness)));
+                       target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
@@ -2174,9 +2174,6 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                             break;
                         }
                         int need = qMax(0, toughness - blocker.second->getDamage());
-                        if (asCounters) {
-                            need = qMax(0, toughness); // -1/-1 counters lower the displayed toughness
-                        }
                         if (deathtouch) {
                             need = qMin(need, 1);
                         }
@@ -2359,9 +2356,6 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                         break;
                     }
                     need = qMax(0, toughness - blocked.at(i).second->getDamage());
-                    if (asCounters) {
-                        need = qMax(0, toughness); // -1/-1 counters lower the displayed toughness
-                    }
                     if (deathtouch) {
                         need = qMin(need, 1);
                     }
