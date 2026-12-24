@@ -157,6 +157,11 @@ const char *kScripts[][2] = {
                       "A:SP$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose | "
                       "SubAbility$ DBDiscard\n"
                       "SVar:DBDiscard:DB$ Discard | Defined$ ParentTarget | NumCards$ 1 | Mode$ RevealYouChoose\n"},
+    // T8-592: only one Clash branch runs, so the Otherwise discard pauses on its own (Pulling Teeth).
+    {"clashdiscard", "Name:Test Clash Discard\nManaCost:2 B\nTypes:Sorcery\n"
+                     "A:SP$ Clash | ValidTgts$ Opponent | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+                     "SVar:DBWin:DB$ Discard | Defined$ Targeted | NumCards$ 2 | Mode$ TgtChoose\n"
+                     "SVar:DBLose:DB$ Discard | Defined$ Targeted | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"witness",
      "Name:Test Witness\nManaCost:1 W\nTypes:Enchantment\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigGain\n"
@@ -188,13 +193,14 @@ std::string makeDeck()
     for (const auto &[path, _text] : kScripts) {
         (void)path;
     }
-    for (const char *name :
-         {"Test Bear",        "Test Rock",           "Test Leaf",          "Test Enchantment",     "Test Ench Bear",
-          "Test Desert",      "Test Forest",         "Test Dryad",         "Test Walker",          "Test Serum",
-          "Test Nightmares",  "Test Recoil",         "Test Fording",       "Test Smallpox",        "Test Death Cloud",
-          "Test Blightning",  "Test Trailing Life",  "Test Draw Dis Gain", "Test Token Sac Scry",  "Test Witness",
-          "Test Destroy Sac", "Test Parent Discard", "Test Watcher",       "Test Recoil Untapped", "Test Scry Dmg",
-          "Test Rem Grave",   "Test Rem Steal"}) {
+    for (
+        const char *name :
+        {"Test Bear",        "Test Rock",           "Test Leaf",          "Test Enchantment",    "Test Ench Bear",
+         "Test Desert",      "Test Forest",         "Test Dryad",         "Test Walker",         "Test Serum",
+         "Test Nightmares",  "Test Recoil",         "Test Fording",       "Test Smallpox",       "Test Death Cloud",
+         "Test Blightning",  "Test Trailing Life",  "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",
+         "Test Destroy Sac", "Test Parent Discard", "Test Clash Discard", "Test Watcher",        "Test Recoil Untapped",
+         "Test Scry Dmg",    "Test Rem Grave",      "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -1169,6 +1175,40 @@ TEST_F(F17PauseMultiTest, ParentTargetDiscardAfterAnEarlierDiscardPausesAndAsksT
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+}
+
+TEST_F(F17PauseMultiTest, ClashOtherwiseBranchDiscardPausesAndAsksTheTargetForOnlyOneCard)
+{
+    startGame();
+    put(players[1], "Test Leaf", ZoneNames::HAND);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::HAND);
+    // Top of each library: the caster's Leaf (mana value 1) loses to the opponent's Rock (2), so Otherwise runs.
+    Server_Card *casterTop = put(players[0], "Test Leaf", ZoneNames::HAND);
+    Server_Card *theirTop = put(players[1], "Test Rock", ZoneNames::HAND);
+    ASSERT_EQ(moveByHand(players[0], ZoneNames::HAND, ZoneNames::DECK, casterTop->getId()), Response::RespOk);
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::HAND, ZoneNames::DECK, theirTop->getId()), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Clash Discard", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // The Clash asks who to clash with, then each clasher where their revealed card goes; keep both on top.
+    for (int guard = 0; guard < 4 && game->getPendingResolve() &&
+                        (game->getPendingResolve()->spec.kind == PromptSpec::PickPlayer ||
+                         game->getPendingResolve()->spec.kind == PromptSpec::PickMode);
+         ++guard) {
+        Server_Player *responder = players[game->getPendingResolve()->responderId];
+        GameEventStorage c;
+        ASSERT_EQ(answer(responder, {0}, c), Response::RespOk);
+    }
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr) << "the Otherwise discard pauses for the targeted player's pick";
+    EXPECT_EQ(p->responderId, players[1]->getPlayerId());
+    GameEventStorage g;
+    ASSERT_EQ(answer(players[1], {optionIndex(p, rock->getId())}, g), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "only the Otherwise branch's one discard is asked";
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Leaf"});
 }
 
 } // namespace
