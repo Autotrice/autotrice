@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -737,7 +738,7 @@ QString bonusLetters(Server_Game *game,
                      bool baseExact,
                      QString &unreadable,
                      QList<int> &reflectedKinds,
-                     QList<QPair<int, QString>> &bonusRiders)
+                     QList<std::tuple<int, int, QString>> &bonusRiders)
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -832,10 +833,16 @@ QString bonusLetters(Server_Game *game,
                     continue;
                 }
             }
+            if (!bonus.riderSvar.isEmpty() && fromCommand) {
+                // The rider runs from a trigger token put on the battlefield holder's stack; a command-zone holder
+                // has no permanent to be its source, so the bonus is not automated rather than half-run.
+                unreadable = source->getName();
+                continue;
+            }
             if (!bonus.riderSvar.isEmpty()) {
                 // T8-445: the bonus's `SubAbility$` rider (Barbflare Gremlin's damage) runs with the mana. The source
                 // is the enchantment holding the trigger; the tapped permanent is `TriggeredCard`.
-                bonusRiders.append({source->getId(), bonus.riderSvar});
+                bonusRiders.append({holder->getPlayerId(), source->getId(), bonus.riderSvar});
             }
             if (bonus.reflectProduced) {
                 reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
@@ -1331,6 +1338,22 @@ void payMillCost(Server_Game *game,
         record.riderRecord = resolved;
     }
 }
+
+/// A rider that did not run must not be silent (the mana it came with was already added): tell the table, so the
+/// players can do the rest by hand.
+void noteRiderNotRun(const Server_Game *game,
+                     GameEventStorage &ges,
+                     const Server_Player *player,
+                     const QString &cardName,
+                     const QString &reason)
+{
+    gaplog::recordGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason, QStringLiteral("mana-rider"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(cardName.toStdString());
+    notice.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+}
 } // namespace
 
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
@@ -1427,7 +1450,8 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     Server_Card *source = table ? table->getCard(record.cardId) : nullptr;
     if (!source || !stack) {
-        checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
         return;
     }
     // A mana ability uses no stack: the rider is put on the stack as a trigger token only so the generic resolver can
@@ -1449,12 +1473,12 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
     if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
         effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
-        checked.riderNote =
-            reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason;
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason);
         return;
     }
     if (!warning.isEmpty()) {
-        checked.riderNote = warning;
+        noteRiderNotRun(game, ges, player, record.cardName, warning);
     }
     record.riderRecord = resolved;
 }
@@ -1469,15 +1493,21 @@ void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) co
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     Server_Card *tapped = table ? table->getCard(record.cardId) : nullptr;
     if (!tapped || !stack) {
-        checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+        noteRiderNotRun(game, ges, player, record.cardName,
+                        QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
         return;
     }
     // T8-445: a TapsForMana bonus's rider runs with the mana, on a throwaway trigger token whose source is the
     // enchantment and whose `TriggeredCard` is the tapped permanent (Barbflare Gremlin's damage).
     for (ManaRecord::BonusRider &rider : record.bonusRiders) {
-        Server_Card *source = table ? table->getCard(rider.sourceId) : nullptr;
+        // "Whenever a player taps a land": the holder of the trigger may be another player, on whose battlefield the
+        // source stands.
+        Server_Player *holder = qobject_cast<Server_Player *>(game->getPlayer(rider.sourcePlayerId));
+        Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        Server_Card *source = holderTable ? holderTable->getCard(rider.sourceId) : nullptr;
         if (!source) {
-            checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+            noteRiderNotRun(game, ges, player, record.cardName,
+                            QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
             continue;
         }
         Server_Card *token = player->createTokenCard(
@@ -1499,12 +1529,13 @@ void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) co
             CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
         if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
             effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
-            checked.riderNote =
-                reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason;
+            noteRiderNotRun(
+                game, ges, player, record.cardName,
+                reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason);
             continue;
         }
         if (!warning.isEmpty()) {
-            checked.riderNote = warning;
+            noteRiderNotRun(game, ges, player, record.cardName, warning);
         }
         rider.record = resolved;
     }
@@ -2163,7 +2194,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     QString unreadable;
     QList<int> reflectedKinds;
-    QList<QPair<int, QString>> bonusRiders;
+    QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
     QString bonus = ability.taps ? bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable,
                                                 reflectedKinds, bonusRiders)
@@ -2525,10 +2556,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
     }
     record.riderSvar = ability.riderSvar;
-    for (const auto &[sourceId, svar] : bonusRiders) {
+    for (const auto &[sourcePlayerId, sourceId, svar] : bonusRiders) {
         // T8-445: each TapsForMana bonus that fired carries its rider; run it with the mana (applyRecording).
         ManaRecord::BonusRider rider;
         rider.svar = svar;
+        rider.sourcePlayerId = sourcePlayerId;
         rider.sourceId = sourceId;
         record.bonusRiders.append(rider);
     }

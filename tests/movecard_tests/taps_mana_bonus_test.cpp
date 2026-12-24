@@ -98,15 +98,46 @@ const char *kScripts[][2] = {
     {"comboenh", "Name:Test ComboEnh\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                  "SVar:M:DB$ Mana | Produced$ Combo Any\n"},
+    {"mountain", "Name:Test Mountain\nManaCost:\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
+    {"gremlin",
+     "Name:Barbflare Gremlin\nManaCost:3 R\nTypes:Creature Gremlin\nPT:3/2\nK:First Strike\nK:Haste\n"
+     "T:Mode$ TapsForMana | ValidCard$ Land | PresentDefined$ Self | IsPresent$ Card.tapped | Execute$ TrigMana | "
+     "TriggerZones$ Battlefield | Static$ True\n"
+     "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ TriggeredActivator | "
+     "SubAbility$ DBDealDamage\n"
+     "SVar:DBDealDamage:DB$ DealDamage | Defined$ TriggeredActivator | DamageSource$ TriggeredCard | NumDmg$ 1\n"},
+    {"cmdgremlin", "Name:Test CmdGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | TriggerZones$ Command | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ DealDamage | Defined$ TriggeredActivator | "
+                   "DamageSource$ TriggeredCard | NumDmg$ 1\n"},
+    {"badgremlin", "Name:Test BadGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ BogusEffect | Defined$ You\n"},
     {"subenh", "Name:Test SubEnh\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                "SVar:M:DB$ Mana | Produced$ Any | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1\n"},
 };
 
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh"}) {
+    for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain", "Barbflare Gremlin",
+                             "Test CmdGremlin", "Test BadGremlin"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -331,6 +362,75 @@ TEST_F(TapsManaBonusTest, BonusWithSubAbilityRuns)
     EXPECT_EQ(pool(players[0], "r"), 0);
     EXPECT_FALSE(rock->getTapped());
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(TapsManaBonusTest, BarbflareGremlinAddsReflectedManaAndDamagesTapper)
+{
+    // Another player's tapped Gremlin: a land tapped for R adds a second R and the land deals 1 damage to the tapper.
+    startGame();
+    Server_Card *gremlin = put(players[1], "Barbflare Gremlin");
+    ASSERT_NE(gremlin, nullptr);
+    gremlin->setTapped(true);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    for (const auto &n : noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED)) {
+        ADD_FAILURE() << n.reason();
+    }
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, BarbflareGremlinUntappedAddsNothing)
+{
+    startGame();
+    put(players[1], "Barbflare Gremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, RiderOfCommandZoneBonusIsNotSilentlySkipped)
+{
+    // A rider with no battlefield permanent to source it cannot run: the bonus must not add its mana alone.
+    startGame(true);
+    put(players[0], "Test CmdGremlin", ZoneNames::COMMAND);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    const Tapped result = tap(players[0], land, ges);
+    EXPECT_NE(result.code, Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, RiderThatCannotRunIsReportedToThePlayers)
+{
+    // A rider the resolver cannot run is either refused up front or reported; it is never dropped quietly while the
+    // bonus mana is added.
+    startGame();
+    put(players[0], "Test BadGremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    const Tapped result = tap(players[0], land, ges);
+    const bool refused = result.code != Response::RespOk;
+    const bool reported = !noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty();
+    if (refused) {
+        EXPECT_EQ(pool(players[0], "r"), 0);
+        EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).isEmpty());
+    } else {
+        EXPECT_TRUE(reported);
+    }
 }
 
 } // namespace

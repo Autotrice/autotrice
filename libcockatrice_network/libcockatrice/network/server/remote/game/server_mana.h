@@ -215,6 +215,7 @@ struct ManaRecord
     struct BonusRider
     {
         QString svar;
+        int sourcePlayerId = -1; ///< who controls that enchantment (not always the player who tapped)
         int sourceId = -1;
         std::shared_ptr<ResolveRecord> record;
     };
@@ -301,7 +302,6 @@ struct ManaTapResult
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
     QString produced;  ///< letters added, in order (Done)
-    QString riderNote; ///< MANA-SUB: why the rider did not run (the mana was added), empty when it ran or has none
     ManaRecord record;
 };
 
