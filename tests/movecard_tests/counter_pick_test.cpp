@@ -110,9 +110,12 @@ const char *kScripts[][2] = {
                 "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
-    {"toggletrig", "Name:Test Toggle Trig\nManaCost:U\nTypes:Sorcery\n"
-                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1 | "
-                   "DefinedPlayer$ TriggeredPlayer | Optional$ True\n"},
+    {"toggletrig", "Name:Test Toggle Trig\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Opponent | TriggerZones$ Battlefield | "
+                   "Execute$ TrigToggle\n"
+                   "SVar:TrigToggle:DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                   "CounterType$ OIL | CounterNum$ 1 | Optional$ True | SubAbility$ DBMark\n"
+                   "SVar:DBMark:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"toggleplus", "Name:Test Toggle Plus\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"toggletwo", "Name:Test Toggle Two\nManaCost:1 U\nTypes:Sorcery\n"
@@ -269,6 +272,8 @@ protected:
     {
         return ids(player->getZones().value(ZoneNames::DECK));
     }
+
+    Server_Card *offerToggleTrigger();
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
@@ -534,24 +539,78 @@ TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemoveAndRemoveUndoes)
     EXPECT_EQ(countOf(bear2, "oil"), 1);
 }
 
+/// Player 0's Test Toggle Trig with two oil counters, its upkeep trigger (for player 1's upkeep) on player 0's stack.
+Server_Card *CounterPickTest::offerToggleTrigger()
+{
+    Server_Card *gate = put(players[0], "Test Toggle Trig", ZoneNames::TABLE);
+    setCounter(players[0], gate, "oil", 2);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    EXPECT_EQ(stack.size(), 1);
+    return stack.isEmpty() ? nullptr : stack.first();
+}
+
 TEST_F(CounterPickTest, OptionalAddOrRemoveConfirmGoesToTheDefinedTriggeredPlayer)
 {
     startGame();
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    setCounter(players[1], bear, "oil", 2);
-    Server_Card *spell = put(players[0], "Test Toggle Trig", ZoneNames::STACK);
-    spell->setOfferedEventPlayer(players[1]->getPlayerId());
-    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
-    // The triggered player's "may" is theirs to answer, not the caster's.
+    // The triggered player's "may" is theirs to answer, not the controller's.
     GameEventStorage wrong;
     EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, wrong), Response::RespOk);
-    EXPECT_EQ(countOf(bear, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
     GameEventStorage right;
-    EXPECT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, right), Response::RespOk);
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, right), Response::RespOk);
+    // The add-or-remove question goes to the same player; only their answer changes the counters.
+    const Event_PromptRequest modeAsk = requestOf(right);
+    ASSERT_EQ(modeAsk.prompt().options_size(), 2);
+    GameEventStorage wrongMode;
+    EXPECT_NE(answer(players[0], modeAsk.prompt().prompt_id(), {1}, wrongMode), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], modeAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 1);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 0);
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveDeclinedByTheDefinedTriggeredPlayerStillRunsTheRest)
+{
+    startGame();
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {1}, no), Response::RespOk);
+    EXPECT_EQ(requestOf(no).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveSkipsWhenTheTriggeredPlayerHasLeftButRunsTheRest)
+{
+    startGame();
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    players[1]->setConceded(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
 }
 
 TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKindAndUndoes)

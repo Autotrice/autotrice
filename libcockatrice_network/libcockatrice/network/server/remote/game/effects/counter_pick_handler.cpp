@@ -925,7 +925,6 @@ public:
                     !why.isEmpty()) {
                     return why;
                 }
-                deciders.removeAll(nullptr);
                 if (deciders.size() != 1) {
                     return QStringLiteral("can't tell who chooses the counters; do it by hand");
                 }

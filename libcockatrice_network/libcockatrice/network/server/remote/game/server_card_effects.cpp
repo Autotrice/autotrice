@@ -6134,12 +6134,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     // T8-632: the DefinedPlayer$ (the triggered player) decides, so the "may" goes to them too.
                     const QList<Server_Player *> deciders =
                         definedPlayers(link.param(QStringLiteral("DefinedPlayer")).trimmed());
-                    if (deciders.size() != 1 || !deciders.first()) {
+                    if (deciders.isEmpty()) {
+                        // The named player has left the game: nobody is left to choose, so the optional counter step is
+                        // skipped and the rest of the chain (the sacrifice, the damage) still resolves.
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else if (deciders.size() != 1 || !deciders.first()) {
                         halted = true;
                         prompts.refusal = QStringLiteral("can't tell who chooses the counters; do it by hand");
                         return;
+                    } else {
+                        spec.responderId = deciders.first()->getPlayerId();
                     }
-                    spec.responderId = deciders.first()->getPlayerId();
                 }
                 // A declined optional link never becomes its Remember producer: Forge adds nothing, so the memory
                 // stays as the earlier links left it. Note it here so the segment starts with that state known

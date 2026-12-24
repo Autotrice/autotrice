@@ -43,3 +43,14 @@ TEST(T8_632PlayerFilters, AddOrRemoveCounterOtherDefinedPlayerStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer")))
         << reasons.join(",").toStdString();
 }
+
+TEST(T8_632PlayerFilters, AddOrRemoveCounterTriggeredPlayerNeedsAPlayerNamingTrigger)
+{
+    // A spell has no triggering player, so DefinedPlayer$ TriggeredPlayer must stay manual there.
+    const QStringList reasons = reasonsOf(QStringLiteral(
+        "Name:Doom Spell\nManaCost:2\nTypes:Sorcery\n"
+        "A:SP$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | CounterType$ DOOM | "
+        "CounterNum$ 1\n"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer")))
+        << reasons.join(",").toStdString();
+}
