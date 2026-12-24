@@ -968,6 +968,9 @@ public:
             // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (DigUntil ImprintFound$).
+            facts.imprintedKnown = ctx.remembered && ctx.remembered->produced;
+            facts.isImprinted = facts.imprintedKnown && ctx.remembered->imprinted.contains(card);
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {
