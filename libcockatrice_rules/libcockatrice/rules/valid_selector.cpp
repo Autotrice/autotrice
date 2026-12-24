@@ -4126,14 +4126,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // name.
             const Match attack = attackingPlayerMatch(attackingWho, card);
             m = attackingNegated ? notType(attack) : attack;
-        } else if (prop == QLatin1String("attackingYouOrYourPW") || prop == QLatin1String("attackingYouOrYourPWLKI")) {
-            // The attack on you or on a planeswalker/battle you control: the same fact attackingYou reads. The LKI
-            // spelling is the one an attack trigger uses for a creature that already left combat.
+        } else if (prop == QLatin1String("attackingYouOrYourPW")) {
+            // The attack on you or on a planeswalker/battle you control: the live fact.
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("attackingAlone")) {
-            m = !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingAlone")) {
-            m = !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("attackingYouOrYourPWLKI")) {
+            // The LKI spelling: remembers an attack even after the creature left combat.
+            m = !card.attackingYouLkiKnown ? Match::Unknown : card.attackingYouLki  ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingCreatureYouCtrl")) {
             m = !card.combat.blockingYouCtrlKnown ? Match::Unknown
                 : card.combat.blockingYouCtrl     ? Match::Yes
@@ -4247,6 +4245,13 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
 
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
 {
+    // Combat-alone properties handled here to avoid exceeding MSVC's nesting depth in matchProp.
+    if (prop == QLatin1String("attackingAlone")) {
+        return !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("blockingAlone")) {
+        return !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
+    }
+
     Match m = Match::Unknown;
     int manaFromFact = 0;
     int manaFromAtLeast = 0;
