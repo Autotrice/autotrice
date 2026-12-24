@@ -8642,6 +8642,13 @@ QString runResolveSegment(SegmentContext &seg,
                            nullptr);
     }
     handlerContext.chosenPlayer = chosenPlayer;
+    // #3153: when a permanent's own ability chooses a player, store it on the permanent too so combat statics
+    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice.
+    if (chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
+        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        QList<ResolveUndoStep> undoSteps;
+        effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId())->execute(ges, undoSteps);
+    }
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
     handlerContext.tokensPlanned = &tokensPlanned;
