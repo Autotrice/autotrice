@@ -783,6 +783,9 @@ TEST_F(Staples1Test, VeilOfSummerGivesYouAndYourPermanentsHexproofFromBlueAndBla
     GameEventStorage allowed;
     ASSERT_EQ(resolve(opp, redTap, allowed), Response::RespOk) << refusalOf(allowed).toStdString();
     ASSERT_EQ(undoResolve(opp), Response::RespOk); // the red tap
+    // As in HexproofFromAColorStopsOnlyThatColorAndUndoRemovesIt: the opponent takes their arrow back first, or the
+    // undo of the veil would only open a rewind vote.
+    ASSERT_EQ(undoResolve(opp), Response::RespOk); // the Rot's arrow
     ASSERT_EQ(undoResolve(p), Response::RespOk);   // Veil of Summer
     Server_Card *blackTap2 = put(opp, "Test Black Tap", ZoneNames::STACK);
     ASSERT_EQ(arrow(opp, blackTap2, bear), Response::RespOk);

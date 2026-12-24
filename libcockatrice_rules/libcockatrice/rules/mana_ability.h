@@ -12,6 +12,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -131,6 +132,12 @@ struct ManaAbility
     bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    /// MANA-ACTIVATION-GATES: `SorcerySpeed$ True` — the casting timing: only in the controller's own main phase
+    /// with nothing on the stack. The server refuses the tap otherwise; play by hand still works.
+    bool sorcerySpeed = false;
+    /// MANA-ACTIVATION-GATES: `ActivationPhases$` — the server phase numbers (1 = upkeep .. 10 = end step) the
+    /// ability may be activated in; empty = any. A present but unreadable value is a parse reason instead.
+    QSet<int> activationPhases;
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
     bool counted = false;

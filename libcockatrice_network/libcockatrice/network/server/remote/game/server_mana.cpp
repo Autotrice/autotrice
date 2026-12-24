@@ -1772,6 +1772,26 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                            .arg(card->getName())
                            .arg(ability.activationLimit));
     }
+    if (ability.sorcerySpeed) {
+        // MANA-ACTIVATION-GATES: `SorcerySpeed$ True` is the casting timing (own main phase, empty stack). The
+        // stack path can only advise, because its ability is already there; the mana path refuses instead.
+        // Play by hand still works.
+        const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+        bool otherOnStack = false;
+        for (const StackRef &ref : game->getStackOrder()) {
+            otherOnStack = true;
+            break;
+        }
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
+            return refused(
+                QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()));
+        }
+    }
+    if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->getActivePhase())) {
+        // MANA-ACTIVATION-GATES: `ActivationPhases$` names the phases the ability may be used in (Mana Cache's
+        // `Upkeep->Main2`). Play by hand still works.
+        return refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()));
+    }
     const QString changer = manaChangingPermanent(game, library);
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
@@ -2932,9 +2952,9 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
                 ability.doesntUntap || ability.activationLimit > 0 || !ability.xCounter.isEmpty() ||
                 !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.doublePool ||
-                nonManaCostOf(face, ability).any()) {
-                continue; // life, damage, mana, a sacrifice, another permanent or a once-only use is never spent by the
-                          // auto-payer
+                ability.sorcerySpeed || !ability.activationPhases.isEmpty() || nonManaCostOf(face, ability).any()) {
+                continue; // life, damage, mana, a sacrifice, another permanent, a once-only use or a timing gate is
+                          // never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
                 continue;
