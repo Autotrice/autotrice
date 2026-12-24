@@ -394,10 +394,16 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            // #2999: Accept a Hand-zone typed selector only when PresentPlayer$ You is explicitly set
-            // and not on trigger conditions where the server cannot check hand contents.
+            // #2999: Accept a Hand-zone typed selector when not on trigger conditions and the selector is
+            // supported. The player must be "You" either explicitly or via a .YouOwn/.YouCtrl qualifier
+            // in the selector itself (e.g. `Land.YouOwn`), unless explicitly Opponent.
+            const bool scopedToYou = result.presentPlayer == QLatin1String("You") ||
+                                     (result.presentPlayer != QLatin1String("Opponent") &&
+                                      (selector.contains(QLatin1String(".YouOwn")) ||
+                                       selector.contains(QLatin1String(".YouCtrl"))));
             if (zone == QLatin1String("Hand") && !triggerGate && result.presentSelector.unsupported.isEmpty() &&
-                result.presentPlayer == QLatin1String("You")) {
+                scopedToYou) {
+                result.presentPlayer = QStringLiteral("You");
                 result.presentHandNeedsFacts = true;
             } else {
                 result.reasons.append(QStringLiteral("zone:") + zone);
