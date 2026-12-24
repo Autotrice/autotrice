@@ -1052,6 +1052,8 @@ std::optional<int> mostProminentCreatureType(const Node &node, const BoardView &
 std::optional<int> playerStat(const Node &node, const BoardView &board)
 {
     std::optional<int> best;
+    int total = 0;
+    bool any = false;
     for (const PlayerStats &player : board.playerStats) {
         if ((node.listName == QLatin1String("You") && !player.you) ||
             (node.listName.endsWith(QLatin1String("Opponents")) && player.you)) {
@@ -1072,10 +1074,15 @@ std::optional<int> playerStat(const Node &node, const BoardView &board)
         if (!value) {
             return std::nullopt; // one unknown number makes the comparison unknown
         }
+        total += *value;
+        any = true;
         const bool better = !best || (node.cmpOp == QLatin1String("Lowest") ? *value < *best : *value > *best);
         if (better) {
             best = value;
         }
+    }
+    if (node.cmpOp == QLatin1String("Sum")) {
+        return any ? std::optional<int>(total) : std::nullopt; // `Sum`: the numbers of every listed player added up
     }
     return best;
 }
@@ -5084,6 +5091,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::PlayerStat;
         node->listName = QStringLiteral("You");
         node->cmpOp = QStringLiteral("Highest");
+        node->listProp = QStringLiteral("CardsInLibrary");
+        return node;
+    }
+    // `Count$ValidLibrary Card`: Forge counts every player's library, so it is the sum of the library sizes.
+    if (keyword == QLatin1String("ValidLibrary") && arg == QLatin1String("Card")) {
+        node->kind = Node::PlayerStat;
+        node->listName = QStringLiteral("Players");
+        node->cmpOp = QStringLiteral("Sum");
         node->listProp = QStringLiteral("CardsInLibrary");
         return node;
     }
