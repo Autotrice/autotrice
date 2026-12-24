@@ -110,7 +110,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Changeling Hero", "Test Any Champion", "Test Two Type Champion", "Test Kithkin", "Test Elf", "Test Goblin"}) {
+    for (const char *name : {"Test Changeling Hero", "Test Any Champion", "Test Two Type Champion", "Test Kithkin",
+                             "Test Elf", "Test Goblin"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -360,7 +361,8 @@ protected:
         return Response::RespContextError;
     }
 
-    /// Answers every question the resolution asks with its first option (yes, then the first candidate), or declines the first when @p decline.
+    /// Answers every question the resolution asks with its first option (yes, then the first candidate), or declines
+    /// the first when @p decline.
     void answerPrompts(Server_Player *player, bool decline = false)
     {
         for (int guard = 0; game->getPendingResolve() && guard < 10; ++guard) {

@@ -956,7 +956,8 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-CHAMPION (CR 702.72): `K:Champion:<types>` is "when this enters, sacrifice it unless you exile another <type>
     // you control; when it leaves, return the exiled card". `<types>` is `Creature` or comma-separated creature types.
-    // Written as the two triggers and the SVars they stand for; a type that is not a plain word is left for checkKeywords.
+    // Written as the two triggers and the SVars they stand for; a type that is not a plain word is left for
+    // checkKeywords.
     for (CardFace &face : script.faces) {
         int instance = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
