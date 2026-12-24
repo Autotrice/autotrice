@@ -722,6 +722,9 @@ void regenerateCard(Server_Game *game,
         undoStep.addedBuffs = {shield};
     }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
+    // Undo finds this object, not a slot; a card that regenerates itself has no shield to name it.
+    undoStep.data.insert(QStringLiteral("card"), QVariant::fromValue(QPointer<QObject>(card)));
+    undoStep.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges());
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
         undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
