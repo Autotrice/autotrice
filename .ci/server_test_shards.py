@@ -36,7 +36,7 @@ SIM_COST = 110000  # three long games, played once by ctest and again by the sim
 
 
 def fail(message):
-    print(f"::error::{message}")
+    print(f"::error::{message}", file=sys.stderr)  # stdout may be a list of targets
     sys.exit(1)
 
 
@@ -194,13 +194,15 @@ def run_shard(args):
     unbuilt = {n[: -len(NOT_BUILT)] for n in entries if n.endswith(NOT_BUILT)}
     if unbuilt & mine:
         fail(f"these programs of this shard were not built: {sorted(unbuilt & mine)}")
-    unknown = unbuilt - set(plan.names)
-    if unknown:
-        fail(f"these test programs are in no shard: {sorted(unknown)}")
 
     # Tests that are not a program of ours (a CMake script, for example) exist on every shard. The first runs them.
     registered = registered_programs(args.build_dir)
     loose = sorted(registered["loose"])
+    if registered["programs"] - set(plan.names):
+        fail(f"these test programs are in no shard: {sorted(registered['programs'] - set(plan.names))}")
+    foreign = registered["programs"] - mine - unbuilt
+    if foreign:
+        fail(f"these programs belong to other shards but were built here too: {sorted(foreign)}")
     empty = (registered["programs"] & mine) - {os.path.basename(t["command"][0]) for t in tests if "command" in t}
     if empty:
         fail(f"no tests were found in these programs: {sorted(empty)}")
@@ -252,40 +254,47 @@ def registered_programs(build_dir):
 
 def verify(args):
     needs = json.loads(os.environ["NEEDS"])
-    problems = [f"job '{job}' ended as '{r['result']}'" for job, r in needs.items() if r["result"] != "success"]
+    failures = [f"job '{job}' ended as '{r['result']}'" for job, r in needs.items() if r["result"] != "success"]
     reports = [json.loads(p.read_text()) for p in sorted(Path(args.reports).rglob("shard-*.json"))]
     if not reports:
-        fail("; ".join([*problems, "no shard delivered a report"]))
+        fail("; ".join([*failures, "no shard delivered a report"]))
 
+    # Did every test run, and only once?
+    gaps = []
     count = reports[0]["count"]
     missing = sorted(set(range(count)) - {r["index"] for r in reports})
     if missing or len(reports) != count:
-        problems.append(f"expected one report from each of {count} shards; missing: {[m + 1 for m in missing]}")
+        gaps.append(f"expected one report from each of {count} shards; missing: {[m + 1 for m in missing]}")
     for key in ("count", "commit", "plan", "all_programs", "loose"):
         if any(r[key] != reports[0][key] for r in reports):
-            problems.append(f"the shards disagree about '{key}'")
-
+            gaps.append(f"the shards disagree about '{key}'")
     everything = set(reports[0]["all_programs"])
     owners = collections.Counter(p for r in reports for p in r["programs"])
     if everything - set(owners):
-        problems.append(f"test programs no shard ran: {sorted(everything - set(owners))}")
+        gaps.append(f"test programs no shard ran: {sorted(everything - set(owners))}")
     if [p for p, n in owners.items() if n > 1]:
-        problems.append(f"test programs more than one shard ran: {[p for p, n in owners.items() if n > 1]}")
+        gaps.append(f"test programs more than one shard ran: {[p for p, n in owners.items() if n > 1]}")
     for r in reports:
-        if r["ran"] != r["expected"]:
-            problems.append(f"shard {r['index'] + 1} did not run exactly its tests")
-        if r["ctest_exit"] or r["failed"]:
-            problems.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
+        if r["ran"] != r["expected"] or not r["ran"]:
+            gaps.append(f"shard {r['index'] + 1} did not run exactly its tests")
     for name in reports[0]["loose"]:
         if sum(r["ran"].get(name, 0) for r in reports) != 1:
-            problems.append(f"{name} did not run exactly once")
+            gaps.append(f"{name} did not run exactly once")
+
+    # Did everything pass?
+    for r in reports:
+        if r["ctest_exit"] or r["failed"]:
+            failures.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
     gates = [p.read_text().strip() for p in Path(args.reports).rglob("sim-gate")]
     if gates != ["0"]:
-        problems.append(f"the sim gate should have passed once; its exit codes: {gates}")
+        failures.append(f"the sim gate should have passed once; its exit codes: {gates}")
 
     total = sum(sum(r["ran"].values()) for r in reports)
-    lines = [f"{total} tests from {len(owners)} of {len(everything)} test programs, on {len(reports)} shards.", ""]
-    lines += [f"- {p}" for p in problems] or ["Every test ran exactly once and passed."]
+    lines = [f"{total} tests from {len(owners)} of {len(everything)} test programs, on {len(reports)} of {count} shards."]
+    lines += ["", "Complete: every test CTest knows ran exactly once."] if not gaps else ["", "NOT complete:"]
+    lines += [f"- {p}" for p in gaps]
+    lines += ["", "Everything that ran passed."] if not failures else ["", "Not everything passed:"]
+    lines += [f"- {p}" for p in failures]
     failed = sorted(name for r in reports for name in r["failed"])
     if failed:
         lines += ["", f"Failed tests ({len(failed)}):", "```", *failed, "```"]
@@ -293,8 +302,8 @@ def verify(args):
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             summary.write("\n".join(lines) + "\n")
-    if problems:
-        fail(f"{len(problems)} problems, listed above")
+    if gaps or failures:
+        fail(f"{len(gaps) + len(failures)} problems, listed above")
 
 
 def print_targets(args):
@@ -308,6 +317,8 @@ def print_targets(args):
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 output.write(f"has_sim={str(plan.names.get(SIM_PROGRAM) in targets).lower()}\n")
     print(f"{len(targets)} targets", file=sys.stderr)
+    if not targets:
+        fail("nothing to build: there are more machines than work")
     print("\n".join(targets))
 
 
