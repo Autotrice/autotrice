@@ -679,9 +679,18 @@ public:
                 if (!serverrules::exists(permanent)) {
                     continue; // phased out
                 }
-                const rules::Match m = selector.matches(serverrules::factsOf(
+                rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                // `Card.IsRemembered`: what this resolve remembered (e.g. cards chosen by an earlier link).
+                facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+                facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(permanent);
+                if (scanZone != QLatin1String(ZoneNames::TABLE)) {
+                    // Outside the battlefield the zone's player owns the card (`Card.YouOwn`).
+                    facts.ownerKnown = true;
+                    facts.youOwn = p == ctx.caster;
+                }
+                const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(permanent), valid);
