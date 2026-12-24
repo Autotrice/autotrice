@@ -1072,6 +1072,8 @@ public:
     {
         return turnsTaken.value(playerId);
     }
+    /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
+    QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
     DayTime getDayTime() const
     {
         return dayTime;

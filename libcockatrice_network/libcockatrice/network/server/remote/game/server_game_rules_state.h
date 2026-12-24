@@ -142,6 +142,10 @@ struct Server_Game::RulesState
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
     int offeredPhasesThisTurn = 0;
+    /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
+    /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this
+    /// one, which is when its echo falls due. Undone with the rest of the turn state.
+    QHash<int, QPair<quint64, quint64>> upkeepMarks;
     int tokenBatch = 1;
     void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
     {
