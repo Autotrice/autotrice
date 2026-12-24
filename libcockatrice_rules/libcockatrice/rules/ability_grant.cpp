@@ -247,6 +247,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.replacements = namesOf(ability, QStringLiteral("AddReplacementEffect")) +
                           namesOf(ability, QStringLiteral("AddReplacementEffects"));
     result.replacementStatics = !result.replacements.isEmpty() && !hasStation && grantorWalked;
+    // TOP-CARD-GATE: only AddAbility$ / AddTrigger$ are gated by the server; granted statics and replacements are read
+    // from the face's statics unconditionally, so the gate on such a line would be silently ignored.
+    if (result.hasTopCard && (!result.statics.isEmpty() || !result.replacements.isEmpty())) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
+    }
     for (const QString &name : result.replacements) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         const ReplacementSpec spec = ReplacementSpec::parse(grantorFace, line);

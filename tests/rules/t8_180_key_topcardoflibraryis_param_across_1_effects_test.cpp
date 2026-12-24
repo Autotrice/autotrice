@@ -86,3 +86,21 @@ TEST(T8_180TopCardOfLibraryIs, AbilityGrantReadsTheGate)
         face);
     EXPECT_FALSE(bad.supported());
 }
+
+TEST(T8_180TopCardOfLibraryIs, GrantedStaticsAndReplacementsRefuseTheGate)
+{
+    for (const char *param : {"AddStaticAbility$ St", "AddReplacementEffect$ Rep", "AddReplacementEffects$ Rep"}) {
+        const CardFace face =
+            CardScript::parse(QStringLiteral("Name:Test Top\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
+                                             "S:Mode$ Continuous | AffectedDefined$ Self | %1 | "
+                                             "TopCardOfLibraryIs$ Land\n"
+                                             "SVar:St:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n"
+                                             "SVar:Rep:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | "
+                                             "ReplaceWith$ Exile\n")
+                                  .arg(QString::fromLatin1(param)))
+                .faces[0];
+        const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);
+        EXPECT_FALSE(grant.supported()) << param;
+        EXPECT_TRUE(topCardRaised(grant.unsupported)) << param;
+    }
+}
