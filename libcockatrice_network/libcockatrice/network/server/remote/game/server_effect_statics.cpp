@@ -211,11 +211,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
             if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
                 continue;
             }
-            // Detached (retired token) sources only emit statics whose server readers are null-card-safe.
-            if (detached && ability.api != QLatin1String("CantPreventDamage") &&
-                ability.api != QLatin1String("CantBeActivated")) {
-                continue;
-            }
+            // Detached sources can emit statics safely now that face lookup handles detachedSource properly.
             QString what = ability.param(QStringLiteral("Description")).trimmed();
             if (what.isEmpty()) {
                 what = ability.api;
@@ -301,10 +297,11 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         const Server_Card *card = effectSourceCard(game, entry);
-        if (!controller || controller->getConceded() || !card) {
+        const bool detached = !card && entry.detachedSource && !entry.sourceName.isEmpty();
+        if (!controller || controller->getConceded() || (!card && !detached)) {
             continue;
         }
-        const rules::CardFace *face = printedFaceOf(library, card);
+        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
         source.chosenNumber = entry.chosenNumber;
