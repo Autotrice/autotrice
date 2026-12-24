@@ -246,6 +246,12 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
                              "Count$ThisTurnActivated_Activated.noSuchFilter"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
+    // Issue #2960: Equip, Exhaust, PowerUp and Unearth are activation kinds, not card types. Refuse them so they
+    // stay manual instead of being silently misread.
+    for (const char *text : {"Count$ThisTurnActivated_Activated.Equip", "Count$ThisTurnActivated_Activated.Exhaust",
+                             "Count$ThisTurnActivated_Activated.PowerUp", "Count$ThisTurnActivated_Activated.Unearth"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
     // The scry tally now comes from the turn history.
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$YouScryThisTurn"), {}).isSupported());
     // So do the damage counts since #2799 (Impact Resonance, Reverse Polarity), but not with no damaged side.
