@@ -2881,20 +2881,19 @@ QString mutateTargetProblem(const rules::CardScriptLibrary &library,
                             const Server_Card *host,
                             const Server_Card *spell)
 {
-    const Server_CardZone *zone = host->getZone();
-    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("the target is not on the battlefield");
-    }
     if (host->getOwnerPlayerId() != caster->getPlayerId()) {
         return QStringLiteral("the target is not owned by the caster");
     }
-    const FaceChoice choice = chooseFace(library, host);
-    if (!choice) {
-        return QStringLiteral("the target has no known face");
-    }
-    const QStringList types = choice.script->faces[choice.face].types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (!types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Human"))) {
-        return QStringLiteral("the target is not a non-Human creature");
+    // Battlefield, phasing (CR 702.26b), the creature type and Human subtype as the board makes them (Changeling,
+    // animated noncreatures, continuous changes, a merged host's top face), then Shroud / Hexproof / Protection /
+    // CantTarget (CR 608.2b): all read through the same check an ordinary target goes through.
+    static const QString valid = QStringLiteral("Creature.nonHuman");
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    Server_Player *controller = nullptr;
+    QString reason;
+    if (cardTargetLegality(library, caster, spec, valid, host, controller, reason, nullptr, {}, spell) !=
+        Legality::Legal) {
+        return reason.isEmpty() ? QStringLiteral("the target is not a legal non-Human creature") : reason;
     }
     return serverrules::mergeBlock(library, host, spell);
 }

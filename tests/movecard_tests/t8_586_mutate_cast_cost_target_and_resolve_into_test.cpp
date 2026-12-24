@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"host", "Name:Test Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Flying\n"},
     {"human", "Name:Test Human\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\n"},
+    {"changeling", "Name:Test Changeling\nManaCost:1 G\nTypes:Creature Shapeshifter\nPT:2/2\nK:Changeling\n"},
+    {"shroud", "Name:Test Shroud\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
     {"mutator",
      "Name:Test Mutator\nManaCost:3 G G\nTypes:Creature Beast\nPT:4/4\nK:Mutate:2 G\n"
      "T:Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigMut\nSVar:TrigMut:DB$ GainLife | LifeAmount$ 3\n"},
@@ -110,7 +112,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Host", "Test Human", "Test Mutator"}) {
+    for (const char *name : {"Test Host", "Test Human", "Test Changeling", "Test Shroud", "Test Mutator"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -514,6 +516,46 @@ TEST_F(T8586MutateTest, ACreatureTheCasterDoesNotOwnIsNotLegal)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_FALSE(theirs->isMerged());
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(T8586MutateTest, AChangelingTargetIsHumanSoTheSpellEntersAsACreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *changeling = put(p, "Test Changeling");
+    ASSERT_NE(changeling, nullptr);
+    CAST_MUTATE(spell, p, changeling);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_FALSE(changeling->isMerged());
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 2) << "Changeling is every creature type, Human too";
+}
+
+TEST_F(T8586MutateTest, AShroudTargetIsIllegalSoTheSpellEntersAsACreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *shrouded = put(p, "Test Shroud");
+    ASSERT_NE(shrouded, nullptr);
+    CAST_MUTATE(spell, p, shrouded);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_FALSE(shrouded->isMerged());
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(T8586MutateTest, APhasedOutTargetIsIllegalSoTheSpellEntersAsACreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Host");
+    ASSERT_NE(host, nullptr);
+    CAST_MUTATE(spell, p, host);
+    host->setPhasedOut(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_FALSE(host->isMerged());
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 2);
 }
 
 } // namespace
