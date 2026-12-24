@@ -64,6 +64,16 @@ public:
     {
     }
 
+    bool foldConjureMove(const QString &zone, bool _tapped) override
+    {
+        if (!player->getZones().value(zone)) {
+            return false;
+        }
+        zoneName = zone;
+        tapped = _tapped;
+        return true;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = player->getZones().value(zoneName);
@@ -257,8 +267,15 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(
-            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false));
+        auto effect =
+            std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false);
+        if (link.param(QStringLiteral("RememberDrafted")).trimmed() == QLatin1String("True")) {
+            if (!ctx.remembered) {
+                return QStringLiteral("Draft can't remember its card here yet");
+            }
+            ctx.remembered->pendingConjure = effect.get();
+        }
+        out.effects.append(effect);
         return {};
     }
 

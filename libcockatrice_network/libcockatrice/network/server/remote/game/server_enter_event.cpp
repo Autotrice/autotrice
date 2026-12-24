@@ -3149,6 +3149,8 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 pspec.min = 1;
                 pspec.max = 1;
                 pspec.text = QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(cardLabel);
+                // The number of matching cards in hand is hidden information; do not leak it through total (#3165).
+                pspec.hidesAmounts = true;
                 for (const auto &choice : choices) {
                     pspec.options.append({choice.first, choice.second});
                 }
@@ -3795,6 +3797,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 pending.cardId = card->getId();
                 pending.cardName = card->getName();
                 pending.enterTapUnlessReveal = true;
+                pending.spec.hidesAmounts = true;
                 pending.spec.kind = PromptSpec::UnlessPay;
                 pending.spec.responderId = playerId;
                 pending.spec.min = 1;

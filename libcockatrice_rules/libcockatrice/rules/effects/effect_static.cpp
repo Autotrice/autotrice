@@ -1104,6 +1104,12 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn",
                                         // A second identical delayed trigger from the same source is not made.
                                         "Stackable"};
+    // T8-371: OptionalDecider$ You is the trigger's own "you may", asked when its offer is held; another decider
+    // is not read.
+    if (link.has(QStringLiteral("OptionalDecider")) &&
+        link.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+        r << QStringLiteral("param:DelayedTrigger.OptionalDecider");
+    }
     // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
     // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
     // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
@@ -1118,7 +1124,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     for (const auto &pair : link.params) {
         const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
                                pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
-        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey)) {
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey) &&
+            pair.first != QLatin1String("OptionalDecider")) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
         }
     }

@@ -494,6 +494,7 @@ set(MOVECARD_GROUPED_TESTS
     fabricate_test
     facedown_selector_test
     fight_keywords_test
+    fix_3135_chosen_player_pt_test
     gain_control_newcontroller_test
     grant_static_abilities_test
     hiddenkeyword_test

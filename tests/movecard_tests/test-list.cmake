@@ -193,6 +193,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_2579_mana_ability_facts_test
   fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
+  fix_3135_chosen_player_pt_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -754,6 +755,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
+  train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   train_t8_443_trigger_flags_test

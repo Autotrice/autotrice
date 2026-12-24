@@ -89,8 +89,12 @@ void populateSourceBoard(rules::BoardView &board,
                          const rules::CardScriptLibrary &library,
                          const Server_Player *player,
                          const Server_Card *card,
-                         bool includeSourceFacts)
+                         bool includeSourceFacts,
+                         std::optional<int> chosenPlayerId = std::nullopt)
 {
+    if (chosenPlayerId) {
+        board.chosenPlayerId = chosenPlayerId;
+    }
     if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
     }
@@ -191,6 +195,7 @@ void recomputePtStatics(Server_Game *game,
             const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
             bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
             quint64 timestamp = 0;  ///< CR 613.7: permanent, max(receiver, grantor) for granted, or effect stamp
+            std::optional<int> chosenPlayerId; ///< the player a ChoosePlayer link picked, read as ChosenCtrl
         };
         struct Grantor
         {
@@ -205,8 +210,9 @@ void recomputePtStatics(Server_Game *game,
         QList<Grantor> grantors;
         auto visitStaticCard = [&](Server_Player *player, const Server_Card *card, const rules::CardFace *face) {
             const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
-            holders.append(
-                {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp()});
+            const int chosen = card->getChosenPlayerId();
+            holders.append({player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp(),
+                            chosen >= 0 ? std::optional<int>(chosen) : std::nullopt});
             for (const rules::ScriptAbility &line : face->statics) {
                 if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
                     continue;
@@ -260,7 +266,15 @@ void recomputePtStatics(Server_Game *game,
                 for (const rules::ScriptAbility &line : liveStaticsOf(card, *face)) {
                     if (line.has(QStringLiteral("EffectZone")) &&
                         rules::effectZoneNames(line, QStringLiteral("Command"))) {
-                        holders.append({player, card, face, {line}, nullptr, lossUnknown, card->getTimestamp()});
+                        const int cmdChosen = card->getChosenPlayerId();
+                        holders.append({player,
+                                        card,
+                                        face,
+                                        {line},
+                                        nullptr,
+                                        lossUnknown,
+                                        card->getTimestamp(),
+                                        cmdChosen >= 0 ? std::optional<int>(cmdChosen) : std::nullopt});
                     }
                 }
             }
@@ -303,6 +317,7 @@ void recomputePtStatics(Server_Game *game,
                             continue;
                         }
                         uncertainGrant = uncertainGrant || match == rules::Match::Unknown;
+                        const int grantChosen = grantor.source->getChosenPlayerId();
                         for (const QString &name : grantor.grant.statics) {
                             holders.append({player,
                                             card,
@@ -310,7 +325,8 @@ void recomputePtStatics(Server_Game *game,
                                             {rules::grantedAbilityLine(*grantor.face, name)},
                                             nullptr,
                                             uncertainGrant,
-                                            stamp});
+                                            stamp,
+                                            grantChosen >= 0 ? std::optional<int>(grantChosen) : std::nullopt});
                         }
                     }
                 }
@@ -318,8 +334,14 @@ void recomputePtStatics(Server_Game *game,
         }
         const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
         for (const serverrules::EffectStaticSource &effect : effectSources) {
-            holders.append(
-                {effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, effect.timestamp});
+            holders.append({effect.controller,
+                            effect.card,
+                            effect.face,
+                            {effect.ability},
+                            &effect,
+                            false,
+                            effect.timestamp,
+                            effect.chosenPlayerId});
         }
 
         QList<Source> sources;
@@ -369,7 +391,8 @@ void recomputePtStatics(Server_Game *game,
                         if (gated || needsSourceCount) {
                             if (!board) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*board, players, library, player, card, true);
+                                populateSourceBoard(*board, players, library, player, card, true,
+                                                    holder.chosenPlayerId);
                             }
                         }
                         if (gated) {
@@ -475,7 +498,9 @@ void recomputePtStatics(Server_Game *game,
                             // while its gate fails, so two mutually exclusive lines don't look like a double-set.
                             if (!board && (usesCount(cda) || cda.condition.conditional)) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*board, players, library, player, card, false);
+                                const int cdaChosen = card->getChosenPlayerId();
+                                populateSourceBoard(*board, players, library, player, card, false,
+                                                    cdaChosen >= 0 ? std::optional<int>(cdaChosen) : std::nullopt);
                             }
                             const rules::BoardView empty;
                             const rules::BoardView &view = board ? *board : empty;
@@ -663,7 +688,9 @@ void recomputePtStatics(Server_Game *game,
                         if (buff.livePower || buff.liveToughness) {
                             if (!liveBoard) {
                                 liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                populateSourceBoard(*liveBoard, players, library, player, card, true);
+                                const int liveChosen = card->getChosenPlayerId();
+                                populateSourceBoard(*liveBoard, players, library, player, card, true,
+                                                    liveChosen >= 0 ? std::optional<int>(liveChosen) : std::nullopt);
                             }
                             const std::optional<int> livePower = buff.livePower && buff.livePowerExpr
                                                                      ? buff.livePowerExpr->evaluate(*liveBoard)
