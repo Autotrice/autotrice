@@ -127,4 +127,12 @@ message ServerInfo_Card {
     // G1a: how many triggers a grouped trigger offer on the stack stands for (each resolve takes one); omitted when the
     // offer stands for one trigger or the card is not an offer. Shown on the card live through its annotation ("x30").
     optional sint32 offer_count = 50;
+
+    // EXILED-BY: for a card in exile held by a permanent (exiled "until <source> leaves the battlefield" like Banisher
+    // Priest or O-Ring, or "exiled with <source>" like Hideaway or Imprint): the player and card id of that permanent,
+    // which is on the battlefield. Omitted for any other card and once the permanent has left the battlefield. Public
+    // even for a face-down card. exiled_until_leaves is true when the card returns when the permanent leaves.
+    optional sint32 exiled_by_player_id = 51 [default = -1];
+    optional sint32 exiled_by_card_id = 52 [default = -1];
+    optional bool exiled_until_leaves = 53;
 }
