@@ -43,9 +43,9 @@ TEST(T8_115EffectOptions5, OtherNewStateStaysManual)
 
 TEST(T8_115EffectOptions5, MandatoryTrueIsRead)
 {
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:T\nManaCost:W\nTypes:Sorcery\nA:SP$ SetState | Choices$ Creature.faceDown+YouCtrl | "
-        "Mandatory$ True | Mode$ TurnFaceUp\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:T\nManaCost:W\nTypes:Sorcery\nA:SP$ SetState | Choices$ Creature.faceDown+YouCtrl | "
+                       "Mandatory$ True | Mode$ TurnFaceUp\n"));
     SetStateSpec spec;
     ASSERT_TRUE(SetStateSpec::parseAbility(&script.faces[0], script.faces[0].abilities.first(), spec));
     EXPECT_FALSE(spec.reasons.join(QLatin1Char(',')).contains(QStringLiteral("Mandatory")))
@@ -54,9 +54,9 @@ TEST(T8_115EffectOptions5, MandatoryTrueIsRead)
 
 TEST(T8_115EffectOptions5, MandatoryFalseStaysManual)
 {
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:T\nManaCost:W\nTypes:Sorcery\nA:SP$ SetState | Choices$ Creature.faceDown+YouCtrl | "
-        "Mandatory$ False | Mode$ TurnFaceUp\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:T\nManaCost:W\nTypes:Sorcery\nA:SP$ SetState | Choices$ Creature.faceDown+YouCtrl | "
+                       "Mandatory$ False | Mode$ TurnFaceUp\n"));
     SetStateSpec spec;
     ASSERT_TRUE(SetStateSpec::parseAbility(&script.faces[0], script.faces[0].abilities.first(), spec));
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("param:SetState.Mandatory")));
