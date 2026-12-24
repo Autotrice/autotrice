@@ -239,7 +239,8 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (rules::linkfacts::Writes::tailNeutral(next) ||
-            rules::linkfacts::Writes::independentTail(links.at(index), next)) {
+            rules::linkfacts::Writes::independentTail(links.at(index), next) ||
+            rules::linkfacts::Writes::rememberedTail(links.at(index), next)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||

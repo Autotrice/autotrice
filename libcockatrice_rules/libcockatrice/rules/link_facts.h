@@ -237,6 +237,26 @@ struct Writes
         return !overlaps(read, written);
     }
 
+    /// T8-667 (GUARD-TAIL-REMEMBERED): true when @p tail moves only the cards @p guarded remembered: @p guarded is a
+    /// ChangeZone that remembers what it moved, and @p tail is an ungated, untargeted, unasked ChangeZone on
+    /// `Defined$ Remembered`. Skipping @p guarded leaves nothing remembered, so @p tail has nothing to move.
+    static bool rememberedTail(const ScriptAbility &guarded, const ScriptAbility &tail)
+    {
+        if (guarded.api != QLatin1String("ChangeZone") || tail.api != QLatin1String("ChangeZone") ||
+            guarded.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True") ||
+            guarded.has(QStringLiteral("ValidTgts")) || tail.has(QStringLiteral("ValidTgts")) ||
+            tail.has(QStringLiteral("Optional")) || tail.has(QStringLiteral("OptionalDecider")) ||
+            tail.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
+            return false;
+        }
+        for (const auto &pair : tail.params) {
+            if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.startsWith(QLatin1String("Unless"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
