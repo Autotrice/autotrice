@@ -532,11 +532,16 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
+            // A card that left the battlefield has lost its active face, so an emblem made by a back face (an MDFC
+            // planeswalker's -7) names that face from the entry's own face; the offer token must carry it.
+            QString activeFace = card ? card->getActiveFace() : entry.sourceActiveFace;
+            const QString sourceName = card ? card->getName() : entry.sourceName;
+            if (activeFace.isEmpty() && !face->name.isEmpty() && face->name != sourceName) {
+                activeFace = face->name;
+            }
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
                             entry.delayed, entry.extraTurnDelayed, entry.delayedExecute,
-                            card ? card->getName() : entry.sourceName,
-                            card ? card->getProviderId() : entry.sourceProviderId,
-                            card ? card->getActiveFace() : entry.sourceActiveFace});
+                            sourceName, card ? card->getProviderId() : entry.sourceProviderId, activeFace});
         }
     }
     return sources;

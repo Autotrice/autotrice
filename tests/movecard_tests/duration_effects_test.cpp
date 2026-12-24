@@ -538,6 +538,46 @@ TEST_F(DurationEffectsTest, AnEmblemKeepsTheBackFaceOfAnMdfcSourceThatLeftTheBat
     EXPECT_EQ(sources.first().face->name, QString("Test Emblem Back"));
 }
 
+TEST_F(DurationEffectsTest, AnMdfcEmblemTriggerOffersTheBackFaceAfterTheSourceLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Emblem Front", ZoneNames::GRAVE);
+    ASSERT_NE(walker, nullptr);
+    EffectStatic emblem = staticEmblem(walker, 0);
+    emblem.triggers = {"EntersTrig"};
+    emblem.faceScript = "Test Emblem Front";
+    emblem.faceName = "Test Emblem Back";
+    game->addEffectStatic(emblem);
+    const auto sources = serverrules::effectTriggerSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first().sourceActiveFace, QString("Test Emblem Back"));
+    // A creature entering offers the emblem's trigger; the offer token must carry the back face (CR 114.3), or the
+    // trigger's SVar is looked up on the front face and the offer cannot be targeted or resolved.
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    int index = -1;
+    for (int i = 0; i < deck->getCards().size(); ++i) {
+        if (deck->getCards()[i]->getName() == "Test Bear") {
+            index = i;
+            break;
+        }
+    }
+    ASSERT_GE(index, 0);
+    CardToMove move;
+    move.set_card_id(index);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+    game->offerTriggers(ges);
+    bool found = false;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            found = true;
+            EXPECT_EQ(card->getActiveFace(), QString("Test Emblem Back"));
+        }
+    }
+    EXPECT_TRUE(found) << "the emblem's trigger was not offered";
+}
+
 TEST_F(DurationEffectsTest, UndoOfAnMdfcEmblemTakesTheRecordedFaceEntryBack)
 {
     startGame();
