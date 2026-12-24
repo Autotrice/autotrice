@@ -5828,6 +5828,18 @@ void checkTrigger(const CardFace &face,
             reasons.append(reason);
         }
     }
+    // HOST-STAT-X: a moved-card selector's X (`powerGTX`) is the watcher's own power or toughness: the SVar must say
+    // so, and an Effect-hosted trigger has no watcher card to read it from.
+    if (spec.validCard.usesX()) {
+        const QString value = face.svars.value(spec.validCard.xVar).trimmed();
+        if (effectHosted ||
+            (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness"))) {
+            const QString reason = QStringLiteral("valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed();
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
