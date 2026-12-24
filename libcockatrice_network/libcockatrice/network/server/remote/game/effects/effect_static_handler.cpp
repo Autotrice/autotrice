@@ -67,6 +67,29 @@ QStringList zoneNamesOf(const QString &forgeZones)
     return out;
 }
 
+/// `Stackable$ False`: two effects are the same only when they remember the same things too.
+/// EffectStatic::operator== leaves the remembered sets out (undo matches entries by value), so the duplicate test
+/// compares them here: the cards by id, watched zone and zone-change count (a card that left and came back is a new
+/// object), the imprinted ones the same way, and the remembered players.
+bool sameMemory(const EffectStatic &a, const EffectStatic &b)
+{
+    if (a.remembersPlayer != b.remembersPlayer || a.rememberedPlayers != b.rememberedPlayers) {
+        return false;
+    }
+    const auto sameObjects = [](const QList<RememberedObject> &x, const QList<RememberedObject> &y) {
+        if (x.size() != y.size()) {
+            return false;
+        }
+        for (qsizetype i = 0; i < x.size(); ++i) {
+            if (x[i].cardId != y[i].cardId || x[i].zone != y[i].zone || x[i].zoneChanges != y[i].zoneChanges) {
+                return false;
+            }
+        }
+        return true;
+    };
+    return sameObjects(a.remembered, b.remembered) && sameObjects(a.imprinted, b.imprinted);
+}
+
 /// CE7: the players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
 /// nobody here (no target, no trigger event, nobody left) is a refusal with a gap record; nothing has changed.
 QString resolveOwners(const QString &word,
@@ -235,7 +258,8 @@ public:
         if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty() ||
             !entry.abilities.isEmpty()) {
             if (!stackable) {
-                // The same effect is the same script from a card of the same name, held by the same controller.
+                // The same effect is the same script from a card of the same name, held by the same controller,
+                // remembering the same objects (sameMemory).
                 const Server_Card *self =
                     serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
                 for (const EffectStatic &existing : game->getEffectStatics()) {
@@ -244,7 +268,8 @@ public:
                     probe.id = entry.id;
                     probe.sourcePlayerId = entry.sourcePlayerId;
                     probe.sourceCardId = entry.sourceCardId;
-                    if (self && other && other->getName() == self->getName() && probe == entry) {
+                    if (self && other && other->getName() == self->getName() && probe == entry &&
+                        sameMemory(entry, existing)) {
                         deduped = true; // Stackable$ False: the same effect is already active
                         break;
                     }
@@ -1064,6 +1089,7 @@ public:
         }
         const QStringList zones = zoneNamesOf(moved);
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
+        effect->setStackable(spec.stackable);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);
         effect->setCastKeywords(castKeywords);
