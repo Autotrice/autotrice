@@ -3525,8 +3525,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.faceRecorded) {
                     spell->setActiveFace(record.faceBefore);
+                    // An unset face is the null string, which setCardAttrHelper rejects: send "" so clients reset it.
                     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(),
-                                              AttrActiveFace, record.faceBefore);
+                                              AttrActiveFace,
+                                              record.faceBefore.isEmpty() ? QStringLiteral("") : record.faceBefore);
                 }
                 if (record.kickRecorded) {
                     spell->setKickerPaid(-1, false);
@@ -5185,7 +5187,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     const rules::CardFace *spellFace = nullptr;
     const rules::CardFace *frontFace = nullptr; ///< the front of a transforming card whose back face is the spell
     bool onBackFace = false; ///< the spell is the back face of a transforming card (Disturb / More Than Meets the Eye)
-    QString backFaceName;    ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
+    const rules::CardFace *backFace = nullptr; ///< the back face a CastFace$ Back cost casts (CR 712.11a pricing)
+    QString backFaceName; ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
     rules::ScriptAbility spellAbility;
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
@@ -5248,6 +5251,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (!spell->isOfferedAbility() && chosen.script->faces.size() > 1 &&
                 chosen.script->alternateMode == QLatin1String("DoubleFaced")) {
                 backFaceName = chosen.script->faces[1].name;
+                backFace = &chosen.script->faces[1];
             }
             if (spell->isOfferedAbility()) {
                 // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
@@ -5587,8 +5591,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         castFacts.modes.insert(QStringLiteral("Dash"));
                     }
                 }
-                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
+                // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
+                // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
+                const rules::CardFace *pricedFace = spellFace;
+                const QString faceBeforePricing = spell->getActiveFace();
+                bool facePriced = false;
+                if (request.altCost && !onBackFace && backFace) {
+                    const QList<rules::AlternativeCostStatic> backAlts =
+                        rules::AlternativeCostStatic::forSpell(*spellFace);
+                    if (backAlts.size() == 1 && backAlts.first().castBack) {
+                        pricedFace = backFace;
+                        spell->setActiveFace(backFace->name);
+                        serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
+                        facePriced = true;
+                    }
+                }
+                changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
+                if (facePriced) {
+                    spell->setActiveFace(faceBeforePricing);
+                    serverrules::invalidateActiveEvalCache(game);
+                }
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);

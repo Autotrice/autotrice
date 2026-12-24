@@ -44,6 +44,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -126,6 +127,8 @@ const char *kScripts[][2] = {
     {"robot", "Name:Test Robot\nManaCost:1 R W\nTypes:Artifact Creature Robot\nPT:2/2\nK:More Than Meets the Eye:R "
               "W\nAlternateMode:DoubleFaced\n\nALTERNATE\n\n"
               "Name:Test Coupe\nManaCost:no cost\nColors:red,white\nTypes:Artifact Vehicle\nPT:2/2\n"},
+    {"lamp", "Name:Test Spirit Lamp\nManaCost:1\nTypes:Artifact\n"
+             "S:Mode$ ReduceCost | ValidCard$ Spirit | Type$ Spell | Activator$ You | Amount$ 1\n"},
     {"static", "Name:Test Static Disturb\nManaCost:3\nTypes:Creature Bear\nPT:2/2\n"
                "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | Cost$ 1 | "
                "EffectZone$ Graveyard | CastFace$ Back | CastMode$ Disturb | Description$ Disturb {1}\n"
@@ -136,7 +139,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Angler", "Test Robot", "Test Static Disturb"}) {
+    for (const char *name : {"Test Angler", "Test Robot", "Test Static Disturb", "Test Spirit Lamp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -467,6 +470,29 @@ TEST_F(BackFaceTest, UndoingTheDisturbPaymentPutsTheFrontFaceBack)
     EXPECT_EQ(send(p, command), Response::RespOk);
     EXPECT_TRUE(spell->getActiveFace().isEmpty() || spell->getActiveFace() == QStringLiteral("Test Angler"));
     EXPECT_EQ(leftover(p), 2) << "the cost is refunded";
+    // The face was unset before the cast: clients are told with an empty value, not left showing the back face.
+    bool resetSent = false;
+    for (const GameEvent &event : uis[1]->seen) {
+        if (event.HasExtension(Event_SetCardAttr::ext)) {
+            const Event_SetCardAttr &attr = event.GetExtension(Event_SetCardAttr::ext);
+            resetSent = resetSent || (attr.attribute() == AttrActiveFace && attr.attr_value().empty());
+        }
+    }
+    EXPECT_TRUE(resetSent);
+}
+
+TEST_F(BackFaceTest, CostReducersJudgeTheBackFaceOfADisturbCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Spirit Lamp"), nullptr);
+    Server_Card *card = put(p, "Test Angler", ZoneNames::GRAVE);
+    Server_Card *spell = moveTo(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    // The Spirit back face is {1}{U} less {1}; the Human Peasant front face would not be reduced.
+    const Response_PayCost r = pay(p, spell, true, 1);
+    EXPECT_TRUE(r.paid()) << "{U}" << r.DebugString();
+    EXPECT_EQ(leftover(p), 0);
 }
 
 TEST_F(BackFaceTest, ABackFaceOnTheStackWithoutAnAlternativeCostIsNotPricedAsFree)
