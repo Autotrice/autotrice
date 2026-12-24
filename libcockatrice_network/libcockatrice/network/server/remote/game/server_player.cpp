@@ -1206,6 +1206,61 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         }
     }
 
+    // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
+    // their own main phase with an empty stack (a special action at sorcery speed), is plotted: the plot cost is
+    // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
+    // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
+    // the cost and returns the card to hand. Any other move of the card ends it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
+        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
+        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
+        !card->isOfferedTrigger()) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (choice) {
+                const rules::AltCastSpec plot =
+                    rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
+                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
+                    card->setPlottedEpoch(game->getTurnEpoch());
+                    card->setPlotted(true);
+                    CostPayRequest request;
+                    request.hasCost = true;
+                    request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
+                    request.cost = plot.cost;
+                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    Event_GameLogNotice notice;
+                    notice.set_card_id(card->getId());
+                    notice.set_zone_name(ZoneNames::EXILE);
+                    if (paid.outcome == CostPayResult::Paid) {
+                        ManaRecord record = paid.record;
+                        record.cardId = card->getId();
+                        record.cardName.clear();
+                        record.plotRecorded = true;
+                        recordManaAction(record);
+                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                        notice.set_value(paid.spend.spend.total());
+                        notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
+                    } else {
+                        QStringList why = paid.issues;
+                        if (!paid.reason.isEmpty()) {
+                            why.prepend(paid.reason);
+                        }
+                        gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
+                                          QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
+                                          QStringLiteral("activate"));
+                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                        notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
+                                              .arg(why.join(QStringLiteral("; ")))
+                                              .toStdString());
+                    }
+                    ges.enqueueGameEvent(notice, playerId);
+                }
+            }
+        }
+    }
+
     // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
     // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
     if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
@@ -4298,10 +4353,25 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     // answer adds (a splice, an extra mode). A preview is still answered with what is known.
     if (!cmd.preview()) {
         if (game->spliceOfferFor(playerId, spell->getId())) {
+            auto *re = new Response_PayCost;
+            re->set_status(Response_PayCost::UNSUPPORTED);
+            re->add_reasons("cost:splice");
+            re->add_issues("choose the splice alternative first");
+            rc.setResponseExtension(re);
             return Response::RespContextError;
         }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
+                auto *re = new Response_PayCost;
+                re->set_status(Response_PayCost::UNSUPPORTED);
+                if (pending->castChoice == PendingResolve::CastModes) {
+                    re->add_reasons("cost:modes");
+                    re->add_issues("choose the modes first");
+                } else if (pending->castChoice == PendingResolve::CastExtraCost) {
+                    re->add_reasons("cost:extra-choice");
+                    re->add_issues("choose the additional cost first");
+                }
+                rc.setResponseExtension(re);
                 return Response::RespContextError;
             }
         }

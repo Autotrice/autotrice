@@ -20,6 +20,7 @@
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -112,12 +113,18 @@ const char *kMayScript =
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mayLoop", kMayScript},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"maySteal", "Name:Test May Steal\nManaCost:2 U\nTypes:Sorcery\n"
+                 "A:SP$ GainControl | ValidTgts$ Creature | Optional$ True | SubAbility$ DBTail\n"
+                 "SVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test May Loop", "main");
+    deck.addCard("Test May Steal", "main");
+    deck.addCard("Test Bear", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -385,4 +392,41 @@ TEST_F(RepeatEachOptionalResolveTest, DeclinedMayRunsNoPassButTheTail)
     answerPending(1); // no
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[0]->getLifeTotal(), 41);
+}
+
+// "You may gain control of target creature": the caster is asked; a no leaves the creature and goes on with the rest.
+TEST_F(RepeatEachOptionalResolveTest, MayGainControlAsksTheCasterAndUndoes)
+{
+    for (const bool accept : {true, false}) {
+        startGame();
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *spell = put(players[0], "Test May Steal", ZoneNames::STACK);
+        ASSERT_NE(bear, nullptr);
+        ASSERT_NE(spell, nullptr);
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(players[1]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(bear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+        EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0) << "nothing moves before the answer";
+        answerPending(accept ? 0 : 1);
+        EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), accept ? 1 : 0);
+        EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), accept ? 0 : 1);
+        EXPECT_EQ(players[0]->getLifeTotal(), 41);
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+    }
 }

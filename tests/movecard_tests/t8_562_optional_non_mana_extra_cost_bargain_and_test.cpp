@@ -27,7 +27,9 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -519,6 +521,81 @@ TEST_F(T8562BargainTest, DecliningPaysOnlyTheManaAndResolveSkipsTheQuestion)
     ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+// #3118: if the Bargain question goes unanswered (extraCostChoice == -1), paying mana charges only the normal cost,
+// sacrifices nothing, and leaves bargained unknown (-1) so resolve can still ask "Was the bargain cost paid?".
+TEST_F(T8562BargainTest, UnansweredBargainPaysNormalCostAndLeavesBargainedUnknown)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // Simulate the cast-time Bargain question closing unanswered.
+    GameEventStorage closeGes;
+    game->closePrompt(Event_PromptClosed::STALE, {}, closeGes);
+    EXPECT_EQ(spell->getExtraCostChoice(), -1);
+    EXPECT_EQ(spell->getBargained(), -1);
+
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    const Paid paid = pay(p, spell, payGes);
+    ASSERT_TRUE(paid.hasResponse);
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "b"), 0);
+    EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(trinket->getId()), nullptr) << "nothing sacrificed";
+    EXPECT_EQ(spell->getExtraCostChoice(), -1);
+    EXPECT_EQ(spell->getBargained(), -1);
+
+    const int life = p->getLifeTotal();
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
+    EXPECT_NE(game->getPendingResolve(), nullptr) << "asks 'Was the bargain cost paid?' at resolve";
+    EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+// #3134: undoing a resolved Bargain spell keeps the cast-time Bargain answer, so re-resolving still skips the question.
+TEST_F(T8562BargainTest, UndoResolvePreservesCastTimeBargainAnswer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    const int trinketId = trinket->getId();
+
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    ASSERT_EQ(spell->getBargained(), 1);
+
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    ASSERT_EQ(answerOpen(p, {unsigned(optionOfCard(trinketId))}), Response::RespOk);
+
+    const int life = p->getLifeTotal();
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), life + 3);
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(p->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life);
+    EXPECT_EQ(spell->getBargained(), 1) << "cast-time answer survives undo";
+
+    GameEventStorage reResGes;
+    ASSERT_EQ(resolve(p, spell, reResGes), Response::RespOk) << refusalOf(reResGes).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "still skips the resolve-time question";
+    EXPECT_EQ(p->getLifeTotal(), life + 3);
 }
 
 // The parser: Bargain is an optional choice (sacrifice, or don't pay); a plain face has none.

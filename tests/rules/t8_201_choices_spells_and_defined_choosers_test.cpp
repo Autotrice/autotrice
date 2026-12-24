@@ -80,7 +80,10 @@ TEST(T8_201Choices, ChooseNumberByTheIterationPlayerIsRead)
     EXPECT_TRUE(pass.reasons.isEmpty()) << joined(pass.reasons).toStdString();
     EXPECT_EQ(pass.chooserId, 4);
 
-    for (const char *defined : {"Opponent", "TargetedAndYou", "EnchantedController", "Remembered"}) {
+    // The enchanted card's controller is read since #3086.
+    EXPECT_TRUE(ChooseNumberSpec::parse(link("DB$ ChooseNumber | Defined$ EnchantedController | Min$ 0 | Max$ 3"))
+                    .reasons.isEmpty());
+    for (const char *defined : {"Opponent", "TargetedAndYou", "Remembered"}) {
         EXPECT_TRUE(ChooseNumberSpec::parse(link(QStringLiteral("DB$ ChooseNumber | Defined$ %1 | Min$ 0 | Max$ 3")
                                                      .arg(QLatin1String(defined))
                                                      .toLatin1()

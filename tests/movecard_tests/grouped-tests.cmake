@@ -443,6 +443,7 @@ set(MOVECARD_GROUPED_TESTS
     branch_conditionsvar_test
     branch_phasing_rest_test
     cantbecast_forms_test
+    train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
     train_t8_200_statics_counts_cast_bans_command_zone_test
     cantplayland_test
     cantregenerate_test
@@ -565,7 +566,6 @@ set(MOVECARD_GROUPED_TESTS
     replacement_gate_retire_test
     resolve_pause_test
     reveal_hand_params_test
-    rules_recompute_perf_test
     s4_3_enter_plan_test
     setlife_redistribute_test
     soulbond_banding_test

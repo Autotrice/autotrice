@@ -273,6 +273,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (type == QLatin1String("Foretell")) {
         // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
         mod.applies = Applies::SpecialAction;
+        mod.specialActionKind = SpecialActionKind::Foretell;
     } else if (!type.isEmpty()) {
         mod.reasons.append(QStringLiteral("type:") + type);
     }
@@ -307,6 +308,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {
             // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
             // matches it; ordinary spell pricing skips it.
+            if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
+                mod.specialActionKind = SpecialActionKind::MorphUp;
+            }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
                    mod.validSpellSelector.isSupported() && !xCost) {
@@ -661,7 +665,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
     }
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Reduce) {
+        if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
@@ -682,6 +686,15 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
+    }
+    // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
+    for (const CostModifier &mod : modifiers) {
+        if (mod.paysGeneric) {
+            changed = true;
+            const int removed = removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - removed);
+            result.genericPaid += mod.amount - removed; // left to generic mana that depends on how symbols are paid
+        }
     }
     if (changed && !result.mana.isEmpty()) {
         result.empty = false;

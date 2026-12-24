@@ -564,6 +564,35 @@ bool passesCardTests(Context &ctx,
                 holds = facts.cmcKnown && facts.cmc % 2 == 0;
                 break;
             }
+            case T::IsGoaded:
+                if (cardPlayer) {
+                    for (const auto &goaded : goadedCreatures(ctx, cardPlayer->getPlayerId())) {
+                        if (goaded.first == card->getId()) {
+                            holds = true;
+                            break;
+                        }
+                    }
+                }
+                break;
+            case T::ControllerCastSpell: {
+                // An unrecorded cast (a truncated history) is never taken as "none": the creature may still go.
+                const auto history = ctx.game->getTurnHistory();
+                if (!cardPlayer || !history ||
+                    (test.value == QLatin1String("Opponent") && cardPlayer->getPlayerId() == controllerId) ||
+                    (test.value == QLatin1String("You") && cardPlayer->getPlayerId() != controllerId)) {
+                    return false;
+                }
+                for (const rules::TurnCast &cast : history->casts) {
+                    if (cast.casterId == cardPlayer->getPlayerId()) {
+                        holds = true;
+                        break;
+                    }
+                }
+                if (!holds && history->castsTruncated) {
+                    return false;
+                }
+                break;
+            }
             case T::NoName:
                 holds = card->getFaceDown() || card->getName().isEmpty();
                 break;

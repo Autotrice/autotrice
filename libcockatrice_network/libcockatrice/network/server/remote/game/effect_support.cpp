@@ -1,5 +1,7 @@
 #include "effect_support.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
@@ -781,6 +783,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
+        !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
+        // CR 113.7a / 608.2h: a source its own cost sacrificed (`Sac<1/CARDNAME>`) has left the battlefield and lost
+        // its counters, so its last known information (recorded when the cost was paid) answers `Count$CardCounters`.
+        const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
+        const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
+        for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
+            if (objects.at(i).card == source && facts.at(i).countersKnown) {
+                board.sourceCounters = facts.at(i).counters;
+                break;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
@@ -920,8 +935,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-        // TriggerObjectsAttackers$Valid: the declaration's attackers, as the watcher's counts see them.
+        // TriggerObjectsAttackers$Valid reads the declaration's attackers; $CardPower and $GreatestCardPower read
+        // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
+        board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
@@ -1328,6 +1345,42 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (board.turnHistory && !board.turnHistory->damageTruncated) {
             board.targetedDamageReceivedThisTurn = board.turnHistory->damageReceived.value(
                 qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
+        }
+    }
+    if (const Server_Card *chainCard =
+            ctx.targeted ? nullptr : (ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard);
+        chainCard && chainCard->getZone()) {
+        // A later link (Press the Enemy's Play) reads the earlier link's one card target: a spell on the stack feeds
+        // `SpellTargeted$`, a permanent feeds `Targeted$`, so a sum of the two counts the object once.
+        rules::CardFacts chain = serverrules::factsOf(
+            library, chainCard,
+            (chainCard == ctx.targetCard ? ctx.targetController : ctx.parentTargetController) == ctx.caster);
+        if (chainCard->getFaceDown()) {
+            chain.typesKnown = false;
+            chain.powerKnown = false;
+            chain.cmcKnown = false;
+        }
+        const QString zoneName = chainCard->getZone()->getName();
+        if (zoneName == QLatin1String(ZoneNames::STACK)) {
+            // CR 202.3e: an X spell on the stack counts X at the value chosen. ManaCost::manaValue() counts X as 0,
+            // so add it back from xPaid, or leave the mana value unknown (manual) when the server never charged X.
+            if (chain.cmcKnown) {
+                const rules::CardFace *face = serverrules::printedFaceOf(library, chainCard);
+                const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+                if (printed.valid && printed.xCount() > 0) {
+                    if (chainCard->getXPaid() >= 0) {
+                        chain.cmc += printed.xCount() * chainCard->getXPaid();
+                    } else {
+                        chain.cmcKnown = false;
+                    }
+                }
+            }
+            board.spellTargetedCard = chain;
+            board.targetedCard.reset();
+            board.chainTargetsKnown = true;
+        } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+            board.targetedCard = chain;
+            board.chainTargetsKnown = true;
         }
     }
     if (ctx.parentTargetCard) {
@@ -3070,6 +3123,25 @@ bool askMoveChoice(MoveVerdict &verdict,
     return true;
 }
 
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
+{
+    const QList<EndOfTurnBuff> buffs = game->getEotBuffs(); // a copy: the loop removes from the live list
+    for (const EndOfTurnBuff &buff : buffs) {
+        if (!buff.preventSpent) {
+            continue;
+        }
+        game->removeEotBuffs({buff});
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("PreventDamage");
+        undoStep.playerId = buff.targetPlayerId;
+        undoStep.cardId = buff.targetCardId;
+        undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
+        undoStep.addedBuffs = {buff};
+        record.steps.append(undoStep);
+    }
+}
+
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
                       const Server_Card *card,
@@ -3084,7 +3156,10 @@ int usePreventShields(Server_Game *game,
     const int cardId = card ? card->getId() : -1; // no card: a shield on the player
     int remaining = amount;
     QStringList sources;
-    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    // A shield already spent by this damage event covers the event's other victims first (CR 615.7): taking it out and
+    // re-adding it moves it to the back of the list, so walk the spent ones ahead of the rest.
+    QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    std::stable_partition(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &b) { return b.preventSpent; });
     for (const EndOfTurnBuff &buff : buffs) {
         if (remaining <= 0) {
             break;
@@ -3101,10 +3176,14 @@ int usePreventShields(Server_Game *game,
         const int taken = qMin(remaining, buff.preventAmount);
         remaining -= taken;
         // A once-only shield is gone after one damage event, whatever it had left.
-        const int left = buff.preventOnce ? 0 : buff.preventAmount - taken;
+        // A once-only shield with no victim filter covers every victim of this one event (CR 615.7): it is kept as
+        // spent until the event ends, and the caller retires it then.
+        const bool spends = buff.preventOnce && buff.preventAnyVictim;
+        const int left = spends ? buff.preventAmount : (buff.preventOnce ? 0 : buff.preventAmount - taken);
         game->removeEotBuffs({buff});
         if (left > 0) {
             EndOfTurnBuff rest = buff;
+            rest.preventSpent = spends;
             rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
             game->addEotBuffs({rest});
         }
@@ -4428,6 +4507,20 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
     }
+    // An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.untapHeldCounter.isEmpty() || buff.targetPlayerId != activePlayerId) {
+            continue;
+        }
+        for (const Server_Card *card : activeTable->getCards()) {
+            const int counterId = card->counterIdForType(buff.untapHeldCounter);
+            const std::pair<int, int> entry{activePlayerId, card->getId()};
+            if (card->getId() == buff.targetCardId && card->getTapped() && counterId >= 0 &&
+                card->getCounter(counterId) > 0 && !out.contains(entry)) {
+                out.append(entry);
+            }
+        }
+    }
     // C4: an Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered` line holds the cards it remembers.
     for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < effect.lines.size(); ++i) {
@@ -4814,7 +4907,104 @@ bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card
     const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
     return line.api == QStringLiteral("Always") || line.has(QStringLiteral("Static"));
 }
+
+/// The text of what the trigger @p line does: its Execute$ SVar and every SVar that one leads to.
+QString triggerEffectText(const rules::ScriptAbility &line, const rules::CardFace &face)
+{
+    static const QRegularExpression word(QStringLiteral("\\w+"));
+    QStringList names{line.param(QStringLiteral("Execute")).trimmed()};
+    QStringList texts;
+    for (int i = 0; i < names.size(); ++i) {
+        const QString text = face.svars.value(names[i]);
+        texts.append(text);
+        for (auto it = word.globalMatch(text); it.hasNext();) {
+            const QString name = it.next().captured();
+            if (face.svars.contains(name) && !names.contains(name)) {
+                names.append(name);
+            }
+        }
+    }
+    return texts.join(QLatin1Char('\n'));
+}
+
+/// What entered, for refreshOfferNames(): its name and the numbers @p effect reads from it. Read from the permanent
+/// while it is face up on a battlefield, else as it was when it entered, as the resolver does. A card that entered
+/// face down has no such record, so its name stays hidden.
+QString enteredLabel(const rules::CardScriptLibrary &library, const TriggerEventRecord &event, const QString &effect)
+{
+    const Server_Card *card = event.cardPtr();
+    QString name;
+    rules::CardFacts facts;
+    if (card && !card->getFaceDown() && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
+        facts = serverrules::factsOf(library, card, true);
+        name = serverrules::nameInEffect(card);
+        if (name.isEmpty()) {
+            name = card->getActiveFace().isEmpty() ? card->getName() : card->getActiveFace();
+        }
+    } else if (event.cardLki) {
+        facts = *event.cardLki;
+        name = facts.name;
+    }
+    QStringList parts{name.isEmpty() ? QStringLiteral("a face-down card") : name.remove(QLatin1Char(']'))};
+    if (facts.powerKnown && effect.contains(QLatin1String("Card$CardPower"))) {
+        parts.append(QStringLiteral("power %1").arg(facts.power));
+    }
+    if (facts.powerKnown && effect.contains(QLatin1String("Card$CardToughness"))) {
+        parts.append(QStringLiteral("toughness %1").arg(facts.toughness));
+    }
+    if (facts.cmcKnown && effect.contains(QLatin1String("Card$CardManaCost"))) {
+        parts.append(QStringLiteral("mana value %1").arg(facts.cmc));
+    }
+    return parts.join(QStringLiteral(", "));
+}
 } // namespace
+
+bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face)
+{
+    return line.api == QLatin1String("ChangesZone") &&
+           line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+           line.has(QStringLiteral("OptionalDecider")) &&
+           triggerEffectText(line, face).contains(QRegularExpression(QStringLiteral("\\bTriggered(New)?Card")));
+}
+
+void refreshOfferNames(Server_Game *game, GameEventStorage &ges)
+{
+    Server_Room *room = game->getRoom();
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    static const QRegularExpression oldLabel(QStringLiteral("^Trigger: (\\[[^\\]]*\\] )?"));
+    for (Server_Player *owner : serverrules::livePlayers(game)) {
+        const Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
+        for (Server_Card *offer : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (!mergeableOffer(offer) || offer->getOfferedTrigger() == rules::kGrantedTriggerOffer) {
+                continue;
+            }
+            const rules::CardFace *face = offerFaceOf(*library, offer);
+            if (!face || offer->getOfferedTrigger() >= face->triggers.size() ||
+                !triggerNamesEntered(face->triggers[offer->getOfferedTrigger()], *face)) {
+                continue;
+            }
+            const QRegularExpressionMatch match = oldLabel.match(offer->getAnnotation());
+            if (!match.hasMatch()) {
+                continue; // the player wrote their own note
+            }
+            QString label;
+            if (offer->getOfferCount() == 1) {
+                label = QStringLiteral("[%1] ").arg(
+                    enteredLabel(*library, offer->getOfferedEvent(),
+                                 triggerEffectText(face->triggers[offer->getOfferedTrigger()], *face)));
+            }
+            const QString text = (QStringLiteral("Trigger: ") + label + offer->getAnnotation().mid(match.capturedEnd()))
+                                     .left(MAX_TEXT_LENGTH);
+            if (text != offer->getAnnotation()) {
+                owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::STACK, offer->getId(), AttrAnnotation,
+                                         text);
+            }
+        }
+    }
+}
 
 int mergeOffers(Server_Player *owner,
                 Server_Card *survivor,

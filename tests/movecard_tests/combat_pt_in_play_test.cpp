@@ -676,7 +676,10 @@ TEST_F(CombatPtInPlayTest, AttackingBonusEndsWithCombat)
     goTo(kCombatDamage);
     ASSERT_EQ(dealDamage(), Response::RespOk);
     EXPECT_EQ(life(players[1]), 34);
-    // Undoing the damage is refused here once the bonus has ended: #3172.
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(bear->getPT(), "6/6");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
     goTo(kMainTwo);
     EXPECT_EQ(bear->getPT(), "5/5") << "the bonus goes with combat, the pump stays";
 }
