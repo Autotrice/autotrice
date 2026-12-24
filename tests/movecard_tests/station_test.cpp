@@ -140,8 +140,9 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear",
-                             "Test Bear", "Test Stationer", "Test Space Stationer", "Test Relic", "Test Captain", "Test Warden", "Test Tripler"}) {
+    for (const char *name :
+         {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear", "Test Stationer",
+          "Test Space Stationer", "Test Relic", "Test Captain", "Test Warden", "Test Tripler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
