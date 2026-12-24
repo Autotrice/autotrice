@@ -91,6 +91,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <numeric>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -8228,6 +8229,10 @@ QString runResolveSegment(SegmentContext &seg,
     // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
     QList<int> retiredEffects;
+    // #3166: one DealDamage/DamageAll link snapshots the retired list once, so every creature and player it hits sees
+    // the same once-only doublers and preventions. Empty outside a damage link.
+    std::optional<QList<int>> damageLinkRetired;
+    auto linkRetired = [&]() { return damageLinkRetired ? *damageLinkRetired : retiredEffects; };
     QString effectRefusal;
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
@@ -8238,7 +8243,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         QString by;
         effectsupport::PreventingEffect once;
-        once.spent = retiredEffects;
+        once.spent = linkRetired();
         if (!effectsupport::effectPreventsDamage(game, library, effectDamageSource, effectDamageSourceController,
                                                  victim, victimCard, amount, false, &by, &once)) {
             return false;
@@ -8256,7 +8261,7 @@ QString runResolveSegment(SegmentContext &seg,
                                            "hand")
                                 .arg(by);
         } else {
-            if (once.effectId >= 0) {
+            if (once.effectId >= 0 && !retiredEffects.contains(once.effectId)) {
                 retiredEffects.append(once.effectId);
                 Step retire{Step::Handler, {}, 0};
                 retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
@@ -8281,8 +8286,8 @@ QString runResolveSegment(SegmentContext &seg,
     // #2837: set when the order of the lines on this damage is a player's choice; the callers that damage a card
     // refuse.
     QString replacedRefusal;
-    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
-                                    bool keepShield = false) {
+    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount, bool keepShield = false,
+                                    const QList<int> *stepRetired = nullptr) {
         int stopped = 0;
         int counters = 0;
         int shieldUsed = 0;
@@ -8294,20 +8299,25 @@ QString runResolveSegment(SegmentContext &seg,
                        : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
                                                effectDamageSource) -
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
+        // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
+        // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
+        QList<int> victimRetiredEffects =
+            stepRetired ? *stepRetired : (damageLinkRetired ? *damageLinkRetired : retiredBefore);
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
             &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal,
-            &retiredEffects);
+            &victimRetiredEffects);
         if (!replacedRefusal.isEmpty()) {
             retiredEffects = retiredBefore;
             return result;
         }
         // t8-588: the once-only amount lines that just applied are used up with the rest of the resolve.
-        for (int effectId : retiredEffects) {
-            if (!retiredBefore.contains(effectId)) {
+        for (int effectId : victimRetiredEffects) {
+            if (!retiredEffects.contains(effectId)) {
                 Step retire{Step::Handler, {}, 0};
                 retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
                 steps.append(retire);
+                retiredEffects.append(effectId);
             }
         }
         if (shieldUsed > 0) {
@@ -8499,7 +8509,14 @@ QString runResolveSegment(SegmentContext &seg,
                     amount -= excess;
                     excessRedirected += excess;
                     if (dealExcessToPlayer) {
+                        // The excess is its own damage event: once-only lines the creature's damage just used up
+                        // are spent for it, so take a fresh snapshot instead of the link's.
+                        const std::optional<QList<int>> linkBefore = damageLinkRetired;
+                        if (damageLinkRetired) {
+                            damageLinkRetired = retiredEffects;
+                        }
                         const QString reason = dealExcessToPlayer(battlefield, excess);
+                        damageLinkRetired = linkBefore;
                         if (!reason.isEmpty()) {
                             return reason;
                         }
@@ -8631,7 +8648,7 @@ QString runResolveSegment(SegmentContext &seg,
     // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
     // the card or player it names (what else changes it there was ruled out by damageRedirect).
     auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
-        if (redirect.effectId >= 0) {
+        if (redirect.effectId >= 0 && !retiredEffects.contains(redirect.effectId)) {
             retiredEffects.append(redirect.effectId);
             Step retire{Step::Handler, {}, 0};
             retire.effect = std::make_shared<RetireEffectEffect>(game, redirect.effectId);
@@ -8677,7 +8694,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (amount > 0) {
             const effectsupport::DamageRedirect redirect =
                 effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
-                                              battlefield, permanent, amount, false, retiredEffects);
+                                              battlefield, permanent, amount, false, linkRetired());
             if (!redirect.refusal.isEmpty()) {
                 return redirect.refusal;
             }
@@ -11749,6 +11766,7 @@ QString runResolveSegment(SegmentContext &seg,
             excessStored = 0;
             excessRedirected = 0;
             dealExcessToPlayer = nullptr;
+            damageLinkRetired = retiredEffects;
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
@@ -11791,7 +11809,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     const effectsupport::DamageRedirect redirect =
                         effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
-                                                      p, nullptr, hurtAmount, false, retiredEffects);
+                                                      p, nullptr, hurtAmount, false, linkRetired());
                     if (!redirect.refusal.isEmpty()) {
                         return redirect.refusal;
                     }
@@ -11809,7 +11827,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         continue;
                     }
-                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount);
+                    const int replaced = replacedByPermanents(p, nullptr, hurtAmount, false);
                     if (replaced <= 0) {
                         continue;
                     }
@@ -11931,7 +11949,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
                             game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,
-                            split[i], false, retiredEffects);
+                            split[i], false, linkRetired());
                         if (!redirect.refusal.isEmpty()) {
                             return redirect.refusal;
                         }
@@ -11948,7 +11966,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             continue;
                         }
-                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i]);
+                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i], false);
                         if (replaced <= 0) {
                             continue;
                         }
@@ -12002,6 +12020,7 @@ QString runResolveSegment(SegmentContext &seg,
                     reason = damagePlayers(definedPlayers(defined), amount);
                 }
             }
+            damageLinkRetired.reset();
             if (!reason.isEmpty()) {
                 return halted ? prompts.refusal : reason;
             }
