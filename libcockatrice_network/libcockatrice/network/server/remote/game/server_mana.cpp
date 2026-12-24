@@ -5091,9 +5091,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                rules::AltCastSpec::None;
                     };
                     const bool thisHalf = hasAftermath(*spellFace);
-                    const bool otherHalf =
-                        !thisHalf &&
-                        std::any_of(chosen.script->faces.cbegin(), chosen.script->faces.cend(), hasAftermath);
+                    const bool otherHalf = !thisHalf && std::any_of(chosen.script->faces.cbegin(),
+                                                                    chosen.script->faces.cend(), hasAftermath);
                     const bool fromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
                     if ((thisHalf && !fromGrave) || (otherHalf && fromGrave)) {
                         gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},

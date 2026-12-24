@@ -95,14 +95,14 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"cut", "Name:Cut\nManaCost:1 R\nTypes:Sorcery\n"
-            "A:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ stand-in for Cut\n"
-            "AlternateMode:Split\n\nALTERNATE\n\n"
-            "Name:Ribbons\nManaCost:X B B\nTypes:Sorcery\nK:Aftermath\n"
-            "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X | SpellDescription$ Each opponent loses X life.\n"
-            "SVar:X:Count$xPaid\n"},
+    {"cut",
+     "Name:Cut\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ stand-in for Cut\n"
+     "AlternateMode:Split\n\nALTERNATE\n\n"
+     "Name:Ribbons\nManaCost:X B B\nTypes:Sorcery\nK:Aftermath\n"
+     "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X | SpellDescription$ Each opponent loses X life.\n"
+     "SVar:X:Count$xPaid\n"},
 };
-
 
 std::string makeDeck()
 {
