@@ -499,6 +499,20 @@ TEST(HandCostParse, AnOddCostIsNotExpandedAndStaysManual)
     EXPECT_FALSE(support.keywordLines[1].parsed);
 }
 
+TEST(HandCostParse, ASecondLineOfTheSameFamilyIsNotReportedAsAutomated)
+{
+    for (const char *lines : {"K:Transmute:1 B B\nK:Transmute:2 U U\n", "K:Transfigure:1 B\nK:Transfigure:2 U\n",
+                              "K:Reinforce:X:1 W\nK:Reinforce:X:2 W\n"}) {
+        const rules::CardScript script =
+            rules::CardScript::parse(QStringLiteral("Name:X\nTypes:Creature\nPT:1/1\n") + QString::fromLatin1(lines));
+        EXPECT_EQ(script.faces[0].abilities.size(), 1) << lines;
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        ASSERT_EQ(support.keywordLines.size(), 2) << lines;
+        EXPECT_FALSE(support.keywordLines[0].parsed) << lines;
+        EXPECT_FALSE(support.keywordLines[1].parsed) << lines;
+    }
+}
+
 TEST_F(HandCostTest, LevelUpPutsALevelCounterAtSorcerySpeed)
 {
     startGame();

@@ -7928,6 +7928,20 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                             ? !face.svars.value(QStringLiteral("ReinforceX")).isEmpty()
                             : (isInt && number >= 1);
             }
+            if (shape && (entry.family == QLatin1String("Transmute") || entry.family == QLatin1String("Transfigure") ||
+                          (reinforce && parts[1].trimmed() == QLatin1String("X")))) {
+                // CardScript::parse expands only the first such line (the others would read its SVar), so a second
+                // line of the family has no ability of its own.
+                int sameKind = 0;
+                for (const QString &other : face.keywords) {
+                    const QStringList otherParts = other.split(QLatin1Char(':'));
+                    if (otherParts[0].trimmed() == entry.family &&
+                        (!reinforce || (otherParts.size() > 1 && otherParts[1].trimmed() == QLatin1String("X")))) {
+                        ++sameKind;
+                    }
+                }
+                shape = sameKind == 1;
+            }
             if (shape && entry.family == QLatin1String("Transmute")) {
                 shape = face.svars.value(QStringLiteral("TransmuteX")) == QLatin1String("Discarded$CardManaCost");
             }
