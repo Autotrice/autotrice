@@ -447,4 +447,34 @@ TEST_F(PrototypeTest, UndoingPaymentClearsPrototype)
     EXPECT_FALSE(card->isPrototyped());
 }
 
+TEST_F(PrototypeTest, ACopyOfAPrototypedSpellHasThePrototypeValues)
+{
+    startGame();
+    Server_Card *original = cast(players[0], true);
+    ASSERT_NE(original, nullptr);
+    Server_Card *copy = put(players[0], "Island", ZoneNames::HAND); // stands in for the copy token
+    ASSERT_NE(copy, nullptr);
+    move(players[0], copy, ZoneNames::HAND, ZoneNames::STACK);
+    copy->setCopyOf(original->getName());
+    copy->setPrototyped(original->isPrototyped()); // what CopySpellEffect does (CR 707.10)
+    int power = 0, toughness = 0;
+    ASSERT_TRUE(serverrules::basePtOf(server.library, copy, power, toughness));
+    EXPECT_EQ(power, 2);
+    EXPECT_EQ(toughness, 1);
+    EXPECT_EQ(manaValue(copy), 3);
+    copy->setPrototyped(false);
+    EXPECT_EQ(manaValue(copy), 7);
+}
+
+TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Proxy", ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    move(players[0], card, ZoneNames::HAND, ZoneNames::STACK);
+    const Response_PayCost response = pay(players[0], card, true, 1); // 1 U of the 1 U U it needs
+    EXPECT_FALSE(response.paid());
+    EXPECT_FALSE(card->isPrototyped());
+}
+
 } // namespace

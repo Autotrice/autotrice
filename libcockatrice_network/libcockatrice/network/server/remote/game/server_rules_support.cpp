@@ -598,6 +598,10 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         }
         const rules::CardFace *copied = &lookup.script->faces[lookup.face];
         const QString &granted = card->getCopyMods().grantedAbility;
+        // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
+        if (card->isPrototyped()) {
+            copied = prototypeFaceFor(copied);
+        }
         return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));
     }
     if (!card->getManualTypes().isEmpty()) {
