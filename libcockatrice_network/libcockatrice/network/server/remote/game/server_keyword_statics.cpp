@@ -1156,6 +1156,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                     // CR 702.41b / 702.125b: repeats are cumulative; the list names each keyword once
                     result.repeated = true;
                 }
+                if (line.timestamp > result.keywordTimestamps.value(keyword, 0)) {
+                    result.keywordTimestamps.insert(keyword, line.timestamp);
+                }
             }
         }
     });

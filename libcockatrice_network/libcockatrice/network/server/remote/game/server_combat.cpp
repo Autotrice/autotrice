@@ -58,18 +58,23 @@ thread_local bool keywordRemovalWalk = false;
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
 /// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
 /// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
-QStringList
-removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, bool &unknown)
+struct RemovedKeyword
 {
-    QStringList removed;
+    QStringList keywords;
+    quint64 timestamp = 0;
+};
+
+QList<RemovedKeyword> removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, bool &unknown)
+{
+    QList<RemovedKeyword> removals;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
     if (keywordRemovalWalk || keywordWalkActive()) {
-        return removed;
+        return removals;
     }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword) {
-            return removed;
+            return removals;
         }
     }
     keywordRemovalWalk = true;
@@ -86,11 +91,11 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
         if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
             unknown = true;
         } else if (match == rules::Match::Yes) {
-            removed.append(removal.keywords);
+            removals.append({removal.keywords, line.timestamp});
         }
     });
     keywordRemovalWalk = false;
-    return removed;
+    return removals;
 }
 } // namespace
 
@@ -162,11 +167,21 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     }
     if (game) {
         const int playerId = zone->getPlayer()->getPlayerId();
+        QHash<QString, quint64> grantTimestamps;
         if (loss.kind == AbilityLossKind::None) {
             // Keywords granted until end of turn by Pump and PumpAll.
-            for (const QString &granted : game->eotKeywordsOf(playerId, card->getId())) {
-                if (!keywords.contains(granted)) {
-                    keywords.append(granted);
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
+                    buff.targetCardId != card->getId()) {
+                    continue;
+                }
+                for (const QString &granted : buff.addKeywords) {
+                    if (!keywords.contains(granted)) {
+                        keywords.append(granted);
+                    }
+                    if (buff.timestamp > grantTimestamps.value(granted, 0)) {
+                        grantTimestamps.insert(granted, buff.timestamp);
+                    }
                 }
             }
         } else {
@@ -183,6 +198,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                         if (!keywords.contains(granted)) {
                             keywords.append(granted);
                         }
+                        if (buff.timestamp > grantTimestamps.value(granted, 0)) {
+                            grantTimestamps.insert(granted, buff.timestamp);
+                        }
                     }
                 } else if (survival == GrantedSurvival::Unknown) {
                     isUnknown = true;
@@ -196,13 +214,26 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 if (!keywords.contains(keyword)) {
                     keywords.append(keyword);
                 }
+                const quint64 ts = granted.keywordTimestamps.value(keyword, 0);
+                if (ts > grantTimestamps.value(keyword, 0)) {
+                    grantTimestamps.insert(keyword, ts);
+                }
             }
             if (granted.unknown) {
                 isUnknown = true;
             }
-            for (const QString &lost : removedKeywordsOf(game, library, card, isUnknown)) {
-                keywords.removeIf(
-                    [&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
+            for (const RemovedKeyword &removal : removedKeywordsOf(game, library, card, isUnknown)) {
+                for (const QString &lost : removal.keywords) {
+                    keywords.removeIf([&lost, &removal, &grantTimestamps](const QString &keyword) {
+                        if (!rules::keywordRemovalMatches(lost, keyword)) {
+                            return false;
+                        }
+                        // CR 613.7: a newer keyword grant survives an older RemoveKeyword$ static; printed keywords
+                        // (timestamp 0) and older/equal grants are removed.
+                        const quint64 grantedAt = grantTimestamps.value(keyword, 0);
+                        return grantedAt == 0 || removal.timestamp == 0 || grantedAt <= removal.timestamp;
+                    });
+                }
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
