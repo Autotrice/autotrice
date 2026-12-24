@@ -6,6 +6,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abstract_player.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -39,6 +40,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -394,30 +396,69 @@ static QList<Server_Card *> offers(Server_Player *player)
     return result;
 }
 
-/// Casts "Test Mutator" for its mutate cost, drawing an arrow from it to @p target when one is given.
+/// Puts "Test Mutator" on the stack marked as cast for its mutate cost (paying it is refused until a merged card can
+/// leave with its host, see MutatePaymentIsRefusedUntilTheMergedCardCanLeaveWithItsHost), drawing an arrow from it to
+/// @p target when one is given.
 #define CAST_MUTATE(spell, p, target)                                                                                  \
     CAST(spell, "Test Mutator", p);                                                                                    \
-    setPool(p, "g", 4);                                                                                                \
-    {                                                                                                                  \
-        GameEventStorage payGes;                                                                                       \
-        ASSERT_TRUE(pay(p, spell, payGes, Pay{.alt = true}).response.paid());                                          \
-    }                                                                                                                  \
+    spell->setMutateCast(true);                                                                                        \
     if (Server_Card *aimed = (target)) {                                                                               \
         p->addArrow(new Server_Arrow(game->generateArrowId(), spell, aimed, color(), 3, 3));                           \
     }
 
-TEST_F(T8586MutateTest, TheMutateCostIsPaidInsteadOfTheManaCostAndMarksTheSpell)
+/// Checks every arrow of every player: its start card has a zone, and the info the game state sends can be built.
+/// Returns how many start at @p startedBy.
+static int arrowsInGameState(Server_Game *game, const Server_Card *startedBy = nullptr)
+{
+    int startingAtIt = 0;
+    for (Server_AbstractPlayer *player : game->getPlayers().values()) {
+        for (Server_Arrow *arrow : player->getArrows()) {
+            EXPECT_NE(arrow->getStartCard()->getZone(), nullptr) << "an arrow starts at a card in no zone";
+            ServerInfo_Arrow info;
+            arrow->getInfo(&info);
+            if (arrow->getStartCard() == startedBy) {
+                ++startingAtIt;
+            }
+        }
+    }
+    return startingAtIt;
+}
+
+TEST_F(T8586MutateTest, MutatePaymentIsRefusedUntilTheMergedCardCanLeaveWithItsHost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Host");
+    ASSERT_NE(host, nullptr);
+    CAST(spell, "Test Mutator", p);
+    setPool(p, "g", 4);
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_EQ(pool(p, "g"), 4) << "nothing was spent";
+}
+
+TEST_F(T8586MutateTest, TheSpellsArrowIsGoneAfterTheMergeAndUndoDrawsItAgain)
 {
     startGame();
     Server_Player *p = players[0];
     Server_Card *host = put(p, "Test Host");
     ASSERT_NE(host, nullptr);
     CAST_MUTATE(spell, p, host);
-    EXPECT_TRUE(spell->isMutateCast());
-    EXPECT_EQ(pool(p, "g"), 1) << "3 mana paid (2 G), not the 5 of 3 G G";
+    const int spellId = spell->getId();
+    EXPECT_EQ(arrowsInGameState(game, spell), 1);
     GameEventStorage ges;
-    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
-    EXPECT_FALSE(spell->isMutateCast()) << "undoing the payment clears the mark";
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    answer(p, 0);
+    ASSERT_TRUE(host->isMerged());
+    EXPECT_TRUE(p->getArrows().isEmpty()) << "no arrow from or to the merged card is left";
+    arrowsInGameState(game);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+    Server_Card *back = zone(p, ZoneNames::STACK)->getCard(spellId);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(arrowsInGameState(game, back), 1) << "the target arrow is drawn again";
 }
 
 TEST_F(T8586MutateTest, ResolvingOverMergesIntoTheTargetAndOffersTheMutatesTrigger)

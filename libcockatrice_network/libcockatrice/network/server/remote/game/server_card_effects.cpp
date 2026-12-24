@@ -2881,8 +2881,8 @@ QString mutateTargetProblem(const rules::CardScriptLibrary &library,
                             const Server_Card *host,
                             const Server_Card *spell)
 {
-    if (host->getOwnerPlayerId() != caster->getPlayerId()) {
-        return QStringLiteral("the target is not owned by the caster");
+    if (host->getOwnerPlayerId() != spell->getOwnerPlayerId()) {
+        return QStringLiteral("the target is not owned by the spell's owner");
     }
     // Battlefield, phasing (CR 702.26b), the creature type and Human subtype as the board makes them (Changeling,
     // animated noncreatures, continuous changes, a merged host's top face), then Shroud / Hexproof / Protection /

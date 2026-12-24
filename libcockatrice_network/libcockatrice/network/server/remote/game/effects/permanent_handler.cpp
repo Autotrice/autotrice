@@ -4,6 +4,7 @@
 // enters triggers then run in processGameCommand exactly as they do after a move by hand.
 
 #include "../effect_handler.h"
+#include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
@@ -14,7 +15,9 @@
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -140,6 +143,29 @@ public:
         event.set_y(0);
         ges.enqueueGameEvent(event, mover->getPlayerId());
         game->setStackSlot(mover->getPlayerId(), card->getId(), step.data.value(QStringLiteral("globalIndex")).toInt());
+        // The merge deleted the spell's arrows (it left the stack): draw them again, as the move back would.
+        for (const ResolveArrowSnapshot &snap : step.counteredArrows) {
+            Server_Player *drawer = findLivePlayer(game, snap.startPlayerId);
+            Server_Player *targetPlayer = findLivePlayer(game, snap.targetPlayerId);
+            if (!drawer || !targetPlayer || drawer->getArrows().contains(snap.id)) {
+                continue;
+            }
+            Server_ArrowTarget *targetItem = targetPlayer;
+            if (!snap.targetZone.isEmpty()) {
+                Server_CardZone *targetZone = targetPlayer->getZones().value(snap.targetZone);
+                targetItem = targetZone ? targetZone->getCard(snap.targetCardId) : nullptr;
+            }
+            if (!targetItem) {
+                continue;
+            }
+            auto *arrow = new Server_Arrow(snap.id >= 0 ? snap.id : int(game->generateArrowId()), card, targetItem,
+                                           snap.arrowColor, snap.phaseCreated, snap.phaseDeleted);
+            arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(snap.drawnLegality));
+            drawer->addArrow(arrow);
+            Event_CreateArrow created;
+            arrow->getInfo(created.mutable_arrow_info());
+            ges.enqueueGameEvent(created, drawer->getPlayerId());
+        }
         serverrules::invalidateActiveEvalCache(game);
     }
 };
@@ -176,14 +202,31 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
     const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), cardId);
     const QString oldAnnotation = host->getAnnotation();
     const int oldTop = host->getMergedTop();
+    ResolveUndoStep step;
+    snapshotArrowsOf(game, spell, step.counteredArrows);
     if (!serverrules::mergeCardInto(game, library, host, spell, over, reason)) {
         return false;
+    }
+    // The spell is in no zone now: an arrow from it (the target's) or to it would read a null zone when the game state
+    // is sent, so they go as a move off the stack takes them (undo draws them again).
+    for (Server_AbstractPlayer *player : game->getPlayers().values()) {
+        QList<int> doomed;
+        for (const Server_Arrow *arrow : player->getArrows()) {
+            if (arrow->getStartCard() == spell || arrow->getTargetItem() == spell) {
+                doomed.append(arrow->getId());
+            }
+        }
+        for (int arrowId : doomed) {
+            Event_DeleteArrow gone;
+            gone.set_arrow_id(arrowId);
+            ges.enqueueGameEvent(gone, player->getPlayerId());
+            player->deleteArrow(arrowId);
+        }
     }
     Event_DestroyCard gone;
     gone.set_zone_name(stack->getName().toStdString());
     gone.set_card_id(static_cast<google::protobuf::uint32>(cardId));
     ges.enqueueGameEvent(gone, caster->getPlayerId());
-    ResolveUndoStep step;
     step.kind = ResolveUndoStep::Handler;
     step.handler = kMutateFamily;
     step.playerId = hostZone->getPlayer()->getPlayerId();
