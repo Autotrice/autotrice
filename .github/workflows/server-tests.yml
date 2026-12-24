@@ -140,7 +140,10 @@ jobs:
           # Tier A = the synthetic 4-player pod (clean-room scripts in tests/sim/fixtures), 8 turns x 3
           # fixed seeds. Run it as its own step so a 4P runtime regression is named in the job log, with
           # per-game telemetry and wall time. Tier B needs FORGE_CARDSFOLDER and stays out of CI.
-          # "Run tests" leaves these three games to this step, which plays them one at a time.
+          # CTest has these three games as PodTest.TierASyntheticPod too: the same program, seeds and checks. So "Run
+          # tests" leaves them to this step, which plays each once, alone, with CTest's time limit. Nothing compared
+          # the two rounds. The undo and adversarial games (Suite 3) are other tests and stay in "Run tests"; they
+          # skip themselves unless SIM_SUITE3=1.
           python3 .ci/server_test_shards.py gate \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
 

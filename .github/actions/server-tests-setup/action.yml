@@ -75,7 +75,7 @@ runs:
         key: server-tests-ccache-${{ runner.os }}-none
         restore-keys: server-tests-ccache-${{ runner.os }}-
 
-    # LINKER_TYPE=MOLD: linking about 160 programs is most of a shard's build when the cache has every object.
+    # LINKER_LAUNCHER: linking about 160 programs is most of a shard's build when the cache has every object.
     # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
     # library jobs repeat each other's work.
     # Precompiled headers only for the tests: all files that use the same one must be compiled by the job that
@@ -91,7 +91,8 @@ runs:
         cmake -S . -B build -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
           -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
-          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON -DCMAKE_LINKER_TYPE=MOLD \
+          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON \
+          -DCMAKE_CXX_LINKER_LAUNCHER="$PWD/.ci/link_fast.sh" \
           -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF \
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCOCKATRICE_TEST_PRECOMPILE_HEADERS=ON \
           -DCOCKATRICE_TEST_OPTIMIZATION=-O1
