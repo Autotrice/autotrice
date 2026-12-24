@@ -838,6 +838,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_581_optional_untap_and_split_second_test
   train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_583_emerge_and_offering_sacrifice_a_creature_to_test
+  train_t8_584_assist_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
@@ -852,6 +853,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_650_repeat_loops_optional_passes_and_defined_cards_test
   t8_628_zone_moves_entering_under_control_or_attacking_test
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
+  train_t8_635_counts_over_hands_libraries_and_statics_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
