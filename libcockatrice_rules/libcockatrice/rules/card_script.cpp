@@ -3,6 +3,7 @@
 #include "card_script.h"
 
 #include "class_spec.h"
+#include "combat_restriction.h"
 #include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
@@ -1453,7 +1454,7 @@ CardScript CardScript::parse(const QString &text)
         int decayed = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString text = keyword.trimmed();
-            if (sentences.contains(text)) {
+            if (sentences.contains(text) || CombatRestriction::isCompanionOrFilteredKeyword(text)) {
                 face.statics.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddHiddenKeyword$ %1").arg(text)));
             } else if (text == QLatin1String("Decayed")) {
