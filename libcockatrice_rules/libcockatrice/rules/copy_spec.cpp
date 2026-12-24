@@ -145,7 +145,7 @@ struct Parser
         static const QSet<QString> spell = {
             "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
             "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
-            "SetColor"};
+            "SetColor",       "CopyForEachCanTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -665,6 +665,14 @@ struct Parser
                 refuse(QStringLiteral("expr:%1.%2").arg(api, key));
             } else {
                 (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
+            }
+        } else if (key == QLatin1String("CopyForEachCanTarget")) {
+            // One copy per legal target the selector names, each copy aimed at one of them. Only the plain card
+            // selector is read; the judgement of the form is in effects/copy_spell.cpp.
+            spec.copyForEachCanTarget = value;
+            spec.canTargetSelector = ValidSelector::parse(value);
+            if (!spec.canTargetSelector.isSupported()) {
+                refuse(QStringLiteral("valid:CopySpellAbility.CopyForEachCanTarget"));
             }
         } else if (key == QLatin1String("TargetValidTargeting")) {
             // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.

@@ -134,6 +134,10 @@ struct CopySpec
     /// `TargetValidTargeting$`: what the targeted stack object must itself target (a player word or a card
     /// selector). Empty when absent; the shared reader judges the value in effects/copy_spell.cpp.
     QString targetValidTargeting;
+    /// `CopyForEachCanTarget$ Creature.YouCtrl`: one copy of the spell for each other legal target the selector names,
+    /// each copy aimed at one of them (the original's own target is skipped). Empty when absent.
+    QString copyForEachCanTarget;
+    ValidSelector canTargetSelector; ///< copyForEachCanTarget read as a card selector
     /// `RememberNewCard$ True` / `RememberCopies$ True`: the copies this link makes join the resolve's remembered
     /// set, so a later link names them (`Defined$ Remembered`). The server files them under one token group, the
     /// way a Token link's tokens are filed, and the chain pauses before the first link that reads them.

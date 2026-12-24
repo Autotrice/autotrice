@@ -12,14 +12,21 @@
 // trigger's activator or spell controller, the seat to your left, the players beside the trigger's controller), read
 // here while CopySpec refuses every Controller$ on this API. `NonLegendary$ True` is read too: the copy of a legendary
 // permanent spell isn't legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$
-// values, RememberNewCard$, CopyForEachCanTarget$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type
+// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type
 // filters, several targets, ...) stays manual.
+//
+// `CopyForEachCanTarget$ <card selector>` ("copy the spell for each other creature it could target") is read for a
+// triggered spell (`Defined$ TriggeredSpellAbility`, no target of its own, no ChooseOnlyOne$): the server makes one
+// copy per legal target the selector names, each aimed at that target. A selector that needs a remembered card or a
+// triggered record (`IsRemembered`, `TriggeredActivator`, ...) stays manual.
 
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../script_support.h"
+
+#include <QRegularExpression>
 
 namespace rules
 {
@@ -80,6 +87,13 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
     }
     if (targeted && spec.targetType.isEmpty() && !spec.tgts.isSupported()) {
         reasons.append(QStringLiteral("valid:CopySpellAbility.ValidTgts"));
+    }
+    if (!spec.copyForEachCanTarget.isEmpty()) {
+        static const QRegularExpression needsRecord(QStringLiteral("Remembered|Triggered|Targeted|Chosen|Imprinted"));
+        if (targeted || spec.defined != QLatin1String("TriggeredSpellAbility") || spawnerStack ||
+            spec.copyForEachCanTarget.contains(needsRecord)) {
+            reasons.append(QStringLiteral("param:CopySpellAbility.CopyForEachCanTarget"));
+        }
     }
     if (!spec.numCopiesIsExpr && spec.numCopies > 20) {
         reasons.append(QStringLiteral("expr:CopySpellAbility.Amount"));
