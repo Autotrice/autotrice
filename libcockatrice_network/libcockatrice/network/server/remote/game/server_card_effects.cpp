@@ -4277,9 +4277,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                               serverrules::countControlledPermanents(caster) >= 10;
     // The player the permanent chose as it entered (an "as it enters, choose a player" line) is the chosen player of
     // its own abilities; a ChoosePlayer link of the chain replaces it.
+    // An ability reads the choice as it was when it went on the stack (CR 113.7a); a conceded chosen player is still
+    // a choice that was made, so the link resolves as a no-op (CR 800.4a).
     Server_Player *chosenPlayer = nullptr;
-    if (const Server_Card *chooser = sourcePermanent ? sourcePermanent : card; chooser->getChosenPlayerId() >= 0) {
-        chosenPlayer = findLivePlayer(game, chooser->getChosenPlayerId());
+    const int chosenPlayerIdAtStack = card->isOfferedTrigger() || card->isOfferedAbility()
+                                          ? card->getOfferedChosenPlayerId()
+                                          : card->getChosenPlayerId();
+    if (chosenPlayerIdAtStack >= 0) {
+        chosenPlayer = findLivePlayer(game, chosenPlayerIdAtStack);
     }
     // The players a ChoosePlayer link with RememberChosen$ picked while the chain expands; a later Choices$
     // `Player.!IsRemembered` reads them, and the segment starts with them in its remembered-player set.
@@ -4332,8 +4337,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<std::tuple<int, int, int>> unlessSubRanges;
     bool halted = false;
     bool stoppedExpand = false;
-    bool retireOfferedEffect = false;               // P3b: the Effect's static chain exiles the Effect itself
-    bool playerWasChosen = chosenPlayer != nullptr; // the permanent's own entering choice counts
+    bool retireOfferedEffect = false;                  // P3b: the Effect's static chain exiles the Effect itself
+    bool playerWasChosen = chosenPlayerIdAtStack >= 0; // the permanent's own entering choice counts
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
     // A Remember producer behind an Optional$ "may" (see the optional prompt below): the memory after it is known

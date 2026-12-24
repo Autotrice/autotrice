@@ -190,6 +190,9 @@ public:
             if (!original->getActiveFace().isEmpty()) {
                 copy->setActiveFace(original->getActiveFace());
             }
+            if (original->isOfferedTrigger() || original->isOfferedAbility()) {
+                copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
+            }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field

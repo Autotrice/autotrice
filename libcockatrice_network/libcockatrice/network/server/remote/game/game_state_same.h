@@ -213,7 +213,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
 
 inline bool same(const OfferedMember &a, const OfferedMember &b)
 {
-    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) && same(a.originId, b.originId);
+    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) &&
+           same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
