@@ -53,11 +53,11 @@ TEST(KwCombatText, NumberedFamiliesAreRecognised)
     }
 }
 
-TEST(KwCombatText, XAmountIsReadWhenTheScriptDefinesIt)
+TEST(KwCombatText, BloodthirstXIsReadWithOrWithoutAnSvar)
 {
     EXPECT_TRUE(parsed("Bloodthirst:X", "SVar:X:Count$CardCounters.P1P1\n"));
-    // Without the SVar the amount is not a number the game could ever read.
-    EXPECT_FALSE(parsed("Bloodthirst:X"));
+    // Bloodthirst X is the damage dealt to opponents this turn, so it needs no SVar (#3096).
+    EXPECT_TRUE(parsed("Bloodthirst:X"));
 }
 
 TEST(KwCombatText, XOnAKeywordThatBecomesATriggerIsRefused)
