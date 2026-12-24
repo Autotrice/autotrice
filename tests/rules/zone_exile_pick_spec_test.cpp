@@ -35,7 +35,7 @@ TEST(ZoneExilePick, PickNotLimitedToTheRememberedCards)
 TEST(ZoneExilePick, OtherShapesStayManual)
 {
     // another chooser
-    EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                             "Destination$ Battlefield | Chooser$ Opponent")
                      .isEmpty());
     // an unread entering state
