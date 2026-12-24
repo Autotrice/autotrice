@@ -40,6 +40,7 @@
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "../token_effect.h"
 #include "../untap_other_static.h"
 #include "../valid_selector.h"
 
@@ -1355,11 +1356,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "AtEOT"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
     // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
     spec.reasons.removeAll(QStringLiteral("defined:Effect.You"));
+    // `AtEOT$ Exile|Sacrifice|Destroy`: the effect's source permanent is dealt with at the next end step (Dark Maze).
+    // The combat and "your" forms stay manual.
+    if (link.has(QStringLiteral("AtEOT"))) {
+        const QString value = link.param(QStringLiteral("AtEOT")).trimmed();
+        if (value == QLatin1String("Exile") || value == QLatin1String("Sacrifice") ||
+            value == QLatin1String("Destroy")) {
+            spec.atEot = int(TokenEffect::endStepFromName(value));
+        } else {
+            spec.reasons.append(QStringLiteral("param:Effect.AtEOT"));
+        }
+    }
     // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
     if (link.has(QStringLiteral("Boon"))) {
         const QString value = link.param(QStringLiteral("Boon")).trimmed();

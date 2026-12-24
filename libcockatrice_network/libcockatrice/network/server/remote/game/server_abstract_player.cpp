@@ -1224,6 +1224,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setId(targetzone->getPlayer()->newCardId());
         }
         targetzone->insertCard(card, newX, yCoord);
+        if (!keepsArrows && startzone->getName() != targetzone->getName() &&
+            targetzone->getName() == ZoneNames::EXILE) {
+            card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
+        }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         const CardToMove *toMove = cardStruct.cardToMove;
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
