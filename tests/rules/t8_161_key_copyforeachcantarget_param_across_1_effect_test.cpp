@@ -1,5 +1,5 @@
-// CopySpellAbility CopyForEachCanTarget$: one copy of the triggering spell per other legal target (effects/copy_spell.cpp).
-// Made-up cards in the shape of Ink-Treader Nephilim and Zada, Hedron Grinder.
+// CopySpellAbility CopyForEachCanTarget$: one copy of the triggering spell per other legal target
+// (effects/copy_spell.cpp). Made-up cards in the shape of Ink-Treader Nephilim and Zada, Hedron Grinder.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -38,7 +38,8 @@ TEST(CopyForEachCanTarget, PlainCreatureSelectorsAreRead)
 {
     for (const char *each : {"Creature", "Creature.YouCtrl"}) {
         const QStringList reasons = reasonsOf(
-            QString("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ You | CopyForEachCanTarget$ %1")
+            QString(
+                "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ You | CopyForEachCanTarget$ %1")
                 .arg(each));
         EXPECT_FALSE(mentions(reasons, "CopyForEachCanTarget")) << each << ": " << reasons.join(",").toStdString();
         EXPECT_TRUE(reasons.isEmpty()) << each << ": " << reasons.join(",").toStdString();
@@ -51,7 +52,8 @@ TEST(CopyForEachCanTarget, FormsTheServerDoesNotReadStayManual)
                              "Creature.ControlledBy TriggeredActivator",
                              "Permanent.nonLand+OppCtrl+!ControlledBy TriggeredSpellAbilityTargetsOrController"}) {
         const QStringList reasons = reasonsOf(
-            QString("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ You | CopyForEachCanTarget$ %1")
+            QString(
+                "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ You | CopyForEachCanTarget$ %1")
                 .arg(each));
         EXPECT_FALSE(reasons.isEmpty()) << each;
     }
@@ -59,11 +61,11 @@ TEST(CopyForEachCanTarget, FormsTheServerDoesNotReadStayManual)
 
 TEST(CopyForEachCanTarget, OtherLinkShapesStayManual)
 {
-    const QStringList amount = reasonsOf(
-        "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ 2 | CopyForEachCanTarget$ Creature");
+    const QStringList amount =
+        reasonsOf("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ 2 | CopyForEachCanTarget$ Creature");
     EXPECT_TRUE(mentions(amount, "CopyForEachCanTarget"));
-    const QStringList choose = reasonsOf(
-        "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True | CopyForEachCanTarget$ Creature");
+    const QStringList choose = reasonsOf("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ "
+                                         "True | CopyForEachCanTarget$ Creature");
     EXPECT_TRUE(mentions(choose, "CopyForEachCanTarget"));
     const QStringList other = reasonsOf("DB$ CopySpellAbility | Defined$ Parent | CopyForEachCanTarget$ Creature");
     EXPECT_TRUE(mentions(other, "CopyForEachCanTarget"));

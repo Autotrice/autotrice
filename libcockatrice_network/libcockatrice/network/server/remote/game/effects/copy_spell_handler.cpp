@@ -11,15 +11,15 @@
 //
 // Generic: no card name is looked at. A face-down original stays manual.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "../defined_resolver.h"
 #include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../server_keyword_statics.h"
 #include "../server_gap_recorder.h"
+#include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -266,8 +266,8 @@ public:
                 arrowsToDraw = {originalArrows.first()};
             }
             for (const Server_Arrow *arrow : std::as_const(arrowsToDraw)) {
-                Server_ArrowTarget *target = fixedTarget ? static_cast<Server_ArrowTarget *>(fixedTarget)
-                                                         : arrow->getTargetItem();
+                Server_ArrowTarget *target =
+                    fixedTarget ? static_cast<Server_ArrowTarget *>(fixedTarget) : arrow->getTargetItem();
                 auto *targetCard = qobject_cast<Server_Card *>(target);
                 if (targetCard == original || (targetCard && !targetCard->getZone())) {
                     continue;
@@ -337,7 +337,7 @@ private:
     int amount;
     CardRulesState::CopyMods exceptions; ///< SetPower$ / SetToughness$ / AddTypes$ / SetColor$ of the link
     bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
-    Server_Card *fixedTarget; ///< COPY-FOR-EACH: the one object this copy is aimed at, or null for the original's
+    Server_Card *fixedTarget;    ///< COPY-FOR-EACH: the one object this copy is aimed at, or null for the original's
     QList<Server_Card *> copies; ///< the copies execute() made
 };
 
@@ -396,8 +396,7 @@ QString forEachTargets(const rules::CopySpec &spec,
             if (chosen == rules::Match::No) {
                 continue;
             }
-            const rules::CardFacts spellFacts =
-                serverrules::factsOf(*ctx.library, card, owner == spellController);
+            const rules::CardFacts spellFacts = serverrules::factsOf(*ctx.library, card, owner == spellController);
             const rules::Match legal = restriction.cards.matches(spellFacts);
             if (legal == rules::Match::No) {
                 continue;
@@ -406,9 +405,8 @@ QString forEachTargets(const rules::CopySpec &spec,
                 return QStringLiteral("can't tell whether %1 is a target to copy for; copy by hand").arg(nameOf(card));
             }
             QString why;
-            const TargetKeywordVerdict verdict = targetKeywordVerdict(*ctx.library, card, owner,
-                                                                      spellController,
-                                                                      spell, why);
+            const TargetKeywordVerdict verdict =
+                targetKeywordVerdict(*ctx.library, card, owner, spellController, spell, why);
             if (verdict == TargetKeywordVerdict::Blocked) {
                 continue;
             }
@@ -623,9 +621,9 @@ public:
         if (amount > 0 && forEach) {
             for (Server_Player *owner : std::as_const(controllers)) {
                 for (Server_Card *each : std::as_const(eachTargets)) {
-                    out.effects.append(std::make_shared<CopySpellEffect>(
-                        ctx.game, owner, originals.first(), ctx.library, amount, spec.nonLegendary,
-                        exceptionsOf(spec), each));
+                    out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, originals.first(),
+                                                                         ctx.library, amount, spec.nonLegendary,
+                                                                         exceptionsOf(spec), each));
                 }
             }
         } else if (amount > 0) {
