@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -120,6 +121,21 @@ const char *kScripts[][2] = {
     {"marshal", "Name:Test Marshal\nManaCost:3 W\nTypes:Creature Human\nPT:3/3\n"
                 "A:AB$ Pump | Cost$ 0 | Defined$ Self | KW$ Flying & Trample | SharedKeywordsZone$ Battlefield | "
                 "SharedRestrictions$ Creature.YouCtrl\n"},
+    // The real card scripts (forge cardsfolder), verbatim apart from the Oracle line.
+    {"myriarch", "Name:Majestic Myriarch\nManaCost:4 G\nTypes:Creature Chimera\nPT:*/*\n"
+                 "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | Description$ x\n"
+                 "T:Mode$ Phase | Phase$ BeginCombat | TriggerZones$ Battlefield | Execute$ TrigPump | "
+                 "TriggerDescription$ At the beginning of each combat, CARDNAME gains flying until end of turn if you "
+                 "control a creature with flying.\n"
+                 "SVar:TrigPump:DB$ Pump | Defined$ Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | SharedKeywordsZone$ Battlefield | "
+                 "SharedRestrictions$ Creature.YouCtrl\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl/Twice\n"},
+    {"dryad", "Name:Sproutwatch Dryad\nManaCost:1 G G\nTypes:Creature Dryad\nPT:2/3\n"
+              "T:Mode$ Phase | Phase$ BeginCombat | TriggerZones$ Battlefield | Execute$ TrigPump | "
+              "TriggerDescription$ At the beginning of each combat, CARDNAME gains flying until end of turn if a "
+              "creature you control or a card in your hand has flying.\n"
+              "SVar:TrigPump:DB$ PumpAll | ValidCards$ Card.Self | KW$ First Strike & Flying & Deathtouch & Double Strike & Haste & Hexproof & Indestructible & Lifelink & Menace & Reach & Trample & Vigilance | "
+              "SharedKeywordsZone$ Hand,Battlefield | SharedRestrictions$ Creature.YouCtrl\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -127,7 +143,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Bear", "Test Flyer", "Test Flyer", "Test Effort", "Test Bleed", "Test Marshal"}) {
+         {"Test Bear", "Test Bear", "Test Flyer", "Test Flyer", "Test Effort", "Test Bleed", "Test Marshal",
+          "Majestic Myriarch", "Sproutwatch Dryad"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -241,8 +258,8 @@ protected:
         return nullptr;
     }
 
-    /// Takes the first card called @p name from hand or library to @p to.
-    Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    /// Finds the first card called @p name in the hand, drawing it from the library when it is not there.
+    Server_Card *fetch(Server_Player *player, const QString &name)
     {
         Server_Card *inHand = nullptr;
         for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
@@ -274,7 +291,35 @@ protected:
             ADD_FAILURE() << "no " << name.toStdString();
             return nullptr;
         }
-        return move(player, inHand, to);
+        return inHand;
+    }
+
+    /// Takes the first card called @p name from hand or library to @p to.
+    Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_Card *card = fetch(player, name);
+        return card ? move(player, card, to) : nullptr;
+    }
+
+    /// Moves to @p newPhase (4 is the beginning of combat) and resolves the player's offered triggers.
+    void goToPhaseAndResolveOffers(Server_Player *player, int newPhase)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
+        GameEventStorage phaseGes;
+        ASSERT_EQ(send(player, command, phaseGes), Response::RespOk);
+        QList<Server_Card *> offered;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offered.append(card);
+            }
+        }
+        for (Server_Card *token : offered) {
+            Command_ResolveCard resolve;
+            resolve.set_card_id(token->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+        }
     }
 
     /// Casts @p spell for @p caster: onto the stack, an arrow to @p target (if any), then Command_ResolveCard.
@@ -434,4 +479,46 @@ TEST_F(SharedKeywordPumpTest, TheKeyPairIsReadForPumpAndPumpAllAndRefusedWhenUnr
     EXPECT_FALSE(reasons("A:SP$ PumpAll | ValidCards$ Creature | KW$ Banana | SharedKeywordsZone$ Battlefield | "
                          "SharedRestrictions$ Creature\n")
                      .isEmpty());
+}
+
+TEST_F(SharedKeywordPumpTest, MajesticMyriarchGainsOnlyTheKeywordsAnotherCreatureYouControlHas)
+{
+    startGame();
+    Server_Card *myriarch = put(players[0], "Majestic Myriarch", ZoneNames::TABLE);
+    ASSERT_NE(myriarch, nullptr);
+    put(players[0], "Test Flyer", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    goToPhaseAndResolveOffers(players[0], 4);
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()), QStringList{"Flying"});
+}
+
+TEST_F(SharedKeywordPumpTest, MajesticMyriarchGainsNothingWhenNoCreatureYouControlHasAKeyword)
+{
+    startGame();
+    Server_Card *myriarch = put(players[0], "Majestic Myriarch", ZoneNames::TABLE);
+    ASSERT_NE(myriarch, nullptr);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Flyer", ZoneNames::TABLE);
+    goToPhaseAndResolveOffers(players[0], 4);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()).isEmpty());
+}
+
+TEST_F(SharedKeywordPumpTest, SproutwatchDryadReadsAFlyerInYourHand)
+{
+    startGame();
+    Server_Card *dryad = put(players[0], "Sproutwatch Dryad", ZoneNames::TABLE);
+    ASSERT_NE(dryad, nullptr);
+    ASSERT_NE(fetch(players[0], "Test Flyer"), nullptr); // stays in the hand
+    goToPhaseAndResolveOffers(players[0], 4);
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()), QStringList{"Flying"});
+}
+
+TEST_F(SharedKeywordPumpTest, SproutwatchDryadIgnoresAFlyerOutsideTheHandAndBattlefield)
+{
+    startGame();
+    Server_Card *dryad = put(players[0], "Sproutwatch Dryad", ZoneNames::TABLE);
+    ASSERT_NE(dryad, nullptr);
+    put(players[0], "Test Flyer", ZoneNames::GRAVE);
+    goToPhaseAndResolveOffers(players[0], 4);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()).isEmpty());
 }
