@@ -2188,6 +2188,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
                 editTurnHistory().lifeLost[event.controllerId] += event.eventAmount;
             }
             break;
+        case rules::TriggerSpec::Event::Explores:
+            editTurnHistory().explored[event.controllerId] += 1; // PlayerCountPropertyYou$ExploredThisTurn
+            break;
         case rules::TriggerSpec::Event::Attacks: {
             rules::TurnHistory &history = editTurnHistory();
             ++history.attackersDeclared[event.controllerId];
