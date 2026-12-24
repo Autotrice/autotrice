@@ -1413,7 +1413,8 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out, 
         // #1909: a card an earlier link moves can't be placed faithfully; the number holds only when it doesn't
         // depend on that card (counted or not, the same).
         int ignored = 0;
-        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) != computed) {
+        if (expr.evaluate(boardFor(ctx, listLibrary, expr.usesExiledWith(), &ignored, true, readableHand)) !=
+            computed) {
             computed.reset();
         }
     }
@@ -3320,7 +3321,8 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                           holder && holder->getParentCard() == victimCard, holder)) == rules::Match::Yes;
             }
         } else {
-            hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
+            hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine) ||
+                  (p.targetEnchantedPlayer && holder && holder->getEnchantedPlayerId() == victim->getPlayerId());
         }
         if (!hit) {
             return false;
