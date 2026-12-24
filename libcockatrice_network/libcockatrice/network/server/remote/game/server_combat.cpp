@@ -3180,12 +3180,11 @@ QString CombatResolver::deal(Server_Player *dealer,
         int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
-            Server_Card *victimCard = toCard ? redirect->holder
-                                    : targetCardId != -1 ? victimCards.value(assignmentIndex)
-                                                         : nullptr;
-            if (targetCardId != -1 &&
-                (!victimCard || !victimCard->getZone() ||
-                 victimCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            Server_Card *victimCard = toCard               ? redirect->holder
+                                      : targetCardId != -1 ? victimCards.value(assignmentIndex)
+                                                           : nullptr;
+            if (targetCardId != -1 && (!victimCard || !victimCard->getZone() ||
+                                       victimCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
                 continue;
             }
             // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1: the damaged side
@@ -3480,7 +3479,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             };
             if (a.poison()) {
                 if (const int landed = givePoison(dealtAmount); landed != dealtAmount) {
-                    summary += QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
+                    summary +=
+                        QStringLiteral("; %1 gets %2 poison counter(s)").arg(victim->getPlayerName()).arg(landed);
                 }
             }
             if (a.poison() && a.commander()) {
@@ -4215,6 +4215,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                     (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
                                                    qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
                                                    false);
+                }
+                break;
+            }
+            case ResolveUndoStep::EnterHaste: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *hasty =
+                        table ? table->getCard(restored.value({step.playerId, step.cardId}, step.cardId)) : nullptr) {
+                    hasty->setEnterHaste(false);
                 }
                 break;
             }

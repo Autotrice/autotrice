@@ -15734,6 +15734,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+            case ResolveUndoStep::EnterHaste: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *hasty = table ? table->getCard(step.cardId) : nullptr) {
+                    hasty->setEnterHaste(false);
+                }
+                break;
+            }
             case ResolveUndoStep::Renowned: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;

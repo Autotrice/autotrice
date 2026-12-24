@@ -3071,7 +3071,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
                 zone->getPlayer()->getGame()) {
                 const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
-                                             card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
+                                             card->getSuspendCastBy() >= 0 || card->hasEnterHaste() ||
+                                             cardMayHaveCounterKeywords(card);
                 if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
                     bool unknown = false;
                     facts.keywords = combatKeywordsOf(library, card, &unknown);
