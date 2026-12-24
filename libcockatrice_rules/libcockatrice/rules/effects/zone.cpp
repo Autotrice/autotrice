@@ -335,6 +335,23 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
+/// CARD-HOST: `AttachedTo$ Creature.YouCtrl`: a plain card selector (no reference to another card of the chain) names
+/// the permanents the returned Aura may enter attached to; the caster picks one when the move resolves.
+bool isChosenHostSelector(const QString &host)
+{
+    static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z]*(\\.[A-Za-z!]+)*$"));
+    if (!word.match(host).hasMatch()) {
+        return false;
+    }
+    for (const char *bad : {"Triggered", "Remembered", "Targeted", "Chosen", "Imprinted", "Parent", "Self", "Defined",
+                            "Valid", "Enchanted", "Equipped", "Delay"}) {
+        if (host.contains(QLatin1String(bad))) {
+            return false;
+        }
+    }
+    return ValidSelector::parse(host).isSupported();
+}
+
 /// Q2d: `ValidTgts$ ... | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ Self | ParentTarget`: a targeted
 /// Aura or Equipment returns attached to the source (Hakim, Magnetic Snuffler, Unfinished Business) or to the parent
 /// link's target. `GainControl$ True/You` and counters ride along; any other entering state stays manual.
@@ -344,7 +361,9 @@ QStringList targetedAttachedToReasons(const ScriptAbility &ability)
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
-    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
+               (isChosenHostSelector(host) &&
+                ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1"))) &&
               ability.has(QStringLiteral("ValidTgts")) &&
               ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
