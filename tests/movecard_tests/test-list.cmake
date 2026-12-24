@@ -856,6 +856,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_605_conditions_and_amounts_read_after_an_earlier_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
+  train_t8_636_announced_amounts_and_damage_ranges_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
