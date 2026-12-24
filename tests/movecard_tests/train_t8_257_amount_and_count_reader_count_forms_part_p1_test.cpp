@@ -105,6 +105,7 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife | "
                "TriggerDescription$ When CARDNAME enters, you gain twice the number of Goblins devoured.\n"
                "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$Devoured Card.Goblin/Twice\n"},
+    {"room", "Name:Test Room\nManaCost:2 W\nTypes:Enchantment Room\n"},
     {"stairs", "Name:Test Stairs\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife | "
                "TriggerDescription$ When CARDNAME enters, you gain 1 life for each different unlocked door.\n"
@@ -114,8 +115,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Goblin", "Test Goblin", "Test Skull", "Test Dragon",
-                             "Test Stairs", "Test Stairs", "Test Stairs"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Goblin", "Test Goblin", "Test Skull", "Test Dragon", "Test Stairs",
+          "Test Stairs", "Test Stairs", "Test Room", "Test Room", "Test Room", "Test Room"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -455,9 +457,9 @@ TEST_F(T8257Test, AnsweringDevourWithNothingRecordsAnEmptyList)
 
 TEST_F(T8257Test, DistinctUnlockedDoorsSkipsPhasedOutAndFaceDownRooms)
 {
-    Server_Card *phased = putQuiet(players[0], "Test Bear");
-    Server_Card *down = putQuiet(players[0], "Test Bear");
-    Server_Card *live = putQuiet(players[0], "Test Bear");
+    Server_Card *phased = putQuiet(players[0], "Test Room");
+    Server_Card *down = putQuiet(players[0], "Test Room");
+    Server_Card *live = putQuiet(players[0], "Test Room");
     ASSERT_TRUE(phased && down && live);
     phased->setUnlockedDoors({"Alpha"});
     down->setUnlockedDoors({"Beta"});
@@ -468,6 +470,27 @@ TEST_F(T8257Test, DistinctUnlockedDoorsSkipsPhasedOutAndFaceDownRooms)
     put(players[0], "Test Stairs");
     resolveOffer(*this, players[0]);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 2); // Gamma and Alpha (from the live Room) only
+}
+
+TEST_F(T8257Test, DistinctUnlockedDoorsIgnoresPermanentsThatAreNotRooms)
+{
+    Server_Card *notRoom = putQuiet(players[0], "Test Bear");
+    Server_Card *room = putQuiet(players[0], "Test Room");
+    ASSERT_TRUE(notRoom && room);
+    notRoom->setUnlockedDoors({"Alpha", "Beta"});
+    room->setUnlockedDoors({"Gamma"});
+    const int lifeBefore = players[0]->getLifeTotal();
+    put(players[0], "Test Stairs");
+    resolveOffer(*this, players[0]);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 1); // only the Room's door
+}
+
+TEST_F(T8257Test, DevouringOntoAnEmptyBoardRecordsAnEmptyList)
+{
+    Server_Card *skull = put(players[0], "Test Skull");
+    ASSERT_NE(skull, nullptr);
+    ASSERT_TRUE(skull->getDevoured().has_value()); // nothing to sacrifice: it devoured nothing, not unrecorded
+    EXPECT_TRUE(skull->getDevoured()->isEmpty());
 }
 
 TEST_F(T8257Test, DevouredSelectorAndTwiceCountOnlyTheGoblinsAndDoubleThem)

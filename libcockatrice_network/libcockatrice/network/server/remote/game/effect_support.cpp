@@ -916,6 +916,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 if (room->getPhasedOut() || room->getFaceDown()) {
                     continue;
                 }
+                // Only a permanent that really is a Room has doors; a type-changing effect (Song of the Dryads, Oko)
+                // may have made it one or stripped it, so the type is not trusted then.
+                if (typesMutable) {
+                    continue;
+                }
+                const rules::CardFacts roomFacts =
+                    serverrules::factsOf(library, room, true, false, false, nullptr, false);
+                if (!roomFacts.typesKnown || !roomFacts.types.contains(QStringLiteral("Room"))) {
+                    continue;
+                }
                 for (const QString &door : room->getUnlockedDoors()) {
                     doorNames.insert(door);
                 }

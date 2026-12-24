@@ -1235,6 +1235,9 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                 ? revealCandidates(library, devour.selector, controller, card)
                                                 : sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
+        if (!devour.reveal) {
+            card->setDevoured(QList<rules::CardFacts>{}); // nothing to sacrifice: it devoured nothing
+        }
         settled = true;
         return std::nullopt;
     }
@@ -1707,6 +1710,9 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         entry.plan.finalTapped = true;
     } else if (pending.spec.min == 0) {
         // Optional copy or devour declined/timed out: fall through to remaining 616.1e checks.
+        if (pending.enterDevour && !pending.spec.hidesAmounts) {
+            card->setDevoured(QList<rules::CardFacts>{}); // declined: it devoured nothing (not unrecorded)
+        }
     } else {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,

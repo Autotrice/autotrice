@@ -4773,6 +4773,11 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 plan.effectCounters[QStringLiteral("+1/+1")] +=
                                     choice.targets.size() * choice.perCreature;
                             }
+                        } else {
+                            // Nothing to devour: still an answer ("devoured nothing"), not an unrecorded devour.
+                            EnterPlan::DevourChoice choice;
+                            choice.perCreature = devour.perCreature;
+                            plan.devourChoices.append(choice);
                         }
                     }
                 }
