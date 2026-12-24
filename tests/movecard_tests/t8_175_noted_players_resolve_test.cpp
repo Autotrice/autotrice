@@ -104,6 +104,12 @@ const char *kScripts[][2] = {
                 "A:SP$ Bookkeeping | Defined$ Player.Opponent | NoteCards$ Self | NoteCardsFor$ Foes | "
                 "SubAbility$ DBBad\n"
                 "SVar:DBBad:DB$ Bookkeeping | Defined$ TriggeredPlayer | NoteCards$ Self | NoteCardsFor$ Other\n"},
+    // Two links note the same name, and a third clears it: undo has to take back all three steps.
+    {"twice", "Name:Test Twice\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ Bookkeeping | Defined$ Player.Opponent | NoteCards$ Self | NoteCardsFor$ Foes | SubAbility$ DBMe\n"
+              "SVar:DBMe:DB$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ Foes | SubAbility$ DBClear\n"
+              "SVar:DBClear:DB$ Bookkeeping | ClearNotedCardsFor$ Foes | SubAbility$ DBAgain\n"
+              "SVar:DBAgain:DB$ Bookkeeping | Defined$ Player.Opponent | NoteCards$ Self | NoteCardsFor$ Foes\n"},
     // The noted players narrowed by the form's base: Opponent.NotedForEveryone keeps the caster out.
     {"base_reader", "Name:Test Base Reader\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ Bookkeeping | Defined$ Player | NoteCards$ Self | NoteCardsFor$ Everyone | "
@@ -114,7 +120,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser"}) {
+    for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -306,4 +312,18 @@ TEST_F(NotedPlayersResolveTest, ANoteBeforeASkippedLinkIsAStepUndoTakesBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_TRUE(noted("Foes").isEmpty()) << "the note was a step: undo restores the game's notes";
+}
+
+TEST_F(NotedPlayersResolveTest, UndoTakesBackSeveralStepsOfOneNameInOneResolve)
+{
+    startGame();
+    game->notePlayer("Foes", players[0]->getPlayerId());
+    Server_Card *spell = put(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(noted("Foes"), (QSet<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(noted("Foes"), QSet<int>{players[0]->getPlayerId()}) << "undo restores the set from before the resolve";
 }

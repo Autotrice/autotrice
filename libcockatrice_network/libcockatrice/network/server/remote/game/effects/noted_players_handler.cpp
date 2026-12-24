@@ -90,11 +90,11 @@ public:
         return QStringLiteral("noted players are planned by the resolver itself");
     }
 
-    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    // checkUndo runs for every step before any undo, so the set at that point is the final post-resolve state, not this
+    // step's "after". Steps of one resolve (a note then a clear, or the same name for several players) would never
+    // match; undo restores the recorded "before" in reverse order, so there is nothing to verify here.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        if (game->notedPlayers(step.data.value(kName).toString()) != idSet(step.data.value(kAfter))) {
-            return QStringLiteral("the noted players have changed since the resolve");
-        }
         return {};
     }
 
