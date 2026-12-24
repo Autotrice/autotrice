@@ -1,9 +1,9 @@
 // t8-671: MakeCard `DefinedName$ TriggeredCard` is read (Kithkin Brinefarer); the other card references stay manual.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rng/rng_abstract.h>
 
 RNG_Abstract *rng = nullptr;
 
