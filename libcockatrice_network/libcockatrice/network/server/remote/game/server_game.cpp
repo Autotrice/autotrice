@@ -67,6 +67,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_card_effects.h"
+#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_control_statics.h"
@@ -5314,7 +5315,11 @@ void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
             continue;
         }
         // Rule 800.4a: the active player takes it; if the leaver was active, the next active player does.
-        if (activePlayer != -1 && activePlayer != playerId) {
+        // A CantBecomeMonarch static naming the successor leaves the monarch unclaimed.
+        const bool blocked =
+            designation == int(Command_SetDesignation::MONARCH) && activePlayer != -1 && activePlayer != playerId &&
+            !serverrules::canBecomeMonarch(qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr)));
+        if (activePlayer != -1 && activePlayer != playerId && !blocked) {
             setDesignationHolder(designation, activePlayer, ges);
         } else {
             setDesignationHolder(designation, -1, ges);

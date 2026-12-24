@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_life_statics.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -23,6 +24,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -92,13 +95,23 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"monarch_lock", "Name:Test Monarch Lock\nManaCost:1 W\nTypes:Enchantment\n"
                      "S:Mode$ CantBecomeMonarch | ValidPlayer$ You\n"},
+    {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
+    {"nemesis_spell", "Name:Test Nemesis Spell\nManaCost:R\nTypes:Sorcery\n"
+                      "A:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1 | RememberDamaged$ True | "
+                      "SubAbility$ DBFx\n"
+                      "SVar:DBFx:DB$ Effect | RememberObjects$ Player.IsRemembered | StaticAbilities$ STNoGain | "
+                      "Duration$ Permanent\n"
+                      "SVar:STNoGain:Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered\n"},
+    {"wolf_lock", "Name:Test Wolf Lock\nManaCost:1 R\nTypes:Creature Wolf\nPT:2/2\n"
+                  "S:Mode$ CantTransform | ValidCard$ Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name : {"Test Bear", "Test Monarch Lock"}) {
+        for (const char *name :
+             {"Test Bear", "Test Monarch Lock", "Test Crown", "Test Nemesis Spell", "Test Wolf Lock"}) {
             deck.addCard(name, "main");
         }
     }
@@ -274,6 +287,65 @@ TEST_F(MonarchPiecesTest, EffectHostedCantGainLifeReadsRememberedPlayers)
                                                  "S:Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered\n");
     EXPECT_TRUE(anyReasonContains(printed, QStringLiteral("CantGainLife")))
         << printed.vetoReasons.join(',').toStdString();
+}
+
+namespace
+{
+Response::ResponseCode resolveCard(Server_Player *player, Server_Card *card)
+{
+    Command_ResolveCard cmd;
+    cmd.set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdResolveCard(cmd, rc, ges);
+}
+} // namespace
+
+// BecomeMonarch resolves normally for a player no static names, and not for the one a CantBecomeMonarch names.
+TEST_F(MonarchPiecesTest, BecomeMonarchIsRefusedForTheNamedPlayerOnly)
+{
+    startGame();
+    put(players[0], "Test Monarch Lock");
+    ASSERT_EQ(resolveCard(players[0], put(players[0], "Test Crown", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_NE(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
+    ASSERT_EQ(resolveCard(players[1], put(players[1], "Test Crown", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[1]->getPlayerId());
+}
+
+// The monarch leaving hands the designation to the active player unless a static names that player.
+TEST_F(MonarchPiecesTest, MonarchLeavingDoesNotPassToAPlayerTheStaticNames)
+{
+    startGame();
+    GameEventStorage ges;
+    const int active = game->getActivePlayer();
+    Server_Player *keeper = players[active == players[0]->getPlayerId() ? 0 : 1];
+    Server_Player *leaver = players[active == players[0]->getPlayerId() ? 1 : 0];
+    put(keeper, "Test Monarch Lock");
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, leaver->getPlayerId(), ges);
+    game->passDesignationsFrom(leaver->getPlayerId(), ges);
+    EXPECT_NE(game->getDesignationHolder(Command_SetDesignation::MONARCH), keeper->getPlayerId());
+}
+
+// Screaming Nemesis shape: the damaged player is remembered and the Effect's CantGainLife names only them.
+TEST_F(MonarchPiecesTest, RememberedDamagedPlayerCantGainLifeAfterTheSpellResolves)
+{
+    startGame();
+    EXPECT_TRUE(serverrules::canGainLife(players[1]));
+    ASSERT_EQ(resolveCard(players[0], put(players[0], "Test Nemesis Spell", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_FALSE(serverrules::canGainLife(players[1]));
+    EXPECT_TRUE(serverrules::canGainLife(players[0]));
+}
+
+// Immerwolf: the printed CantTransform covers its controller's creatures only.
+TEST_F(MonarchPiecesTest, PrintedCantTransformStopsOnlyTheCoveredCreatures)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    EXPECT_TRUE(serverrules::canTransform(mine));
+    put(players[0], "Test Wolf Lock");
+    EXPECT_FALSE(serverrules::canTransform(mine));
+    EXPECT_TRUE(serverrules::canTransform(theirs));
 }
 
 TEST_F(MonarchPiecesTest, CantBecomeMonarchRefusesTheNamedPlayer)
