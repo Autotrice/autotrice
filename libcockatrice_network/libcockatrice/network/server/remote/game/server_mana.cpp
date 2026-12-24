@@ -3813,7 +3813,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Player *caster,
                         bool fromEffect = false,
                         std::optional<int> chosenNumber = std::nullopt,
-                        const CastFacts &castFacts = {})
+                        const CastFacts &castFacts = {},
+                        const QList<int> *rememberedPlayers = nullptr)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -3892,6 +3893,17 @@ void considerCostStatic(CostChanges &out,
     if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
         veto();
         return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::Remembered) {
+        // `Activator$ Player.IsRemembered`: the caster must be a player the hosting effect remembers. A static with
+        // no effect behind it has no remembered players to read, so it can't be judged.
+        if (!rememberedPlayers) {
+            veto();
+            return;
+        }
+        if (!caster || !rememberedPlayers->contains(caster->getPlayerId())) {
+            return;
+        }
     }
     if (mod.activator == rules::CostModifier::Activator::You && controller != caster) {
         return;
@@ -4294,7 +4306,8 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
-                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts);
+                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts,
+                           &effect.rememberedPlayers);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (forSpell) {
@@ -4305,7 +4318,7 @@ CostChanges costChanges(Server_Game *game,
             }
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts);
+                               castFacts, &effect.rememberedPlayers);
         }
     }
     return out;

@@ -1,0 +1,57 @@
+/** @file t8_231_cast_and_cost_statics_remaining_forms_reducec_p2_test.cpp
+ *  @brief `Activator$ Player.IsRemembered` on a Reduce/RaiseCost: read as the players the hosting effect remembers.
+ *  @ingroup Tests
+ */
+
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/cost_modifier.h>
+
+using namespace rules;
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+CostModifier mod(const char *line)
+{
+    return CostModifier::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+} // namespace
+
+TEST(T8_231CostActivator, ReduceCostForARememberedPlayerIsSupported)
+{
+    // Will Kenrith's effect static.
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Instant,Sorcery,Planeswalker | Type$ Spell | "
+                               "Activator$ Player.IsRemembered | Amount$ 2");
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.kind, CostModifier::Kind::Reduce);
+    EXPECT_EQ(m.activator, CostModifier::Activator::Remembered);
+    EXPECT_EQ(m.amount, 2);
+}
+
+TEST(T8_231CostActivator, RaiseCostForARememberedPlayerIsSupported)
+{
+    // Academy Loremaster's effect static.
+    const CostModifier m =
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Player.IsRemembered | Type$ Spell | Amount$ 2");
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.kind, CostModifier::Kind::Raise);
+    EXPECT_EQ(m.activator, CostModifier::Activator::Remembered);
+}
+
+TEST(T8_231CostActivator, StaticReasonsNoLongerNameTheActivator)
+{
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ Player.IsRemembered | Amount$ 2"));
+    EXPECT_TRUE(CostModifier::staticReasons(line, {}).isEmpty());
+}
+
+TEST(T8_231CostActivator, OtherPlayerWordsStayManual)
+{
+    const CostModifier m =
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Type$ Spell | Amount$ 1");
+    EXPECT_EQ(m.activator, CostModifier::Activator::Other);
+}

@@ -993,6 +993,10 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
+                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                    out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
+                    continue;
+                }
                 if (!activatorApplies) {
                     continue;
                 }
