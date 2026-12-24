@@ -31,8 +31,8 @@ SIM_PROGRAM = "sim_runner"
 # Rough costs in hundredths of a CPU second. They only decide how even the shards are, never what is built or run.
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
-LINK_COST = 150
-SIM_COST = 60000  # three long games, played once by ctest and again by the sim gate
+LINK_COST = 190
+SIM_COST = 75000  # three long games, played once by ctest and again by the sim gate
 
 
 def fail(message):
@@ -52,8 +52,9 @@ class Graph:
     """The build edges of a build.ninja: which rule makes an output, and from what."""
 
     def __init__(self, build_dir):
+        self.build_dir = Path(build_dir).resolve()
         self.rule, self.inputs, self.main_output = {}, {}, {}
-        text = (Path(build_dir) / "build.ninja").read_text().replace("$\n", "")
+        text = (self.build_dir / "build.ninja").read_text().replace("$\n", "")
         for line in text.splitlines():
             if not line.startswith("build "):
                 continue
@@ -95,13 +96,15 @@ class Graph:
 def library_cost(node):
     if node.endswith(".pb.cc.o"):
         return 120
-    return 1000 if "/server/remote/" in node else 400
+    return 1400 if "/server/remote/" in node else 400
 
 
 def test_cost(graph, node, uses_server):
     source = next((i for i in graph.inputs[node] if re.search(r"\.(c|cc|cpp)$", i)), None)
-    size = os.path.getsize(source) if source and os.path.exists(source) else 1024
-    return 750 + size * 17 // 1024 if uses_server else 100 + size * 50 // 1024
+    # Generated sources appear during the build, and the plan must be the same before and after it.
+    generated = source is None or Path(source).resolve().is_relative_to(graph.build_dir)
+    size = 1024 if generated else os.path.getsize(source)
+    return 790 + size * 15 // 1024 if uses_server else 210 + size * 33 // 1024
 
 
 # --- The plan --------------------------------------------------------------------------------------------------
@@ -151,14 +154,23 @@ class Plan:
         self.digest = hashlib.sha256(text.encode()).hexdigest()
 
     def library_part(self, part, parts):
-        """Neighbouring objects stay together, because they share precompiled headers."""
-        costs = [library_cost(n) for n in self.shared]
-        total, before, chosen = sum(costs), 0, []
-        for node, cost in zip(self.shared, costs):
-            if min(parts - 1, before * parts // total) == part:
-                chosen.append(node)
-            before += cost
-        return chosen
+        """Every object that uses a precompiled header goes to the job that builds the header.
+
+        The compiler never writes the same precompiled header twice, byte for byte, and ccache only knows an object
+        by the bytes of its header. If two jobs built the same header, the objects of one would be useless to the
+        shards.
+        """
+        groups = collections.defaultdict(list)
+        for node in self.shared:
+            headers = [node] if node.endswith(".gch") else [i for i in self.graph.inputs[node] if i.endswith(".gch")]
+            groups[headers[0] if headers else node].append(node)
+        costs = {key: sum(library_cost(n) for n in nodes) for key, nodes in groups.items()}
+        chosen, load = [[] for _ in range(parts)], [0] * parts
+        for key in sorted(groups, key=lambda k: (-costs[k], k)):
+            target = min(range(parts), key=lambda p: (load[p], p))
+            chosen[target].extend(groups[key])
+            load[target] += costs[key]
+        return chosen[part]
 
 
 # --- Running and checking the tests ----------------------------------------------------------------------------

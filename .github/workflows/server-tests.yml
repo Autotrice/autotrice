@@ -57,9 +57,7 @@ jobs:
         run: |
           python3 .ci/server_test_shards.py libs --shards "$SHARDS" \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
-          # Without setarch -R every build of a precompiled header has different bytes, and ccache then
-          # misses every file that uses it.
-          xargs -a targets.txt setarch -R ninja -C build
+          xargs -a targets.txt ninja -C build
           ccache -s
 
       - name: "Pack compiler cache"
@@ -114,7 +112,7 @@ jobs:
           ccache -z
           python3 .ci/server_test_shards.py shard \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
-          xargs -a targets.txt setarch -R ninja -C build
+          xargs -a targets.txt ninja -C build
           ccache -s
 
       - name: "Run tests"
