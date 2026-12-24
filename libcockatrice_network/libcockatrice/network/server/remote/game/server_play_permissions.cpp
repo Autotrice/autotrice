@@ -606,7 +606,8 @@ void addKeywordCasts(Server_Game *game,
                 if (rules::escapeExilePick(escape, pick) && pickAvailable(pick, ZoneNames::GRAVE, card)) {
                     add(ZoneNames::GRAVE, card, PlayReason::Escape);
                 }
-            } else if (const Alt jump = has(printed(Alt::JumpStart)) ? printed(Alt::JumpStart) : granted(Alt::JumpStart);
+            } else if (const Alt jump =
+                           has(printed(Alt::JumpStart)) ? printed(Alt::JumpStart) : granted(Alt::JumpStart);
                        has(jump)) {
                 if (rules::graveyardKeywordPick(jump, pick) && pickAvailable(pick, ZoneNames::HAND, nullptr)) {
                     add(ZoneNames::GRAVE, card, PlayReason::JumpStart);
