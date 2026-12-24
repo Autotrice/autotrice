@@ -2081,6 +2081,40 @@ public:
             spec.libraryPosition = position;
             spec.libraryPositionExpr.clear();
         }
+        // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
+        // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
+        // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
+        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+            if (!ctx.targeted || spec.origins.size() != 1 ||
+                spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
+                return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
+            }
+            int value = 0;
+            if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+                return QStringLiteral("can't work out where the card goes; resolve it by hand");
+            }
+            bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+            if (useAlternative && !spec.destAltSVarMandatory) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Put the card into the alternative zone?");
+                prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                  {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the question is pending
+                }
+                useAlternative = keys.value(0) == QLatin1String("yes");
+            }
+            if (useAlternative) {
+                spec.destination = *spec.alternativeDestination;
+            }
+            spec.destAltSVar.clear();
+            spec.alternativeDestination.reset();
+        }
         // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even without Hidden$.
         if (!ctx.targeted && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined"))) {

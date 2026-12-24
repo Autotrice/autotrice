@@ -95,6 +95,12 @@ public:
 
 const char *kRaise = "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x\n";
+// T8-442: the SVar picks hand or battlefield for a targeted return (Zuko's Conviction shape).
+const char *kRaiseAlt =
+    "Name:Test Raise Alt\nManaCost:1 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DestinationAlternative$ Battlefield | "
+    "DestAltSVar$ MANDATORY X | ValidTgts$ Creature | Tapped$ True\n"
+    "SVar:X:Count$Valid Creature.YouCtrl\n";
 const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
 const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
@@ -241,6 +247,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Raise",
+                             "Test Raise Alt",
+                             "Test Raise Alt",
                              "Test Reanimate",
                              "Test Hate",
                              "Test Hate Zone",
@@ -298,6 +306,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("raise", kRaise);
+        server.library.addScript("raisealt", kRaiseAlt);
         server.library.addScript("reanimate", kReanimate);
         server.library.addScript("hate", kHate);
         server.library.addScript("hatezone", kHateZone);
@@ -550,6 +559,25 @@ TEST_F(ZoneEffectTest, RegrowthReturnsAGraveyardCardToHandAndUndoes)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().last()->getName(), QStringLiteral("Test Bear"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, DestAltSVarSendsATargetedReturnToHandOrBattlefieldTapped)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Raise Alt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+
+    put(players[0], "Test Bear", ZoneNames::TABLE); // X is now 1: the alternative destination
+    Server_Card *spell2 = put(players[0], "Test Raise Alt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell2, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell2), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
 }
 
 TEST_F(ZoneEffectTest, UndoIsRefusedOnceTheCardHasMoved)
