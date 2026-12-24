@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/cant_attach.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
@@ -4203,6 +4204,30 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 step.kind = ResolveUndoStep::DayTime;
                 step.dayTimeBefore = int(before);
                 undoSteps->append(step);
+            }
+        }
+
+        // CR 702.145: A daybound permanent entering while it is night enters with its night face up.
+        const Server_Game::DayTime currentDayTime = game->getDayTime();
+        if (currentDayTime == Server_Game::DayTime::Night) {
+            const auto lookup = library.find(card->getName());
+            if (lookup && !card->getFaceDown() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                QString wantedNightFace;
+                for (const rules::CardFace &scriptFace : lookup.script->faces) {
+                    const rules::DayNightKeywords keywords = rules::DayNightKeywords::parse(scriptFace);
+                    if (keywords.nightbound) {
+                        wantedNightFace = scriptFace.name;
+                        break;
+                    }
+                }
+                if (!wantedNightFace.isEmpty()) {
+                    const QString currentFace = card->getActiveFace();
+                    if (currentFace != wantedNightFace) {
+                        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(),
+                                                      AttrActiveFace, wantedNightFace);
+                        serverrules::invalidateActiveEvalCache(game);
+                    }
+                }
             }
         }
     }
