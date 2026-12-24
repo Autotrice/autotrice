@@ -2792,8 +2792,13 @@ public:
             spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
+        // ZONE-EXILE-PICK: an untargeted hidden pick from exile (or the command zone). planChosen reads Chooser$ itself
+        // (chooserOrAsk); a Chooser$ naming several players stays manual.
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
-            spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            spec.hidden && !link.has(QStringLiteral("DefinedPlayer"))) {
+            if (!spec.chooser.isEmpty() && !rules::chooserNamesOnePlayer(spec.chooser)) {
+                return QStringLiteral("ChangeZone from Exile with Chooser$ %1 is not supported yet").arg(spec.chooser);
+            }
             QList<Server_Card *> moved;
             const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
             // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
