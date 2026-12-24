@@ -58,6 +58,7 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         YourSpeed,
+        DistinctUnlockedDoors, ///< Count$DistinctUnlockedDoors: different names among your Rooms' unlocked doors
         UnlockedDoors,  ///< Count$UnlockedDoors: the unlocked doors of the Rooms you control
         YourTurns,      ///< Count$YourTurns
         StartingPlayer, ///< Count$StartingPlayer.A.B
@@ -2246,6 +2247,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.originalHostCard) {
                     value = listProp(QList<CardFacts>{*board.originalHostCard}, node);
                 }
+            } else if (node.listName == QLatin1String("Devoured")) {
+                // The creatures the source devoured as it entered; unset when the server did not say.
+                if (board.devoured) {
+                    value = listProp(*board.devoured, node);
+                }
             } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded") ||
                        node.listName == QLatin1String("Exiled") || node.listName == QLatin1String("Tapped")) {
                 // COST-PAID-LKI: the cards the ability's cost sacrificed, discarded or exiled, as they were when paid.
@@ -3059,6 +3065,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::YourSpeed:
             value = board.yourSpeed;
+            break;
+        case Node::DistinctUnlockedDoors:
+            if (board.distinctUnlockedDoors) {
+                value = *board.distinctUnlockedDoors;
+            }
             break;
         case Node::UnlockedDoors: {
             // Unlocked doors among the Rooms you control; one card whose doors the server did not record makes
@@ -5691,6 +5702,27 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourSpeed") && arg.isEmpty()) { // SPEED: 0 when the player has none
         node->kind = Node::YourSpeed;
+        return node;
+    }
+    if (keyword == QLatin1String("DistinctUnlockedDoors") && arg.isEmpty()) {
+        node->kind = Node::DistinctUnlockedDoors;
+        return node;
+    }
+    if (keyword == QLatin1String("Devoured")) {
+        // The creatures the source devoured as it entered, optionally narrowed by a selector (`Count$Devoured Card.Goblin`).
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Devoured");
+        node->listProp = QStringLiteral("Amount");
+        if (!arg.isEmpty()) {
+            node->listFilter = ValidSelector::parse(arg);
+            for (const QString &part : node->listFilter.unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            if (!node->listFilter.unsupported.isEmpty()) {
+                return nullptr;
+            }
+            node->hasListFilter = true;
+        }
         return node;
     }
     if (keyword == QLatin1String("UnlockedDoors") && arg.isEmpty()) {

@@ -647,10 +647,12 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
+        QList<rules::CardFacts> devouredFacts; // Count$Devoured: what this permanent really devoured
         for (int i = 0; i < moves.size(); ++i) {
             const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                devouredFacts.append(devouredCards[i].second);
                 // T5b keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
@@ -669,6 +671,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                        QStringLiteral("sacrificing"));
             }
         }
+        card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
         const int amount =
