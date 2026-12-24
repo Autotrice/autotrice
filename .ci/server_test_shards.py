@@ -193,6 +193,8 @@ def run_shard(args):
 
     tests = list_tests(args.build_dir)
     unbuilt = {t["name"][: -len(NOT_BUILT)] for t in tests if t["name"].endswith(NOT_BUILT)}
+    if unbuilt - programs:
+        fail(f"only CTest's marks for missing programs may end in {NOT_BUILT}: {sorted(unbuilt - programs)}")
     if unbuilt & mine:
         fail(f"these programs of this shard were not built: {sorted(unbuilt & mine)}")
     if programs - mine - unbuilt:
@@ -299,7 +301,8 @@ def verify(args):
         failures.append(f"the sim gate should have passed once; its exit codes: {gates}")
 
     total = sum(sum(r["ran"].values()) for r in reports)
-    lines = [f"{total} tests from {len(owners)} of {len(everything)} test programs, on {len(reports)} of {count} shards."]
+    programs = f"{len(owners)} of {len(everything)} test programs"
+    lines = [f"{total} tests from {programs}, on {len(reports)} of {count} shards."]
     skipped = sum(r["skipped"] for r in reports)
     complete = f"Complete: every test CTest knows was run exactly once ({skipped} of them skip themselves here)."
     lines += ["", complete] if not gaps else ["", "NOT complete:"]
