@@ -5179,6 +5179,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 {
     CostPayResult result;
     result.cardName = spell->getFaceDown() ? QString() : spell->getName();
+    bool exileOnceGrantedJumpStart = false; // set once the payment goes through (a preview or refusal marks nothing)
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
     rules::LifePayment lifeCause = rules::LifePayment::Spell;
@@ -5431,9 +5432,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::JumpStart);
                         // CR 702.133a: a granted Jump-start exiles the spell as it leaves the stack, even if the
                         // grant's source has left the battlefield since. The grant is read live, so the cast keeps
-                        // it on the spell now (a zone change clears it).
+                        // it on the spell once the payment is accepted (a zone change clears it).
                         if (alt.kind == rules::AltCastSpec::JumpStart) {
-                            spell->setExileInsteadOfGrave(true);
+                            exileOnceGrantedJumpStart = true;
                         }
                     }
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -7603,6 +7604,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (!request.hasCost) {
         game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now
+    }
+    if (exileOnceGrantedJumpStart) {
+        spell->setExileInsteadOfGrave(true);
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

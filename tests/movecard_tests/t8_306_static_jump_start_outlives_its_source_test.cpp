@@ -313,9 +313,10 @@ protected:
     };
 
     /// Pays for @p spell; @p alt chooses the alternative cost, and a payment left empty is taken from the pool.
-    Paid pay(Server_Player *player, const Server_Card *spell, bool alt, int g = 0, int r = 0)
+    Paid pay(Server_Player *player, const Server_Card *spell, bool alt, int g = 0, int r = 0, bool preview = false)
     {
         Command_PayCost cmd;
+        cmd.set_preview(preview);
         cmd.set_card_id(spell->getId());
         cmd.set_alt_cost(alt);
         if (g > 0 || r > 0) {
@@ -442,6 +443,20 @@ TEST_F(T8306StaticJumpStartOutlivesItsSourceTest, TheSpellIsStillExiledAfterTheG
 
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::EXILE)) << "Jump-start still exiles the spell";
+}
+
+TEST_F(T8306StaticJumpStartOutlivesItsSourceTest, APreviewOfThePriceMarksNothing)
+{
+    startGame();
+    Server_Card *dragon = put(players[0], "Yard Dragon");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *card = put(players[0], "Test Spell", ZoneNames::GRAVE);
+    ASSERT_TRUE(dragon && bear && card);
+    Server_Card *spell = castFromGrave(players[0], card);
+    ASSERT_NE(spell, nullptr);
+    addPool(players[0], "g", 4);
+    (void)pay(players[0], spell, false, 0, 0, true);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave()) << "the mark waits for the payment to go through";
 }
 
 } // namespace
