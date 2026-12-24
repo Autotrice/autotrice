@@ -2249,7 +2249,7 @@ void offerTriggers(Server_Game *game,
                         // controllers) this watcher's controller attacked in this declaration.
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId) {
+                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }
@@ -2261,7 +2261,7 @@ void offerTriggers(Server_Game *game,
                         // history records the defender the same way).
                         QSet<int> defenders;
                         for (const auto &declared : event.declared) {
-                            if (declared.controllerId == event.controllerId) {
+                            if (declared.controllerId == event.controllerId && declared.defenderCardId < 0) {
                                 defenders.insert(declared.defenderPlayerId);
                             }
                         }
