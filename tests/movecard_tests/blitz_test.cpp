@@ -106,6 +106,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"blitzer", "Name:Test Blitzer\nManaCost:4 G\nTypes:Creature Human\nPT:2/2\nK:Blitz:1 G\n"},
+    {"omen", "Name:Test Omen\nManaCost:1 B\nTypes:Creature Rat\nPT:1/1\n"
+             "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+             "Execute$ TrigDraw | TriggerDescription$ When this creature dies, draw a card.\n"
+             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"kill", "Name:Test Kill\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"exile", "Name:Test Exile\nManaCost:W\nTypes:Sorcery\n"
@@ -122,8 +126,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ogre", "Test Blitzer", "Test Kill", "Test Bolt", "Test Exile",
-                             "Test Steal", "Test Twin", "Test Echo", "Test Giver"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Blitzer", "Test Omen", "Test Kill", "Test Bolt",
+                             "Test Exile", "Test Steal", "Test Twin", "Test Echo", "Test Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -293,7 +297,7 @@ protected:
         return response ? *response : Response_PayCost();
     }
 
-    /// Moves @p card from the stack to its controller's battlefield; returns the notices about it.
+    /// Moves @p card from the stack to its controller's battlefield; returns what is left to be done by hand.
     QStringList enter(Server_Player *player, const Server_Card *card)
     {
         GameCommand command;
@@ -310,7 +314,8 @@ protected:
         QStringList reasons;
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
                 reasons << QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
@@ -546,6 +551,26 @@ TEST_F(BlitzTest, ItsControllerAsItDiedDrawsTheCard)
     resolveOnlyOffer(thief);
     EXPECT_EQ(handSize(thief), thiefHand + 1);
     EXPECT_EQ(handSize(p), hand);
+}
+
+// The same for a printed dies trigger, and an undo gives the creature back to the player who had it.
+TEST_F(BlitzTest, AStolenCreaturesDiesTriggerIsItsLastControllers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *thief = players[1];
+    Server_Card *omen = put(p, "Test Omen");
+    ASSERT_NE(omen, nullptr);
+    castAt(thief, "Test Steal", omen);
+    ASSERT_TRUE(in(thief, ZoneNames::TABLE, omen));
+    castAt(p, "Test Kill", omen);
+    ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
+    EXPECT_TRUE(offers(p).isEmpty());
+    EXPECT_EQ(offers(thief).size(), 1);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(p, undo), Response::RespOk);
+    EXPECT_TRUE(in(thief, ZoneNames::TABLE, omen));
 }
 
 TEST_F(BlitzTest, ATokenCopyOfTheCreatureWasNotBlitzed)

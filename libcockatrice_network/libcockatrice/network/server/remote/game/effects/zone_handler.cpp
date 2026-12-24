@@ -312,12 +312,11 @@ public:
                                                      battlefield->getPlayerId(), card->getId()});
             }
         }
-        // A card can only move to another player's battlefield, so one controlled by someone else first goes back
-        // to its owner's battlefield (as on concede), then to the owner's zone.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, table, {card}, ownerTable, 0);
+        // Straight to its owner's zone: its leaves triggers belong to the player who last controlled it (CR 603.10a).
+        {
+            const Server_AbstractPlayer::CrossOwnerMoves cross(battlefield);
+            moveCards(ges, battlefield, table, {card}, to, x);
         }
-        moveCards(ges, owner, ownerTable, {card}, to, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
         if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             snap.movedCardId = card->getId();

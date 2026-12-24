@@ -2714,16 +2714,12 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 }
             }
         }
-        // A card can only move to another player's battlefield, so a card controlled by someone
-        // else first goes back to its owner's battlefield (as on concede), then to the owner's
-        // zone. Moving to another player gives the card a new id, so ids are read at each move.
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
+        // Straight from its controller's battlefield to its owner's zone: its leaves and dies triggers belong to the
+        // player who last controlled it (CR 603.10a), so it must not pass through its owner's battlefield first.
         {
             const Server_Game::DestroyScope destroying(game, step.destroyed);
-            if (moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+            const Server_AbstractPlayer::CrossOwnerMoves cross(battlefield);
+            if (moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
                           owner->getZones().value(step.destination), step.x) != Response::RespOk) {
                 notMoved(QStringLiteral("some cards of %1 could not leave the battlefield; move them by hand")
                              .arg(owner->getPlayerName()));
