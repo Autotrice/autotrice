@@ -229,6 +229,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_damage_test
   combat_damage_toughness_test
   combat_damage_undo_test
+  combat_pt_in_play_test
   combat_no_damage_test
   combat_restrictions_test
   combat_rules_rest_test

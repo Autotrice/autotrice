@@ -145,7 +145,7 @@ struct Parser
         static const QSet<QString> spell = {
             "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
             "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
-            "SetColor"};
+            "SetColor",       "CopyForEachCanTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -847,6 +847,9 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("CopyForEachCanTarget")) {
+            spec.copyForEachCanTarget = value;
+            validOf(value, spec.copyForEachSelector);
         } else if (key == QLatin1String("TargetType")) {
             targetType(value);
         } else if (key == QLatin1String("Choices")) {

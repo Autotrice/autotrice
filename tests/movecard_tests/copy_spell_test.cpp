@@ -156,6 +156,15 @@ const char *kScripts[][2] = {
                "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ "
                "Battlefield | Execute$ BackGain\n"
                "SVar:BackGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"chorus",
+     "Name:Test Chorus\nManaCost:2 U\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigEach\n"
+     "SVar:TrigEach:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | CopyForEachCanTarget$ Creature\n"},
+    {"growth",
+     "Name:Test Growth\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+               "S:Mode$ CantTarget | ValidTarget$ Creature.Self | ValidSA$ Spell | Description$ Cant be targeted.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
@@ -167,9 +176,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite",
-                             "Test Twin Ctrl", "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Herald", "Test Bear", "Test Fork"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
+          "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear",
+          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -745,6 +755,112 @@ TEST_F(CopySpellTest, ACopyKeepsTheOriginalsXAndChosenModes)
     EXPECT_EQ(copies.first()->getXPaid(), 3);
     EXPECT_TRUE(copies.first()->getCastModesChosen());
     EXPECT_EQ(copies.first()->getCastModes(), QStringList{"ModeA"});
+}
+
+// COPY-FOR-EACH: one copy per other creature the spell could target, each aimed at that one creature.
+class CopyForEachTest : public CopySpellTest
+{
+protected:
+    /// Casts a Growth at the first bear with a Chorus out, and returns the Chorus offer.
+    struct Setup
+    {
+        Server_Card *first = nullptr;
+        Server_Card *growth = nullptr;
+        Server_Card *offer = nullptr;
+    };
+    Setup cast(Server_Card *first)
+    {
+        Setup setup;
+        setup.first = first;
+        setup.growth = place(players[0], "Test Growth", ZoneNames::HAND);
+        EXPECT_EQ(moveCmd(players[0], {setup.growth}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        EXPECT_EQ(arrowTo(players[0], setup.growth, players[0], first), Response::RespOk);
+        const QList<Server_Card *> found = offers(players[0]);
+        EXPECT_EQ(found.size(), 1);
+        setup.offer = found.value(0);
+        return setup;
+    }
+    static const Server_Card *targetOf(Server_Player *player, const Server_Card *copy)
+    {
+        const QList<Server_Arrow *> arrows = arrowsFrom(player, copy);
+        return arrows.size() == 1 ? qobject_cast<const Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
+    }
+};
+
+TEST_F(CopyForEachTest, OneCopyPerOtherCreatureAimedAtIt)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, PhasedOutCreatureIsNotATarget)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ghost = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ghost->setPhasedOut(true);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, CantTargetStaticKeepsACreatureOut)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Warden", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1) << "the warden can't be targeted";
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, FaceDownCreatureIsATarget)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    b->setFaceDown(true);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
+}
+
+TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
+{
+    startGame();
+    place(players[0], "Test Chorus", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const Setup setup = cast(a);
+    ASSERT_NE(setup.offer, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {a}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_TRUE(arrowsFrom(players[0], setup.growth).isEmpty()) << "the original's arrow went with its target";
+    ASSERT_EQ(resolveCmd(players[0], setup.offer), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    EXPECT_EQ(targetOf(players[0], copies.first()), b);
 }
 
 } // namespace
