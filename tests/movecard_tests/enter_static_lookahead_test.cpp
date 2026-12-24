@@ -114,6 +114,11 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
     {"all_zone_swamp", "Name:Test All Zone Swamp\nManaCost:2 B\nTypes:Enchantment\n"
                        "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | AffectedZone$ All\n"},
+    {"all_types_nexus", "Name:Test All Types Nexus\nManaCost:2\nTypes:Artifact\n"
+                        "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Creature | AddAllCreatureTypes$ True | "
+                        "AffectedZone$ All\n"},
+    {"goblin_remover", "Name:Test Goblin Remover\nManaCost:2 W\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Creature.Goblin | RemoveAllAbilities$ True\n"},
     {"lattice", "Name:Test Lattice\nManaCost:6\nTypes:Artifact\n"
                 "S:Mode$ Continuous | Affected$ Card | AddType$ Artifact\n"},
     {"dress_down", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
@@ -556,6 +561,20 @@ TEST_F(EnterStaticLookaheadTest, AllZoneTypeGrantRespectsAffectedSelector)
 
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
     resolve(aim("Test Raise One", {bear}));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// An existing permanent made a changeling by an AffectedZone$ All grant (AddAllCreatureTypes$) is a Goblin, so a
+// Goblin-only ability remover strips its ETB tapper.
+TEST_F(EnterStaticLookaheadTest, AllZoneAllCreatureTypesMakesExistingHolderAChangeling)
+{
+    startGame();
+    put(players[1], "Test All Types Nexus");
+    put(players[1], "Test Goblin Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
     EXPECT_FALSE(bear->getTapped());
 }

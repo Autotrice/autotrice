@@ -403,20 +403,12 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
         } else if (grant.chosenType && grant.removal.any()) {
             continue;
         }
-        steps.append({gTypes, removesLand, grant.removal});
+        steps.append({gTypes, removesLand, grant.removal, grant.allCreatureTypes});
         res.types = baseTypes;
-        res.changeling = baseChangeling;
         bool loses = false;
         serverrules::applyTypeGrants(res.types, steps, &loses);
         res.losesIntrinsic = loses;
-        const bool hasCreature = res.types.contains(QLatin1String("Creature")) ||
-                                 res.types.contains(QLatin1String("Kindred")) ||
-                                 res.types.contains(QLatin1String("Tribal"));
-        for (const serverrules::TypeGrantStep &step : steps) {
-            if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreature)) {
-                res.changeling = false;
-            }
-        }
+        res.changeling = serverrules::changelingAfter(res.types, baseChangeling, steps);
     }
     if (skippedPotentialDep && steps.size() > lastStepCountOnSkip) {
         res.typesUncertain = true;
