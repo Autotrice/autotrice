@@ -67,6 +67,7 @@ struct EnterPlan
     {
         QList<QPointer<QObject>> targets;
         int perCreature = 1;
+        bool reveal = false; ///< Amplify: @ref targets are hand cards to reveal, not permanents to sacrifice
     };
     struct DeferredNotice
     {

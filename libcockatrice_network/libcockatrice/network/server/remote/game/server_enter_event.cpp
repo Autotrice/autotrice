@@ -4499,6 +4499,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                 const rules::EtbDevour devour = rules::EtbDevour::parseFace(*face);
                 const QString devourUnreadable = devour.unsupported.join(QStringLiteral(", "));
                 const bool devourSeveral = devour.unsupported.contains(QStringLiteral("etbdevour:several"));
+                const QString devourWhat = devour.reveal ? QStringLiteral("amplifies") : QStringLiteral("devours");
                 if ((devour.isValid() || !devourUnreadable.isEmpty()) && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(devourKey);
@@ -4506,37 +4507,51 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append(
-                            {lookahead.uncertaintyReason, QStringLiteral("devours"), QStringLiteral("enter-copy")});
+                            {lookahead.uncertaintyReason, devourWhat, QStringLiteral("enter-copy")});
                         break;
                     } else if (!devour.isValid() || devourSeveral) {
                         plan.usedLines.insert(devourKey);
                         plan.manualFallback = true;
                         plan.deferredNotices.append(
                             {devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable,
-                             QStringLiteral("devours"), QStringLiteral("enter-copy")});
+                             devourWhat, QStringLiteral("enter-copy")});
+                        break;
+                    } else if (devour.reveal && lookahead.typesUncertain) {
+                        plan.usedLines.insert(devourKey);
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append({QStringLiteral("its creature types are not known"), devourWhat,
+                                                     QStringLiteral("enter-copy")});
                         break;
                     } else {
+                        // boardExcluded holds every card of this batch: one that enters too can't be revealed.
                         const QList<Server_Card *> candidates =
-                            preMoveDevourCandidates(library, devour, controller, boardExcluded);
+                            devour.reveal ? handCardsToReveal(library, devour.selector, controller, lookahead.facts,
+                                                              boardExcluded)
+                                          : preMoveDevourCandidates(library, devour, controller, boardExcluded);
                         if (!candidates.isEmpty()) {
                             PromptSpec pspec;
                             pspec.kind = PromptSpec::PickCards;
                             pspec.responderId = controller->getPlayerId();
                             pspec.min = 0;
                             pspec.max = candidates.size();
+                            pspec.hidesAmounts = devour.reveal; // how many hand cards match is hidden information
                             pspec.text =
-                                QStringLiteral(
-                                    "Sacrifice any number of permanents to devour %1 for %2 (%3 +1/+1 counter(s) "
-                                    "each)")
-                                    .arg(devour.perCreature)
-                                    .arg(cardLabel)
-                                    .arg(devour.perCreature);
+                                devour.reveal
+                                    ? QStringLiteral("Reveal any number of cards from your hand that share a creature "
+                                                     "type with %1 (%2 +1/+1 counter(s) each)")
+                                          .arg(cardLabel)
+                                          .arg(devour.perCreature)
+                                    : QStringLiteral("Sacrifice any number of permanents to devour %1 for %2 (%3 "
+                                                     "+1/+1 counter(s) each)")
+                                          .arg(devour.perCreature)
+                                          .arg(cardLabel)
+                                          .arg(devour.perCreature);
                             for (const Server_Card *candidate : candidates) {
                                 PromptOption o;
                                 o.key = preMoveCardKey(candidate);
                                 o.label = candidate->getName();
                                 o.playerId = controller->getPlayerId();
-                                o.zoneName = ZoneNames::TABLE;
+                                o.zoneName = devour.reveal ? ZoneNames::HAND : ZoneNames::TABLE;
                                 o.cardId = candidate->getId();
                                 pspec.options.append(o);
                             }
@@ -4545,6 +4560,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 return false;
                             }
                             EnterPlan::DevourChoice choice;
+                            choice.reveal = devour.reveal;
                             choice.perCreature = devour.perCreature;
                             for (const QString &key : keys) {
                                 Server_Card *match = nullptr;
@@ -4556,12 +4572,17 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                                 if (!match) {
                                     if (errorOut) {
-                                        *errorOut = QStringLiteral("a chosen permanent can no longer be sacrificed");
+                                        *errorOut =
+                                            devour.reveal
+                                                ? QStringLiteral("a chosen card can no longer be revealed")
+                                                : QStringLiteral("a chosen permanent can no longer be sacrificed");
                                     }
                                     return false;
                                 }
                                 choice.targets.append(match);
-                                boardExcluded.insert(match);
+                                if (!devour.reveal) { // a revealed card stays: another entering card may reveal it too
+                                    boardExcluded.insert(match);
+                                }
                             }
                             if (!choice.targets.isEmpty()) {
                                 plan.devourChoices.append(choice);
@@ -4676,11 +4697,12 @@ void EnterBatch::commitPreMove(Server_Game *game,
             undoSteps.append(lifeStep);
         }
 
-        if (!plan.revealCards.isEmpty()) {
+        // Shows everyone those of @p cards that are still in the controller's hand; returns how many.
+        const auto revealFromHand = [&](const QList<QPointer<QObject>> &cards) {
             Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
             QList<Server_Card *> toShow;
             QList<int> ids;
-            for (const QPointer<QObject> &ptr : plan.revealCards) {
+            for (const QPointer<QObject> &ptr : cards) {
                 if (auto *rc = qobject_cast<Server_Card *>(ptr.data()); hand && rc && hand->getCards().contains(rc)) {
                     toShow.append(rc);
                     ids.append(rc->getId());
@@ -4689,7 +4711,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
             if (!toShow.isEmpty()) {
                 controller->revealCards(hand, toShow, ids, false, -1, false, ges);
             }
-        }
+            return int(toShow.size());
+        };
+        revealFromHand(plan.revealCards);
 
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;
@@ -4733,6 +4757,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
+            if (dev.reveal) {
+                const QString type = QStringLiteral("+1/+1");
+                const int amount = effectsupport::replacedCounterCount(
+                    library, serverrules::livePlayers(game), card, controller, type,
+                    revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
+                addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                continue;
+            }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
             QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
             for (const QPointer<QObject> &ptr : dev.targets) {

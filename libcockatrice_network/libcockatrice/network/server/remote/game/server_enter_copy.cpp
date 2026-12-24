@@ -489,32 +489,14 @@ bool finishPayBefore(Server_Game *game,
     return true;
 }
 
-/// Amplify: the cards in @p controller's hand that share a creature type with @p entering (a changeling shares every
-/// type). Read through the card facts, never the subtype text.
+/// Amplify: handCardsToReveal for a card that is already on the battlefield.
 QList<Server_Card *> revealCandidates(const rules::CardScriptLibrary &library,
                                       const QString &selectorText,
                                       Server_Player *controller,
                                       Server_Card *entering)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
-    const rules::CardFacts self = serverrules::factsOf(library, entering, true, true);
-    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
-    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
-        if (card == entering) {
-            continue;
-        }
-        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        facts.sourceTypeRef.known = self.typesKnown;
-        facts.sourceTypeRef.typesMutable = false;
-        facts.sourceTypeRef.changeling = self.changeling;
-        facts.sourceTypeRef.types = self.types;
-        facts.typesMutable = false;
-        if (selector.matches(facts) == rules::Match::Yes) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    return handCardsToReveal(library, selectorText, controller, serverrules::factsOf(library, entering, true, true),
+                             {entering});
 }
 
 /// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
@@ -1077,6 +1059,32 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         pending.spec.options.append(o);
     }
     return pending;
+}
+
+QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller,
+                                       const rules::CardFacts &entering,
+                                       const QSet<const Server_Card *> &excluded)
+{
+    QList<Server_Card *> candidates;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+    for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+        if (excluded.contains(card)) {
+            continue;
+        }
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        facts.sourceTypeRef.known = entering.typesKnown;
+        facts.sourceTypeRef.typesMutable = false;
+        facts.sourceTypeRef.changeling = entering.changeling;
+        facts.sourceTypeRef.types = entering.types;
+        facts.typesMutable = false;
+        if (selector.matches(facts) == rules::Match::Yes) {
+            candidates.append(card);
+        }
+    }
+    return candidates;
 }
 
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
