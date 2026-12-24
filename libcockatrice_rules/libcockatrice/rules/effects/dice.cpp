@@ -20,6 +20,15 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+/// `Targeted$CardManaCost` (and Power / Toughness): a plain sum over the cards the chain targeted, the one target count
+/// the server's roll reads. Keep in step with the RollDice branch of server_card_effects.cpp.
+bool isTargetedCardSum(const QString &text)
+{
+    static const QSet<QString> sums = {"Targeted$CardManaCost", "Targeted$CardManaCostLKI", "Targeted$CardPower",
+                                       "Targeted$CardToughness"};
+    return sums.contains(text.trimmed());
+}
+
 } // namespace
 
 DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
@@ -73,6 +82,35 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         const CountExpr expr = CountExpr::parseAmount(text, *svars);
         return expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget();
+    };
+    // A Modifier$ may also name an SVar whose count reads the target the chain chose ("add that spell's mana value")
+    // or is spelled with Forge's `/Negative` suffix ("subtract the cards in your hand"). Returns the count as inline
+    // text the server evaluates when it rolls (reading the chain's target itself), or empty when it can't be read.
+    const auto modifierCount = [&](const QString &text) -> QString {
+        if (!svars || !svars->contains(text)) {
+            return {};
+        }
+        QString body = svars->value(text).trimmed();
+        bool negate = false;
+        if (body.endsWith(QLatin1String("/Negative"))) {
+            negate = true;
+            body.chop(9);
+        }
+        if (body.startsWith(QLatin1String("SpellTargeted$"))) {
+            body = QStringLiteral("Targeted$") + body.mid(14); // a targeted spell reads like a targeted card
+        }
+        if (body.isEmpty() || (body.contains(QLatin1Char('/')) && negate)) {
+            return {}; // the order of chained operations isn't modelled
+        }
+        const QString inlineText = negate ? QStringLiteral("-") + body : body;
+        const CountExpr expr = CountExpr::parseAmount(inlineText, *svars);
+        if (!expr.isSupported() || expr.usesParentTarget()) {
+            return {};
+        }
+        if (expr.usesTarget() && !isTargetedCardSum(body)) {
+            return {}; // only the sum over the chain's targets is worked out by the server
+        }
+        return inlineText;
     };
     if (ability.has(QStringLiteral("Amount"))) {
         // A literal count (1..20) of dice or coin flips is automated; so is a dice count the server can work out.
@@ -139,6 +177,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             }
         } else if (computable(text)) {
             spec.modifierText = text;
+        } else if (const QString inlineText = modifierCount(text); !inlineText.isEmpty()) {
+            spec.modifierText = inlineText;
         } else {
             veto(QStringLiteral("Modifier"));
             spec.modifier = 0;

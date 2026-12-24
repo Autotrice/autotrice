@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -111,6 +112,17 @@ const char *kScripts[][2] = {
              "SVar:Y:Number$3\n"
              "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"modtgt", "Name:Test Mod Tgt\nManaCost:1 R\nTypes:Sorcery\n"
+               "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBRoll\n"
+               "SVar:DBRoll:DB$ RollDice | Sides$ 6 | Modifier$ Y | ResultSubAbilities$ 1-6:DBLose,7-9:DBGain\n"
+               "SVar:Y:SpellTargeted$CardManaCostLKI\n"
+               "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"modhand", "Name:Test Mod Hand\nManaCost:1 R\nTypes:Sorcery\n"
+                "A:SP$ RollDice | Sides$ 6 | Modifier$ H | ResultSubAbilities$ 7-9:DBLose,Else:DBGain\n"
+                "SVar:H:Count$ValidHand Card.YouOwn/Negative\n"
+                "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
+                "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
     {"chosen", "Name:Test Chosen\nManaCost:1 R\nTypes:Sorcery\n"
                "A:SP$ RollDice | Amount$ 2 | Sides$ 8 | ChosenSVar$ X | OtherSVar$ Y | SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | LifeAmount$ X | SubAbility$ DBLose\n"
@@ -139,6 +151,8 @@ std::string makeDeck()
     deck.addCard("Test Mod", "main");
     deck.addCard("Test Neg Mod", "main");
     deck.addCard("Test Mod X", "main");
+    deck.addCard("Test Mod Tgt", "main");
+    deck.addCard("Test Mod Hand", "main");
     deck.addCard("Test Chosen", "main");
     deck.addCard("Test Even Odd", "main");
     deck.addCard("Test Plain Roll", "main");
@@ -361,6 +375,46 @@ TEST_F(DiceModifiersTest, ModifierCountedFromAnSvar)
     testRng.queue = {5}; // 5 + 3 = 8
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Mod X", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:5"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 47);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+/// Modifier$ `/Negative` subtracts the hand: a 6 less the cards in hand is never above 5, so the Else branch runs.
+TEST_F(DiceModifiersTest, NegativeHandCountSubtracts)
+{
+    startGame();
+    testRng.queue = {6};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Mod Hand", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:6"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 47);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+/// Modifier$ counting the chain's target: the Bear's mana value (2) is added to the die (5), reaching the 7-9 branch.
+TEST_F(DiceModifiersTest, ModifierReadsTheChainsTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Mod Tgt", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage cast;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, cast), Response::RespOk);
+    testRng.queue = {5};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(rollsIn(ges), QStringList{"6:5"});
     EXPECT_EQ(players[0]->getLifeTotal(), 47);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
