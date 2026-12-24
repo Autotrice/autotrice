@@ -70,7 +70,7 @@ TEST(ManaActivationGates, PlayerTurnWithLimitKeepsBoth)
     const ManaAbility ability = abilityOf(QStringLiteral(" | PlayerTurn$ True | ActivationLimit$ 1"));
     EXPECT_TRUE(ability.unsupported.isEmpty()) << ability.unsupported.join(',').toStdString();
     EXPECT_EQ(ability.activationLimit, 1);
-    EXPECT_TRUE(ability.condition.conditional);
+    EXPECT_EQ(ability.condition.named, QStringLiteral("PlayerTurn"));
 }
 
 TEST(ManaActivationGates, ActivationLimitAloneIsSupported)
