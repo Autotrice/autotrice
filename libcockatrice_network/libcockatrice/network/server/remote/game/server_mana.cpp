@@ -3484,7 +3484,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
          record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3522,6 +3522,11 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
+                }
+                if (record.faceRecorded) {
+                    spell->setActiveFace(record.faceBefore);
+                    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(),
+                                              AttrActiveFace, record.faceBefore);
                 }
                 if (record.kickRecorded) {
                     spell->setKickerPaid(-1, false);
@@ -4328,8 +4333,9 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or Undaunted from
-    // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or
+    // Undaunted from two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is
+    // left to the payer.
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
@@ -5177,6 +5183,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
+    const rules::CardFace *frontFace = nullptr; ///< the front of a transforming card whose back face is the spell
+    bool onBackFace = false; ///< the spell is the back face of a transforming card (Disturb / More Than Meets the Eye)
+    QString backFaceName;    ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
     rules::ScriptAbility spellAbility;
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
@@ -5229,6 +5238,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             costProblems << QStringLiteral("cost:which-face");
         } else {
             spellFace = &chosen.script->faces[chosen.face];
+            // A transforming card's back face on the stack is priced only through a CastFace$ Back alternative cost
+            // (Disturb, More Than Meets the Eye): the back's own "no cost" is never a price (CR 712.11).
+            if (!spell->isOfferedAbility() && chosen.face > 0 && chosen.script->faces.size() > 1 &&
+                chosen.script->alternateMode == QLatin1String("DoubleFaced")) {
+                onBackFace = true;
+                frontFace = &chosen.script->faces[0];
+            }
+            if (!spell->isOfferedAbility() && chosen.script->faces.size() > 1 &&
+                chosen.script->alternateMode == QLatin1String("DoubleFaced")) {
+                backFaceName = chosen.script->faces[1].name;
+            }
             if (spell->isOfferedAbility()) {
                 // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
                 const int index = spell->getOfferedAbility();
@@ -5310,6 +5330,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
+                if (onBackFace && !request.altCost) {
+                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                      QStringLiteral("back face cast without a CastFace$ Back alternative cost"),
+                                      QStringLiteral("mana"));
+                    return refusedPayment(
+                        result, QStringLiteral("%1 is the back face of %2: it is cast only for its Disturb or More "
+                                               "Than Meets the Eye cost")
+                                    .arg(spellFace->name, frontFace->name));
+                }
                 // KW-AFTERMATH (CR 702.127a): the Aftermath half is cast only from the graveyard. The other half is
                 // checked below once alternative costs and graveyard permissions have been evaluated.
                 const auto hasAftermath = [](const rules::CardFace &f) {
@@ -5522,11 +5551,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                           QStringLiteral("aftermath half cast from the wrong zone"),
                                           QStringLiteral("mana"));
-                        return refusedPayment(
-                            result,
-                            QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
-                                           "half of the card can")
-                                .arg(spellFace->name));
+                        return refusedPayment(result,
+                                              QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
+                                                             "half of the card can")
+                                                  .arg(spellFace->name));
                     }
                 }
                 // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
@@ -5591,7 +5619,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!spellFace || spell->isOfferedAbility()) {
             return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
         }
-        QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        // The alternative costs are the front face's, also when the client already set the back face.
+        QList<rules::AlternativeCostStatic> alts =
+            rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
         // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one, so
         // the tap-a-creature reduction below reads it.
         if (const rules::AltCastSpec granted =
@@ -5611,7 +5641,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // cast.
         const bool graveyardAltOffered =
             std::any_of(alts.cbegin(), alts.cend(), [&](const rules::AlternativeCostStatic &alt) {
-                return alt.mayhem || alt.harmonize || alt.isCastMode(permissionMode);
+                return alt.mayhem || alt.harmonize || alt.castBack || alt.isCastMode(permissionMode);
             });
         if (fromGraveyard && !graveyardAltOffered) {
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
@@ -5636,8 +5666,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
         for (const rules::AlternativeCostStatic &alt : alts) {
-            if (fromGraveyard && !alt.mayhem && !alt.harmonize && !alt.isCastMode(permissionMode)) {
+            if (fromGraveyard && !alt.mayhem && !alt.harmonize && !alt.castBack && !alt.isCastMode(permissionMode)) {
                 continue; // only Mayhem, Harmonize and a permitted cast mode work from a graveyard here
+            }
+            if (onBackFace && !alt.castBack) {
+                unavailable << QStringLiteral("alt-cost: the back face is cast only for a Disturb or More Than Meets "
+                                              "the Eye cost");
+                continue;
             }
             if (!permissionMode.isEmpty() && !alt.isCastMode(permissionMode)) {
                 gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
@@ -5753,6 +5788,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        if (chosen->castBack) {
+            if (backFaceName.isEmpty() || spell->getFaceDown()) {
+                return refusedPayment(result, QStringLiteral("alt-cost: this card has no back face to cast: pay by "
+                                                             "hand"));
+            }
+            result.backFaceCharged = backFaceName;
+        }
         result.overloadCharged = chosen->overload;
         result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
@@ -7371,6 +7413,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.mutateCharged) {
         spell->setMutateCast(true);
         record.mutateRecorded = true;
+    }
+    if (!result.backFaceCharged.isEmpty()) {
+        // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
+        // it was cast as back.
+        record.faceRecorded = true;
+        record.faceBefore = spell->getActiveFace();
+        spell->setActiveFace(result.backFaceCharged);
+        player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
+                                  result.backFaceCharged);
     }
     if (result.overloadCharged) {
         spell->setOverloaded(true);
