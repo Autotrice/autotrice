@@ -798,8 +798,7 @@ ScriptAbility extraTurnDelayedTriggerLine(const QString &svarValue, const QStrin
     if (trimmed.isEmpty()) {
         return {};
     }
-    const QString wrapped =
-        isDelayedTriggerLine(trimmed) ? trimmed : QStringLiteral("DB$ DelayedTrigger | ") + trimmed;
+    const QString wrapped = isDelayedTriggerLine(trimmed) ? trimmed : QStringLiteral("DB$ DelayedTrigger | ") + trimmed;
     ScriptAbility line = effectTriggerLine(wrapped, true);
     if (!line.isValid() || line.kind != QLatin1String("Mode")) {
         return {};

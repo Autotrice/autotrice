@@ -359,8 +359,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) &&
            rsame(a.extraTurnDelayed, b.extraTurnDelayed) && rsame(a.delayedExecute, b.delayedExecute) &&
-           rsame(a.armed, b.armed) &&
-           rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
+           rsame(a.armed, b.armed) && rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
@@ -544,9 +543,8 @@ struct RuleFields
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.phaseStops, r.stopsNotifiedThisTurn,
                         r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld, r.turnStartPending,
                         r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
-                        r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue,
-                        r.nextExtraPhaseId, r.extraPhasesDirty,
-                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
+                        r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId,
+                        r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
     }
     static auto effects(auto &r)
     {

@@ -58,8 +58,7 @@ public:
 class CapturingUserInterface : public Server_AbstractUserInterface
 {
 public:
-    CapturingUserInterface(Server *_server, const ServerInfo_User &_userInfo)
-        : Server_AbstractUserInterface(_server)
+    CapturingUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
     {
         setUserInfo(_userInfo);
     }
@@ -370,10 +369,10 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
-                out.append(QStringLiteral("[%1] %2: %3")
-                               .arg(int(notice.notice_type()))
-                               .arg(QString::fromStdString(notice.card_name()),
-                                    QString::fromStdString(notice.reason())));
+                out.append(
+                    QStringLiteral("[%1] %2: %3")
+                        .arg(int(notice.notice_type()))
+                        .arg(QString::fromStdString(notice.card_name()), QString::fromStdString(notice.reason())));
             }
         }
         return out.join(QStringLiteral(" | "));
@@ -444,8 +443,8 @@ TEST_F(ExtraTurnDelayedTriggerTest, AllSixTargetShapesSupported)
         const rules::FaceSupport support = rules::checkSupport(face);
         ASSERT_FALSE(support.abilities.isEmpty()) << entry[0];
         for (const rules::AbilitySupport &ability : support.abilities) {
-            EXPECT_TRUE(ability.supported) << entry[0] << " " << ability.source.toStdString() << ": "
-                                           << ability.reasons.join(", ").toStdString();
+            EXPECT_TRUE(ability.supported)
+                << entry[0] << " " << ability.source.toStdString() << ": " << ability.reasons.join(", ").toStdString();
         }
     }
 }
@@ -463,51 +462,46 @@ TEST_F(ExtraTurnDelayedTriggerTest, InvalidShapesStayRefused)
                            "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ Missing\n")
                     .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
     // Missing ThisTurn$ True
-    EXPECT_TRUE(
-        reasonsFor("Name:Bad2\nManaCost:R\nTypes:Instant\n"
-                   "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
-                   "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
-                   "SVar:DBDelTrig:Mode$ Phase | Phase$ End of Turn\n"
-                   "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
-            .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
+    EXPECT_TRUE(reasonsFor("Name:Bad2\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
+                           "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
+                           "SVar:DBDelTrig:Mode$ Phase | Phase$ End of Turn\n"
+                           "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
+                    .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
     // Mismatched inline Execute$ vs ExtraTurnDelayedTriggerExecute$
-    EXPECT_TRUE(
-        reasonsFor("Name:Bad3\nManaCost:R\nTypes:Instant\n"
-                   "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
-                   "ExtraTurnDelayedTriggerExecute$ TrigA\n"
-                   "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn | Execute$ TrigB\n"
-                   "SVar:TrigA:DB$ LosesGame | Defined$ You\n"
-                   "SVar:TrigB:DB$ LosesGame | Defined$ You\n")
-            .contains("param:AddTurn.ExtraTurnDelayedTriggerExecute"));
+    EXPECT_TRUE(reasonsFor("Name:Bad3\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
+                           "ExtraTurnDelayedTriggerExecute$ TrigA\n"
+                           "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn | Execute$ TrigB\n"
+                           "SVar:TrigA:DB$ LosesGame | Defined$ You\n"
+                           "SVar:TrigB:DB$ LosesGame | Defined$ You\n")
+                    .contains("param:AddTurn.ExtraTurnDelayedTriggerExecute"));
     // Non-Phase trigger mode
-    EXPECT_TRUE(
-        reasonsFor("Name:Bad4\nManaCost:R\nTypes:Instant\n"
-                   "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
-                   "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
-                   "SVar:DBDelTrig:ThisTurn$ True | Mode$ SpellCast\n"
-                   "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
-            .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
+    EXPECT_TRUE(reasonsFor("Name:Bad4\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
+                           "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
+                           "SVar:DBDelTrig:ThisTurn$ True | Mode$ SpellCast\n"
+                           "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
+                    .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
     // Extra unknown delayed-only key
-    EXPECT_TRUE(
-        reasonsFor("Name:Bad5\nManaCost:R\nTypes:Instant\n"
-                   "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
-                   "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
-                   "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Self\n"
-                   "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
-            .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
+    EXPECT_TRUE(reasonsFor("Name:Bad5\nManaCost:R\nTypes:Instant\n"
+                           "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
+                           "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
+                           "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Self\n"
+                           "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
+                    .contains("param:AddTurn.ExtraTurnDelayedTrigger"));
     // Execute$ without trigger
     EXPECT_TRUE(reasonsFor("Name:Bad6\nManaCost:R\nTypes:Instant\n"
                            "A:SP$ AddTurn | NumTurns$ 1 | ExtraTurnDelayedTriggerExecute$ TrigLose\n"
                            "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
                     .contains("param:AddTurn.ExtraTurnDelayedTriggerExecute"));
     // SkipTurn does not accept ExtraTurnDelayedTrigger$
-    EXPECT_FALSE(
-        reasonsFor("Name:Bad7\nManaCost:R\nTypes:Instant\n"
-                   "A:SP$ SkipTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
-                   "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
-                   "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn\n"
-                   "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
-            .isEmpty());
+    EXPECT_FALSE(reasonsFor("Name:Bad7\nManaCost:R\nTypes:Instant\n"
+                            "A:SP$ SkipTurn | NumTurns$ 1 | ExtraTurnDelayedTrigger$ DBDelTrig | "
+                            "ExtraTurnDelayedTriggerExecute$ TrigLose\n"
+                            "SVar:DBDelTrig:ThisTurn$ True | Mode$ Phase | Phase$ End of Turn\n"
+                            "SVar:TrigLose:DB$ LosesGame | Defined$ You\n")
+                     .isEmpty());
 }
 
 TEST_F(ExtraTurnDelayedTriggerTest, FinalFortuneLosesAtEndOfExtraTurn)
@@ -623,8 +617,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitNormalExilesSelfAndRunsUpkee
 
 TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitCleaveSharesTriggerSvarWithoutLosing)
 {
-    const rules::CardFace gambitFace =
-        rules::CardScript::parse(QString::fromLatin1(kCleaveGambitScript)).faces[0];
+    const rules::CardFace gambitFace = rules::CardScript::parse(QString::fromLatin1(kCleaveGambitScript)).faces[0];
     const QString shared = gambitFace.svars.value(QStringLiteral("DBDelTrig"));
     const rules::EffectStaticSpec normalSpec = rules::EffectStaticSpec::parse(
         rules::ScriptAbility::parse(gambitFace.svars.value(QStringLiteral("TrigEffect"))), gambitFace.svars);
@@ -632,12 +625,11 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitCleaveSharesTriggerSvarWitho
         rules::ScriptAbility::parse(gambitFace.svars.value(QStringLiteral("TrigEffect2"))), gambitFace.svars);
     EXPECT_TRUE(normalSpec.supported()) << normalSpec.reasons.join(", ").toStdString();
     EXPECT_TRUE(cleaveSpec.supported()) << cleaveSpec.reasons.join(", ").toStdString();
-    EXPECT_EQ(rules::extraTurnDelayedTriggerLine(shared, QStringLiteral("TrigEffect"))
-                  .param(QStringLiteral("Execute")),
+    EXPECT_EQ(rules::extraTurnDelayedTriggerLine(shared, QStringLiteral("TrigEffect")).param(QStringLiteral("Execute")),
               QStringLiteral("TrigEffect"));
-    EXPECT_EQ(rules::extraTurnDelayedTriggerLine(shared, QStringLiteral("TrigEffect2"))
-                  .param(QStringLiteral("Execute")),
-              QStringLiteral("TrigEffect2"));
+    EXPECT_EQ(
+        rules::extraTurnDelayedTriggerLine(shared, QStringLiteral("TrigEffect2")).param(QStringLiteral("Execute")),
+        QStringLiteral("TrigEffect2"));
 
     startGame();
     const int first = game->getActivePlayer();

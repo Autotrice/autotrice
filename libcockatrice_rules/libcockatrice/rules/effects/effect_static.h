@@ -80,8 +80,8 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// without the delayed-only keys. True when @p svarValue is such a line.
 [[nodiscard]] bool isDelayedTriggerLine(const QString &svarValue);
 /// EXTRA-TURN-DELAYED: the trigger line an `AddTurn` link's `ExtraTurnDelayedTrigger$` SVar stands for (in Forge, a
-/// `DB$ DelayedTrigger` parameter list without the leading `DB$ DelayedTrigger | `), with `ExtraTurnDelayedTriggerExecute$`
-/// attached as `Execute$` when non-empty.
+/// `DB$ DelayedTrigger` parameter list without the leading `DB$ DelayedTrigger | `), with
+/// `ExtraTurnDelayedTriggerExecute$` attached as `Execute$` when non-empty.
 [[nodiscard]] ScriptAbility extraTurnDelayedTriggerLine(const QString &svarValue, const QString &executeSvar = {});
 /// True when @p svarValue is a delayed trigger that carries cards (`RememberObjects$`): its Execute chain reads them
 /// as `Remembered`, so the chain check must treat them as produced.

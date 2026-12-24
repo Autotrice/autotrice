@@ -223,9 +223,8 @@ public:
             ids.append(p->getPlayerId());
         }
         std::optional<EffectStatic> delayedTrigger;
-        if (link.api == QLatin1String("AddTurn") &&
-            (link.has(QStringLiteral("ExtraTurnDelayedTrigger")) ||
-             link.has(QStringLiteral("ExtraTurnDelayedTriggerExecute")))) {
+        if (link.api == QLatin1String("AddTurn") && (link.has(QStringLiteral("ExtraTurnDelayedTrigger")) ||
+                                                     link.has(QStringLiteral("ExtraTurnDelayedTriggerExecute")))) {
             const rules::CardFace *spellFace =
                 ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;

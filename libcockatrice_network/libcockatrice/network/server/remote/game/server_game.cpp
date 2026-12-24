@@ -5685,10 +5685,9 @@ bool Server_Game::passTurn(bool force)
                      serverrules::effectTriggerSources(this, *library)) {
                     for (const QString &name : source.triggers) {
                         addSpec(rules::TriggerSpec::parse(
-                            source.extraTurnDelayed
-                                ? rules::extraTurnDelayedTriggerLine(source.face->svars.value(name),
-                                                                     source.delayedExecute)
-                                : rules::effectTriggerLine(source.face->svars.value(name), true)));
+                            source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(source.face->svars.value(name),
+                                                                                         source.delayedExecute)
+                                                    : rules::effectTriggerLine(source.face->svars.value(name), true)));
                     }
                 }
             }

@@ -490,9 +490,9 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
         const QString firstSvar = source.face->svars.value(source.triggers.value(0));
-        const rules::ScriptAbility parsed =
-            source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
-                                    : rules::ScriptAbility::parse(firstSvar);
+        const rules::ScriptAbility parsed = source.extraTurnDelayed
+                                                ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
+                                                : rules::ScriptAbility::parse(firstSvar);
         QString what = parsed.param(QStringLiteral("TriggerDescription")).trimmed();
         what.replace(QLatin1String("CARDNAME"), source.card->getName());
         if (what.isEmpty()) {

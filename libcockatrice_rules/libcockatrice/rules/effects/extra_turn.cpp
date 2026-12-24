@@ -88,8 +88,8 @@ QStringList checkExtraTurnDelayedTrigger(const ScriptAbility &ability, const QMa
         raw.param(QStringLiteral("Mode")).trimmed() != QLatin1String("Phase")) {
         return {QStringLiteral("param:AddTurn.ExtraTurnDelayedTrigger")};
     }
-    static const QSet<QString> allowedRaw = {"ThisTurn", "Static",  "Mode",              "Phase",
-                                             "ValidPlayer", "Execute", "TriggerDescription"};
+    static const QSet<QString> allowedRaw = {"ThisTurn",          "Static", "Mode", "Phase", "ValidPlayer", "Execute",
+                                             "TriggerDescription"};
     for (const auto &pair : raw.params) {
         if (!allowedRaw.contains(pair.first)) {
             return {QStringLiteral("param:AddTurn.ExtraTurnDelayedTrigger")};
@@ -122,8 +122,8 @@ QStringList checkExtraTurn(const ScriptAbility &ability, bool playerChosen, cons
                                              "SkipUntap",
                                              "ExtraTurnDelayedTrigger",
                                              "ExtraTurnDelayedTriggerExecute"};
-    static const QSet<QString> allowedSkip = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "NumTurns",
-                                              "SkipUntap"};
+    static const QSet<QString> allowedSkip = {"Defined",   "ValidTgts", "TargetMin",
+                                              "TargetMax", "NumTurns",  "SkipUntap"};
     const QSet<QString> &allowed = ability.api == QLatin1String("AddTurn") ? allowedAdd : allowedSkip;
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     checkPlayerTargets(ability, reasons);

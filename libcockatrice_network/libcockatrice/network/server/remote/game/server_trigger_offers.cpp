@@ -794,10 +794,10 @@ void offerTriggers(Server_Game *game,
             const QString svarValue = source.face->svars.value(name);
             const bool endsEffect =
                 !source.extraTurnDelayed && rules::effectTriggerEndsEffect(source.face->svars, name);
-            const rules::ScriptAbility line =
-                endsEffect              ? rules::effectEndsTriggerLine(svarValue)
-                : source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(svarValue, source.delayedExecute)
-                                          : rules::effectTriggerLine(svarValue, true);
+            const rules::ScriptAbility line = endsEffect ? rules::effectEndsTriggerLine(svarValue)
+                                              : source.extraTurnDelayed
+                                                  ? rules::extraTurnDelayedTriggerLine(svarValue, source.delayedExecute)
+                                                  : rules::effectTriggerLine(svarValue, true);
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             const bool remembers = !source.extraTurnDelayed && rules::effectTriggerRemembers(svarValue);
             if (!endsEffect) {
@@ -2951,8 +2951,8 @@ void offerTriggers(Server_Game *game,
         }
         const rules::ScriptAbility line =
             fromEffect ? (watcher.extraTurnDelayed
-                              ? rules::extraTurnDelayedTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)),
-                                                                   watcher.delayedExecute)
+                              ? rules::extraTurnDelayedTriggerLine(
+                                    face->svars.value(watcher.effectSvars.value(c.trigger)), watcher.delayedExecute)
                               : rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true))
             : granted  ? grantedTriggerLineOf(*face, grantSvar)
                        : face->triggers[c.trigger];
