@@ -135,6 +135,14 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     } else if (step.data.value(QStringLiteral("untilNextTurn")).toBool()) {
         entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
     }
+    // Issue #3083: reconstruct detached source fields for undo matching.
+    if (step.data.contains(QStringLiteral("detachedSource"))) {
+        entry.detachedSource = step.data.value(QStringLiteral("detachedSource")).toBool();
+        entry.sourceName = step.data.value(QStringLiteral("sourceName")).toString();
+        entry.sourceProviderId = step.data.value(QStringLiteral("sourceProviderId")).toString();
+        entry.sourceActiveFace = step.data.value(QStringLiteral("sourceActiveFace")).toString();
+        entry.sourceCopyOf = step.data.value(QStringLiteral("sourceCopyOf")).toString();
+    }
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
@@ -321,6 +329,14 @@ public:
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
+        if (entry.detachedSource) {
+            // Issue #3083: store detached source fields so undo can reconstruct the entry for matching.
+            undoStep.data.insert(QStringLiteral("detachedSource"), true);
+            undoStep.data.insert(QStringLiteral("sourceName"), entry.sourceName);
+            undoStep.data.insert(QStringLiteral("sourceProviderId"), entry.sourceProviderId);
+            undoStep.data.insert(QStringLiteral("sourceActiveFace"), entry.sourceActiveFace);
+            undoStep.data.insert(QStringLiteral("sourceCopyOf"), entry.sourceCopyOf);
+        }
         if (emblem) {
             undoStep.data.insert(QStringLiteral("emblemCard"), emblem->getId());
         }
@@ -729,6 +745,22 @@ public:
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
+        }
+        // Issue #3083: For effects created from tokens or copy cards, store the source info in the effect itself
+        // so it doesn't depend on the source card still existing. This ensures copied spells' effects survive
+        // after the copy resolves and leaves the stack/graveyard. Only set for tokens/copies to avoid breaking
+        // undo matching for normal cards (whose entries are reconstructed without these fields).
+        if (source && !entry.detachedSource &&
+            (!source->getTokenScript().isEmpty() || !source->getCopyOf().isEmpty())) {
+            entry.detachedSource = true;
+            entry.sourceName = source->getName();
+            if (!source->getCopyOf().isEmpty()) {
+                entry.sourceCopyOf = source->getCopyOf();
+            }
+            if (const auto *face = serverrules::printedFaceOf(*ctx.library, source)) {
+                entry.sourceActiveFace = face->name;
+            }
+            entry.sourceProviderId = source->getProviderId();
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;
