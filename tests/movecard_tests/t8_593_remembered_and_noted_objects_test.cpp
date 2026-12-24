@@ -90,10 +90,9 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"hex",
-     "Name:Test Hex\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature.OppCtrl | "
-     "RememberTokens$ True | SubAbility$ G\nSVar:G:DB$ Goad | Defined$ Remembered | Duration$ Permanent | "
-     "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"hex", "Name:Test Hex\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature.OppCtrl | "
+            "RememberTokens$ True | SubAbility$ G\nSVar:G:DB$ Goad | Defined$ Remembered | Duration$ Permanent | "
+            "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
     {"rouse",
      "Name:Test Rouse\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature.OppCtrl | "
      "RememberTokens$ True | SubAbility$ G\nSVar:G:DB$ Animate | Defined$ Remembered | Power$ 5 | Toughness$ 5 | "
