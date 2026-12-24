@@ -644,8 +644,8 @@ const QSet<QString> &actorParams()
 }
 
 /// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
-/// placement, a sacrifice, a decision and a delayed trigger to the link's controller, so only the controller word
-/// is read for them.
+/// placement to the one player `Placer$` names, and a sacrifice, a decision and a delayed trigger to the link's
+/// controller, so only the controller word is read for those three.
 static bool actorIsAttributed(const QString &key)
 {
     return key == QLatin1String("Placer") || key == QLatin1String("Sacrificer") || key == QLatin1String("Decider") ||
@@ -692,7 +692,7 @@ static bool actorParamSupported(const ScriptAbility &ability,
                           spec.kind == PlayerSpec::Kind::TargetedOwner;
     if (targeted && key == QLatin1String("Placer")) {
         // The server resolves the placer, so the link's own target has to be able to be one: a creature is no
-        // `TargetedPlayer`.
+        // `TargetedPlayer`. An earlier link's target is taken as it comes: a card there is refused when it resolves.
         return chainTargetPlayerSupported(ability, who, hasTarget);
     }
     return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));

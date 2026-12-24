@@ -122,6 +122,10 @@ const char *kScripts[][2] = {
                 "A:SP$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBCounter\n"
                 "SVar:DBCounter:DB$ PutCounter | Defined$ You | Placer$ TargetedPlayer | CounterType$ ENERGY | "
                 "CounterNum$ 2\n"},
+    {"meter", "Name:Test Meter\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ CounterAddedOnce | ValidSource$ You | ValidPlayer$ Opponent | CounterType$ ENERGY | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -138,6 +142,7 @@ std::string makeDeck()
         deck.addCard("Test Vorinclex", "main");
         deck.addCard("Test Nightmare", "main");
         deck.addCard("Test Battery", "main");
+        deck.addCard("Test Meter", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -410,9 +415,12 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, ThePlacerPutsAPlayersCounters)
 {
     startGame();
     put(players[0], "Test Vorinclex");
+    put(players[1], "Test Meter");
     GameEventStorage ges;
     ASSERT_EQ(resolveAtOpponent("Test Battery", ges), Response::RespOk);
-    EXPECT_EQ(energy(players[0]), 1); // half of 2
+    game->offerTriggers(ges);
+    EXPECT_EQ(energy(players[0]), 1);                                    // half of 2
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1); // "whenever you put {E} on an opponent"
 }
 
 } // namespace
