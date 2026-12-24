@@ -7654,6 +7654,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!isInt || amount < 1) {
                 entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
             }
+        } else if (entry.family == QLatin1String("Champion")) {
+            // KW-CHAMPION: CardScript::parse expands `Champion:<types>` into an enters trigger (exile another creature
+            // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
+            // is not a plain word is not expanded and stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("ChampionExile"))) {
+                entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
+            }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
