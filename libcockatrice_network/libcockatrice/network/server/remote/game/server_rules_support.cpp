@@ -4917,6 +4917,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
+        board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
             board.turnHistory = turnHistoryFor(controller->getGame());

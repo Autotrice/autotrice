@@ -100,6 +100,8 @@ struct Cost
     /// Tokens that were neither mana, `T`, `Q` nor `Name<...>` (`Mandatory`, `XMin1`, `Y:This ability ...`
     /// noise). They are also in parts, so nothing is dropped.
     QStringList unknownTokens;
+    /// `XMin<N>`: the announced X must be at least N (Forge: "X can't be zero" is `XMin1`). 0 when the cost has none.
+    int xMin = 0;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
     /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
     /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
