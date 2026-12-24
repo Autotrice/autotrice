@@ -1455,13 +1455,8 @@ static bool branchGuardable(const CardFace &face,
 {
     const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
     // T8-384: a Remembered read is handed the planned cards when the first step is reached (memoryReadable), so only
-    // the other chain state keeps the Branch manual.
-    static const QRegularExpression chainState(
-        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
-    static const QRegularExpression chainStateKeepingMemory(
-        QStringLiteral("[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
-    const QString text = svars.value(name, name);
-    if ((memoryReadable ? chainStateKeepingMemory : chainState).match(text).hasMatch()) {
+    // the other chain state keeps the Branch manual; SVars the condition names are followed too.
+    if (svarReadsChainState(svars.value(name, name), svars, memoryReadable)) {
         return false;
     }
     const BranchPlan plan = BranchPlan::parse(branch, svars);
@@ -1475,7 +1470,7 @@ static bool branchGuardable(const CardFace &face,
                                 !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
                                 link.api != QLatin1String("PutCounter") && link.api != QLatin1String("RemoveCounter") &&
                                 link.api != QLatin1String("Token") && link.api != QLatin1String("Draw") &&
-                                handlerArmPlain(link, svars, memoryReadable);
+                                !branchArmAsks(link, &svars) && handlerArmPlain(link, svars, memoryReadable);
         if (!builtInGuardable(link, svars, false, false, false, memoryReadable) && !armGuardableForm(link) &&
             !handlerArm && link.api != QLatin1String("Cleanup")) {
             return false;
@@ -6136,6 +6131,42 @@ void checkTrigger(const CardFace &face,
 bool linkPlansRememberedCards(const ScriptAbility &ability)
 {
     return plansRememberedCards(ability);
+}
+
+bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> asking = {
+        "Scry",         "Surveil",       "Dig",          "DigMultiple",   "DigUntil",     "Seek",
+        "PeekAndReveal", "RearrangeTopOfLibrary", "ChooseCard", "ChooseColor", "ChooseType", "ChoosePlayer",
+        "ChooseNumber", "ChooseGeneric", "ChooseSource", "ChooseDirection", "NameCard",    "GenericChoice",
+        "Charm",        "Clash",         "Vote",         "RepeatEach",    "Repeat",       "RevealHand",
+        "Play",         "Proliferate",   "Explore",      "Connive",       "Sacrifice",    "Discard"};
+    return asking.contains(link.api) || pausedPick(link, svars);
+}
+
+bool svarReadsChainState(const QString &text, const QMap<QString, QString> &svars, bool memoryReadable, int depth)
+{
+    static const QRegularExpression chainState(
+        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    static const QRegularExpression chainStateKeepingMemory(
+        QStringLiteral("[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    if ((memoryReadable ? chainStateKeepingMemory : chainState).match(text).hasMatch()) {
+        return true;
+    }
+    if (depth >= 6) {
+        return false;
+    }
+    static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+    auto it = word.globalMatch(text);
+    while (it.hasNext()) {
+        const QString name = it.next().captured();
+        const auto found = svars.constFind(name);
+        if (found != svars.constEnd() && *found != text &&
+            svarReadsChainState(*found, svars, memoryReadable, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool linkMovesRememberedTargets(const ScriptAbility &ability)

@@ -4936,15 +4936,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
                 memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
-                static const QRegularExpression chainState(
-                    QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
-                static const QRegularExpression chainStateKeepingMemory(
-                    QStringLiteral("[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
                 const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
                 guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                                !(memoryReadable ? chainStateKeepingMemory : chainState)
-                                     .match(linkSvars.value(checkName, checkName))
-                                     .hasMatch();
+                                !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars,
+                                                            memoryReadable);
                 for (const rules::ScriptAbility &sideLink : branch.links) {
                     guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
                 }
@@ -9158,6 +9153,53 @@ QString runResolveSegment(SegmentContext &seg,
     } passFrame{remembered};
     int framedGroup = -1;
     int framedPass = -1;
+    // T8-384: a Cleanup that ends a Branch arm is applied once the arms are planned (see armCleanups).
+    QList<rules::ScriptAbility> armCleanups;
+    const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
+        if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+            remembered.cleared = true;
+            remembered.cards.clear();
+            remembered.amount.reset();
+            remembered.produced = false;
+            remembered.producedExplicitly = false;
+            remembered.pendingTokenGroups.clear();
+            remembered.highestDiscarded = -1;
+            // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
+            remembered.players.clear();
+            remembered.playersProduced = false;
+            remembered.damageSkipped = false;
+        }
+        if (cleanup.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
+            // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
+            // when the plan runs), so a clear drops those too: a later activation must not offer them again.
+            QList<Server_Card *> forgetImprint = remembered.imprinted;
+            const bool holdsImprints = sourcePermanent && sourcePermanent->getZone() &&
+                                       sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            if (holdsImprints) {
+                for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                    if (!forgetImprint.contains(each)) {
+                        forgetImprint.append(each);
+                    }
+                }
+            }
+            if (holdsImprints && !forgetImprint.isEmpty()) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, forgetImprint, false,
+                                                                effecthandlers::RememberMode::Remove);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
+        }
+
+    };
+    const auto flushArmCleanups = [&]() {
+        const QList<rules::ScriptAbility> pending = armCleanups;
+        armCleanups.clear();
+        for (const rules::ScriptAbility &each : pending) {
+            applyCleanup(each);
+        }
+    };
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
         {
             const auto passNow = repeatPass.constFind(linkIndex);
@@ -9451,6 +9493,7 @@ QString runResolveSegment(SegmentContext &seg,
                 restoreArmState(); // after the Branch: planned as before it (what follows is neutral)
                 hiddenFrom = hiddenTo = -1;
                 armGroup = -1;
+                flushArmCleanups();
             }
             if (group != -1) {
                 if (armGroup != group) {
@@ -9762,43 +9805,12 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (api == QLatin1String("Cleanup")) {
             if (branchTags.contains(linkIndex)) {
-                continue; // T8-384: the other arm of a gated Branch still reads the cards this one would forget
+                // T8-384: the other arm of a gated Branch still reads the cards this one would forget, so the clear
+                // waits until the arms are planned.
+                armCleanups.append(link);
+                continue;
             }
-            if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
-                remembered.cleared = true;
-                remembered.cards.clear();
-                remembered.amount.reset();
-                remembered.produced = false;
-                remembered.producedExplicitly = false;
-                remembered.pendingTokenGroups.clear();
-                remembered.highestDiscarded = -1;
-                // EFFECT-REMEMBERS-WHAT-IT-MOVED: a clash's remembered clasher is forgotten too.
-                remembered.players.clear();
-                remembered.playersProduced = false;
-                remembered.damageSkipped = false;
-            }
-            if (link.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
-                // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
-                // when the plan runs), so a clear drops those too: a later activation must not offer them again.
-                QList<Server_Card *> forgetImprint = remembered.imprinted;
-                const bool holdsImprints = sourcePermanent && sourcePermanent->getZone() &&
-                                           sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-                if (holdsImprints) {
-                    for (Server_Card *each : sourcePermanent->getImprintedCards()) {
-                        if (!forgetImprint.contains(each)) {
-                            forgetImprint.append(each);
-                        }
-                    }
-                }
-                if (holdsImprints && !forgetImprint.isEmpty()) {
-                    Step step{Step::Handler, {}, 0};
-                    step.effect = effecthandlers::makeImprintEffect(sourcePermanent, forgetImprint, false,
-                                                                    effecthandlers::RememberMode::Remove);
-                    steps.append(step);
-                    ++supportedEffects;
-                }
-                remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
-            }
+            applyCleanup(link);
             continue;
         }
         if (api == QLatin1String("Bookkeeping")) {
@@ -12546,6 +12558,7 @@ QString runResolveSegment(SegmentContext &seg,
     }
     flushDeferredTokens();
     flushGuard(); // F1-5: the last link's steps get their guard
+    flushArmCleanups();
     // P3b: the Effect exiles itself after its static body ran; undo puts the Effect back.
     if (seg.retireOfferedEffect && pausedAtLink < 0) {
         Step retire{Step::Handler, {}, 0};

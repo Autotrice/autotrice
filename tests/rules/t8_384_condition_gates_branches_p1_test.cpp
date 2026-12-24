@@ -136,3 +136,21 @@ TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosStaysManualForItsEffectArms)
     // The arms are Effect links that remember objects: not a plain form a guard can wrap, so it stays manual.
     EXPECT_TRUE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
 }
+
+TEST(T8_384ConditionGatesBranchesP1, ArmsThatAskOrLookAtTheLibraryStayManual)
+{
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ Scry | ScryNum$ 1"))));
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ Surveil | Amount$ 1"))));
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(digBranchWithArm("DB$ ChooseType | Defined$ You | Type$ Creature"))));
+}
+
+TEST(T8_384ConditionGatesBranchesP1, ConditionReadingChosenStateTwoSVarsDeepStaysManual)
+{
+    const QString text = QStringLiteral(
+        "Name:Test Deep\nManaCost:2 U\nTypes:Sorcery\n"
+        "A:SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBranch\n"
+        "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Arm\n"
+        "SVar:Arm:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+        "SVar:X:Count$RememberedSize/Plus.Y\nSVar:Y:Count$ImprintedSize\n");
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
+}

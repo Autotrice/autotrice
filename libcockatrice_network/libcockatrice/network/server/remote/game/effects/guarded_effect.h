@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -213,7 +214,7 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     return canGuardBuiltIn(link, svars, false, memoryReadable) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
-            canGuardHandlerArm(link, svars, memoryReadable));
+            !rules::branchArmAsks(link, svars) && canGuardHandlerArm(link, svars, memoryReadable));
 }
 
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
@@ -531,11 +532,17 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(key), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, key, fallback, sign, svars, statics, planning, lastKnown](GameEventStorage &ges, int &out) {
+    // The remembered set as planned: a Cleanup later in the chain clears the live set while planning, before this
+    // step runs, so an amount that reads Remembered is measured from this snapshot (as checkSvarReader does).
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
+    return [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered](GameEventStorage &ges,
+                                                                                         int &out) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
         fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);

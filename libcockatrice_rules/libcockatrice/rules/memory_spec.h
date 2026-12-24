@@ -58,6 +58,16 @@ bool linkPlansRememberedCards(const ScriptAbility &ability);
 /// server refuses to read those cards back, so a Branch after such a link stays manual.
 bool linkMovesRememberedTargets(const ScriptAbility &ability);
 
+/// T8-384: whether a Branch arm's @p link asks the player something or works on hidden cards (a pick, a choice, a
+/// look at the library), so a gated arm - planned before its condition is read - would prompt for a step that may
+/// then be skipped. The parser and the server both refuse such arms.
+bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
+
+/// T8-384: whether the SVar text @p text, or any SVar it names (followed through operands, to a bounded depth), reads
+/// chain state a Branch gate cannot re-read: Imprinted, Chosen, Targeted or Parent, and Remembered unless
+/// @p memoryReadable.
+bool svarReadsChainState(const QString &text, const QMap<QString, QString> &svars, bool memoryReadable, int depth = 0);
+
 } // namespace rules
 
 #endif
