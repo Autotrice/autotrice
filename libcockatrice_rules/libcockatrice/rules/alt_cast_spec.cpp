@@ -125,13 +125,15 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Retrace; // KW-RETRACE
     } else if (name == QLatin1String("Jump-start")) {
         spec.kind = JumpStart; // KW-JUMPSTART
+    } else if (name == QLatin1String("Aftermath")) {
+        spec.kind = Aftermath; // KW-AFTERMATH
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
         return spec;
     }
 
-    if (spec.kind == Retrace || spec.kind == JumpStart) {
+    if (spec.kind == Retrace || spec.kind == JumpStart || spec.kind == Aftermath) {
         // KW-RETRACE / KW-JUMPSTART: bare keywords. The cost is the card's own (read from the face by the server)
         // plus one discard, so there is no cost field to read here.
         if (fields.size() > 1) {
