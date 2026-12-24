@@ -548,8 +548,7 @@ public:
         // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
         // one move per origin, each with its own undo step (the support check pairs every origin with the
         // destination).
-        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("UseAllOriginZones")) &&
+        if (link.api == QLatin1String("ChangeZoneAll") && !link.has(QStringLiteral("UseAllOriginZones")) &&
             link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
             const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
