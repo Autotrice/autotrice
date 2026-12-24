@@ -51,6 +51,7 @@ struct AltCastSpec
         Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate,   ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
         Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
         Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
                      ///< `Megamorph:<cost>` is this kind with `megamorph` set

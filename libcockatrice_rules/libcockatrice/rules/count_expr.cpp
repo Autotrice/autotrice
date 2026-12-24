@@ -73,6 +73,7 @@ struct CountExpr::Node
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
         TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
+        TriggeredSpellReplicated, ///< TriggeredCard$TimesReplicated: times Replicate was paid on the triggering spell
         PromisedGift,
         Kicked,
         OptionalCostPaid,
@@ -3140,6 +3141,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellManaColors;
             }
             break;
+        case Node::TriggeredSpellReplicated:
+            if (board.triggeredSpellReplicated) {
+                value = *board.triggeredSpellReplicated;
+            }
+            break;
         case Node::Kicked:
             if (board.timesKicked) {
                 value = branch(node, *board.timesKicked > 0, board);
@@ -4207,6 +4213,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (prop == QLatin1String("CastTotalManaSpent")) {
             // The total mana spent to cast the spell that set a SpellCast trigger off; unknown for a manual cast.
             node->kind = Node::TriggeredSpellManaSpent;
+            node->triggeredSpell = true;
+            return node;
+        }
+        if (prop == QLatin1String("TimesReplicated")) {
+            // REPLICATE: how many times the replicate cost was paid on the spell that set the trigger off; unknown for
+            // a manual cast.
+            node->kind = Node::TriggeredSpellReplicated;
             node->triggeredSpell = true;
             return node;
         }

@@ -838,6 +838,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_555_aftermath_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
+  t8_564_extra_cost_paid_any_number_of_times_test
   train_t8_569_dash_on_the_cast_mode_record_495_test
   t8_563_optional_non_mana_extra_cost_teamwork_test
   t8_572_plot_special_action_from_hand_free_cast_test

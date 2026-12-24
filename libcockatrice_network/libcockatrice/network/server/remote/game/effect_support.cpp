@@ -1001,6 +1001,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.triggeredSpellManaSpent = total;
             board.triggeredSpellManaColors = colors;
         }
+        // REPLICATE: the times the cast spell's replicate cost was paid (CostPayer recorded it); unknown for a manual
+        // cast.
+        if (cast && cast->getTimesReplicated() >= 0) {
+            board.triggeredSpellReplicated = cast->getTimesReplicated();
+        }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
     const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
