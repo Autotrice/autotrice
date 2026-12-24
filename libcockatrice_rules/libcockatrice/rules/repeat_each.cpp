@@ -229,6 +229,22 @@ bool namesSubAbility(const QString &key)
            (key.endsWith(QLatin1String("SubAbility")) && key != QLatin1String("SubAbility"));
 }
 
+/// A TwoPiles' pile branch (`ChosenPile$` / `UnchosenPile$`): the handler runs it with the pile's own cards as the
+/// remembered set, so `Remembered` / `IsRemembered` in the branch name the pile, not the pass's player or card.
+bool namesPileBranch(const QString &api, const QString &key)
+{
+    return api == QLatin1String("TwoPiles") &&
+           (key == QLatin1String("ChosenPile") || key == QLatin1String("UnchosenPile"));
+}
+
+/// The `Remembered` words a pile branch may read: the pile itself (no player or controller word).
+bool pileBranchWords(const QString &text)
+{
+    static const QSet<QString> words = {"Remembered", "IsRemembered", "!IsRemembered"};
+    const QStringList found = rememberedWords(text);
+    return std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
+}
+
 /// A `ChoosePlayer | Choices$` player list the pass can offer: an `OpponentOf` form whose inner player is the
 /// iteration's, or an `IsRemembered` filter. Over cards the pass frames a card, which no player filter matches; over
 /// players it frames its own player, which is the remembered one Forge sets for the pass.
@@ -437,6 +453,14 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         }
         if (hand) {
             // Only the size of a hand is public: a plain card selector reads it as that player's own cards.
+            // T8-266: a hand count may also keep to the cards the chain remembered (the cards the player revealed
+            // from it): `Card.IsRemembered+RememberedPlayerCtrl`. The resolver reads the remembered set when it
+            // plans the link, after the links that fill it.
+            if (part == QLatin1String("Card.IsRemembered+TargetedPlayerCtrl") ||
+                part == QLatin1String("Card.TargetedPlayerCtrl+IsRemembered")) {
+                counted << QStringLiteral("Card.IsRemembered+TargetedPlayerOwn");
+                continue;
+            }
             if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
                 return false;
             }
@@ -644,10 +668,11 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
     return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
 }
 
-/// A token enters the battlefield only: a count of graveyard cards doesn't read anything it writes.
+/// A token enters the battlefield only: a count of graveyard or hand cards doesn't read anything it writes.
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
-    return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
+    return sub.api == QLatin1String("Token") && (amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard ")) ||
+                                                 amount.stat.startsWith(QLatin1String("Count$ValidHand ")));
 }
 
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
@@ -1263,6 +1288,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
                 // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
                 // without being a value of the iteration.
+            } else if (namesPileBranch(sub.api, key) && svars.contains(value.trimmed()) &&
+                       pileBranchWords(svars.value(value.trimmed()))) {
+                // T8-266: the pile's branch reads the pile as its remembered set (the server writes it the same
+                // way), which is not the pass's subject, so the parameter stays as written and is not an amount.
             } else if ((namesSubAbility(key) || key == QLatin1String("StaticAbilities")) &&
                        svars.value(value.trimmed()).contains(QLatin1String("Remembered")) &&
                        (key == QLatin1String("Execute") ||
