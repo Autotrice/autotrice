@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -295,4 +296,44 @@ TEST(T8_647Damage, AetherRevoltRevoltGatedPlusTwoStaysManual)
 {
     const QString reasons = reasonsOf(kAetherRevolt);
     EXPECT_TRUE(reasons.contains(QStringLiteral("replacement:DamageDone.body:ReplaceEffect"))) << reasons.toStdString();
+}
+
+// The once-only shield tail on ReplaceDamage: an Effect's line is read (and retires the Effect, so it reads for an
+// Effect only); the same line on a permanent is never applied as the permanent's own, since it has no Effect to retire.
+TEST(T8_647Damage, ReplaceDamageSelfExileTailRetiresEffectLineButIsNotPermanentSupported)
+{
+    static const char *kShield =
+        "Name:Made Up Shield\n"
+        "ManaCost:1\n"
+        "Types:Artifact\n"
+        "R:Event$ DamageDone | ValidSource$ Card.Creature | ValidTarget$ You | ReplaceWith$ DBReplace | "
+        "PreventionEffect$ True | Description$ Prevent half.\n"
+        "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount | SubAbility$ ExileEffect\n"
+        "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+        "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfDown\n";
+    const CardFace face = CardScript::parse(QString::fromUtf8(kShield)).faces[0];
+    ASSERT_FALSE(face.replacements.isEmpty());
+    const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements[0]);
+    EXPECT_TRUE(spec.kind == ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(spec.damageAmount.filter.retiresEffect);
+    EXPECT_TRUE(spec.damageAmount.mode == ReplacementSpec::DamageAmount::HalfDown);
+    EXPECT_TRUE(spec.damageAmount.filter.supported());
+    EXPECT_FALSE(spec.damageAmount.filter.permanentSupported());
+}
+
+// A ReplaceDamage SubAbility that is not the self-exile tail is still refused.
+TEST(T8_647Damage, ReplaceDamageOtherSubAbilityIsNotRead)
+{
+    static const char *kOther =
+        "Name:Made Up Shield\n"
+        "ManaCost:1\n"
+        "Types:Artifact\n"
+        "R:Event$ DamageDone | ValidSource$ Card.Creature | ValidTarget$ You | ReplaceWith$ DBReplace | "
+        "PreventionEffect$ True | Description$ Prevent half.\n"
+        "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount | SubAbility$ Other\n"
+        "SVar:Other:DB$ GainLife | LifeAmount$ 1\n"
+        "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfDown\n";
+    const CardFace face = CardScript::parse(QString::fromUtf8(kOther)).faces[0];
+    ASSERT_FALSE(face.replacements.isEmpty());
+    EXPECT_FALSE(ReplacementSpec::parse(face, face.replacements[0]).kind == ReplacementSpec::DamageAmountLine);
 }
