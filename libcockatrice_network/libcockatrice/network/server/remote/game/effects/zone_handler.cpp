@@ -2788,37 +2788,21 @@ public:
             spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
-        // ZONE-EXILE-PICK: untargeted pick from exile/command zone. Support Chooser$ if it names one player (like You/Opponent).
+        // ZONE-EXILE-PICK: an untargeted hidden pick from exile (or the command zone). planChosen reads Chooser$ itself
+        // (chooserOrAsk); a Chooser$ naming several players stays manual.
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
             spec.hidden && !link.has(QStringLiteral("DefinedPlayer"))) {
-            // Check if Chooser$ is present and names one player (e.g. "You", "Opponent"). If not, refuse honestly.
-            if (!spec.chooser.isEmpty()) {
-                if (!rules::chooserNamesOnePlayer(spec.chooser)) {
-                    return QStringLiteral("ChangeZone from Exile with Chooser$ %1 is not supported yet").arg(spec.chooser);
-                }
-                // Use planForChoosers to handle the chooser logic (You -> caster, Opponent -> ask).
-                QList<Server_Card *> moved;
-                const QString reason = effecthandlers::planForChoosers(
-                    link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
-                        return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
-                    });
-                // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
-                // spell has no permanent, so the resolve's own imprint memory is enough.
-                if (reason.isEmpty() && spec.imprint && ctx.remembered) {
-                    imprint(ctx, imprintOn, moved, out, spec.imprintLast);
-                }
-                return reason;
-            } else {
-                // No chooser specified: default behavior (caster picks).
-                QList<Server_Card *> moved;
-                const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
-                // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
-                // spell has no permanent, so the resolve's own imprint memory is enough.
-                if (reason.isEmpty() && spec.imprint && ctx.remembered) {
-                    imprint(ctx, imprintOn, moved, out, spec.imprintLast);
-                }
-                return reason;
+            if (!spec.chooser.isEmpty() && !rules::chooserNamesOnePlayer(spec.chooser)) {
+                return QStringLiteral("ChangeZone from Exile with Chooser$ %1 is not supported yet").arg(spec.chooser);
             }
+            QList<Server_Card *> moved;
+            const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
+            // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
+            // spell has no permanent, so the resolve's own imprint memory is enough.
+            if (reason.isEmpty() && spec.imprint && ctx.remembered) {
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
+            }
+            return reason;
         }
         if (imprintOn && !useDefined && !ctx.targeted) {
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
