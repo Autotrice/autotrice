@@ -3531,21 +3531,46 @@ QString CombatResolver::deal(Server_Player *dealer,
                 Server_CardZone *heroTable = controller->getZones().value(ZoneNames::TABLE);
                 if (renown > 0 && heroTable) {
                     const QString kind = QStringLiteral("P1P1");
-                    const int before = hero->getCounter(hero->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = controller->getPlayerId();
-                    if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                       before + renown, &counterStep)) {
-                        record.steps.append(counterStep);
-                        hero->setRenowned(true);
-                        ResolveUndoStep renownStep;
-                        renownStep.kind = ResolveUndoStep::Renowned;
-                        renownStep.playerId = controller->getPlayerId();
-                        renownStep.cardId = hero->getId();
-                        record.steps.append(renownStep);
-                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
-                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                    // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR
+                    // 614.5).
+                    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+                    // A counter replacement the server can't read: leave the counters and renown to the players.
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            library, livePlayers, rules::ReplacementSpec::AddCounterEvent, hero)) {
+                        const QString why =
+                            QStringLiteral("%1 changes how counters are put; renown is left to the players")
+                                .arg(nameOf(replacer));
+                        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(replacer), {},
+                                          QStringLiteral("Renown"), why, QStringLiteral("combat"));
+                        summary += QStringLiteral("; ") + why;
+                    } else {
+                        const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
+                                                                                kind, renown, controller);
+                        const int before = hero->getCounter(hero->counterIdForType(kind));
+                        ResolveUndoStep counterStep;
+                        counterStep.kind = ResolveUndoStep::CardCounter;
+                        counterStep.playerId = controller->getPlayerId();
+                        // CR 702.112a / CR 609.3: "put N counters and it becomes renowned" is not "if you do", so a
+                        // replacement that cuts the counters to 0 (Solemnity, Vorinclex) still makes it renowned.
+                        bool becomesRenowned = true;
+                        if (landing > 0) {
+                            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
+                                                               before + landing, &counterStep)) {
+                                record.steps.append(counterStep);
+                            } else {
+                                becomesRenowned = false;
+                            }
+                        }
+                        if (becomesRenowned) {
+                            hero->setRenowned(true);
+                            ResolveUndoStep renownStep;
+                            renownStep.kind = ResolveUndoStep::Renowned;
+                            renownStep.playerId = controller->getPlayerId();
+                            renownStep.cardId = hero->getId();
+                            record.steps.append(renownStep);
+                            game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                            summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
+                        }
                     }
                 }
             }
