@@ -660,10 +660,12 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
     return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
 }
 
-/// A token enters the battlefield only: a count of graveyard cards doesn't read anything it writes.
+/// A token enters the battlefield only, and a ChooseCard pick only remembers the cards it picked (it moves none): a
+/// count of graveyard cards doesn't read anything either writes.
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
-    return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
+    return (sub.api == QLatin1String("Token") || sub.api == QLatin1String("ChooseCard")) &&
+           amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
