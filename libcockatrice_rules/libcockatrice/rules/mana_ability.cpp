@@ -369,7 +369,8 @@ CostShape costShape(const ScriptAbility &ability)
                    !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
                    !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
-            // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to exile.
+            // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to
+            // exile.
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
             shape.sacToExile = true;

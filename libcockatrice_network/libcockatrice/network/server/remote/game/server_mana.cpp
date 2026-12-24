@@ -1875,10 +1875,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             if (!ownerProblem.isEmpty()) {
                 return refused(ownerProblem, true);
             }
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(library, serverrules::livePlayers(game), victim, player, owner,
-                                           QStringLiteral("Battlefield"),
-                                           ability.sacToExile ? QStringLiteral("Exile") : QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                library, serverrules::livePlayers(game), victim, player, owner, QStringLiteral("Battlefield"),
+                ability.sacToExile ? QStringLiteral("Exile") : QStringLiteral("Graveyard"));
             if (verdict.blocker || verdict.redirector) {
                 return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
                                    .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
@@ -2440,7 +2439,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
 
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
-    if ((!ability.sacValid.isEmpty() && !victim) || 
+    if ((!ability.sacValid.isEmpty() && !victim) ||
         (!ability.tapValid.isEmpty() &&
          tapChosen.size() < qMax(1, ability.tapAmountIsX ? static_cast<int>(pickIds.size()) : ability.tapAmount)) ||
         (!ability.cardPick.kind.isEmpty() && !ability.cardPick.wholeHand &&

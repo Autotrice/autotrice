@@ -149,8 +149,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Chain", "Test Brute", "Test Goat", "Test Goat", "Test Goat", "Test Pasture", "Test Bolt", "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto",
-          "Test Urza", "Test Relic", "Test Architect", "Test Pair", "Test Watcher", "Test Cub"}) {
+         {"Test Bear", "Test Chain", "Test Brute", "Test Goat", "Test Goat", "Test Goat", "Test Pasture", "Test Bolt",
+          "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto", "Test Urza", "Test Relic",
+          "Test Architect", "Test Pair", "Test Watcher", "Test Cub"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
