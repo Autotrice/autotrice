@@ -363,3 +363,59 @@ TEST_F(RestrictionTest, DecayedExpandsIntoAnAttackTriggerWithADelayedSacrificePe
     EXPECT_TRUE(twice.svars.contains("DecayedSac1"));
     EXPECT_NE(twice.triggers[0].param("Execute"), twice.triggers[1].param("Execute"));
 }
+
+namespace
+{
+Response::ResponseCode resolveCard(Server_Player *player, Server_Card *card)
+{
+    Command_ResolveCard cmd;
+    cmd.set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdResolveCard(cmd, rc, ges);
+}
+} // namespace
+
+/// The b_2_2_zombie_decayed end-to-end path: attack, the Attacks trigger resolves and schedules the delayed trigger,
+/// end of combat offers it, resolving it sacrifices the zombie, and undo brings it back.
+TEST_F(RestrictionTest, DecayedAttackerIsSacrificedAtEndOfCombatAndUndoRestoresIt)
+{
+    startGame();
+    game->setActivePhase(5); // declare attackers
+    Server_Card *zombie = put(players[0], "Test Zombie");
+    ASSERT_NE(zombie, nullptr);
+    const int zombieId = zombie->getId();
+    ResponseContainer rc(0);
+    Command_DeclareAttacker attack;
+    attack.set_card_id(zombieId);
+    attack.set_defender_player_id(players[1]->getPlayerId());
+    attack.set_defender_card_id(-1);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+
+    // The Attacks trigger resolves and schedules the delayed sacrifice.
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    ASSERT_EQ(resolveCard(players[0], stack->getCards().first()), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
+
+    game->setActivePhase(6);
+    confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    game->setActivePhase(8); // end of combat
+    ASSERT_EQ(stack->getCards().size(), 1) << "the delayed sacrifice is offered at end of combat";
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
+    Server_Card *offered = stack->getCards().first();
+    ASSERT_EQ(resolveCard(players[0], offered), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}

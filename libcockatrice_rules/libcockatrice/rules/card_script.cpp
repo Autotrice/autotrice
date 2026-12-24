@@ -1466,9 +1466,11 @@ CardScript CardScript::parse(const QString &text)
                                    "(This creature can't block. When it attacks, sacrifice it at end of combat.)")
                         .arg(trig)));
                 face.svars.insert(trig, QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
-                                                       "ValidPlayer$ Player | Execute$ %1")
+                                                       "RememberObjects$ Self | Execute$ %1")
                                             .arg(sac));
-                face.svars.insert(sac, QStringLiteral("DB$ Sacrifice | Defined$ Self"));
+                // The delayed trigger has no source permanent: it finds the creature by what it remembered (that object only,
+                // so a blinked Decayed creature is a new object and stays), and its controller sacrifices it.
+                face.svars.insert(sac, QStringLiteral("DB$ SacrificeAll | Defined$ Remembered | Controller$ You"));
                 ++decayed;
             }
         }
