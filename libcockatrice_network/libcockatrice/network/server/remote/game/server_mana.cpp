@@ -3483,8 +3483,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded) &&
+         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.altCostRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3607,9 +3607,15 @@ void grantSpentManaKeywords(Server_Game *game,
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
-    QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
-    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    QStringLiteral("Affinity"),
+    QStringLiteral("Kicker"),
+    QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),
+    QStringLiteral("Flashback"),
+    QStringLiteral("Escape"),
+    QStringLiteral("AlternativeCost"),
+    QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternateAdditionalCost"),
     // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
     QStringLiteral("Assist"),
 };
@@ -4328,8 +4334,9 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or Undaunted from
-    // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity or
+    // Undaunted from two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is
+    // left to the payer.
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
@@ -5522,11 +5529,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
                                           QStringLiteral("aftermath half cast from the wrong zone"),
                                           QStringLiteral("mana"));
-                        return refusedPayment(
-                            result,
-                            QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
-                                           "half of the card can")
-                                .arg(spellFace->name));
+                        return refusedPayment(result,
+                                              QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
+                                                             "half of the card can")
+                                                  .arg(spellFace->name));
                     }
                 }
                 // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
@@ -5688,7 +5694,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             } else if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
-                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true),
+                                          player->getPlayerId());
+            } else if (alt.freerunning) {
+                // KW-FREERUNNING (CR 702.173a): you dealt combat damage to a player this turn with an Assassin or
+                // your commander.
+                holds = rules::freerunningHolds(*game->getTurnHistory(), player->getPlayerId());
             } else if (alt.surge) {
                 // KW-SURGE: an earlier spell was cast this turn by the caster (or a teammate; the server keeps no
                 // teams). The spell being cast is skipped by its identity.
@@ -5731,6 +5742,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                     ? (alt.prowl
                                            ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
                                                             "to a player this turn")
+                                       : alt.freerunning
+                                           ? QStringLiteral("freerunning: you dealt no combat damage to a player this "
+                                                            "turn with an Assassin or a commander")
                                        : alt.mayhem ? QStringLiteral("mayhem: this card wasn't discarded this turn")
                                                     : QStringLiteral("alt-cost: its condition isn't met"))
                                     : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
@@ -6022,7 +6036,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
             // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
-            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve
+            // can ask again.
             const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
