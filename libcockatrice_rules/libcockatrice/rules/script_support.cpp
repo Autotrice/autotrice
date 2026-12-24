@@ -3213,8 +3213,9 @@ void checkParams(const ScriptAbility &ability,
             // damage source of the trigger's DamageDone event needs a trigger that supplies it.
             const DefinedSpec spec = DefinedSpec::parse(who);
             const bool exactForm = spec.form == who && !spec.plural && !spec.spawner;
-            const bool memory = exactForm && (spec.kind == DefinedSpec::Remembered ||
-                                              spec.kind == DefinedSpec::ChosenCard || spec.kind == DefinedSpec::Imprinted);
+            const bool memory =
+                exactForm && (spec.kind == DefinedSpec::Remembered || spec.kind == DefinedSpec::ChosenCard ||
+                              spec.kind == DefinedSpec::Imprinted);
             const bool eventSource =
                 exactForm && spec.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource;
             if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself && !memory &&
