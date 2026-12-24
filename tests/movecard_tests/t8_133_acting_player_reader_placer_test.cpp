@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -101,19 +102,32 @@ const char *kScripts[][2] = {
     {"bless", "Name:Test Bless\nManaCost:1 W\nTypes:Instant\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ TargetedController | CounterType$ P1P1 | "
               "CounterNum$ 1\n"},
-    // Vorinclex-style: doubles the counters its controller puts.
-    {"vorin", "Name:Test Vorin\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
-              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
-              "ValidSource$ You | ValidCounterType$ P1P1 | ReplaceWith$ Dbl | Description$ twice\n"
-              "SVar:Dbl:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
-              "SVar:X:ReplaceCount$CounterNum/Twice\n"},
-    // The same put through the counter-defined handler (RememberPut$).
-    {"blessr", "Name:Test Bless Remember\nManaCost:1 W\nTypes:Instant\n"
-               "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ TargetedController | CounterType$ P1P1 | "
-               "CounterNum$ 1 | RememberPut$ True\n"},
     // Several players is not one placer: stays manual.
     {"blessall", "Name:Test Bless All\nManaCost:1 W\nTypes:Instant\n"
                  "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ Player | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Vorinclex, Monstrous Raider: doubles the counters its controller puts, halves the ones an opponent puts.
+    {"vorinclex", "Name:Test Vorinclex\nManaCost:4\nTypes:Artifact\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | "
+                  "ValidObject$ Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+                  "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+                  "SVar:X:ReplaceCount$CounterNum/Twice\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+                  "ValidObject$ Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+                  "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+                  "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
+    // The placer beside a Choices$ pick, and beside a player's counters.
+    {"nightmare", "Name:Test Nightmare\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBCounter\n"
+                  "SVar:DBCounter:DB$ PutCounter | Choices$ Creature.OppCtrl | Chooser$ TargetedPlayer | "
+                  "Placer$ TargetedPlayer | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"battery", "Name:Test Battery\nManaCost:1 B\nTypes:Sorcery\n"
+                "A:SP$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBCounter\n"
+                "SVar:DBCounter:DB$ PutCounter | Defined$ You | Placer$ TargetedPlayer | CounterType$ ENERGY | "
+                "CounterNum$ 2\n"},
+    {"meter", "Name:Test Meter\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ CounterAddedOnce | ValidSource$ You | ValidPlayer$ Opponent | CounterType$ ENERGY | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -127,8 +141,10 @@ std::string makeDeck()
         deck.addCard("Test Watch", "main");
         deck.addCard("Test Bless", "main");
         deck.addCard("Test Bless All", "main");
-        deck.addCard("Test Vorin", "main");
-        deck.addCard("Test Bless Remember", "main");
+        deck.addCard("Test Vorinclex", "main");
+        deck.addCard("Test Nightmare", "main");
+        deck.addCard("Test Battery", "main");
+        deck.addCard("Test Meter", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -255,6 +271,39 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// Casts @p spell from player 0, pointed at player 1, and resolves it.
+    Response::ResponseCode resolveAtOpponent(const QString &name, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        if (!spell) {
+            return Response::RespNameNotFound;
+        }
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(players[1]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        EXPECT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+        return resolve(players[0], spell, ges);
+    }
+
+    static int plusCounters(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    }
+
+    static int energy(Server_Player *player)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+                return counter->getCount();
+            }
+        }
+        return 0;
+    }
+
     static int count(Server_Player *player, const char *zoneName, const char *name)
     {
         int n = 0;
@@ -315,93 +364,23 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, PlacementIsAttributedToThePlacer)
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
-// Whether the parser marks a one-ability script supported (the server then has to be able to run it).
-bool placerSupported(const QString &placer, const QString &prefix = QString(), const QString &ability = QString())
+// Placer$ forms that can name several players, none, or a chain-produced set are not one placer: the parser keeps
+// them manual instead of refusing the card when it is played. A creature-only target names no player either.
+TEST(T8_133PlacerParser, ManyPlayerAndCardOnlyFormsStayManual)
 {
-    const QString text = QStringLiteral("Name:T\nManaCost:1\nTypes:Instant\n") + prefix +
-                         (ability.isEmpty() ? QStringLiteral("A:SP$ PutCounter | ValidTgts$ Creature | ") : ability) +
-                         QStringLiteral("Placer$ ") + placer + QStringLiteral(" | CounterType$ P1P1 | CounterNum$ 1\n");
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
-
-TEST(T8_133PlacerParser, OnePlayerFormsAreSupported)
-{
-    EXPECT_TRUE(placerSupported(QStringLiteral("You")));
-    EXPECT_TRUE(placerSupported(QStringLiteral("TargetedController")));
-    EXPECT_TRUE(placerSupported(QStringLiteral("TargetedOwner")));
-    EXPECT_TRUE(placerSupported(
-        QStringLiteral("ThisTargetedPlayer"), {},
-        QStringLiteral("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | ")));
-}
-
-// Quicksilver Fountain's form needs a trigger that names a player; a spell has none, so it stays manual there.
-TEST(T8_133PlacerParser, TriggeredPlayerOnASpellStaysManual)
-{
-    EXPECT_FALSE(placerSupported(QStringLiteral("TriggeredPlayer")));
-}
-
-TEST(T8_133PlacerParser, ManyPlayerFormsStayManual)
-{
-    for (const char *word : {"Player", "Opponent", "Player.Opponent", "TargetedAndYou", "NonTargeted",
-                             "NonTargetedController", "Remembered", "Player.OpponentOf You", "You & Opponent",
-                             "TriggeredTargets", "RememberedController", "ImprintedController",
-                             "ChosenCardController"}) {
-        EXPECT_FALSE(placerSupported(QString::fromLatin1(word))) << word;
+    const auto supported = [](const QString &placer) {
+        const QString text = QStringLiteral("Name:T\nManaCost:1\nTypes:Instant\n"
+                                            "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ ") +
+                             placer + QStringLiteral(" | CounterType$ P1P1 | CounterNum$ 1\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    for (const char *word : {"Player.OpponentOf You", "You & Opponent", "TriggeredTargets", "RememberedController",
+                             "RememberedOwner", "ImprintedController", "ImprintedOwner", "ChosenCardController",
+                             "Player.IsRemembered", "TargetedPlayer", "TargetedAndYou"}) {
+        EXPECT_FALSE(supported(QString::fromLatin1(word))) << word;
     }
-}
-
-// A targeted-player placer needs a player target: a creature-only ValidTgts$ names no player.
-TEST(T8_133PlacerParser, TargetedPlayerNeedsAPlayerTarget)
-{
-    EXPECT_FALSE(placerSupported(QStringLiteral("TargetedPlayer")));
-    EXPECT_TRUE(placerSupported(
-        QStringLiteral("TargetedPlayer"), {},
-        QStringLiteral("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | ")));
-}
-
-// Counter replacements read `ValidSource$ You` against the placer, not the caster (CR 122.6).
-TEST_F(T8_133ActingPlayerReaderPlacerTest, ReplacementSourceIsThePlacer)
-{
-    for (const char *spellName : {"Test Bless", "Test Bless Remember"}) {
-        SCOPED_TRACE(spellName);
-        delete game;
-        game = nullptr;
-        startGame();
-        Server_Card *theirs = put(players[1], "Test Bear");
-        put(players[1], "Test Vorin");
-        Server_Card *spell = put(players[0], QString::fromLatin1(spellName), ZoneNames::STACK);
-        ASSERT_NE(spell, nullptr);
-        ASSERT_EQ(aim(players[0], spell, theirs), Response::RespOk);
-        GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-        // Player 1 is the placer, so their "counters you put" doubler applies: 1 doubled.
-        EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 2);
-        // Undo puts it back.
-        Command_UndoResolve undo;
-        ResponseContainer rc(0);
-        GameEventStorage undoGes;
-        EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
-        EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 0);
-    }
-}
-
-// The counter-defined handler attributes the placement too: the placer's watcher triggers, the caster's does not.
-TEST_F(T8_133ActingPlayerReaderPlacerTest, HandlerPathIsAttributedToThePlacer)
-{
-    startGame();
-    Server_Card *theirs = put(players[1], "Test Bear");
-    put(players[0], "Test Watch");
-    put(players[1], "Test Watch");
-    Server_Card *spell = put(players[0], "Test Bless Remember", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    ASSERT_EQ(aim(players[0], spell, theirs), Response::RespOk);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    game->offerTriggers(ges);
-    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_TRUE(supported(QStringLiteral("TargetedController")));
 }
 
 TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)
@@ -414,6 +393,55 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 0);
+}
+
+// #3071: counter replacements read who puts the counters. The caster's Vorinclex sees an opponent put them.
+TEST_F(T8_133ActingPlayerReaderPlacerTest, TheCastersReplacementSeesAnOpponentPutTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[0], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Shadrix", ges), Response::RespOk);
+    EXPECT_EQ(plusCounters(theirs), 0); // half of 1, rounded down
+}
+
+TEST_F(T8_133ActingPlayerReaderPlacerTest, ThePlacersReplacementSeesItsControllerPutTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[1], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Shadrix", ges), Response::RespOk);
+    EXPECT_EQ(plusCounters(theirs), 2);
+}
+
+// A pick of the permanent (Choices$) goes through another handler, which has to read the placer too.
+TEST_F(T8_133ActingPlayerReaderPlacerTest, WithAChoiceThePlacerPutsTheCounters)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[0], "Test Watch");
+    put(players[1], "Test Watch");
+    put(players[0], "Test Vorinclex");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Nightmare", ges), Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(plusCounters(theirs), 1); // half of 2
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(T8_133ActingPlayerReaderPlacerTest, ThePlacerPutsAPlayersCounters)
+{
+    startGame();
+    put(players[0], "Test Vorinclex");
+    put(players[1], "Test Meter");
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtOpponent("Test Battery", ges), Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(energy(players[0]), 1);                                    // half of 2
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1); // "whenever you put {E} on an opponent"
 }
 
 } // namespace

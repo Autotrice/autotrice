@@ -66,11 +66,13 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
-    /// A queued extra turn: whose it is, and whether its untap step is skipped (`AddTurn | SkipUntap$ True`).
+    /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
+    /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
     struct PendingExtraTurn
     {
         int playerId = -1;
         bool skipUntap = false;
+        std::optional<EffectStatic> delayedTrigger;
     };
 
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
@@ -101,6 +103,8 @@ struct Server_Game::RulesState
     int commandResolveDepth = 0;
     bool resolveEntered = false;
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// `Count$YouCastThisGame`: spells each player has cast this game (never reset by a turn).
+    QHash<int, int> spellsCastThisGame;
     /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
     /// withdraw them. Dropped at the start of each turn.
     QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
@@ -140,6 +144,10 @@ struct Server_Game::RulesState
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
     int offeredPhasesThisTurn = 0;
+    /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
+    /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this
+    /// one, which is when its echo falls due. Undone with the rest of the turn state.
+    QHash<int, QPair<quint64, quint64>> upkeepMarks;
     int tokenBatch = 1;
     void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
     {
@@ -166,6 +174,7 @@ struct Server_Game::RulesState
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
     bool startingExtraTurnSkipUntap = false;
+    std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;

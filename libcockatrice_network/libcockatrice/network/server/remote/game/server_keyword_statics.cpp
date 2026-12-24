@@ -1,5 +1,6 @@
 #include "server_keyword_statics.h"
 
+#include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -157,7 +158,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
             if (card->isSuspected()) {
                 list.append(QStringLiteral("Menace"));
             }
-            if (card->getSuspendCastBy() >= 0) {
+            if (card->getSuspendCastBy() >= 0 || card->hasEnterHaste()) {
                 list.append(QStringLiteral("Haste"));
             }
             if (anyKeywordIs(list, name)) {
@@ -548,6 +549,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 result.unknown = true;
                 addUncertain({QStringLiteral("Haste")});
             }
+        }
+    }
+    // KW-RIOT: a creature that entered with haste by its choice keeps it, whoever controls it.
+    if (card->hasEnterHaste()) {
+        const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
+        if (survival == GrantedSurvival::Survives && !result.keywords.contains(QStringLiteral("Haste"))) {
+            result.keywords.append(QStringLiteral("Haste"));
+        } else if (survival == GrantedSurvival::Unknown) {
+            result.unknown = true;
+            addUncertain({QStringLiteral("Haste")});
         }
     }
     QStringList counterKeywords;
@@ -1125,6 +1136,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                                                       line.source->getParentCard() == card, line.source);
         facts.ownerKnown = true;
         facts.youOwn = mine;
+        if (line.effect) {
+            serverrules::markRemembered(facts, *line.effect, card); // `Card.IsRemembered`: the spell it targeted
+        }
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
@@ -1138,7 +1152,8 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
-                } else if (keyword.startsWith(QLatin1String("Affinity"))) {
+                } else if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
+                    // CR 702.41b / 702.125b: repeats are cumulative; the list names each keyword once
                     result.repeated = true;
                 }
             }
@@ -1223,8 +1238,21 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     const QStringList keywords = combatKeywordsOf(library, card, &kwUnknown);
     const bool opponent = controller != caster;
     bool unknown = false;
+    // IGNORE-PROTECTION: an Effect lets the caster target this card as though it had no shroud / hexproof.
+    Server_Game *ignoreGame =
+        card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
+    const bool ignoreShroud =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
+    const bool ignoreHexproof =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud") && ignoreShroud) {
+            continue;
+        }
+        if (name == QLatin1String("Hexproof") && ignoreHexproof) {
+            continue;
+        }
         if (name == QLatin1String("Shroud")) {
             reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(card->getName());
             return TargetKeywordVerdict::Blocked;
@@ -1290,11 +1318,11 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         }
         for (const QString &kw : uncertain) {
             const QString name = kw.section(QLatin1Char(':'), 0, 0).trimmed();
-            if (name == QLatin1String("Shroud")) {
+            if (name == QLatin1String("Shroud") && !ignoreShroud) {
                 unknown = true;
                 break;
             }
-            if (name == QLatin1String("Hexproof") && opponent) {
+            if (name == QLatin1String("Hexproof") && opponent && !ignoreHexproof) {
                 const QString quality = kw.section(QLatin1Char(':'), 1, 1).trimmed();
                 if (quality.isEmpty()) {
                     unknown = true;

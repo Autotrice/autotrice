@@ -635,7 +635,11 @@ TEST_F(PhaseTriggersTest, NoOfferForFaceDownUnsupportedChainsOrCleanup)
     put(players[0], "Test Sweeper");
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty());
+    // Test Bell is face-down so no offer; Test Odd has an unsupported ability (Bogus).
+    // Test Sweeper has a Cleanup trigger which IS now offered (phase 11 is supported).
+    auto p0offers = offers(players[0]);
+    EXPECT_EQ(p0offers.size(), 1);
+    EXPECT_EQ(p0offers.first()->getName(), QStringLiteral("Test Sweeper"));
 }
 
 TEST_F(PhaseTriggersTest, FloodCapLimitsOneTransition)

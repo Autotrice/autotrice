@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -394,7 +395,7 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, UnpreventableDamageIsDealtAndN
     ASSERT_NE(put(players[0], "Test Torment"), nullptr);
     Server_Card *swans = put(players[1], "Test Swans");
     ASSERT_NE(swans, nullptr);
-    swans->setPT("4/5"); // survives the 3 damage
+    typePt(swans, "4/5"); // survives the 3 damage
     const int hand0 = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Bolt", swans, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -422,8 +423,8 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsRepla
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(swans, nullptr);
     ASSERT_NE(bear, nullptr);
-    swans->setPT("4/3");
-    bear->setPT("2/5"); // survives the swans' own damage
+    typePt(swans, "4/3");
+    typePt(bear, "2/5"); // survives the swans' own damage
     const int hand0 = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
     ASSERT_EQ(fight({bear}, swans, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -442,8 +443,8 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsShuff
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(shuffler, nullptr);
     ASSERT_NE(bear, nullptr);
-    shuffler->setPT("2/6"); // survives the bear's damage
-    bear->setPT("2/2");
+    typePt(shuffler, "2/6"); // survives the bear's damage
+    typePt(bear, "2/2");
     const int deck0 = size(players[0], ZoneNames::DECK);
     GameEventStorage ges;
     ASSERT_EQ(fight({bear}, shuffler, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -461,8 +462,8 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatHealingHealsTheOldDamage
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(healer, nullptr);
     ASSERT_NE(bear, nullptr);
-    healer->setPT("2/10");
-    bear->setPT("2/5");
+    typePt(healer, "2/10");
+    typePt(bear, "2/5");
     GameEventStorage first;
     ASSERT_EQ(cast(players[0], "Test Bolt", healer, first), Response::RespOk) << noticeText(first).toStdString();
     ASSERT_EQ(healer->getDamage(), 3);

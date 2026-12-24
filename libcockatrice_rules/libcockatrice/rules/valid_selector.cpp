@@ -205,11 +205,11 @@ const QSet<QString> &creatureTypeWords()
 const QSet<QString> &nonCreatureSubtypeWords()
 {
     static const QSet<QString> words = {
-        "Attraction", "Blood", "Clue", "Contraption", "Equipment", "Food", "Fortification", "Gold", "Incubator", "Junk",
-        "Lander", "Map", "Powerstone", "Spacecraft", "Treasure", "Vehicle", "Siege", "Aura", "Background", "Cartouche",
-        "Case", "Class", "Curse", "Role", "Room", "Rune", "Saga", "Shrine", "Cave", "Desert", "Forest", "Gate",
-        "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Power-Plant", "Sphere", "Swamp", "Tower", "Town",
-        "Urza's", "Adventure", "Arcane", "Lesson", "Trap",
+        "Attraction", "Blood", "Bobblehead", "Clue", "Contraption", "Equipment", "Food", "Fortification", "Gold",
+        "Incubator", "Junk", "Lander", "Map", "Powerstone", "Spacecraft", "Treasure", "Vehicle", "Siege", "Aura",
+        "Background", "Cartouche", "Case", "Class", "Curse", "Role", "Room", "Rune", "Saga", "Shrine", "Cave", "Desert",
+        "Forest", "Gate", "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Power-Plant", "Sphere", "Swamp",
+        "Tower", "Town", "Urza's", "Adventure", "Arcane", "Lesson", "Trap",
         // Planeswalker types (CR 205.3j), the same list count_expr.cpp reads.
         "Ajani", "Aminatou", "Angrath", "Arlinn", "Ashiok", "Bahamut", "Basri", "Bolas", "Calix", "Chandra", "Comet",
         "Dack", "Dakkon", "Daretti", "Davriel", "Dellian", "Dihada", "Domri", "Dovin", "Ellywick", "Elminster",
@@ -1008,7 +1008,8 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
         return true;
     }
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)*)$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z']+)*(?:'s(?: [A-Za-z]+)*)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
     // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
@@ -2309,6 +2310,21 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
            spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
+/// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
+/// least n distinct sources matching the selector (Admiral Beckett Brass). False for any other text.
+bool parseDamagedController(const QString &who, QString &selector, int &count)
+{
+    static const QRegularExpression form{
+        QStringLiteral("^(?:Player\\.)?wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
+    const auto m = form.match(who.trimmed());
+    if (!m.hasMatch()) {
+        return false;
+    }
+    selector = m.captured(1).trimmed();
+    count = m.captured(2).toInt();
+    return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+}
+
 /// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
 /// the players the spec names. @p who is the spec text and @p negated is true for the `!` form.
 bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
@@ -2323,7 +2339,10 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     who = rest.mid(name.size()).trimmed();
-    return !who.isEmpty() && namesController(controllerSpec(who));
+    QString damagedBy;
+    int damagedCount = 0;
+    return !who.isEmpty() &&
+           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount));
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
@@ -2754,15 +2773,16 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
         "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
-        "blitzed", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
-        "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
-        "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
-        "wasCastFromCommand", "hasXCost", "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType",
-        "ChosenColor", "NamedCard", "Remembered", "IsRemembered", "IsTriggerRemembered", "TriggeredCards",
-        "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard", "nonChosenCard", "ChosenCtrl",
-        "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended",
-        "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile",
-        "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource",
+        "blitzed", "dashed", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
+        "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
+        "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
+        "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
+        "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
+        "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
+        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
+        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
+        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
+        "!ExiledWithSource",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -2773,14 +2793,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
         "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny",
         "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned",
-        "Transformed", "milledThisTurn", "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost",
-        "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
-        "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
-        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
-        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked",
-        "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
-        "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
-        "inRealZoneExile",
+        "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource",
+        "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn",
+        "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn",
+        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
+        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
+        "IsSuspected", "harnessed", "tributeDeclined", "FullyUnlocked", "foretold", "prepared", "IsPrepared",
+        "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn",
+        "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -3797,7 +3817,25 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = negated ? notType(owned) : owned;
         } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.
-            const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
+            QString damagedSel;
+            int damagedCount = 0;
+            Match controlled = Match::Unknown;
+            if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
+                // Enough matching sources dealt combat damage to the controller this turn (the damage record).
+                if (card.controllerDamagersKnown) {
+                    const ValidSelector attackerSel = ValidSelector::parse(damagedSel);
+                    int hits = 0;
+                    bool unknown = false;
+                    for (const CardFacts &attacker : card.controllerDamagers) {
+                        const Match am = attackerSel.matches(attacker);
+                        unknown = unknown || am == Match::Unknown;
+                        hits += am == Match::Yes ? 1 : 0;
+                    }
+                    controlled = hits >= damagedCount ? Match::Yes : unknown ? Match::Unknown : Match::No;
+                }
+            } else {
+                controlled = controllerMatch(controllerSpec(controlledWho), card);
+            }
             m = controlledNegated ? notType(controlled) : controlled;
         } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount)) {
@@ -3842,13 +3880,22 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // THIS-TURN-ENTERED: it entered its current zone this turn (from @p from when named).
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("firstTurnControlled")) {
+        } else if (prop == QLatin1String("firstTurnControlled") ||
+                   prop == QLatin1String("cameUnderControlSinceLastUpkeep")) {
             // Forge's word means the permanent came under its controller's control this turn (Erg Raiders: "unless
             // it came under your control this turn"), i.e. it has not been controlled since that player's most
             // recent turn began (CR 302.6, summoning sickness). Unknown where the server does not read the flag.
-            m = !card.controlledSinceTurnKnown  ? Match::Unknown
-                : card.controlledSinceTurnStart ? Match::No
-                                                : Match::Yes;
+            // ECHO: `cameUnderControlSinceLastUpkeep` reads the controller's upkeep marks instead; only a recorded
+            // stamp answers, an unknown fact is never "no echo due".
+            if (prop != QLatin1String("firstTurnControlled")) {
+                m = !card.cameUnderControlKnown        ? Match::Unknown
+                    : card.cameUnderControlSinceUpkeep ? Match::Yes
+                                                       : Match::No;
+            } else {
+                m = !card.controlledSinceTurnKnown  ? Match::Unknown
+                    : card.controlledSinceTurnStart ? Match::No
+                                                    : Match::Yes;
+            }
         } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
             // Q1b: the card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
             // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".
@@ -4238,6 +4285,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("harnessed")) {
         m = !card.harnessedKnown ? Match::Unknown : card.harnessed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("tributeDeclined")) {
+        m = !card.tributeDeclinedKnown ? Match::Unknown : card.tributeDeclined ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("FullyUnlocked")) {
         m = !card.fullyUnlockedKnown ? Match::Unknown : card.fullyUnlocked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("IsSuspected")) {
@@ -4375,6 +4424,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.activatedKnown ? Match::Unknown : card.activatedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("blitzed")) {
         m = !card.blitzedKnown ? Match::Unknown : card.blitzed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("dashed")) {
+        m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {
         m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("wasCastFromHand")) {

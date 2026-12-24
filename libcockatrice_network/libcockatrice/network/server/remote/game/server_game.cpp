@@ -101,6 +101,7 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
+#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
@@ -184,6 +185,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       gameMutex()
 {
     registerTurnHooks();
+    draftSecret = QRandomGenerator::system()->generate64();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
         deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(
@@ -389,8 +391,19 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         out->set_source_card_id(pending.cardId);
         out->set_source_card_name(pending.cardName.toStdString());
     }
-    if (pending.spec.hidesAmounts && !withOptions) {
-        // The text can name the amount too ("choose up to 3 cards").
+
+    const bool hiddenChoice =
+        !withOptions &&
+        std::any_of(pending.spec.options.begin(), pending.spec.options.end(), [](const PromptOption &option) {
+            return option.zoneName == QLatin1String(ZoneNames::HAND) ||
+                   option.zoneName == QLatin1String(ZoneNames::DECK) ||
+                   option.zoneName == QLatin1String(ZoneNames::SIDEBOARD);
+        });
+    // Whole-hand choices (Balance, Connive) already hide the hand size through hidesAmounts. A choice from a hidden
+    // zone also hides how many cards match (#3131).
+    if ((pending.spec.hidesAmounts || hiddenChoice) && !withOptions) {
+        // The text can name the amount too ("choose up to 3 cards"). A choice from a hidden zone also hides how
+        // many matching cards there are (#3131).
         out->set_text("Making a choice that depends on hidden cards");
     } else {
         out->set_text(pending.spec.text.toStdString());
@@ -1994,6 +2007,9 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     for (TriggerEvent &pending : pendingTriggerEvents) {
         if (pending.kind == rules::TriggerSpec::Event::DiscardedAll && pending.controllerId == playerId) {
             pending.batch.append(entry);
+            if (pending.sourceControllerId != causeControllerId) {
+                pending.sourceControllerId = -1; // discards of one batch with different causes: the cause is unknown
+            }
             return;
         }
     }
@@ -2002,6 +2018,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     all.controllerId = playerId;
     all.ownerId = playerId;
     all.turnPlayerId = activePlayer;
+    all.sourceControllerId = causeControllerId; // ValidCause$: the discarding command's spell or ability
     all.batch.append(entry);
     noteTriggerEvent(all);
 }
@@ -2793,7 +2810,10 @@ void Server_Game::pruneEffectStatics()
         auto *controller =
             qobject_cast<Server_Player *>(getPlayers().value(rules->effectStatics[i].controllerId, nullptr));
         const bool delayed = rules->effectStatics[i].delayed;
-        if (!controller || controller->getConceded() || !serverrules::effectSourceCard(this, rules->effectStatics[i])) {
+        const bool hasSource =
+            serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
+            (rules->effectStatics[i].detachedSource && !rules->effectStatics[i].sourceName.isEmpty());
+        if (!controller || controller->getConceded() || !hasSource) {
             rules->effectStatics.removeAt(i);
             continue;
         }
@@ -2815,6 +2835,9 @@ void Server_Game::pruneEffectStatics()
                     }
                 }
                 continue;
+            }
+            if (entry.forgetOnMoved && serverrules::rememberedObjectCast(this, entry.remembered[r])) {
+                continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
             }
             if (entry.exileOnMoved) {
                 rules->effectStatics.removeAt(i);
@@ -4247,6 +4270,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     rules->turnHooks.runTurnEnded(*this);
 
+    // EXTRA-TURN-DELAYED: register the extra turn's delayed trigger after the previous turn's EndOfTurn effects
+    // have been swept so it lives for this extra turn only.
+    if (rules->startingExtraTurn && rules->startingExtraTurnDelayed) {
+        addEffectStatic(*rules->startingExtraTurnDelayed);
+    }
+
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
     event.set_turn_number(turnNumber);
@@ -5190,6 +5219,13 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     if (events.isEmpty()) {
         return;
     }
+    for (const TriggerEvent &event : events) {
+        if (event.phase == 1) {
+            // ECHO: this upkeep starts now; what came under the player's control since the one before is due.
+            auto &marks = rules->upkeepMarks[turnPlayerId];
+            marks = {marks.second, nextTimestamp()};
+        }
+    }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
     runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
@@ -5480,7 +5516,9 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         }
                         const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
                                              (hs.target == rules::HandSizeStatic::You && isSelf) ||
-                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
+                                             (hs.target == rules::HandSizeStatic::Chosen &&
+                                              card->getChosenPlayerId() == player->getPlayerId());
                         if (!affects) {
                             continue;
                         }
@@ -5512,7 +5550,9 @@ int Server_Game::handSizeLimit(Server_Player *player)
                 const bool isSelf = effect.controller == player;
                 const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
                                      (hs.target == rules::HandSizeStatic::You && isSelf) ||
-                                     (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                                     (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
+                                     (hs.target == rules::HandSizeStatic::Chosen && effect.card &&
+                                      effect.card->getChosenPlayerId() == player->getPlayerId());
                 if (!affects) {
                     continue;
                 }
@@ -5679,8 +5719,10 @@ bool Server_Game::passTurn(bool force)
                 for (const serverrules::EffectTriggerSource &source :
                      serverrules::effectTriggerSources(this, *library)) {
                     for (const QString &name : source.triggers) {
-                        addSpec(
-                            rules::TriggerSpec::parse(rules::effectTriggerLine(source.face->svars.value(name), true)));
+                        addSpec(rules::TriggerSpec::parse(
+                            source.extraTurnDelayed ? rules::extraTurnDelayedTriggerLine(source.face->svars.value(name),
+                                                                                         source.delayedExecute)
+                                                    : rules::effectTriggerLine(source.face->svars.value(name), true)));
                     }
                 }
             }
@@ -5901,7 +5943,7 @@ void Server_Game::nextTurn(bool force)
                 auto *player = qobject_cast<Server_Player *>(outgoing);
                 const int limit = player ? handSizeLimit(player) : -1;
                 const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
-                held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
+                held = commanderRules && !force && limit >= 0 && hand && hand->getCards().size() > limit;
                 if (held) {
                     announceHandSize(player, ges);
                     rules->handSizeHold = activePlayer;
@@ -5977,9 +6019,11 @@ void Server_Game::nextTurn(bool force)
         rolledFirstPlayer = -1;
         rules->startingExtraTurn = true;
         rules->startingExtraTurnSkipUntap = extraTurn.skipUntap;
+        rules->startingExtraTurnDelayed = extraTurn.delayedTrigger;
         setActivePlayer(extraPlayer);
         rules->startingExtraTurn = false;
         rules->startingExtraTurnSkipUntap = false;
+        rules->startingExtraTurnDelayed.reset();
         return;
     }
     int listPos = -1;
@@ -6043,11 +6087,13 @@ void Server_Game::nextTurn(bool force)
     setActivePlayer(keys[listPos]);
 }
 
-void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap)
+void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap, const EffectStatic *delayedTrigger)
 {
     QMutexLocker locker(&gameMutex);
+    const std::optional<EffectStatic> entry =
+        delayedTrigger ? std::optional<EffectStatic>(*delayedTrigger) : std::nullopt;
     for (int i = 0; i < count; ++i) {
-        rules->extraTurnQueue.append({playerId, skipUntap});
+        rules->extraTurnQueue.append({playerId, skipUntap, entry});
     }
 }
 
@@ -7762,6 +7808,7 @@ void Server_Game::markCommandStart()
 
 QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules::SpellFacts &spell)
 {
+    ++rules->spellsCastThisGame[playerId];
     QList<rules::SpellFacts> &history = rules->spellsCastThisTurn[playerId];
     if (history.size() < MAX_TURN_CAST_HISTORY) {
         history.append(spell);
@@ -7781,11 +7828,18 @@ bool Server_Game::forgetLastCast(int playerId)
         rules->turnHistory->casts.last().casterId != playerId) {
         return false;
     }
+    int &castsThisGame = rules->spellsCastThisGame[playerId];
+    castsThisGame = std::max(0, castsThisGame - 1);
     editTurnHistory().forgetLastCast(playerId);
     if (!mine.isEmpty()) {
         mine.removeLast();
     }
     return true;
+}
+
+int Server_Game::spellsCastThisGame(int playerId) const
+{
+    return rules->spellsCastThisGame.value(playerId, 0);
 }
 
 bool Server_Game::noSpellsCastLastTurn() const
@@ -8254,6 +8308,11 @@ QList<serverrules::DurationMoment> Server_Game::turnStartMoments() const
     }
     moments.append({serverrules::DurationMoment::TurnStart, activePlayer});
     return moments;
+}
+
+QPair<quint64, quint64> Server_Game::getUpkeepMarks(int playerId) const
+{
+    return rules->upkeepMarks.value(playerId);
 }
 
 int Server_Game::getTurnEpoch() const

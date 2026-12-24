@@ -142,6 +142,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenName.clear();
         chosenNames.clear();
         chosenMode.clear();
+        chosenPlayerId = -1;
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
@@ -162,6 +163,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
+    controlStamp = 0;
     hasteReported = false;
     doesntUntapOnce = false;
     damage = 0;
@@ -179,6 +181,9 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     exerted = false;
     renowned = false;
+    enterHaste = false;
+    tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
+    tributeDeclined = false;
     saddledEpoch = -1;
     crewedEpoch = -1;
     pendingCrewCount = 0;
@@ -214,6 +219,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         foretoldEpoch = -1;
         foretoldGrantedCost.clear();
     }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
+    }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
         suspendCastBy = -1;
@@ -239,11 +248,13 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
         surged = false;
         blitzed = false;
+        dashed = false;
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
@@ -275,11 +286,13 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
         surged = false;
         blitzed = false;
+        dashed = false;
         overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
@@ -295,6 +308,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOutIndirectly = false;
         exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;      // KW-RENOWN: nor renowned
+        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         pendingCrewCount = 0;  // and has no crew waiting to resolve
