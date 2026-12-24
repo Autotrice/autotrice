@@ -330,6 +330,14 @@ void Server_Game::pingClockTimeout()
         openDeferredEnterPrompt(ges);
         flushRulesState(ges); // the enters triggers this may have put on the stack
     }
+    const QList<PendingResolve> spliceOffers = rules->spliceOffers;
+    for (const PendingResolve &offer : spliceOffers) {
+        if (secondsElapsed >= offer.deadline) {
+            closeSpliceOffer(offer.promptId, Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"),
+                             ges);
+        }
+    }
+    syncSpliceOffers(ges);
 
     bool allPlayersInactive = true;
     int playerCount = 0;
@@ -495,6 +503,134 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             caster->drawThenManual(pending, why, ges);
         }
     }
+    rules->spliceOfferHidden = true;
+}
+
+const PendingResolve *Server_Game::spliceOfferById(int promptId) const
+{
+    for (const PendingResolve &offer : std::as_const(rules->spliceOffers)) {
+        if (offer.promptId == promptId) {
+            return &offer;
+        }
+    }
+    return nullptr;
+}
+
+const PendingResolve *Server_Game::spliceOfferFor(int casterId, int cardId) const
+{
+    for (const PendingResolve &offer : std::as_const(rules->spliceOffers)) {
+        if (offer.casterId == casterId && offer.cardId == cardId) {
+            return &offer;
+        }
+    }
+    return nullptr;
+}
+
+void Server_Game::sendSpliceOffer(const PendingResolve &offer, GameEventStorage &ges)
+{
+    rules->sentSpliceOffers.insert(offer.promptId, offer.responderId);
+    rules->spliceOfferSent = true;
+    Event_PromptRequest request;
+    fillPrompt(request.mutable_prompt(), offer, true);
+    ges.enqueuePrivateAside(request, offer.casterId, offer.responderId);
+}
+
+void Server_Game::openSpliceOffer(PendingResolve offer, GameEventStorage &ges)
+{
+    offer.promptId = rules->nextSpliceOfferId++;
+    rules->spliceOffers.append(offer);
+    sendSpliceOffer(offer, ges);
+}
+
+void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why, GameEventStorage &ges)
+{
+    const PendingResolve *open = spliceOfferById(promptId);
+    if (!open) {
+        return;
+    }
+    const PendingResolve offer = *open;
+    rules->spliceOffers.removeIf([promptId](const PendingResolve &other) { return other.promptId == promptId; });
+    rules->sentSpliceOffers.remove(promptId);
+    Event_PromptClosed closed;
+    closed.set_prompt_id(promptId);
+    closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
+    ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
+    if (!why.isEmpty()) {
+        Event_GameLogNotice offerNotice;
+        offerNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        offerNotice.set_card_name(offer.cardName.toStdString());
+        offerNotice.set_reason(why.toStdString());
+        ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
+    }
+    rules->spliceOfferHidden = true;
+    // Turned down or run out: it is settled, so no undo of something else asks it again.
+    const Server_AbstractPlayer *caster = getPlayers().value(offer.casterId, nullptr);
+    Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    Server_Card *spell = stack ? stack->getCard(offer.cardId) : nullptr;
+    if (spell && !spell->getSpliceChosen() &&
+        (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT)) {
+        spell->setSplicedCardIds({});
+    }
+}
+
+void Server_Game::syncSpliceOffers(GameEventStorage &ges)
+{
+    if (rules->spliceOffers.isEmpty() && rules->sentSpliceOffers.isEmpty()) {
+        rules->spliceOfferSent = false;
+        rules->spliceOfferHidden = false;
+        return;
+    }
+    const QList<PendingResolve> offers = rules->spliceOffers;
+    for (const PendingResolve &offer : offers) {
+        const Server_AbstractPlayer *caster = getPlayers().value(offer.casterId, nullptr);
+        Server_CardZone *stack =
+            caster && !caster->getConceded() ? caster->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        const Server_Card *spell = stack ? stack->getCard(offer.cardId) : nullptr;
+        if (!spell || spell->getSpliceChosen()) {
+            closeSpliceOffer(offer.promptId, Event_PromptClosed::CANCELLED, {}, ges);
+        }
+    }
+    const QMap<int, int> sent = rules->sentSpliceOffers;
+    for (auto it = sent.constBegin(); it != sent.constEnd(); ++it) {
+        if (!spliceOfferById(it.key())) { // an undo took it back
+            rules->sentSpliceOffers.remove(it.key());
+            Event_PromptClosed closed;
+            closed.set_prompt_id(it.key());
+            closed.set_reason(Event_PromptClosed::CANCELLED);
+            ges.enqueuePrivateAside(closed, it.value(), it.value());
+        }
+    }
+    for (PendingResolve &offer : rules->spliceOffers) {
+        // An undo restored it, or put back the deadline it had before (the clock closes an offer that runs out itself).
+        if (!rules->sentSpliceOffers.contains(offer.promptId) || offer.deadline <= secondsElapsed) {
+            offer.deadline = promptDeadline();
+            sendSpliceOffer(offer, ges);
+        }
+    }
+    // A client shows only the newest question it was sent. The table's question goes on top of an offer, and an open
+    // offer is sent again once nothing hides it any more.
+    if (rules->pendingResolve) {
+        const PendingResolve &pending = *rules->pendingResolve;
+        const bool covered =
+            rules->spliceOfferSent &&
+            std::any_of(rules->spliceOffers.cbegin(), rules->spliceOffers.cend(),
+                        [&pending](const PendingResolve &offer) { return offer.responderId == pending.responderId; });
+        if (covered) {
+            Event_PromptRequest request;
+            fillPrompt(request.mutable_prompt(), pending, true);
+            ges.enqueuePrivateAside(request, pending.casterId, pending.responderId);
+        }
+    } else if (rules->spliceOfferHidden) {
+        QMap<int, int> newest; // responder -> index
+        for (int i = 0; i < rules->spliceOffers.size(); ++i) {
+            newest.insert(rules->spliceOffers.at(i).responderId, i);
+        }
+        for (const int index : std::as_const(newest)) {
+            sendSpliceOffer(rules->spliceOffers.at(index), ges);
+        }
+    }
+    rules->spliceOfferSent = false;
+    rules->spliceOfferHidden = false;
 }
 
 void Server_Game::cancelPromptFor(int playerId, GameEventStorage &ges)
@@ -502,6 +638,12 @@ void Server_Game::cancelPromptFor(int playerId, GameEventStorage &ges)
     if (rules->pendingResolve &&
         (rules->pendingResolve->casterId == playerId || rules->pendingResolve->responderId == playerId)) {
         closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("the player left the game"), ges);
+    }
+    const QList<PendingResolve> offers = rules->spliceOffers;
+    for (const PendingResolve &offer : offers) {
+        if (offer.responderId == playerId) {
+            closeSpliceOffer(offer.promptId, Event_PromptClosed::CANCELLED, {}, ges);
+        }
     }
 }
 
@@ -719,6 +861,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
                                                 controlsTestPlayer(recipient, rules->pendingResolve->responderId))));
+    } else {
+        // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
+        for (auto it = rules->spliceOffers.crbegin(); it != rules->spliceOffers.crend(); ++it) {
+            if (omniscient || (recipient && canSeePrivateEventsFor(recipient, it->responderId))) {
+                fillPrompt(event.mutable_pending_prompt(), *it, true);
+                break;
+            }
+        }
     }
     rules->combatState.fillInfo(event.mutable_combat());
     if (rules->handSizeHold != -1) {
@@ -949,6 +1099,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
     clearResolveHistory();
+    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
     combat::discard(this);
     nextTurn();
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
@@ -4009,18 +4160,17 @@ void Server_Game::setActivePlayer(int _activePlayer)
             dayGes.sendToGame(this);
         }
     }
-    // CastSinceBeginningOfYourLastTurn: each player's window spans every turn since theirs began, so it carries
-    // over; the player whose turn begins now starts counting from here.
+    // CastSinceBeginningOfYourLastTurn: each player's window carries over, also as their own turn begins: until that
+    // turn ends, their last turn is the one before it. The turn that just ended is now its player's last turn, so only
+    // what was cast during it stays in theirs. A player who has not finished a turn yet keeps every cast of the game.
     rules->turnHistory->castsSinceLastTurn = rules->lastTurnHistory->castsSinceLastTurn;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        rules->turnHistory->castsSinceLastTurn[rules->turnChange.outgoingPlayer] = {
+            rules->lastTurnHistory->casts, rules->lastTurnHistory->castsTruncated};
+    }
     for (Server_AbstractPlayer *participant : getPlayers()) {
-        if (!participant) {
-            continue;
-        }
-        const int id = participant->getPlayerId();
-        if (id == activePlayer) {
-            rules->turnHistory->castsSinceLastTurn[id] = rules::TurnCastWindow();
-        } else if (!rules->turnHistory->castsSinceLastTurn.contains(id)) {
-            rules->turnHistory->castsSinceLastTurn.insert(id, rules::TurnCastWindow());
+        if (participant && !rules->turnHistory->castsSinceLastTurn.contains(participant->getPlayerId())) {
+            rules->turnHistory->castsSinceLastTurn.insert(participant->getPlayerId(), rules::TurnCastWindow());
         }
     }
     // LifeStartedThisTurnWith: every player's life as this turn began, kept on the turn history so it survives

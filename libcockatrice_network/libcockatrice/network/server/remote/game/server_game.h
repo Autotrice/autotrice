@@ -543,6 +543,16 @@ public:
     void closePrompt(int reason, const QString &why, GameEventStorage &ges);
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
+    /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and
+    /// whoever sees their private events, is told of one: it is not the pending resolve and it blocks nobody else.
+    const PendingResolve *spliceOfferById(int promptId) const;
+    const PendingResolve *spliceOfferFor(int casterId, int cardId) const;
+    void openSpliceOffer(PendingResolve offer, GameEventStorage &ges);
+    /// @p reason is an Event_PromptClosed::Reason; a non-empty @p why also logs a notice, for the caster only.
+    void closeSpliceOffer(int promptId, int reason, const QString &why, GameEventStorage &ges);
+    /// At the end of a command: drops the offers whose spell has left the stack, tells the casters what an undo took
+    /// back or restored, and sends an offer again that another question had hidden.
+    void syncSpliceOffers(GameEventStorage &ges);
     void fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const;
     CombatState &getCombat();
     const CombatState &getCombat() const;
@@ -1241,6 +1251,7 @@ public:
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
     bool rewindResyncPending = false;
+    void sendSpliceOffer(const PendingResolve &offer, GameEventStorage &ges);
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

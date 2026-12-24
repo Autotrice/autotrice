@@ -156,6 +156,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the "
                         "activation)\");"),
          QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(\"answer the splice offer first\");"),
+         QStringLiteral("splice offer still unanswered (#2949); the caster answers or turns it down, not a gap")},
+        {QStringLiteral("server_game.cpp|offerNotice.set_reason(why.toStdString());"),
+         QStringLiteral("splice offer cancelled, timed out or its spell gone (#2949); nothing is spliced, not a gap")},
         {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: "
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
