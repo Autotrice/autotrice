@@ -183,7 +183,7 @@ TEST(RepeatEachOwnParams, LoopChangingHeaderParamsStayManual)
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }
-    // One question to the caster before the first pass is read since #3168 (Deceiver of Form).
+    // One question to the caster before the first pass is read since #3168.
     const RepeatEachPlan may =
         planFor(QStringLiteral("RepeatPlayers$ Player | Optional$ True | OptionPrompt$ Clone them?"));
     EXPECT_TRUE(may.isSupported()) << may.reasons.join(",").toStdString();
