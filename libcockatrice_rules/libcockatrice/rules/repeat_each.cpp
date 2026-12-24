@@ -1044,7 +1044,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     static const QSet<QString> allowed = {
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
-        "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer",
+        "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
@@ -1189,6 +1189,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (use != QLatin1String("False")) {
             r << QStringLiteral("param:RepeatEach.UseImprinted%1")
                      .arg(use == QLatin1String("True") ? QString() : ":" + use);
+        }
+    }
+    if (link.has(QStringLiteral("AmountFromVotes"))) {
+        // VOTE-COUNTS: the count a card got is only kept for the cards a card vote remembered, which the loop reads
+        // as `DefinedCards$ Remembered` with each pass's card imprinted.
+        if (link.param(QStringLiteral("AmountFromVotes")).trimmed() == QLatin1String("True") &&
+            plan.over == Over::DefinedCards && plan.fromRemembered && !plan.directRemembered && plan.useImprinted) {
+            plan.amountFromVotes = true;
+        } else {
+            r << QStringLiteral("param:RepeatEach.AmountFromVotes");
         }
     }
     if (link.has(QStringLiteral("ChooseOrder"))) {
@@ -1864,6 +1874,13 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
     }
     const RepeatEachPlan plan = RepeatEachPlan::parse(ability, *svars);
     QStringList reasons = plan.reasons;
+    // AmountFromVotes$: the body's `Votes` is a number once the resolver has inlined the pass card's count.
+    QMap<QString, QString> votesSvars;
+    if (plan.amountFromVotes) {
+        votesSvars = *svars;
+        votesSvars.insert(QStringLiteral("Votes"), QStringLiteral("Number$0"));
+        svars = &votesSvars;
+    }
     // The loop's own gate and target keys are judged by the shared pass after this check, which may clear them: the
     // body still has to be read then, or a gated loop with an unreadable body would count as supported.
     const auto judgedLater = [](const QString &reason) {

@@ -211,11 +211,17 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 out.repeatSub = resolveAbility(face, p(line, "RepeatSubAbility"), r);
             }
             rejectParams(line,
-                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
-                          QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
-                          QStringLiteral("ChooseOrder"), QStringLiteral("ClearRememberedBeforeLoop"),
-                          QStringLiteral("XMax")},
+                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("NextTurnForEachPlayer"),
+                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
+                          QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
+            // VOTE-COUNTS: AmountFromVotes$ is read only on a loop over the cards a card vote remembered
+            // (`DefinedCards$ Remembered` with `UseImprinted$ True`); RepeatEachPlan checks the rest.
+            if (line.has(QStringLiteral("AmountFromVotes")) &&
+                (out.repeatDefined != QLatin1String("Remembered") ||
+                 p(line, "UseImprinted") != QLatin1String("True"))) {
+                r << QStringLiteral("param:RepeatEach.AmountFromVotes");
+            }
             if (line.has(QStringLiteral("RepeatTargeted")) && !targetedCards) {
                 r << QStringLiteral("param:RepeatEach.RepeatTargeted"); // TargetedPlayer: a pass per player
             }
