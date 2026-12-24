@@ -735,7 +735,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
-         link.api != QLatin1String("NameCard"))) {
+         link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
         return out; // some other "as it enters" choice: not this spec
     }
     out.present = true;
@@ -743,6 +743,28 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     out.link = link;
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
+    }
+    if (link.api == QLatin1String("ChoosePlayer")) {
+        // The controller picks one player (everyone, or the opponents) and the permanent keeps it.
+        out.playerChoice = true;
+        static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("Choices"),
+                                              QStringLiteral("AILogic"), QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                out.unsupported.append(QStringLiteral("etbchoose:player-param"));
+                break;
+            }
+        }
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
+        }
+        const QString choices = link.param(QStringLiteral("Choices"), QStringLiteral("Player")).trimmed();
+        if (choices == QLatin1String("Player.Opponent") || choices == QLatin1String("Opponent")) {
+            out.opponentsOnly = true;
+        } else if (choices != QLatin1String("Player")) {
+            out.unsupported.append(QStringLiteral("etbchoose:player-choices"));
+        }
+        return out;
     }
     // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
     if (link.has(QStringLiteral("AtRandom"))) {
@@ -755,6 +777,17 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     // CHOOSE-DEFINED: another chooser is asked through the resolve's prompt, which an enters-choice does not have.
     if (isRememberedPlayer(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())) {
         out.unsupported.append(QStringLiteral("etbchoose:chooser"));
+    }
+    return out;
+}
+
+QList<int> EtbChooseSpec::choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const
+{
+    QList<int> out;
+    for (int id : livePlayerIds) {
+        if (!opponentsOnly || id != controllerId) {
+            out.append(id);
+        }
     }
     return out;
 }
