@@ -105,6 +105,7 @@ std::string makeDeck()
         deck.addCard("Test Plain", "main");
     }
     deck.addCard("Test Grantor", "main");
+    deck.addCard("Test Grantor", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -265,6 +266,27 @@ TEST_F(UndauntedkwTest, GrantedUndauntedCostsOneLessPerOpponent)
         return re ? re->cost() : std::string("?");
     };
     EXPECT_EQ(price(plain), "2 U"); // granted Undaunted: {4}{U} -> {2}{U}
+}
+
+TEST_F(UndauntedkwTest, TwoGrantorsOfUndauntedAreLeftToThePayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Grantor"), nullptr);
+    ASSERT_NE(put(p, "Test Grantor"), nullptr);
+    Server_Card *plain = put(p, "Test Plain", ZoneNames::STACK);
+    ASSERT_NE(plain, nullptr);
+    Command_PayCost cmd;
+    cmd.set_card_id(plain->getId());
+    cmd.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    p->cmdPayCost(cmd, rc, ges);
+    auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    // CR 702.125b: two instances are cumulative, which the deduplicated granted list can't express, so the
+    // payment is flagged for the payer to check.
+    ASSERT_NE(re, nullptr);
+    EXPECT_GT(re->issues_size(), 0);
 }
 
 } // namespace
