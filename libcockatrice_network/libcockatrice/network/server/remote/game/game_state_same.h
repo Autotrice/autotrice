@@ -131,10 +131,11 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
     return same(a.player, b.player) && same(a.cmc, b.cmc) && same(a.owner, b.owner) && same(a.amount, b.amount) &&
            same(a.rememberedAmount, b.rememberedAmount) && same(a.opponentsAttacked, b.opponentsAttacked) &&
-           same(a.attackers, b.attackers) && same(a.card, b.card) && same(a.spell, b.spell) &&
-           same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) && same(a.cardController, b.cardController) &&
-           same(a.defendingPlayer, b.defendingPlayer) && same(a.attackerController, b.attackerController) &&
-           same(a.damagedPlayer, b.damagedPlayer) && same(a.damagedCard, b.damagedCard) &&
+           same(a.attackers, b.attackers) && same(a.matchedAttackers, b.matchedAttackers) && same(a.card, b.card) &&
+           same(a.spell, b.spell) && same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) &&
+           same(a.cardController, b.cardController) && same(a.defendingPlayer, b.defendingPlayer) &&
+           same(a.attackerController, b.attackerController) && same(a.damagedPlayer, b.damagedPlayer) &&
+           same(a.damagedCard, b.damagedCard) &&
            same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) && same(a.cardLki, b.cardLki) &&
            same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
            same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
@@ -188,9 +189,11 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.dashed, b.dashed) && same(a.overloaded, b.overloaded) && same(a.paidSacrificed, b.paidSacrificed) &&
-           same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
-           same(a.paidReturned, b.paidReturned) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
+           same(a.dashed, b.dashed) && same(a.impended, b.impended) && same(a.overloaded, b.overloaded) &&
+           same(a.mutateCast, b.mutateCast) &&
+           same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
+           same(a.paidExiled, b.paidExiled) && same(a.paidReturned, b.paidReturned) &&
+           same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&

@@ -197,6 +197,8 @@ void applyEtbCounters(Server_Game *game,
                     value = !from.isEmpty();
                 } else if (name == QLatin1String("wasCastFromYourHandByYou")) {
                     value = from == QLatin1String(ZoneNames::HAND);
+                } else if (name == QLatin1String("impended")) {
+                    value = card->isImpended();
                 } else { // escaped: cast from the graveyard by a card that has Escape
                     bool hasEscape = false;
                     for (const QString &kw : face.keywords) {
