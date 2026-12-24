@@ -666,6 +666,11 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
             floor = qMax(floor, mod.amount);
         }
     }
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            result.minimumMana = qMax(result.minimumMana, mod.amount);
+        }
+    }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
     }

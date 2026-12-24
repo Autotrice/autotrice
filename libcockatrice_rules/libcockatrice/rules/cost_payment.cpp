@@ -76,7 +76,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -136,6 +136,18 @@ ManaNeeds needsOf(const ManaCost &mana)
                 needs.valid = false; // X: Unsupported before we get here
                 break;
         }
+    }
+    if (minimumMana > 0) {
+        // A SetCost floor applies after the payer picked how to read each shard (CR 601.2f), so a reading that pays
+        // life for Phyrexian shards still has to pay the floor in mana.
+        QList<Alt> raised;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic += qMax(0, minimumMana - a.manaCount());
+            if (!raised.contains(a)) {
+                raised.append(a);
+            }
+        }
+        needs.alts = raised;
     }
     return needs;
 }
@@ -483,7 +495,7 @@ PaymentPlan planPayment(const Cost &cost,
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana);
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana);
     if (needs.snow) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
@@ -627,7 +639,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;
