@@ -819,6 +819,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_597_damage_replacements_with_triggers_and_new_vict_test
   train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
+  train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   twisted_fates_test
   tap_untap_chosen_test
   tap_untap_defined_test
