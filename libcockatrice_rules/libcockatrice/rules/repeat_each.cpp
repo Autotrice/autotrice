@@ -1043,6 +1043,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
         "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer",
+        // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
+        "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc"};
     for (const auto &[key, value] : link.params) {
@@ -1062,6 +1064,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
         }
+    }
+    if (link.has(QStringLiteral("Optional")) &&
+        (link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+         link.has(QStringLiteral("RepeatOptionalForEachPlayer")))) {
+        r << QStringLiteral("param:RepeatEach.Optional");
     }
     const QString players = link.param(QStringLiteral("RepeatPlayers")).trimmed();
     const QString cards = link.param(QStringLiteral("RepeatCards")).trimmed();
