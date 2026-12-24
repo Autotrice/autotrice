@@ -4213,6 +4213,11 @@ private:
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (e.g. Invasion of Alara).
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
