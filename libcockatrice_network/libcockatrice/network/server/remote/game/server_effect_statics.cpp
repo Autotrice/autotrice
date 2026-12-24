@@ -247,6 +247,11 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                     source.remembered.append(object.card);
                 } else if (rememberedObjectCast(game, object)) {
                     source.rememberedCast.append(object.card);
+                } else if (object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0) {
+                    const Server_Card *left = rememberedCard(game, object);
+                    if (left && left->getZoneChanges() - object.zoneChanges == 1) {
+                        source.rememberedLeft.append(left);
+                    }
                 }
             }
             for (int playerId : entry.rememberedPlayers) {

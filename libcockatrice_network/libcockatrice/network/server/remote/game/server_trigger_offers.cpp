@@ -916,6 +916,7 @@ void offerTriggers(Server_Game *game,
         /// PANHARMONICON-EFFECT: the doubler is an Effect's static; @ref spec reads `IsRemembered` from this list.
         bool fromEffect = false;
         QList<const Server_Card *> remembered = {};
+        QList<const Server_Card *> rememberedLeft = {}; ///< remembered cards that just left: leaver watchers look back
     };
     QList<Doubler> doublers;
     // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
@@ -974,7 +975,13 @@ void offerTriggers(Server_Game *game,
         if (!st.isSupported() || st.disable || !st.watcherRemembered || st.condition.conditional) {
             continue;
         }
-        Doubler doubler{const_cast<Server_Card *>(effect.card), effect.controller, st, false, true, effect.remembered};
+        Doubler doubler{const_cast<Server_Card *>(effect.card),
+                        effect.controller,
+                        st,
+                        false,
+                        true,
+                        effect.remembered,
+                        effect.rememberedLeft};
         doublers.append(doubler);
     }
     // S4-2: a card that left while its question was open did enter, and it is judged as it was when it did. The same
@@ -1186,15 +1193,30 @@ void offerTriggers(Server_Game *game,
         }
         return events[watcher.leaverEvent].facts;
     };
-    auto watcherMatchesStatic = [](const Doubler &st, const Watcher &watcher, const rules::CardFacts &watcherFacts) {
+    // The remembered card a watcher is: a live permanent, or (a leaver) the card that just left, by identity.
+    auto watcherIsRemembered = [&](const Doubler &st, const Watcher &watcher) {
+        if (!st.fromEffect) {
+            return false;
+        }
+        if (watcher.card) {
+            return st.remembered.contains(watcher.card.data());
+        }
+        if (watcher.leaverEvent < 0) {
+            return false;
+        }
+        const TriggerEvent &ev = events[watcher.leaverEvent];
+        const quintptr key = watcher.leaverCard >= 0 ? ev.batch.value(watcher.leaverCard).cardKey : ev.subjectKey;
+        return key != 0 && std::any_of(st.rememberedLeft.cbegin(), st.rememberedLeft.cend(),
+                                       [key](const Server_Card *left) { return quintptr(left) == key; });
+    };
+    auto watcherMatchesStatic = [&](const Doubler &st, const Watcher &watcher, const rules::CardFacts &watcherFacts) {
         rules::CardFacts watched = watcherFacts;
         watched.youControl = watcher.controller == st.controller;
         watched.isSource = watcher.card && watcher.card.data() == st.card;
         watched.sourceChosenKnown = true; // `ChosenType` is the static's own choice
         watched.sourceChosenType = st.card->getChosenType();
         watched.sourceChosenColor = st.card->getChosenColor();
-        if (st.spec.watcherRemembered &&
-            (!st.fromEffect || !watcher.card || !st.remembered.contains(watcher.card.data()))) {
+        if (st.spec.watcherRemembered && !watcherIsRemembered(st, watcher)) {
             return false; // `IsRemembered` is only the cards the hosting Effect remembers
         }
         return st.spec.validCard.matches(watched) == rules::Match::Yes;

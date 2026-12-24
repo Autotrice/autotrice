@@ -210,6 +210,9 @@ struct EffectStaticSource
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
     /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
     QList<const Server_Card *> rememberedCast = {};
+    /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
+    /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
+    QList<const Server_Card *> rememberedLeft = {};
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves

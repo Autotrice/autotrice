@@ -21,6 +21,12 @@ bool allSupported(const char *text)
     return !s.abilities.isEmpty();
 }
 
+bool vetoedByStatic(const char *text)
+{
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
+    return s.vetoedByStatic;
+}
+
 const char *kExileCast =
     "Name:Test\nManaCost:2 B\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Permanent.nonLand | "
@@ -73,8 +79,19 @@ TEST(T8642Panharmonicon, TheRememberedWordIsTakenOutOfTheSelector)
 
 TEST(T8642Panharmonicon, APermanentsOwnLineNamingTheRememberedStaysManual)
 {
-    EXPECT_FALSE(allSupported("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n"
-                              "S:Mode$ Panharmonicon | ValidCard$ Card.IsRemembered\n"));
+    EXPECT_TRUE(vetoedByStatic("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n"
+                               "S:Mode$ Panharmonicon | ValidCard$ Card.IsRemembered\n"));
+}
+
+TEST(T8642ManaConvert, APermanentsOwnLineNamingTheRememberedOrExileStaysManual)
+{
+    for (const char *line : {"S:Mode$ ManaConvert | ValidCard$ Card.IsRemembered | ManaConversion$ C->AnyColor\n",
+                             "S:Mode$ ManaConvert | ValidSA$ Spell.MayPlaySource | ManaConversion$ C->AnyColor\n",
+                             "S:Mode$ ManaConvert | ValidSA$ Spell | ManaConversion$ C->AnyColor | "
+                             "AffectedZone$ Exile\n"}) {
+        const std::string text = std::string("Name:Test\nManaCost:2 U\nTypes:Creature Human\nPT:1/1\n") + line;
+        EXPECT_TRUE(vetoedByStatic(text.c_str())) << line;
+    }
 }
 
 TEST(T8642ManaConvert, TheRememberedWordKeepsTheTraitsAfterIt)
