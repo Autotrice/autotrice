@@ -767,6 +767,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_377_amount_and_count_reader_announce_p1_test
+  t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
   train_t8_443_trigger_flags_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
@@ -874,6 +875,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_619_voting_test
   train_t8_635_counts_over_hands_libraries_and_statics_test
   train_t8_636_announced_amounts_and_damage_ranges_test
+  t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
