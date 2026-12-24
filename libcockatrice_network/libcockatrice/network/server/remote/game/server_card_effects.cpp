@@ -8107,14 +8107,15 @@ QString runResolveSegment(SegmentContext &seg,
                        : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
                                                effectDamageSource) -
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
-        // Each victim of one damage step gets a fresh retire list so that once-only effects apply to all victims.
-        QList<int> victimRetiredEffects;
+        // Each victim of one damage step gets a fresh retire list seeded from what was already retired so that
+        // once-only effects apply to all victims without doubling again in later steps.
+        QList<int> victimRetiredEffects = retiredBefore;
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
             &stopped, &by, &counters, &counterType, shield, &shieldUsed, damageUnpreventable, &replacedRefusal,
             &victimRetiredEffects);
         if (!replacedRefusal.isEmpty()) {
-            
+            retiredEffects = retiredBefore;
             return result;
         }
         // t8-588: the once-only amount lines that just applied are used up with the rest of the resolve.
