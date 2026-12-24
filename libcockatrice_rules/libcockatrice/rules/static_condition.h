@@ -128,7 +128,9 @@ struct StaticCondition
     /// remembered cards and offers the trigger unless the gate is provably No. Only there are `PresentDefined$
     /// Remembered` and, on the battlefield, `YouOwn` beside `YouCtrl` in an at-least count read; a static needs a Yes
     /// it can't get for them, so it keeps them as reasons (#2446, #2448).
-    static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false);
+    /// @p handListed: the caller's BoardView fills yourHand (the cost modifiers' board), so a typed `PresentZone$ Hand`
+    /// selector can be matched card by card; every other caller keeps it as a reason, since it would measure Unknown.
+    static StaticCondition parseParams(const ScriptAbility &ability, bool triggerGate = false, bool handListed = false);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,

@@ -241,7 +241,7 @@ CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap
         mod.reasons.append(QStringLiteral("set-cost:activator"));
         return mod;
     }
-    mod.condition = StaticCondition::parseParams(ability);
+    mod.condition = StaticCondition::parseParams(ability, false, true);
     for (const QString &why : mod.condition.reasons) {
         mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
     }
@@ -386,7 +386,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
 
     // COST-COND: IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
     // ValidTarget$ is matched against the arrows. The rest still keeps the modifier manual.
-    mod.condition = StaticCondition::parseParams(ability);
+    mod.condition = StaticCondition::parseParams(ability, false, true);
     for (const QString &why : mod.condition.reasons) {
         mod.reasons.append(QStringLiteral("cond:") + why);
     }

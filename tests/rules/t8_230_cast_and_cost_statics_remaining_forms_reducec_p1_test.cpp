@@ -85,13 +85,25 @@ TEST(CostModifierHandZone, YouScopeIsReadPerAlternativeAndQualifier)
     auto cond = [](const char *selector) {
         return StaticCondition::parseParams(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | IsPresent$ ") +
                                                                  QString::fromLatin1(selector) +
-                                                                 QStringLiteral(" | PresentZone$ Hand")));
+                                                                 QStringLiteral(" | PresentZone$ Hand")),
+                                         false, true);
     };
     EXPECT_FALSE(cond("Creature.YouOwn,Artifact").isSupported());
     EXPECT_TRUE(cond("Creature.YouOwn,Artifact.YouCtrl").isSupported());
     const StaticCondition chained = cond("Creature.Other+YouOwn");
     EXPECT_TRUE(chained.isSupported());
     EXPECT_EQ(chained.presentPlayer, "You");
+}
+
+// #2999: a caller whose board does not list the hand (an AB$ activation gate, a non-cost static) keeps the typed Hand
+// selector as a reason: it would measure Unknown, which an activation gate lets through and a static never applies.
+TEST(CostModifierHandZone, TypedHandSelectorIsRefusedWhereTheHandIsNotListed)
+{
+    const ScriptAbility line =
+        ScriptAbility::parse("Mode$ Continuous | IsPresent$ Land.YouOwn | PresentZone$ Hand | PresentCompare$ EQ0");
+    EXPECT_FALSE(StaticCondition::parseParams(line).isSupported());
+    EXPECT_TRUE(StaticCondition::parseParams(line, false, true).isSupported());
+    EXPECT_FALSE(StaticCondition::parseParams(line, true, true).isSupported()); // a trigger gate never reads it
 }
 
 // A selector every card in a hand meets is still counted by the hand's size alone, as before.

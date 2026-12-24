@@ -382,7 +382,7 @@ bool selectorEveryAlternativeScopedToYou(const QString &selector)
 
 /// `PresentPlayer$` (whose zone is counted) and `PresentDefined$ Self` (only the source is looked at). A hand is only
 /// known by its size, so there the selector must be one every card in the counted hands meets.
-void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
+void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, bool triggerGate, bool handListed)
 {
     if (ability.has(QStringLiteral("PresentPlayer"))) {
         const QString who = ability.param(QStringLiteral("PresentPlayer")).trimmed();
@@ -418,13 +418,15 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            // #2999: Accept a Hand-zone typed selector when not on trigger conditions and the selector is
-            // supported. The player must be "You" either explicitly or via a .YouOwn/.YouCtrl qualifier
+            // #2999: Accept a Hand-zone typed selector only when the caller lists the caster's hand card by card
+            // (@p handListed, the cost modifiers' board): any other board leaves BoardView::yourHand unset, so the
+            // condition would measure Unknown (an activation gate would let it through, a static never apply).
+            // The selector must also be supported. The player must be "You" either explicitly or via a .YouOwn/.YouCtrl qualifier
             // in the selector itself (e.g. `Land.YouOwn`), unless explicitly Opponent.
             const bool scopedToYou =
                 result.presentPlayer == QLatin1String("You") ||
                 (result.presentPlayer != QLatin1String("Opponent") && selectorEveryAlternativeScopedToYou(selector));
-            if (zone == QLatin1String("Hand") && !triggerGate && result.presentSelector.unsupported.isEmpty() &&
+            if (zone == QLatin1String("Hand") && handListed && !triggerGate && result.presentSelector.unsupported.isEmpty() &&
                 scopedToYou) {
                 result.presentPlayer = QStringLiteral("You");
                 result.presentHandNeedsFacts = true;
@@ -436,7 +438,7 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
 }
 
 /// `IsPresent2$` with its own `PresentCompare2$` / `PresentZone2$` / `PresentPlayer2$`, ANDed with the rest.
-void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, bool triggerGate)
+void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, bool triggerGate, bool handListed)
 {
     ScriptAbility second;
     second.kind = ability.kind;
@@ -454,7 +456,7 @@ void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, 
         return;
     }
     result.conditional = true;
-    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second, triggerGate));
+    auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second, triggerGate, handListed));
     if (!parsed->hasPresence || !parsed->isSupported()) {
         for (const QString &key : written) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -549,7 +551,7 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
     return result;
 }
 
-StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool triggerGate)
+StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool triggerGate, bool handListed)
 {
     StaticCondition result;
     if (!ability.isValid()) {
@@ -777,7 +779,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                 result.presentZone = zones.join(QLatin1Char(','));
             }
         }
-        parsePresenceScope(ability, result, triggerGate);
+        parsePresenceScope(ability, result, triggerGate, handListed);
     } else {
         for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
                                    QStringLiteral("PresentPlayer"), QStringLiteral("PresentDefined")}) {
@@ -787,7 +789,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             }
         }
     }
-    parseSecondPresence(ability, result, triggerGate);
+    parseSecondPresence(ability, result, triggerGate, handListed);
     return result;
 }
 
