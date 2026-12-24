@@ -221,6 +221,10 @@ struct ManaRecord
     /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or
     /// self.
     int sacrificedCardId = -1;
+    /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
+    QList<int> sacrificedCardIds;
+    /// MANA-X-SAC: X for the rider's `Count$xPaid`; -1 when the cost has no X.
+    int xPaid = -1;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;

@@ -131,12 +131,13 @@ TEST(T8_217ZoneWordsP3, CastWithFlashFromCommandZone)
     EXPECT_TRUE(parsed.commandZone);
 }
 
-TEST(T8_217ZoneWordsP3, CantBeCastFromCommandZoneStaysManual)
+TEST(T8_217ZoneWordsP3, CantBeCastFromCommandZoneIsRead)
 {
-    // Only a flash grant reads the command zone: a cast prohibition there names a zone the reader can't run.
+    // t8-615: a vanguard or scheme card's cast prohibition is read from the command zone (server_cast_restrictions).
     const CastRestrictionStatic parsed =
         CastRestrictionStatic::parse(line("Mode$ CantBeCast | ValidCard$ Card | EffectZone$ Command"));
-    EXPECT_TRUE(has(parsed.reasons, "zone:Command")) << joined(parsed.reasons);
+    EXPECT_FALSE(has(parsed.reasons, "zone:Command")) << joined(parsed.reasons);
+    EXPECT_TRUE(parsed.commandZone);
 }
 
 TEST(T8_217ZoneWordsP3, FaceVetoNamesTheZoneOnce)

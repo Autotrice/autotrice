@@ -520,6 +520,9 @@ public:
     /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
     /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
     [[nodiscard]] bool usesRevealedHand() const;
+    /// The expression looks at the cards of the caster's hand, not only at how many there are
+    /// (`Count$ValidHand Land.YouOwn`).
+    [[nodiscard]] bool usesOwnHandCards() const;
     /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
     [[nodiscard]] bool usesExiledWith() const;
 

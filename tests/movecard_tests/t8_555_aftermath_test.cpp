@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
@@ -21,6 +22,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -102,6 +104,13 @@ const char *kScripts[][2] = {
      "Name:Ribbons\nManaCost:X B B\nTypes:Sorcery\nK:Aftermath\n"
      "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X | SpellDescription$ Each opponent loses X life.\n"
      "SVar:X:Count$xPaid\n"},
+    {"echo",
+     "Name:Yard Echo\nManaCost:R\nTypes:Sorcery\n"
+     "A:SP$ Pump | ValidTgts$ Instant.YouCtrl,Sorcery.YouCtrl | TgtZone$ Graveyard | TgtPrompt$ Select | "
+     "KW$ Flashback | PumpZone$ Graveyard\n"},
+    {"pass",
+     "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +119,8 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Cut // Ribbons", "main");
     }
+    deck.addCard("Yard Echo", "main");
+    deck.addCard("Yard Pass", "main");
     deck.addCard("Forest", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -324,6 +335,54 @@ protected:
         return player->cmdUndoMana(cmd, rc, ges);
     }
 
+    /// Aims @p spell on @p player's stack at @p target, as a client's arrow does.
+    static void aim(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// Casts @p card onto the stack as @p face through the command path (runs beginManualPlay and flushPlayState).
+    Server_Card *castThroughCommand(Server_Player *player, Server_Card *card, const char *face)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(card->getZone()->getName().toStdString());
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::STACK);
+        move->set_x(0);
+        move->set_y(0);
+        auto *entry = move->mutable_cards_to_move()->add_card();
+        entry->set_card_id(card->getId());
+        entry->set_active_face(face);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
+        return stack.isEmpty() ? nullptr : stack.last();
+    }
+
+    /// Resolves @p card through the command path (runs flushPlayState so grants and exile offers take effect).
+    Response::ResponseCode resolveThroughCommand(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        const auto code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -407,6 +466,84 @@ TEST_F(T8555AftermathTest, CutFromTheGraveyardIsRefusedAndChangesNothing)
     addPool("r", 2);
     EXPECT_EQ(pay(players[0], spell, 0, 2), Response::RespContextError);
     EXPECT_EQ(totalPool(players[0]), 2);
+}
+
+TEST_F(T8555AftermathTest, CutWithGrantedFlashbackFromGraveyardSucceeds)
+{
+    startGame();
+
+    Server_Card *card = moveTo(players[0], QStringLiteral("Cut // Ribbons"), ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+
+    // Grant Flashback to Cut // Ribbons via the real Snapcaster / Pump Flashback-grant path.
+    Server_Card *echo = moveTo(players[0], QStringLiteral("Yard Echo"), ZoneNames::STACK);
+    ASSERT_NE(echo, nullptr);
+    aim(players[0], echo, card);
+    GameEventStorage grantGes;
+    ASSERT_EQ(resolveThroughCommand(players[0], echo, grantGes), Response::RespOk);
+
+    const auto perms = serverrules::playPermissionsOf(game, server.library, players[0]->getPlayerId());
+    const bool offered = std::any_of(perms.cbegin(), perms.cend(), [&](const serverrules::PlayPermission &p) {
+        return p.cardId == card->getId() && p.zone == QLatin1String(ZoneNames::GRAVE) &&
+               p.cardPlayerId == players[0]->getPlayerId();
+    });
+    ASSERT_TRUE(offered) << "Snapcaster-style Flashback grant must offer a split Aftermath card in the graveyard";
+
+    // Cast the front half "Cut" from the graveyard through Command_MoveCard.
+    Server_Card *spell = castThroughCommand(players[0], card, "Cut");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_TRUE(spell->getExileInsteadOfGrave());
+
+    // Pay Cut's mana cost (1 R).
+    addPool("r", 2);
+    ASSERT_EQ(pay(players[0], spell, 0, 2), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    // Resolve Cut and verify Flashback exile.
+    const int lifeBefore = lifeOf(players[0]);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolveThroughCommand(players[0], spell, resolveGes), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), lifeBefore + 1);
+    const auto notices = noticesOf(resolveGes, Event_GameLogNotice::ALT_CAST_EXILED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].reason(), "flashback");
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::EXILE));
+
+    // Undo resolve and mana payment cleanly.
+    GameCommand undoCmd;
+    undoCmd.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage undoGes;
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->processGameCommand(undoCmd, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_TRUE(card->getExileInsteadOfGrave());
+    EXPECT_EQ(lifeOf(players[0]), lifeBefore);
+    GameEventStorage undoManaGes;
+    ASSERT_EQ(undoMana(players[0], undoManaGes), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 2);
+}
+
+TEST_F(T8555AftermathTest, CutWithMayPlayFromGraveyardResolvesToGraveyard)
+{
+    startGame();
+
+    Server_Card *pass = moveTo(players[0], QStringLiteral("Yard Pass"), ZoneNames::TABLE);
+    ASSERT_NE(pass, nullptr);
+    Server_Card *card = moveTo(players[0], QStringLiteral("Cut // Ribbons"), ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+
+    Server_Card *spell = castThroughCommand(players[0], card, "Cut");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave());
+
+    addPool("r", 2);
+    ASSERT_EQ(pay(players[0], spell, 0, 2), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolveThroughCommand(players[0], spell, resolveGes), Response::RespOk);
+    EXPECT_TRUE(noticesOf(resolveGes, Event_GameLogNotice::ALT_CAST_EXILED).isEmpty());
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 } // namespace

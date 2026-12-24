@@ -85,7 +85,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
     // effect in the command zone is read; `All` (every zone) is kept as a flag.
     QSet<QString> activeZones = {QStringLiteral("Battlefield")};
-    if (out.kind == CastWithFlash) {
+    if (out.kind == CastWithFlash || out.kind == CantBeCast) {
         activeZones.insert(QStringLiteral("Command"));
     }
     bool commandZone = false;

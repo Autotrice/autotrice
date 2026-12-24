@@ -31,8 +31,11 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -78,9 +81,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                prompts.append(event.GetExtension(Event_PromptRequest::ext).prompt());
+            }
+        }
     }
+    QList<ServerInfo_Prompt> prompts; ///< the questions this player's client was sent
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -103,6 +112,7 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
     {"crawler", "Name:Test Crawler\nManaCost:3 G\nTypes:Creature Beast\nPT:2/2\nK:Amplify:1\n"},
     {"hydra", "Name:Test Hydra\nManaCost:3 G\nTypes:Creature Beast\nPT:2/2\nK:Amplify:2\n"},
+    {"dragon", "Name:Test Dragon\nManaCost:3 G\nTypes:Creature Dragon\nPT:2/2\nK:Devour:1\n"},
     {"twice", "Name:Test Twice\nManaCost:3 G\nTypes:Creature Beast\nPT:2/2\nK:Amplify:1\nK:Amplify:2\n"},
 };
 
@@ -110,7 +120,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Beast", "Test Beast", "Test Soldier", "Test Shifter", "Test Crawler", "Test Crawler",
-                             "Test Hydra", "Test Twice"}) {
+                             "Test Hydra", "Test Dragon", "Test Twice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -445,6 +455,37 @@ TEST_F(AmplifyTest, RevealingBothBeastsGivesTwoCountersAndOneUndoTakesThemBack)
     EXPECT_FALSE(game->hasResolveHistory()); // one record, one undo
 }
 
+/// #3117: how many cards in the hand share a type is hidden: only the player who reveals them is told.
+TEST_F(AmplifyTest, TheOtherPlayerIsNotToldHowManyCardsCouldBeRevealed)
+{
+    toHand(players[0], "Test Beast");
+    toHand(players[0], "Test Beast");
+    ASSERT_NE(put(players[0], "Test Crawler"), nullptr);
+    last->sendToGame(game);
+    ASSERT_EQ(uis[0]->prompts.size(), 1);
+    EXPECT_EQ(uis[0]->prompts[0].max(), 2u);
+    EXPECT_EQ(uis[0]->prompts[0].total(), 2u);
+    EXPECT_EQ(uis[0]->prompts[0].options_size(), 2);
+    ASSERT_EQ(uis[1]->prompts.size(), 1);
+    const ServerInfo_Prompt &seen = uis[1]->prompts[0];
+    EXPECT_FALSE(seen.has_min());
+    EXPECT_FALSE(seen.has_max());
+    EXPECT_FALSE(seen.has_total());
+    EXPECT_EQ(seen.options_size(), 0);
+    EXPECT_EQ(seen.source_card_name(), "Test Crawler"); // it is on the battlefield
+}
+
+/// Devour asks about permanents, which everyone can count.
+TEST_F(AmplifyTest, DevourStillTellsTheOtherPlayerHowManyPermanentsThereAre)
+{
+    ASSERT_NE(put(players[0], "Test Beast"), nullptr);
+    ASSERT_NE(put(players[0], "Test Dragon"), nullptr);
+    last->sendToGame(game);
+    ASSERT_EQ(uis[1]->prompts.size(), 1);
+    EXPECT_EQ(uis[1]->prompts[0].max(), 1u);
+    EXPECT_EQ(uis[1]->prompts[0].total(), 1u);
+}
+
 TEST_F(AmplifyTest, PickingNoneGivesNoCounters)
 {
     toHand(players[0], "Test Beast");
@@ -480,7 +521,7 @@ TEST_F(AmplifyTest, NothingSharingATypeAsksNothing)
 
 TEST_F(AmplifyTest, TwoAmplifyKeywordsAreNotAutomated)
 {
-    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[5][1]));
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[6][1]));
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
     EXPECT_FALSE(script.faces[0].svars.contains(QStringLiteral("AmplifyReveal")));
     bool refused = false;
