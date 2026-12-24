@@ -30,6 +30,8 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -90,7 +92,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"garrison", "Name:Test Garrison\nManaCost:2\nTypes:Artifact Fortification\nK:Fortify:3\n"
-                 "S:Mode$ Continuous | Affected$ Land.FortifiedBy | AddKeyword$ Indestructible | Description$ x\n"},
+                 "S:Mode$ Continuous | Affected$ Land.FortifiedBy | AddKeyword$ Indestructible | Description$ x\n"
+                 "T:Mode$ Taps | ValidCard$ Land.FortifiedBy | Execute$ TrigPump | TriggerZones$ Battlefield | "
+                 "TriggerDescription$ x\n"
+                 "SVar:TrigPump:DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1\n"},
 };
 
 std::string makeDeck()
@@ -287,6 +292,19 @@ TEST_F(FortifyTest, FortifyDoesNotAttachToACreature)
     GameEventStorage ges2;
     resolve(players[0], token, ges2);
     EXPECT_EQ(garrison->getParentCard(), nullptr);
+}
+
+// Darksteel Garrison's shape: the Land.FortifiedBy static and Taps trigger are both automated, not vetoed.
+TEST(FortifySupport, FortifiedByStaticAndTapsTriggerAreSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[2][1]));
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(',').toStdString();
+    for (const rules::AbilitySupport &a : support.abilities) {
+        EXPECT_TRUE(a.supported) << a.reasons.join(',').toStdString();
+    }
+    EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Land.FortifiedBy")).isSupported());
+    EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Land.!FortifiedBy")).isSupported());
 }
 
 } // namespace
