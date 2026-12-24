@@ -11312,7 +11312,10 @@ QString runResolveSegment(SegmentContext &seg,
             } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
                        spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
                        spec.kind == rules::DefinedSpec::TriggeredTarget ||
-                       spec.kind == rules::DefinedSpec::TriggeredAttacker) {
+                       spec.kind == rules::DefinedSpec::TriggeredAttacker ||
+                       spec.kind == rules::DefinedSpec::TriggeredSource ||
+                       spec.kind == rules::DefinedSpec::Remembered || spec.kind == rules::DefinedSpec::ChosenCard ||
+                       spec.kind == rules::DefinedSpec::Imprinted) {
                 // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
                 // identified now (unattached, moved, phased out) leaves the damage to the players.
                 QList<EffectTarget> named;
