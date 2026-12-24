@@ -119,28 +119,31 @@ const char *kScripts[][2] = {
     {"imp", "Name:Test Imp\nManaCost:1 R\nTypes:Creature Imp\nPT:1/1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:4/4\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\n"},
-    {"flunkies", "Name:Test Flunkies\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't attack or block alone.\n"},
-    {"attackalone", "Name:Test Attack Alone\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't attack alone.\n"},
-    {"blockalone", "Name:Test Block Alone\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't block alone.\n"},
-    {"conscripts",
-     "Name:Test Conscripts\nManaCost:2 R\nTypes:Creature Orc\nPT:3/1\n"
-     "K:CARDNAME can't attack unless at least two other creatures attack.\n"
-     "K:CARDNAME can't block unless at least two other creatures block.\n"},
-    {"okk",
-     "Name:Test Okk\nManaCost:3 R\nTypes:Creature Goblin\nPT:3/3\n"
-     "K:CARDNAME can't attack unless a creature with greater power also attacks.\n"
-     "K:CARDNAME can't block unless a creature with greater power also blocks.\n"},
-    {"puma", "Name:Test Puma\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\nK:CARDNAME can't attack unless a black or green creature also attacks.\n"},
-    {"priest", "Name:Test Priest\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\nK:MustBeBlockedByAll:Creature.Wall:All Walls able to block CARDNAME do so.\n"},
+    {"flunkies",
+     "Name:Test Flunkies\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't attack or block alone.\n"},
+    {"attackalone",
+     "Name:Test Attack Alone\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't attack alone.\n"},
+    {"blockalone",
+     "Name:Test Block Alone\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\nK:CARDNAME can't block alone.\n"},
+    {"conscripts", "Name:Test Conscripts\nManaCost:2 R\nTypes:Creature Orc\nPT:3/1\n"
+                   "K:CARDNAME can't attack unless at least two other creatures attack.\n"
+                   "K:CARDNAME can't block unless at least two other creatures block.\n"},
+    {"okk", "Name:Test Okk\nManaCost:3 R\nTypes:Creature Goblin\nPT:3/3\n"
+            "K:CARDNAME can't attack unless a creature with greater power also attacks.\n"
+            "K:CARDNAME can't block unless a creature with greater power also blocks.\n"},
+    {"puma", "Name:Test Puma\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\nK:CARDNAME can't attack unless a black or "
+             "green creature also attacks.\n"},
+    {"priest", "Name:Test Priest\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\nK:MustBeBlockedByAll:Creature.Wall:All "
+               "Walls able to block CARDNAME do so.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Shade", "Test Imp", "Test Giant", "Test Wall",
-                             "Test Flunkies", "Test Attack Alone", "Test Block Alone", "Test Conscripts", "Test Okk",
-                             "Test Puma", "Test Priest"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Bear", "Test Shade", "Test Imp", "Test Giant", "Test Wall", "Test Flunkies",
+          "Test Attack Alone", "Test Block Alone", "Test Conscripts", "Test Okk", "Test Puma", "Test Priest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -148,7 +151,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
 
 class RestrictionTest : public ::testing::Test
 {

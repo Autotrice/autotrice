@@ -1426,8 +1426,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             break;
                         case R::NeedsCompanions:
-                            // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless a
-                            // creature with greater power also attacks": the others declared in the same declaration.
+                            // HIDDEN-KW: "can't attack alone" / "unless at least two other creatures attack" / "unless
+                            // a creature with greater power also attacks": the others declared in the same declaration.
                             if (restriction.needsAttackCompanions && attackerMatches &&
                                 !companionsMet(attacker, declaredAttackers)) {
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
@@ -1453,7 +1453,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             break;
                         case R::MustBeBlocked:
                         case R::AllMustBlock:
-                            if (attackerMatches && restriction.kind == R::AllMustBlock && restriction.hasBlockerFilter) {
+                            if (attackerMatches && restriction.kind == R::AllMustBlock &&
+                                restriction.hasBlockerFilter) {
                                 filteredAllMustBlock[{attack.attackerPlayerId, attack.attackerCardId}].append(
                                     {restriction.blocker, source, controllerId, holder.effect});
                             } else if (attackerMatches) {
