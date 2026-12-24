@@ -29,6 +29,7 @@
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
@@ -739,6 +740,9 @@ static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int pl
     if (!printed && !hasGrantedBlitz(game, *library, spell)) {
         return;
     }
+    gaplog::recordGap(game, QStringLiteral("trigger:blitz-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the blitz cost was paid"),
+                      QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_name(spell->getName().toStdString());
