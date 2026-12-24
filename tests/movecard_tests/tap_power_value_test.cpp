@@ -434,7 +434,7 @@ TEST_F(TapPowerValueTest, OnlyTheReadFormsAreSupported)
                 "ValidSA$ Activated.Station+Spacecraft,Activated.Crew+Vehicle | ValidCard$ Card.Self | Value$ X\n")),
         QString());
     EXPECT_NE(supportReasons(
-                  head + QStringLiteral("ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.YouCtrl | Value$ 2\n")),
+                  head + QStringLiteral("ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.OppCtrl | Value$ 2\n")),
               QString());
     EXPECT_NE(
         supportReasons(head +
