@@ -10,6 +10,7 @@
 // `Shuffle$ False` (a later link shuffles) stay manual and report `zone:` / `param:` reasons.
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../static_condition.h"
@@ -343,7 +344,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "AlreadyRevealed",
                                        "WithCountersType",
                                        "WithCountersAmount",
-                                       "AtRandom"};
+                                       "AtRandom",
+                                       "ChooseFromDefined"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -357,6 +359,11 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         allowed.insert(QStringLiteral("Optional"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // The search's pool is the top third of the library (Assemble the Team); any other Defined$ pool stays manual.
+    if (ability.has(QStringLiteral("ChooseFromDefined")) &&
+        topFractionOfLibraryDivisor(ability.param(QStringLiteral("ChooseFromDefined"))) == 0) {
+        reasons.append(QStringLiteral("param:ChangeZone.ChooseFromDefined"));
+    }
     reasons.append(reorderReasons(ability));
     reasons.append(atRandomSearchReasons(ability));
     // Z6: a search may always be declined (failing to find is allowed), so Optional$ True/You adds nothing; another
