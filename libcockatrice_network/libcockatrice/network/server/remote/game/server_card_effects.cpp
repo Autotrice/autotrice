@@ -5446,64 +5446,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                .arg(dice.amountText));
                 return;
             }
-            // A Modifier$ that counts the chain's target ("add that spell's mana value"): the targets are read from the
-            // arrows of the nearest earlier targeted link (as the unless-payer lookup above does), and the plain sum
-            // the support check lets through is worked out card by card. No target chosen adds nothing.
-            bool modifierDone = false;
             if (!dice.modifierText.isEmpty() &&
-                rules::CountExpr::parseAmount(dice.modifierText, expandedSvars).usesTarget()) {
-                modifierDone = true;
-                QString why;
-                QList<Target> read;
-                const rules::ScriptAbility *targetedLink = nullptr;
-                for (auto it = chain.crbegin(); it != chain.crend(); ++it) {
-                    if (it->has(QStringLiteral("ValidTgts"))) {
-                        targetedLink = &*it;
-                        break;
-                    }
-                }
-                if (!targetedLink) {
-                    why = QStringLiteral("no earlier link of this chain picks a target");
-                } else {
-                    int tMin = 1;
-                    int tMax = 1;
-                    targetRange(*targetedLink, tMin, tMax);
-                    const QList<Server_Arrow *> drawn = arrowsFrom(caster, card);
-                    why = arrowCountReason(*targetedLink, tMin, tMax, drawn.size());
-                    if (why.isEmpty()) {
-                        QStringList droppedHere;
-                        why = readLinkTargets(library, caster, card, sourcePermanent, *targetedLink, drawn, read,
-                                              droppedHere, targetZonesOf(*targetedLink), false);
-                    }
-                }
-                const bool negated = dice.modifierText.startsWith(QLatin1Char('-'));
-                const QString sumText = negated ? dice.modifierText.mid(1) : dice.modifierText;
-                int total = 0;
-                for (const Target &each : std::as_const(read)) {
-                    int one = 0;
-                    if (!each.card) {
-                        why = QStringLiteral("the roll's modifier counts a target that isn't a card");
-                        break;
-                    }
-                    EffectPlanContext perTarget = rollContext;
-                    perTarget.targeted = true;
-                    perTarget.targetCard = each.card;
-                    perTarget.targetController = each.controller;
-                    perTarget.targetZone = each.zone;
-                    if (!effectsupport::evalAmount(sumText, perTarget, &one)) {
-                        why = QStringLiteral("the roll's modifier (%1) can't be counted; resolve it by hand")
-                                  .arg(dice.modifierText);
-                        break;
-                    }
-                    total += one;
-                }
-                if (!why.isEmpty()) {
-                    refuseRoll(why);
-                    return;
-                }
-                modifier = negated ? -total : total;
-            }
-            if (!modifierDone && !dice.modifierText.isEmpty() &&
                 !effectsupport::evalAmount(dice.modifierText, rollContext, &modifier)) {
                 refuseRoll(QStringLiteral("the roll's modifier (%1) can't be counted; resolve it by hand")
                                .arg(dice.modifierText));

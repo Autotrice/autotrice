@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -52,22 +53,22 @@ TEST(T8154RollModifier, NegativeHandCountParses)
     EXPECT_TRUE(r.isEmpty()) << r.join(",").toStdString();
 }
 
-TEST(T8154RollModifier, SpellTargetedManaValueParses)
+TEST(T8154RollModifier, SpellTargetedManaValueStaysManual)
 {
-    const QStringList r = reasonsOf(kGale);
-    EXPECT_TRUE(r.isEmpty()) << r.join(",").toStdString();
+    // Rolled before the targets / remembered cards are read: stays manual.
+    EXPECT_FALSE(reasonsOf(kGale).isEmpty());
 }
 
-TEST(T8154RollModifier, TargetedManaValueParses)
+TEST(T8154RollModifier, TargetedManaValueStaysManual)
 {
-    const QStringList r = reasonsOf(kSong);
-    EXPECT_TRUE(r.isEmpty()) << r.join(",").toStdString();
+    // Rolled before the targets / remembered cards are read: stays manual.
+    EXPECT_FALSE(reasonsOf(kSong).isEmpty());
 }
 
-TEST(T8154RollModifier, RememberedLkiToughnessParses)
+TEST(T8154RollModifier, RememberedLkiToughnessStaysManual)
 {
-    const QStringList r = reasonsOf(kDanse);
-    EXPECT_TRUE(r.isEmpty()) << r.join(",").toStdString();
+    // Rolled before the targets / remembered cards are read: stays manual.
+    EXPECT_FALSE(reasonsOf(kDanse).isEmpty());
 }
 
 TEST(T8154RollModifier, UnreadableCountStaysManual)
@@ -75,4 +76,11 @@ TEST(T8154RollModifier, UnreadableCountStaysManual)
     const QMap<QString, QString> svars = {{"Y", "Count$Nonsense"}};
     const DiceSpec s = DiceSpec::parse(ScriptAbility::parse("DB$ RollDice | Modifier$ Y"), &svars);
     EXPECT_FALSE(s.reasons.isEmpty());
+}
+
+TEST(T8154RollModifier, RememberedValidSelectorFiltersTheList)
+{
+    const QMap<QString, QString> svars = {{"Y", "RememberedLKI$Valid Card.YouCtrl$CardToughness"}};
+    const CountExpr expr = CountExpr::parseAmount("Y", svars);
+    EXPECT_TRUE(expr.isSupported());
 }
