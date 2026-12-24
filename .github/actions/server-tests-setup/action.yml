@@ -13,26 +13,34 @@ runs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
-          ccache \
-          cmake \
-          g++ \
-          libgl-dev \
-          libgtest-dev \
-          liblzma-dev \
-          libmariadb-dev-compat \
-          libprotobuf-dev \
-          libssl-dev \
-          ninja-build \
-          protobuf-compiler \
-          qt6-base-dev \
-          qt6-tools-dev \
-          qt6-tools-dev-tools \
-          qt6-l10n-tools \
-          qt6-svg-dev \
-          qt6-websockets-dev \
+        packages=(
+          ccache
+          cmake
+          g++
+          libgl-dev
+          libgtest-dev
+          liblzma-dev
+          libmariadb-dev-compat
+          libprotobuf-dev
+          libssl-dev
+          ninja-build
+          protobuf-compiler
+          qt6-base-dev
+          qt6-tools-dev
+          qt6-tools-dev-tools
+          qt6-l10n-tools
+          qt6-svg-dev
+          qt6-websockets-dev
           zlib1g-dev
+        )
+        # The package server now and then sends at a crawl, which has cost a run 7 minutes instead of the usual few
+        # seconds. So give up on a slow connection twice and try a new one; finished downloads are kept.
+        patiently() {
+          sudo timeout -k 5 45 "$@" || sudo timeout -k 5 45 "$@" || sudo "$@"
+        }
+        patiently apt-get update
+        patiently apt-get install -y --no-install-recommends --download-only "${packages[@]}"
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
 
     # Only develop saves this cache (see "Save compiler cache" in server-tests.yml), so the newest entry is
     # always one complete build of develop. The key itself never matches; restore-keys finds the newest.

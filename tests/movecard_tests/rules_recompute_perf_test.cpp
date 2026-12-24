@@ -64,7 +64,7 @@
 #include <memory>
 #include <tuple>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (see CMakeLists.txt).
 
 namespace
 {
