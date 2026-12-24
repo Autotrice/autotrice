@@ -1135,6 +1135,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                                                       line.source->getParentCard() == card, line.source);
         facts.ownerKnown = true;
         facts.youOwn = mine;
+        if (line.effect) {
+            serverrules::markRemembered(facts, *line.effect, card); // `Card.IsRemembered`: the spell it targeted
+        }
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
