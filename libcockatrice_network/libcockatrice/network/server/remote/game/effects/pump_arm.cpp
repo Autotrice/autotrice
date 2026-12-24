@@ -76,8 +76,15 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
     // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
-    const bool doubleAtt = link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
-    const bool doubleDef = link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    // `Triple` is the same with two more copies of the stat added (Tifa's Limit Break).
+    const auto statMultiple = [&link](const char *key) {
+        const QString word = link.param(QString::fromLatin1(key)).trimmed();
+        return word == QLatin1String("Double") ? 1 : (word == QLatin1String("Triple") ? 2 : 0);
+    };
+    const int attMultiple = statMultiple("NumAtt");
+    const int defMultiple = statMultiple("NumDef");
+    const bool doubleAtt = attMultiple > 0;
+    const bool doubleDef = defMultiple > 0;
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                                 QStringLiteral("0"))) ||
         (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -297,10 +304,10 @@ QString planPumpArm(PlanArmContext &arm,
             }
             const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
             if (doubleAtt) {
-                proto.addPower = qMax(0, facts.power + planned); // doubling a negative power changes nothing
+                proto.addPower = qMax(0, (facts.power + planned) * attMultiple); // doubling a negative power changes nothing
             }
             if (doubleDef) {
-                proto.addToughness = qMax(0, facts.toughness);
+                proto.addToughness = qMax(0, facts.toughness * defMultiple);
             }
             hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
                       proto.canBlockAny || proto.canBlockExtra > 0;
