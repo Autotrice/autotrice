@@ -1518,9 +1518,9 @@ const QSet<QString> &computedAmountParams()
 /// resolver does not read those as amounts.
 const QSet<QString> &registeredAmountParams()
 {
-    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",       "NumCopies",    "NumTurns",
-                                         "PeekAmount", "ScryNum",   "SetPower",  "SetToughness", "LibraryPosition",
-                                         "ChangeNum",  "NumPhases", "Multiplier"};
+    static const QSet<QString> params = {"Amount",     "MaxRepeat", "Num",        "NumCopies",    "NumTurns",
+                                         "PeekAmount", "ScryNum",   "SetPower",   "SetToughness", "LibraryPosition",
+                                         "ChangeNum",  "NumPhases", "Multiplier", "ConniveNum"};
     return params;
 }
 
@@ -1566,6 +1566,7 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     static const QSet<QString> registeredAmounts = {"AddPhase.NumPhases",
                                                     "AddTurn.NumTurns",
                                                     "Amass.Num",
+                                                    "Connive.ConniveNum",
                                                     "ChangeZone.ChangeNum",
                                                     "CopyPermanent.NumCopies",
                                                     "CopySpellAbility.Amount",

@@ -783,6 +783,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_511_choices_while_turning_face_up_test
   t8_526_myriad_test
   t8_527_enlist_test
+  train_t8_510_chosen_player_or_number_kept_on_the_test
   train_t8_517_three_small_value_readers_test
   t8_507_abilities_granted_to_a_card_kept_in_test
   train_t8_529_evolve_job_select_and_for_mirrodin_test
@@ -790,6 +791,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_530_echo_test
   train_t8_533_champion_test
   train_t8_535_enters_with_counters_bloodthirst_sunburst_rave_test
+  train_t8_537_compleated_loyalty_lowered_for_phyrexian_paid_test
   train_t8_539_riot_enter_choice_with_counter_or_haste_test
   train_t8_536_amplify_reveal_from_hand_enter_prompt_test
   fix_3130_amplify_from_stack_test

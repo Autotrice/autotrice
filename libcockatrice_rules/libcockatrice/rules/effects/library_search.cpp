@@ -498,8 +498,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("LibraryPosition")) && destination != QLatin1String("Library")) {
         reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
     }
+    // A search that puts the pick on top or at the bottom may also remember it (Sunforger: put it on top, then cast
+    // the remembered card). Any other position stays manual; the handler reads only 0 and -1 here.
     if (ability.has(QStringLiteral("LibraryPosition")) && remember) {
-        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // one or the other
+        const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+        if (position != QLatin1String("0") && position != QLatin1String("-1")) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        }
     }
     for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Shuffle")}) {
         if (!ability.has(key)) {
