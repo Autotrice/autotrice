@@ -8342,8 +8342,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Assist")) {
             // CR 702.132: another player pays up to the generic part of the cost. CostPayer pays from one player's
-            // pool only (no second payer, no prompt to the other player), so the line is recognised and stays manual:
-            // an automated cast would charge the caster full price.
+            // pool only (no second payer, no prompt to the other player), so the line is recognised here and the server
+            // refuses auto-pay for it (kCostKeywords in server_mana.cpp); checkKeywords itself is informational.
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Assist")) {
                 entry.reasons.append(QStringLiteral("keyword:Assist.shape"));
