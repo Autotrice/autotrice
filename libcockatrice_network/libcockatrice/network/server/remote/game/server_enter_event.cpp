@@ -89,8 +89,7 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (ability.has(QStringLiteral("AffectedZone")) &&
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
         return false;
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
@@ -2123,6 +2122,105 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         }
         if (result.uncertaintyReason.isEmpty()) {
             result.uncertaintyReason = QStringLiteral("dependent type-changing static interaction is uncertain");
+        }
+    }
+
+    // Re-check skipped lines against the final types (after all grants).
+    for (const TypeSource &ts : typeSources) {
+        for (const rules::ScriptAbility &ability : ts.face->statics) {
+            if (!rules::changesTypes(ability) || !hasBattlefieldEffectZone(ability)) {
+                continue;
+            }
+            bool removesLand = false;
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*ts.face, ability, &removesLand);
+            if (!grant.supported()) {
+                continue;
+            }
+            // Use the final types from result.facts.types for matching.
+            rules::CardFacts matchFactsFinal = result.facts;
+            matchFactsFinal.typesMutable = true;
+            const rules::Match m = grant.affected.matches(matchFactsFinal);
+            if (m == rules::Match::Unknown) {
+                result.typesUncertain = true;
+                if (removesLand) {
+                    result.intrinsicLossUncertain = true;
+                }
+                if (result.uncertaintyReason.isEmpty()) {
+                    result.uncertaintyReason =
+                        QStringLiteral("type-changing static on %1 is uncertain").arg(ts.face->name);
+                }
+            } else if (m == rules::Match::Yes) {
+                // It now matches, so we should have applied it. This case implies a bug or ordering issue,
+                // but for safety we mark uncertain if it was skipped before.
+                result.typesUncertain = true;
+                 if (result.uncertaintyReason.isEmpty()) {
+                    result.uncertaintyReason =
+                        QStringLiteral("type-changing static on %1 is uncertain").arg(ts.face->name);
+                }
+            }
+        }
+    }
+
+    // Layer 4b: Apply every-zone type grants (AffectedZone$ All) using allCreatureTypes if needed.
+    // This handles Maskwood Nexus and similar effects that apply in all zones.
+    for (const TypeSource &ts : typeSources) {
+        for (const rules::ScriptAbility &ability : ts.face->statics) {
+            if (!rules::changesTypes(ability)) {
+                continue;
+            }
+            // Check if it's an "All" zone effect.
+            const rules::AffectedZones zones = rules::AffectedZones::parse(ability);
+            if (!zones.all) {
+                continue;
+            }
+            bool removesLand = false;
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*ts.face, ability, &removesLand);
+            if (!grant.supported()) {
+                continue;
+            }
+            
+            // For Maskwood Nexus, we need to handle allCreatureTypes.
+            // We'll append a step with allCreatureTypes = true if the grant has it.
+            QStringList types = grant.types;
+            static const QStringList cardTypesList = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+            QString chosenType;
+            if (ts.isSelf && plan && !plan->chosenValues.isEmpty()) {
+                for (const auto &[isColor, val] : plan->chosenValues) {
+                    if (!isColor) {
+                        chosenType = val;
+                    }
+                }
+            } else if (ts.card) {
+                chosenType = ts.card->getChosenType();
+            }
+            if (grant.chosenType && !chosenType.isEmpty() && !cardTypesList.contains(chosenType)) {
+                types.append(chosenType);
+            } else if (grant.chosenType && grant.removal.any()) {
+                continue;
+            }
+            
+            // Check if this grant has allCreatureTypes.
+            bool hasAllCreatureTypes = false;
+            if (ability.has(QStringLiteral("AddAllCreatureTypes")) && 
+                ability.param(QStringLiteral("AddAllCreatureTypes")).trimmed() == QLatin1String("True")) {
+                hasAllCreatureTypes = true;
+            }
+            
+            grantSteps.append({types, removesLand, grant.removal, hasAllCreatureTypes});
+            result.facts.types = baseTypes;
+            result.facts.changeling = baseChangeling;
+            bool loses = false;
+            serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
+            const bool hasCreature = result.facts.types.contains(QLatin1String("Creature")) ||
+                                     result.facts.types.contains(QLatin1String("Kindred")) ||
+                                     result.facts.types.contains(QLatin1String("Tribal"));
+            for (const serverrules::TypeGrantStep &step : grantSteps) {
+                if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreature)) {
+                    result.facts.changeling = false;
+                }
+            }
+            result.losesIntrinsic = loses;
         }
     }
 
