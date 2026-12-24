@@ -3807,9 +3807,9 @@ std::optional<int> costTally(const rules::CostModifier &mod,
     if (mod.tally == rules::CostModifier::Tally::SharedTypesExiled) {
         // Cemetery Prowler: the card types the spell shares with the cards exiled with the source. A card with no
         // readable types, or a face-down one, can't be compared, so the price stays manual.
-        static const QSet<QString> coreTypes = {"Artifact", "Battle",       "Creature", "Enchantment",
-                                                "Instant",  "Kindred",      "Land",     "Planeswalker",
-                                                "Sorcery",  "Tribal",       "Dungeon"};
+        static const QSet<QString> coreTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
+                                                "Instant",  "Kindred", "Land",     "Planeswalker",
+                                                "Sorcery",  "Tribal",  "Dungeon"};
         const rules::CardFacts own = serverrules::factsOf(library, spell, true, false, false, source);
         if (!own.typesKnown || spell->getFaceDown()) {
             return std::nullopt;
@@ -4516,8 +4516,7 @@ CostChanges costChanges(Server_Game *game,
             }
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts, &effect.rememberedPlayers,
-                               effect.remembers ? &effect.remembered : nullptr);
+                               castFacts, &effect.rememberedPlayers, effect.remembers ? &effect.remembered : nullptr);
         }
     }
     return out;
