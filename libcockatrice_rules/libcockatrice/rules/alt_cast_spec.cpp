@@ -746,7 +746,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
         "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending",  "Mutate",
-        "Prototype"};
+        "Prototype",   "CastMode"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -765,6 +765,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
             out.reasons.append(QStringLiteral("validSA:") + validSA);
         }
     }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
     out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
                          line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
@@ -834,7 +835,7 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     if (mode == QLatin1String("Surge")) {
         return surge;
     }
-    return false;
+    return !castMode.isEmpty() && castMode == mode;
 }
 
 QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
@@ -868,6 +869,32 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).
             alt.sneak = true;
+        } else if (keyword.startsWith(QLatin1String("Web-slinging:"))) {
+            // KW-WEBSLINGING: the cost plus returning a tapped creature you control (the one pick), from hand.
+            const Cost parsedCost = Cost::parse(keyword.mid(13).trimmed());
+            alt.castMode = QStringLiteral("Web-slinging");
+            alt.effectZone = QStringLiteral("Hand");
+            alt.valid = true;
+            alt.cost = parsedCost;
+            CostPart part;
+            part.kind = QStringLiteral("Return");
+            part.amount = 1;
+            part.amountText = QStringLiteral("1");
+            part.selector = QStringLiteral("Creature.tapped+YouCtrl");
+            part.description = QStringLiteral("tapped creature you control");
+            part.raw = QStringLiteral("Return<1/Creature.tapped+YouCtrl/tapped creature you control>");
+            alt.cost.parts.append(part);
+            readPicks(alt);
+            if (!alt.cost.mana.valid) {
+                alt.reasons.append(QStringLiteral("cost:mana"));
+            }
+            for (const QString &reason : alt.cost.unsupportedReasons()) {
+                if (reason != QLatin1String("cost:X")) {
+                    alt.reasons.append(reason);
+                }
+            }
+            result.append(alt);
+            continue;
         } else {
             continue;
         }
