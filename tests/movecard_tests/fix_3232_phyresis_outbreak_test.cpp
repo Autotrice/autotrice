@@ -272,8 +272,10 @@ TEST_F(PhyresisOutbreakTest, ThePoisonIsGivenAndThePlayersAreToldToDoTheRest)
                 byHand += event.GetExtension(Event_GameLogNotice::ext).reason();
             }
         }
-        EXPECT_EQ(byHand, "finish by hand: the rest of \"Each opponent gets a poison counter. Then each creature your "
-                          "opponents control get -1/-1 for each poison counter its controller has.\"");
+        EXPECT_EQ(
+            byHand,
+            "finish by hand: RepeatEach, the rest of \"Each opponent gets a poison counter. Then each creature your "
+            "opponents control get -1/-1 for each poison counter its controller has.\"");
     }
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
