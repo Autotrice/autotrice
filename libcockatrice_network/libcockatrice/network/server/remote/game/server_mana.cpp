@@ -3930,6 +3930,9 @@ void considerCostStatic(CostChanges &out,
         }
     };
     if (s.api == QLatin1String("SetCost")) {
+        if (forAbility && s.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell")) {
+            return; // a minimum for spells (Trinisphere) never touches an activated ability
+        }
         const rules::CostModifier mod = rules::CostModifier::parseSetCost(s, sourceFace.svars);
         if (!mod.isSupported()) {
             veto();
@@ -4611,7 +4614,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
-/// KW-IMPROVISE (CR 702.127): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
+/// KW-IMPROVISE (CR 702.126): @p card is an untapped artifact @p player controls, so it may be tapped to pay {1}
 /// generic of a spell's cost. It adds no mana: it can never pay a coloured or {C} pip.
 bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -6474,7 +6477,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.127) / KW-DELVE (CR 702.65): each object picked pays part of the
+    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66): each object picked pays part of the
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
@@ -6800,13 +6803,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         taps.append(checked);
     }
-    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic. The reduction is a plain generic
-    // CostModifier (no colours), added before the plan so the pool pays only what is left. It never touches a coloured
-    // or {C} shard, and picking more than the generic left is refused rather than silently ignored.
+    // KW-DELVE / KW-IMPROVISE: each picked card or artifact pays {1} generic of the total cost, so after commander tax,
+    // cost changes and any minimum (Trinisphere). It is added before the plan so the pool pays only what is left. It
+    // never touches a coloured or {C} shard, and picking more than the generic left is refused rather than silently
+    // ignored.
     const int countPicks = int(delvePickIds.size() + improvisePickIds.size());
     if (countPicks > 0 && costProblems.isEmpty()) {
-        const int genericLeft =
-            rules::applyCostModifiers(cost, changes.modifiers).mana.genericAmount() + result.commanderTax;
+        const int genericLeft = rules::mostGenericOwed(
+            rules::planPayment(cost, sure, result.commanderTax, changes.modifiers).effectiveCost);
         if (countPicks > genericLeft) {
             return refusedPayment(result, QStringLiteral("%1 pays {1} only: %2 object(s) picked, %3 generic left")
                                               .arg(result.cardName)
@@ -6817,6 +6821,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         picked.kind = rules::CostModifier::Kind::Reduce;
         picked.applies = rules::CostModifier::Applies::Spell;
         picked.amount = countPicks;
+        picked.paysGeneric = true;
         changes.modifiers.append(picked);
         changes.adjustments.append({spell->getId(), spell->getName(), false});
         result.issues << QStringLiteral("%1 object(s) pay {1} each").arg(countPicks);
