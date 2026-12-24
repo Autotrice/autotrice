@@ -1,13 +1,15 @@
-cockatrice_add_test_pch(
-  cockatrice_pch_movecard_tests
-  HEADERS
-  "${CMAKE_SOURCE_DIR}/cmake/pch/movecard_test_pch.h"
-  LIBS
-  libcockatrice_network_server_remote
-  libcockatrice_rng
-  libcockatrice_server_dev
-  ${TEST_QT_MODULES}
-)
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  cockatrice_add_test_pch(
+    cockatrice_pch_movecard_tests
+    HEADERS
+    "${CMAKE_SOURCE_DIR}/cmake/pch/movecard_test_pch.h"
+    LIBS
+    libcockatrice_network_server_remote
+    libcockatrice_rng
+    libcockatrice_server_dev
+    ${TEST_QT_MODULES}
+  )
+endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)

@@ -54,15 +54,18 @@ set(COCKATRICE_TEST_OPTIMIZATION
     CACHE STRING "Optimization flag for the test programs' own sources, such as -O1 (empty keeps the build type's own)"
 )
 
-option(COCKATRICE_TEST_PRECOMPILE_HEADERS "Precompile the tests' headers even if CMAKE_DISABLE_PRECOMPILE_HEADERS is on" OFF)
+# The Server Tests workflow turns this on. Other builds keep the one small header all tests share.
+option(COCKATRICE_TEST_PRECOMPILE_HEADERS
+       "Precompile what most rules and server tests include, even if CMAKE_DISABLE_PRECOMPILE_HEADERS is on" OFF
+)
 if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
   set(CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
 endif()
 
 # Shared PCHs for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC). Each links what
 # its users link and is declared in their folder, because a PCH only works for sources with the same definitions
-# (Qt6::Test defines the build folder). GCC ignores one that doesn't fit, which is slower than having none; that is an
-# error here.
+# (Qt6::Test defines the build folder). GCC ignores one that doesn't fit, which is slower than having none; with
+# COCKATRICE_TEST_PRECOMPILE_HEADERS that is an error.
 function(cockatrice_add_test_pch NAME)
   cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "HEADERS;LIBS")
   add_executable(${NAME} EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
@@ -215,7 +218,9 @@ function(cockatrice_add_test)
 
   if(NOT ARG_DEFINITIONS AND NOT ARG_NO_SANITIZE AND NOT ARG_NAME STREQUAL "gap_guard_test")
     set(_pch cockatrice_pch_tests)
-    if(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/movecard_tests" AND "libcockatrice_network_server_remote"
+    if(NOT COCKATRICE_TEST_PRECOMPILE_HEADERS)
+      # Keep the shared one.
+    elseif(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/movecard_tests" AND "libcockatrice_network_server_remote"
                                                                                         IN_LIST ARG_LIBS
     )
       set(_pch cockatrice_pch_movecard_tests)
@@ -224,7 +229,9 @@ function(cockatrice_add_test)
     endif()
     if("${_optimization}" STREQUAL "${COCKATRICE_TEST_OPTIMIZATION}")
       target_precompile_headers(${ARG_NAME} REUSE_FROM ${_pch})
-      target_compile_options(${ARG_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Werror=invalid-pch>)
+      if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+        target_compile_options(${ARG_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Werror=invalid-pch>)
+      endif()
     else()
       # A precompiled header only works for sources with the same optimization level.
       get_target_property(_headers ${_pch} PRECOMPILE_HEADERS)
