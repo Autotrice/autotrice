@@ -112,6 +112,13 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Aura | "
      "AttachedTo$ Creature.sharesCreatureTypeWith TriggeredCardLKICopy\n"},
+    // Reins of the Vinesteed: when a creature dies, return this Aura attached to a creature sharing a type with it.
+    {"reins",
+     "Name:Test Reins\nManaCost:2 G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+     "T:Mode$ ChangesZone | ValidCard$ Card.EnchantedBy | Origin$ Battlefield | Destination$ Graveyard | "
+     "Execute$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+     "AttachedTo$ Creature.sharesCreatureTypeWith TriggeredCardLKICopy\n"},
     // Magnetic Snuffler returning Blackblade Reforged (a limited equip cost and a plain one).
     {"snuffler",
      "Name:Test Snuffler\nManaCost:5\nTypes:Artifact Creature Construct\nPT:4/4\n"
@@ -159,7 +166,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Aura", "Test Host", "Test Relic", "Test Steal Library", "Test Steal Hand",
                              "Test Exile Self", "Test Exile Grave", "Test Exile Hand", "Test Suspend Like", "Test Myth",
-                             "Test Snuffler", "Test Blackblade", "Test Banner"}) {
+                             "Test Snuffler", "Test Blackblade", "Test Banner", "Test Reins"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -421,6 +428,16 @@ TEST_F(T8079AttachedToTest, ASelectorHostIsReadByTheParser)
     EXPECT_FALSE(supported(kScripts[5][1]));
 }
 
+TEST_F(T8079AttachedToTest, ASelfReturnWithATriggeredTypeSelectorHostIsReadByTheParser)
+{
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kScripts[6][1])).faces[0]);
+    ASSERT_FALSE(s.abilities.isEmpty());
+    for (const auto &a : s.abilities) {
+        EXPECT_TRUE(a.supported);
+    }
+}
+
 TEST_F(T8079AttachedToTest, TheCasterPicksTheCreatureTheReturnedAuraEntersAttachedTo)
 {
     startGame();
@@ -444,6 +461,67 @@ TEST_F(T8079AttachedToTest, TheCasterPicksTheCreatureTheReturnedAuraEntersAttach
     Server_Card *returned = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Aura"));
     ASSERT_NE(returned, nullptr);
     EXPECT_EQ(returned->getParentCard(), bear);
+}
+
+TEST_F(T8079AttachedToTest, ASelfReturnEntersAttachedToACreatureSharingATypeWithTheOneThatDied)
+{
+    startGame();
+    Server_Card *reins = put(players[0], QStringLiteral("Test Reins"));
+    Server_Card *dying = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *twin = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *other = put(players[0], QStringLiteral("Test Myth"));
+    ASSERT_TRUE(reins && dying && twin && other);
+    for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
+        zone(players[0], ZoneNames::STACK)->removeCard(offer);
+    }
+    reins->setParentCard(dying);
+    // The enchanted creature dies: the aura's trigger is offered.
+    {
+        CommandContainer container;
+        container.set_game_id(1);
+        Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(dying->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger() && card->getName() == QLatin1String("Test Reins")) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    // State-based actions put the unattached aura into the graveyard (unless the server already did).
+    if (!findIn(players[0], ZoneNames::GRAVE, QStringLiteral("Test Reins"))) {
+        CardToMove move;
+        move.set_card_id(reins->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], offer, ges);
+    if (code != Response::RespOk) {
+        const std::string why = "DBG code " + std::to_string(int(code)) + " " + noticeText(ges).toStdString();
+        ADD_FAILURE_AT(why.c_str(), 1);
+        return;
+    }
+    Event_PromptRequest request = requestOf(ges);
+    if (request.prompt().options_size() > 0) {
+        // Only the bear shares a type with the one that died; the golem does not.
+        EXPECT_EQ(optionFor(request, QStringLiteral("Test Myth")), -1);
+        ASSERT_EQ(answer(players[0], request, 0), Response::RespOk);
+    }
+    Server_Card *back = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Reins"));
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getParentCard(), twin);
 }
 
 } // namespace
