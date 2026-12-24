@@ -184,6 +184,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         if (ignored.contains(pair.first)) {
             continue;
         }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
+            continue;
+        }
         if (pair.first == validKey) {
             if (value.isEmpty() ||
                 (!discard && (value == QLatin1String("Self") || value == QLatin1String("Card.Self")))) {
