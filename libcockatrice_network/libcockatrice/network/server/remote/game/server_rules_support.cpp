@@ -355,6 +355,18 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
+static bool mutateLeavingFlag = false;
+
+bool mutateLeavingSupported()
+{
+    return mutateLeavingFlag;
+}
+
+void setMutateLeavingSupportedForTest(bool supported)
+{
+    mutateLeavingFlag = supported;
+}
+
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
 {
     if (!host || !spell) {

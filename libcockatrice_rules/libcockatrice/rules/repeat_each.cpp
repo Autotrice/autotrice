@@ -1549,18 +1549,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // (Make an Example, Stand or Fall), so the resolver refuses this link.
                 r << QStringLiteral("repeat:TwoPiles.ValidCards");
             } else if (namesRememberedPlayerCounters(value, svars)) {
-                // Phyresis Outbreak: `-X` from the pass player's counters. A baked number would be worked out when
-                // the resolve is planned, before an earlier link (`Poison`) gives them, so the pump is left as
-                // written: the resolver reads the pass player's counters when the pass runs, with the pass frame in
-                // place. Only a pump's own amounts are read that way; any other link keeps the refusal.
-                const QString name = value.trimmed();
-                if (sub.api == QLatin1String("PumpAll") &&
-                    (key == QLatin1String("NumAtt") || key == QLatin1String("NumDef")) &&
-                    CountExpr::parseAmount(name, svars).isSupported()) {
-                    deferCount(linkIndex, key, svars.value(name.mid(name.startsWith(QLatin1Char('-')) ? 1 : 0)));
-                } else {
-                    r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
-                }
+                // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
+                // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
+                r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
             } else if (countsOwnCandidates(sub, key, value, svars)) {
                 // T8-599 SELF-COUNT-CAP: the count is the size of this link's own candidate pool, so it only caps
                 // the pick. The chooser sees their own zone: plan the link with no cap instead of baking a count of
