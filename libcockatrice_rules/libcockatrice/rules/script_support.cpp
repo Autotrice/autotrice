@@ -7856,6 +7856,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 partnerName.contains(QLatin1Char('.')) || partnerName.contains(QLatin1Char('\\'))) {
                 entry.reasons.append(QStringLiteral("keyword:Partner with.name"));
             }
+        } else if (line.trimmed() == QLatin1String("Decayed") ||
+                   line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
+                   line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
+                   line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
+                   line.trimmed() == QLatin1String("CARDNAME can only attack alone.")) {
+            // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
+            // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
+            // `S:` and `T:` checks judge.
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
