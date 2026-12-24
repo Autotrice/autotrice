@@ -575,6 +575,7 @@ set(MOVECARD_STANDARD_TESTS
   repeat_each_imprinted_test
   repeat_each_player_counts_test
   repeat_each_test
+  fix_3232_phyresis_outbreak_test
   repeat_starting_with_test
   repeat_until_test
   repl_moved_2_test
@@ -849,11 +850,13 @@ set(MOVECARD_STANDARD_TESTS
   t8_599_loop_amounts_and_remembered_objects_in_loops_test
   t8_597_damage_replacements_with_triggers_and_new_vict_test
   train_t8_589_prevention_filters_and_other_replaced_events_test
+  t8_586_mutate_cast_cost_target_and_resolve_into_test
   train_t8_590_moves_under_a_new_controller_attacking_or_test
   train_t8_588_damage_replacement_bodies_test
   train_t8_594_choices_votes_and_chosen_numbers_test
   train_t8_595_selector_words_and_target_shapes_test
   t8_598_costs_with_exile_sacrifice_forage_and_evidence_test
+  train_t8_600_phasing_and_play_from_elsewhere_filters_test
   train_t8_601_zone_moves_with_shuffles_and_defined_players_test
   t8_646_new_mechanics_and_one_off_effects_test
   t8_650_repeat_loops_optional_passes_and_defined_cards_test
@@ -1046,6 +1049,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_test
   trigger_group_merge_test
   trigger_group_test
+  trigger_offer_per_creature_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
   trigger_modes_4_test
