@@ -1268,7 +1268,9 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
         (face &&
          (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
           rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
-          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None)) ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+          rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Aftermath).kind !=
+              rules::AltCastSpec::None)) ||
         (ctx.library && ctx.game &&
          (grantedGraveyardAltOf(ctx.game, *ctx.library, card, rules::AltCastSpec::Harmonize).kind !=
               rules::AltCastSpec::None ||

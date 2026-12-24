@@ -3295,7 +3295,12 @@ void moveSpellOffStack(Server_Game *game,
                                    rules::AltCastSpec::None) ||
                 grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
                     rules::AltCastSpec::None;
-            if (harmonize) {
+            const bool aftermath =
+                exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Aftermath).kind !=
+                                  rules::AltCastSpec::None;
+            if (aftermath) {
+                reason = QStringLiteral("aftermath");
+            } else if (harmonize) {
                 reason = QStringLiteral("harmonize");
             } else if (jumpStart) {
                 reason = QStringLiteral("jump-start");
@@ -12542,6 +12547,7 @@ QString runResolveSegment(SegmentContext &seg,
             (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind != rules::AltCastSpec::None ||
+             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind != rules::AltCastSpec::None ||
              grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
@@ -13959,6 +13965,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
              rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
+                 rules::AltCastSpec::None ||
+             rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Aftermath).kind !=
                  rules::AltCastSpec::None ||
              grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
                  rules::AltCastSpec::None ||
