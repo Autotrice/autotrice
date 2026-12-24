@@ -744,7 +744,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
-        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending",  "Mutate",
+        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
         "CastMode"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {

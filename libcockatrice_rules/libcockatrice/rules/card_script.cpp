@@ -751,8 +751,9 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life this
-    // turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation on).
+    // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
+    // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
+    // on).
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Spectacle:"))) {
