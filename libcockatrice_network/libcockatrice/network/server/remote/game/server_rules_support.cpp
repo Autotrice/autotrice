@@ -2766,6 +2766,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
             facts.controlledSinceTurnKnown = true;
             facts.controlledSinceTurnStart = !card->getSummoningSick();
+            // ECHO: `cameUnderControlSinceLastUpkeep`: stamped after its controller's previous upkeep began. A card
+            // with no stamp (placed by hand) stays unknown.
+            const Server_AbstractPlayer *holder = card->getZone()->getPlayer();
+            if (holder && holder->getGame() && card->getControlStamp() != 0) {
+                facts.cameUnderControlKnown = true;
+                facts.cameUnderControlSinceUpkeep =
+                    card->getControlStamp() > holder->getGame()->getUpkeepMarks(holder->getPlayerId()).first;
+            }
         }
         // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&

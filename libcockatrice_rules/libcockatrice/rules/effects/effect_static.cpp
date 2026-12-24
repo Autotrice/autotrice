@@ -1698,7 +1698,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (link.has(QStringLiteral("ReplacementEffects"))) {
             // The replacement lines and the bodies they name (ReplaceWith / SubAbility) are where a counter amount
             // reads the number; a line without it reads nothing.
-            read = read || effectLinesText(link, svars).contains(QLatin1String("ChosenNumber"));
+            // A body can read it through a helper SVar (`VarValue$ ReplaceCount$DamageAmount/Plus.Y`,
+            // `Y:Count$ChosenNumber`), so each line is followed through its SVar names, not searched for the word.
+            const QString linesText = effectLinesText(link, svars);
+            read = read || linesText.contains(QLatin1String("ChosenNumber"));
+            for (const QString &text : linesText.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                read = read || readsChosenNumber(ScriptAbility::parse(text), svars);
+            }
         }
         if (!readerOk || !read) {
             spec.reasons.append(QStringLiteral("param:Effect.SetChosenNumber.reader"));

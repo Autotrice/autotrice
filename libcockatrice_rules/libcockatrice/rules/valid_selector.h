@@ -513,6 +513,10 @@ struct CardFacts
     /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
     bool controlledSinceTurnKnown = false;
     bool controlledSinceTurnStart = false;
+    /// `cameUnderControlSinceLastUpkeep` (Echo): it came under its controller's control after that player's previous
+    /// upkeep began. cameUnderControlKnown is false where the server has no stamp (never answer "no echo due").
+    bool cameUnderControlKnown = false;
+    bool cameUnderControlSinceUpkeep = false;
     /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
     /// (the plain form), or its mana cost is the source's (the `$CardManaCost` form). Each Known flag is set only where
     /// the caller could compare the card with the source; else the property is unanswerable.

@@ -3757,13 +3757,16 @@ int replacedDamageAmount(Server_Game *game,
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
     // the line out (the damage is dealt).
     const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
-                               const rules::ScriptAbility &line, const rules::ReplacementSpec &spec) {
+                               const rules::ScriptAbility &line, const rules::ReplacementSpec &spec,
+                               std::optional<int> chosenNumber = std::nullopt) {
         int lineAmount = spec.damageAmount.amount;
         if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
             const QList<Server_Player *> live = serverrules::livePlayers(game);
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+            board.chosenNumber =
+                chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
             if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
                 return;
@@ -3899,7 +3902,7 @@ int replacedDamageAmount(Server_Game *game,
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
-            applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
+            applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec, entry.chosenNumber);
         }
     }
     // Two lines that turn this damage into the same counters: whichever applies first leaves nothing for the other, so
