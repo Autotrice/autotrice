@@ -134,6 +134,7 @@ struct CountExpr::Node
         CastFromLibrary,   ///< Count$wasCastFromYourLibrary.A.B
         CastOwnMainPhase,  ///< Count$IfCastInOwnMainPhase.A.B
         CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
+        YouCastThisGame,   ///< Count$YouCastThisGame
         HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
         HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
         HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
@@ -2784,6 +2785,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::CommanderCasts:
             value = board.commanderCasts;
             break;
+        case Node::YouCastThisGame:
+            value = board.spellsCastThisGame;
+            break;
         case Node::HistoryRevolt:
             if (board.turnHistory) {
                 const std::optional<bool> left =
@@ -5373,6 +5377,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->kind = kind;
             return node;
         }
+    }
+    if (keyword == QLatin1String("YouCastThisGame") && arg.isEmpty()) {
+        node->kind = Node::YouCastThisGame;
+        return node;
     }
     if ((keyword == QLatin1String("TotalCommanderCastFromCommandZone") ||
          keyword == QLatin1String("CommanderCastFromCommandZone")) &&

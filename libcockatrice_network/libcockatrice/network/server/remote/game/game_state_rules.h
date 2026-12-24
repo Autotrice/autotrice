@@ -562,7 +562,7 @@ struct RuleFields
     static auto history(auto &r)
     {
         return std::tie(r.turnHistory, r.lastTurnHistory, r.historyAtCommandStart, r.turnHistoryEpoch,
-                        r.spellsCastThisTurn);
+                        r.spellsCastThisTurn, r.spellsCastThisGame);
     }
 };
 
