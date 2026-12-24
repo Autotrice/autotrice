@@ -599,7 +599,9 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         const rules::CardFace *copied = &lookup.script->faces[lookup.face];
         const QString &granted = card->getCopyMods().grantedAbility;
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
-        if (card->isPrototyped()) {
+        // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
+        // something has its own cast state, which says nothing about what it copied.
+        if (card->isPrototyped() && card->getDestroyOnZoneChange()) {
             copied = prototypeFaceFor(copied);
         }
         return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));

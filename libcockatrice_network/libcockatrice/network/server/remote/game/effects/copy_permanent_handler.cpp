@@ -284,6 +284,10 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() || !card->getActiveFace().isEmpty()) {
         return QStringLiteral("%1 is a token, a copy or in another face; copy it by hand").arg(nameOf(card));
     }
+    if (card->isPrototyped()) {
+        // CR 718.3b: a copy of a prototyped permanent has the prototype's values; the copy path doesn't carry them.
+        return QStringLiteral("%1 was cast prototyped; copy it by hand").arg(nameOf(card));
+    }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
@@ -313,6 +317,9 @@ QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     }
     if (!card->getCopyMods().isEmpty()) {
         return QStringLiteral("%1 is a copy with exceptions; copy it by hand").arg(nameOf(card));
+    }
+    if (card->isPrototyped()) {
+        return QStringLiteral("%1 is a copy of a prototyped spell; copy it by hand").arg(nameOf(card));
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || (card->getTokenScript().isEmpty() && (card->getCopyOf().isEmpty() || !face->copyFaceFrom.isEmpty()))) {

@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -455,6 +456,7 @@ TEST_F(PrototypeTest, ACopyOfAPrototypedSpellHasThePrototypeValues)
     Server_Card *copy = put(players[0], "Island", ZoneNames::HAND); // stands in for the copy token
     ASSERT_NE(copy, nullptr);
     move(players[0], copy, ZoneNames::HAND, ZoneNames::STACK);
+    copy->setDestroyOnZoneChange(true); // a copy token
     copy->setCopyOf(original->getName());
     copy->setPrototyped(original->isPrototyped()); // what CopySpellEffect does (CR 707.10)
     int power = 0, toughness = 0;
@@ -464,6 +466,31 @@ TEST_F(PrototypeTest, ACopyOfAPrototypedSpellHasThePrototypeValues)
     EXPECT_EQ(manaValue(copy), 3);
     copy->setPrototyped(false);
     EXPECT_EQ(manaValue(copy), 7);
+}
+
+TEST_F(PrototypeTest, APermanentThatEntersAsACopyOfAnUnprototypedCardKeepsTheCopiedFullFace)
+{
+    startGame();
+    Server_Card *clone = cast(players[0], true); // itself cast prototyped
+    ASSERT_NE(clone, nullptr);
+    ASSERT_TRUE(clone->isPrototyped());
+    clone->setCopyOf("Test Proxy"); // enters as a copy of a normally cast Test Proxy (not a token)
+    EXPECT_EQ(manaValue(clone), 7);
+    int power = 0, toughness = 0;
+    ASSERT_TRUE(serverrules::basePtOf(server.library, clone, power, toughness));
+    EXPECT_EQ(power, 4);
+    EXPECT_EQ(toughness, 3);
+}
+
+TEST_F(PrototypeTest, APrototypedPermanentIsNotCopiedByTheServer)
+{
+    startGame();
+    Server_Card *card = cast(players[0], true);
+    ASSERT_NE(card, nullptr);
+    enter(players[0], card);
+    EXPECT_FALSE(effecthandlers::copyBlockReason(server.library, card).isEmpty());
+    card->setPrototyped(false);
+    EXPECT_TRUE(effecthandlers::copyBlockReason(server.library, card).isEmpty());
 }
 
 TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)

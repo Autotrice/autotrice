@@ -5774,6 +5774,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.prototypeCharged = chosen->prototype;
         if (chosen->prototype) {
             spell->setPrototyped(true);
+            // Faces and facts read so far were cached for the full-size card; read them again.
+            serverrules::invalidateActiveEvalCache(game);
             if (spellFace && library) {
                 // The price was first read off the full-size face: read it again off the prototype.
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
