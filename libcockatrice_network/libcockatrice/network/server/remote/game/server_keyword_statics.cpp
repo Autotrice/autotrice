@@ -1,5 +1,6 @@
 #include "server_keyword_statics.h"
 
+#include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -23,6 +24,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -156,7 +158,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
             if (card->isSuspected()) {
                 list.append(QStringLiteral("Menace"));
             }
-            if (card->getSuspendCastBy() >= 0) {
+            if (card->getSuspendCastBy() >= 0 || card->hasEnterHaste()) {
                 list.append(QStringLiteral("Haste"));
             }
             if (anyKeywordIs(list, name)) {
@@ -341,19 +343,23 @@ bool anyProtection(const QStringList &keywords)
     return false;
 }
 
+} // namespace
+
 /// SHARED-KEYWORDS: whether a card in one of the grant's SharedKeywordsZone$ zones matches its SharedRestrictions$ and
 /// has @p keyword (Cairn Wanderer: "as long as a creature card with flying is in a graveyard"). Unknown when a card
 /// that might match can't be judged (face down, an ability-loss effect that may remove its keywords).
-rules::Match sharedKeywordMatch(Server_Game *game,
+rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
-                                const ContinuousStatic &line,
-                                const rules::KeywordGrant &grant,
+                                const QStringList &sharedZones,
+                                const rules::ValidSelector &restrictions,
+                                const Server_Player *you,
+                                const Server_Card *source,
                                 const QString &keyword)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        for (const QString &zoneWord : grant.sharedZones) {
+        for (const QString &zoneWord : sharedZones) {
             const char *zoneName = zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
                                    : zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE
                                    : zoneWord == QLatin1String("Exile")     ? ZoneNames::EXILE
@@ -374,15 +380,15 @@ rules::Match sharedKeywordMatch(Server_Game *game,
                     unknown = true;
                     continue;
                 }
-                const bool mine = zone->getPlayer() == line.player;
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == line.source,
-                                                              line.source->getParentCard() == card, line.source);
+                const bool mine = zone->getPlayer() == you;
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card, source);
                 if (zoneName != ZoneNames::TABLE) {
                     facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
                 }
-                const rules::Match match = grant.sharedRestrictions.matches(facts);
+                const rules::Match match = restrictions.matches(facts);
                 if (match == rules::Match::No) {
                     continue;
                 }
@@ -414,6 +420,19 @@ rules::Match sharedKeywordMatch(Server_Game *game,
         }
     }
     return unknown ? rules::Match::Unknown : rules::Match::No;
+}
+
+namespace
+{
+
+rules::Match sharedKeywordMatch(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const ContinuousStatic &line,
+                                const rules::KeywordGrant &grant,
+                                const QString &keyword)
+{
+    return sharedKeywordAmong(game, library, grant.sharedZones, grant.sharedRestrictions, line.player, line.source,
+                              keyword);
 }
 
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -530,6 +549,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 result.unknown = true;
                 addUncertain({QStringLiteral("Haste")});
             }
+        }
+    }
+    // KW-RIOT: a creature that entered with haste by its choice keeps it, whoever controls it.
+    if (card->hasEnterHaste()) {
+        const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
+        if (survival == GrantedSurvival::Survives && !result.keywords.contains(QStringLiteral("Haste"))) {
+            result.keywords.append(QStringLiteral("Haste"));
+        } else if (survival == GrantedSurvival::Unknown) {
+            result.unknown = true;
+            addUncertain({QStringLiteral("Haste")});
         }
     }
     QStringList counterKeywords;
@@ -1107,6 +1136,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                                                       line.source->getParentCard() == card, line.source);
         facts.ownerKnown = true;
         facts.youOwn = mine;
+        if (line.effect) {
+            serverrules::markRemembered(facts, *line.effect, card); // `Card.IsRemembered`: the spell it targeted
+        }
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
@@ -1120,13 +1152,38 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
-                } else if (keyword.startsWith(QLatin1String("Affinity"))) {
+                } else if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
+                    // CR 702.41b / 702.125b: repeats are cumulative; the list names each keyword once
                     result.repeated = true;
                 }
             }
         }
     });
     return result;
+}
+
+bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QStringList keywords = grantedStackKeywordsOf(game, library, card).keywords;
+    // A perpetual pump gave it to the card in hand (Riveteers Provocateur) and follows it here.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.duration.card.data() == card) {
+            keywords += buff.addKeywords;
+        }
+    }
+    for (const QString &keyword : std::as_const(keywords)) {
+        if (!keyword.startsWith(QLatin1String("Blitz:"))) {
+            continue;
+        }
+        const auto selector = rules::SpellAbilitySelector::parse(keyword.section(QLatin1Char(':'), 2));
+        rules::SpellAbilityFacts facts;
+        facts.isSpell = true;
+        facts.spell = serverrules::factsOf(library, card, true);
+        if (!selector.isSupported() || selector.matches(facts) != rules::Match::No) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
@@ -1181,8 +1238,21 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     const QStringList keywords = combatKeywordsOf(library, card, &kwUnknown);
     const bool opponent = controller != caster;
     bool unknown = false;
+    // IGNORE-PROTECTION: an Effect lets the caster target this card as though it had no shroud / hexproof.
+    Server_Game *ignoreGame =
+        card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
+    const bool ignoreShroud =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
+    const bool ignoreHexproof =
+        ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud") && ignoreShroud) {
+            continue;
+        }
+        if (name == QLatin1String("Hexproof") && ignoreHexproof) {
+            continue;
+        }
         if (name == QLatin1String("Shroud")) {
             reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(card->getName());
             return TargetKeywordVerdict::Blocked;
@@ -1248,11 +1318,11 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         }
         for (const QString &kw : uncertain) {
             const QString name = kw.section(QLatin1Char(':'), 0, 0).trimmed();
-            if (name == QLatin1String("Shroud")) {
+            if (name == QLatin1String("Shroud") && !ignoreShroud) {
                 unknown = true;
                 break;
             }
-            if (name == QLatin1String("Hexproof") && opponent) {
+            if (name == QLatin1String("Hexproof") && opponent && !ignoreHexproof) {
                 const QString quality = kw.section(QLatin1Char(':'), 1, 1).trimmed();
                 if (quality.isEmpty()) {
                     unknown = true;

@@ -4,6 +4,7 @@
 
 #include "cost.h"
 #include "script_support.h"
+#include "spell_ability_selector.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -391,12 +392,17 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
     // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.
     // ValidSA$: the plain `Spell` form says the permission is for casting the card, so a land alternative is
-    // dropped and the rest must be a nonland card. A named cast mode (`Spell.Mutate`, `Spell.Blitz`, ...) is cast
-    // through an ability the server does not run yet: it stays manual.
+    // dropped and the rest must be a nonland card. `Spell.<mode>` names one cast mode: read only for a mode the
+    // server runs (`castModeIsRun`), and the permission keeps it so the cast is priced by that mode. A mode the
+    // server does not run yet stays manual.
     if (!validSA.isEmpty()) {
-        if (validSA != QLatin1String("Spell")) {
+        if (validSA != QLatin1String("Spell") &&
+            !(validSA.startsWith(QLatin1String("Spell.")) && castModeIsRun(validSA.mid(6).trimmed()))) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else {
+            if (validSA != QLatin1String("Spell")) {
+                result.castMode = validSA.mid(6).trimmed();
+            }
             QStringList spells;
             for (const QString &alt : alternatives) {
                 if (alt.section(QLatin1Char('.'), 0, 0) != QLatin1String("Land")) {
@@ -551,6 +557,20 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
             result.battlefieldSelector = ValidSelector::parse(otherAlternatives.join(QLatin1Char(',')));
             for (const QString &part : result.battlefieldSelector.unsupported) {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+            }
+            continue;
+        }
+
+        if (zone == QLatin1String("Hand")) {
+            // A shared reveal of hands (Revelation, Telepathy). A private look at a hand has no event to stand on.
+            if (result.show != Show::Reveal) {
+                result.reasons.append(QStringLiteral("maylookat:zone.Hand"));
+            } else if (selector.isEmpty()) {
+                result.handScope = LookTopStatic::HandScope::All;
+            } else if (selector == QLatin1String("Card.OppOwn")) {
+                result.handScope = LookTopStatic::HandScope::Opponents;
+            } else {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
             }
             continue;
         }

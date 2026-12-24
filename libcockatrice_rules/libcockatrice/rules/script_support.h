@@ -158,6 +158,21 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
+struct SplicedChain
+{
+    CardFace face;                ///< the host face with the spliced card's SVars merged in under their final names
+    QList<ScriptAbility> links;   ///< the spliced card's `SP$` links, SVar references renamed to match face.svars
+    QMap<QString, QString> added; ///< the SVars it adds to the spell, final name -> value
+};
+
+/// SPLICE: @p spliced's text merged into @p host. A name @p host or @p taken (the SVars of the cards spliced in
+/// before it) already defines is renamed under @p prefix, and every reference to it in the card's own values and
+/// links is renamed with it, so two cards' DBDraw never overwrite each other. The links keep the same chain check
+/// as any other link (they are expanded into the host's chain like a Charm mode's).
+SplicedChain
+spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken);
+
 /// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
 /// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
 /// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
@@ -230,6 +245,13 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 /// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
+/// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
+/// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup
+/// follows the end step and the server has no phase of its own for it, so it shares the end-of-turn phase. The
+/// activated-ability gate (ActivationRestriction::parse) and the mana path (ManaAbility::activationPhases) both
+/// read through this one table.
+QSet<int> activationPhaseNumbers(const QString &text);
+
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
 /// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
@@ -294,10 +316,11 @@ struct ActivationRestriction
         AnyPlayer,           ///< `Player`: any player
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
+        EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer) const;
+    bool activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.

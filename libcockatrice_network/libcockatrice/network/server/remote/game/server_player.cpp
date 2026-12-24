@@ -993,6 +993,10 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
+                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                    out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
+                    continue;
+                }
                 if (!activatorApplies) {
                     continue;
                 }
@@ -1197,6 +1201,61 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         // was taken from the pool or the notice asked the player to pay it by hand.
                         game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                     }
+                }
+            }
+        }
+    }
+
+    // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
+    // their own main phase with an empty stack (a special action at sorcery speed), is plotted: the plot cost is
+    // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
+    // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
+    // the cost and returns the card to hand. Any other move of the card ends it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
+        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
+        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
+        !card->isOfferedTrigger()) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (choice) {
+                const rules::AltCastSpec plot =
+                    rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
+                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
+                    card->setPlottedEpoch(game->getTurnEpoch());
+                    card->setPlotted(true);
+                    CostPayRequest request;
+                    request.hasCost = true;
+                    request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
+                    request.cost = plot.cost;
+                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    Event_GameLogNotice notice;
+                    notice.set_card_id(card->getId());
+                    notice.set_zone_name(ZoneNames::EXILE);
+                    if (paid.outcome == CostPayResult::Paid) {
+                        ManaRecord record = paid.record;
+                        record.cardId = card->getId();
+                        record.cardName.clear();
+                        record.plotRecorded = true;
+                        recordManaAction(record);
+                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                        notice.set_value(paid.spend.spend.total());
+                        notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
+                    } else {
+                        QStringList why = paid.issues;
+                        if (!paid.reason.isEmpty()) {
+                            why.prepend(paid.reason);
+                        }
+                        gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
+                                          QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
+                                          QStringLiteral("activate"));
+                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                        notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
+                                              .arg(why.join(QStringLiteral("; ")))
+                                              .toStdString());
+                    }
+                    ges.enqueueGameEvent(notice, playerId);
                 }
             }
         }
@@ -2255,6 +2314,15 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
         return mergeOfferGroup(card, *library, ges);
     }
+    if (game->spliceOfferFor(playerId, card->getId())) {
+        // Told to the caster alone: the others must not learn that there is an offer.
+        Event_GameLogNotice event;
+        event.set_card_name(card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason("answer the splice offer first");
+        ges.enqueuePrivateAside(event, playerId, playerId);
+        return Response::RespContextError;
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -2293,7 +2361,6 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
-                             : pending->castChoice == PendingResolve::CastSplice  ? "answer the splice offer first"
                                                                                   : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -2580,11 +2647,12 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
             return;
         }
     }
-    if (spell->getSpliceChosen()) {
+    if (spell->getSpliceChosen() || game->spliceOfferFor(playerId, spell->getId())) {
         return;
     }
-    // SPLICE (CR 702.46): as the spell is cast, its caster may reveal cards from their hand with a Splice line that
-    // matches the spell's types and pay each one's cost; the spell gains their effects. The cards stay in hand.
+    // SPLICE (CR 702.47): as the spell is cast, its caster may reveal cards from their hand with a Splice line that
+    // matches the spell's types and pay each one's cost; the spell gains their effects. The cards stay in hand. Only
+    // the caster is asked and told: what they could splice is hidden, and so is that they could.
     const serverrules::FaceChoice spliceFace = serverrules::chooseFace(*library, spell);
     const rules::CardFacts spellFacts = serverrules::factsOf(*library, spell, true);
     Server_CardZone *hand = zones.value(ZoneNames::HAND);
@@ -2633,7 +2701,6 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
         return words.isEmpty() ? QStringLiteral("0") : words.join(QLatin1Char(' '));
     };
     PendingResolve splicePending;
-    splicePending.promptId = game->newPromptId();
     splicePending.casterId = playerId;
     splicePending.responderId = playerId;
     splicePending.cardId = spell->getId();
@@ -2643,8 +2710,6 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
     splicePending.spec.min = 0; // any number, none included
     splicePending.spec.max = int(candidates.size());
     splicePending.spec.text = QStringLiteral("Splice cards onto %1?").arg(spell->getName());
-    splicePending.spec.shownHandOf = playerId;
-    splicePending.spec.shownToAll = true; // the cards are revealed to pay their cost
     for (Server_Card *card : candidates) {
         PromptOption option;
         option.key = QStringLiteral("c%1").arg(card->getId());
@@ -2653,11 +2718,55 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
         option.zoneName = ZoneNames::HAND;
         option.cardId = card->getId();
         splicePending.spec.options.append(option);
-        splicePending.spec.shownCardIds.append(card->getId());
     }
     splicePending.deadline = game->promptDeadline();
-    splicePending.castChoice = PendingResolve::CastSplice;
-    game->openPrompt(splicePending, ges);
+    game->openSpliceOffer(splicePending, ges);
+}
+
+Response::ResponseCode
+Server_Player::answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges)
+{
+    // SPLICE (CR 702.47a): the chosen cards are revealed and stay in hand; the spell records them so the payment
+    // charges their costs and the resolve adds their effects. Choosing none tells the others nothing.
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *spell = stack ? stack->getCard(offer.cardId) : nullptr;
+    if (!spell || !hand || conceded) {
+        game->closeSpliceOffer(offer.promptId, Event_PromptClosed::STALE,
+                               QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    QList<int> ids;
+    QStringList names;
+    for (const QString &key : keys) {
+        for (const PromptOption &option : offer.spec.options) {
+            if (option.key != key) {
+                continue;
+            }
+            const Server_Card *card = hand->getCard(option.cardId);
+            if (!card) {
+                return Response::RespContextError; // keep the question open: the card is gone
+            }
+            ids.append(card->getId());
+            names.append(card->getName());
+        }
+    }
+    game->closeSpliceOffer(offer.promptId, Event_PromptClosed::ANSWERED, QString(), ges);
+    spell->setSplicedCardIds(ids);
+    if (ids.isEmpty()) {
+        return Response::RespOk;
+    }
+    effectsupport::showHand(this, hand, ids, true, playerId, ges);
+    static const QString splicePrefix = QStringLiteral("Spliced: ");
+    QStringList lines;
+    for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+        if (!line.isEmpty() && !line.startsWith(splicePrefix)) {
+            lines.append(line);
+        }
+    }
+    lines.append(splicePrefix + names.join(QStringLiteral(", ")));
+    setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    return Response::RespOk;
 }
 
 Response::ResponseCode
@@ -2701,6 +2810,17 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         }
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         spell->setExtraCostChoice(index);
+        if (const serverrules::FaceChoice chosenFace =
+                serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
+            // KW-BARGAIN: the answer is the bargained state; the resolve does not ask it again.
+            const rules::ExtraCostChoice answered =
+                rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
+            if (answered.teamworkPower > 0) {
+                spell->setTeamwork(index == 0 ? 1 : 0); // KW-TEAMWORK: the tap is charged with the payment
+            } else if (answered.optional) {
+                spell->setBargained(index == 0 ? 1 : 0);
+            }
+        }
         static const QString extraPrefix = QStringLiteral("Chosen additional cost: ");
         QStringList extraLines;
         for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
@@ -2711,42 +2831,6 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         extraLines.append(extraPrefix + texts.value(0, pending.spec.options.at(index).label));
         setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
                           extraLines.join(QLatin1Char('\n')));
-        openCastChoice(spell, ges);
-        return Response::RespOk;
-    }
-    if (pending.castChoice == PendingResolve::CastSplice) {
-        // SPLICE (CR 702.46): the revealed cards stay in hand; the spell records them so the payment charges their
-        // costs and the resolve adds their effects.
-        QList<int> ids;
-        QStringList names;
-        Server_CardZone *hand = zones.value(ZoneNames::HAND);
-        for (const QString &key : keys) {
-            for (const PromptOption &option : pending.spec.options) {
-                if (option.key != key) {
-                    continue;
-                }
-                Server_Card *card = hand ? hand->getCard(option.cardId) : nullptr;
-                if (!card) {
-                    return Response::RespContextError; // keep the question open: the card is gone
-                }
-                ids.append(card->getId());
-                names.append(card->getName());
-            }
-        }
-        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-        spell->setSplicedCardIds(ids);
-        if (!names.isEmpty()) {
-            static const QString splicePrefix = QStringLiteral("Spliced: ");
-            QStringList lines;
-            for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
-                if (!line.isEmpty() && !line.startsWith(splicePrefix)) {
-                    lines.append(line);
-                }
-            }
-            lines.append(splicePrefix + names.join(QStringLiteral(", ")));
-            setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
-                              lines.join(QLatin1Char('\n')));
-        }
         openCastChoice(spell, ges);
         return Response::RespOk;
     }
@@ -2976,7 +3060,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
-        if (!cursor.needed.valid) {
+        if (!cursor.needed.valid && !cursor.paused) { // a paused resolve asks its own question first
             askNextMadness(ges);
         }
     }
@@ -3066,7 +3150,14 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
     }
-    const PendingResolve *current = game->getPendingResolve();
+    const PendingResolve *current = game->spliceOfferById(int(cmd.prompt_id()));
+    const bool spliceOffer = current != nullptr;
+    if (spliceOffer && current->responderId != playerId && !isJudge()) {
+        return Response::RespContextError; // the same answer as for a prompt that does not exist
+    }
+    if (!spliceOffer) {
+        current = game->getPendingResolve();
+    }
     if (conceded || !current || static_cast<quint32>(current->promptId) != cmd.prompt_id()) {
         return Response::RespContextError;
     }
@@ -3077,6 +3168,10 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
     const PendingResolve pending = *current;
+    if (cmd.cancel() && spliceOffer) {
+        game->closeSpliceOffer(pending.promptId, Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        return Response::RespOk;
+    }
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
         if (pending.spec.declinesOffer) {
@@ -3151,6 +3246,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (spliceOffer) {
+        return answerSpliceOffer(pending, keys, ges);
+    }
     if (pending.paused) {
         return resolvepause::answerPausedPick(game, pending, keys, ges);
     }
@@ -3385,6 +3483,19 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         ges.enqueueGameEvent(event, playerId);
         return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
+    // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
+    {
+        static const rules::ScriptAbility cyclingAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Cycling"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:cycling"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
 
     QStringList issues;
     if (cmd.pay_cost()) {
@@ -3591,6 +3702,19 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         event.set_reason(refusal.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+    // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
+    {
+        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
+            !forbidden.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, {}, QStringLiteral("CantBeActivated"),
+                              forbidden, QStringLiteral("activate"));
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason(forbidden.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
     }
 
     QStringList issues;
@@ -4228,8 +4352,26 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     // MODES-AT-CAST / SPLICE: the cast's questions come before its payment; paying early would miss a cost the
     // answer adds (a splice, an extra mode). A preview is still answered with what is known.
     if (!cmd.preview()) {
+        if (game->spliceOfferFor(playerId, spell->getId())) {
+            auto *re = new Response_PayCost;
+            re->set_status(Response_PayCost::UNSUPPORTED);
+            re->add_reasons("cost:splice");
+            re->add_issues("choose the splice alternative first");
+            rc.setResponseExtension(re);
+            return Response::RespContextError;
+        }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
+                auto *re = new Response_PayCost;
+                re->set_status(Response_PayCost::UNSUPPORTED);
+                if (pending->castChoice == PendingResolve::CastModes) {
+                    re->add_reasons("cost:modes");
+                    re->add_issues("choose the modes first");
+                } else if (pending->castChoice == PendingResolve::CastExtraCost) {
+                    re->add_reasons("cost:extra-choice");
+                    re->add_issues("choose the additional cost first");
+                }
+                rc.setResponseExtension(re);
                 return Response::RespContextError;
             }
         }
@@ -4419,7 +4561,9 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     pending.cardId = spell->getId();
     pending.cardName = result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-    pending.spec.min = result.altPick.convoke ? 0 : result.altPick.count; // convoke: any number, none included
+    pending.spec.min = result.altPick.convoke
+                           ? 0
+                           : (result.altPick.anyCount ? 1 : result.altPick.count); // convoke: any number, none included
     pending.spec.max = result.altPick.count;
     pending.spec.text = result.altPick.text;
     for (const CostPayResult::AltPickOption &option : result.altPick.options) {

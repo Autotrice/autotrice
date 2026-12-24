@@ -90,8 +90,17 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool digAfterShuffle =
             shuffled && (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil"));
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
+        // T8-601: a Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
+        // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
+        const QString playDefined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
+                                        !link.param(QStringLiteral("ValidZone")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Valid")).contains(QLatin1String("Library")) &&
+                                        !playDefined.contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) &&
+                                        !link.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
         if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
-            !exchangeBeforeShuffle) {
+            !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -177,7 +186,15 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "WithCountersType",
                                           "WithCountersAmount",
                                           "StaticEffect"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // t8-084: `DefinedPlayer$` beside a `Defined$` that names the same player only restates whose zone it is
+    // (Teferi's Puzzle Box); a different or lone DefinedPlayer$ stays refused.
+    QSet<QString> allowedHere = allowed;
+    if (ability.has(QStringLiteral("DefinedPlayer")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+            ability.param(QStringLiteral("Defined")).trimmed()) {
+        allowedHere.insert(QStringLiteral("DefinedPlayer"));
+    }
+    QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
     if (ability.has(QStringLiteral("Hidden")) &&
@@ -454,12 +471,15 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         // Remembered / Targeted: cards an earlier link remembered or targeted (the chain check keeps them manual when
         // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
         // AttachedBy: the permanent the named card is attached to (definedresolver reads the host).
+        // LKI-TRIGGERED: the event's attackers or blockers are read from the offer's record; the chain check keeps
+        // them manual when this trigger's event does not supply the named list.
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
                               spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard ||
                               // R6a: a granted ability's OriginalHost is the card that granted it (Hold for
                               // Ransom's Aura), which the server's Defined reader resolves.
-                              spec.kind == DefinedSpec::OriginalHost || spec.kind == DefinedSpec::AttachedBy;
+                              spec.kind == DefinedSpec::OriginalHost || spec.kind == DefinedSpec::AttachedBy ||
+                              spec.kind == DefinedSpec::TriggeredAttacker || spec.kind == DefinedSpec::TriggeredBlocker;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;
@@ -483,13 +503,12 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         if (who.kind == PlayerSpec::Kind::OriginalHostController) {
             // It names the controller of the card Defined$ OriginalHost reads; without that card there is nobody.
             resolvedPlayer = hostController;
-        } else if (who.kind == PlayerSpec::Kind::TargetedController ||
-                   who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TargetedPlayer ||
-                   who.kind == PlayerSpec::Kind::TargetedOrController) {
+        } else if (who.kind == PlayerSpec::Kind::TargetedController || who.kind == PlayerSpec::Kind::TargetedOwner ||
+                   who.kind == PlayerSpec::Kind::TargetedPlayer || who.kind == PlayerSpec::Kind::TargetedOrController) {
             // The server reads these from this link's target, or from one an earlier link took (Defined$ Targeted).
             resolvedPlayer =
                 hasValid || (hasDefined && DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind ==
-                                              DefinedSpec::Targeted);
+                                               DefinedSpec::Targeted);
         }
         if (controller != QLatin1String("You") && !resolvedPlayer) {
             reasons.append(QStringLiteral("param:SacrificeAll.Controller"));

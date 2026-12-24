@@ -149,6 +149,8 @@ struct PlayerSpec
         /// `Player.MaxSpeed` / `Player.!MaxSpeed`: the players at (or not at) the highest speed, 4.
         AtMaxSpeed,
         NotAtMaxSpeed,
+        /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
+        IsMonarch,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
@@ -235,6 +237,10 @@ struct PlayerSpec
     /// shared chooser (defined_choosers.h) refuses the same kinds; whether the one player exists is decided at
     /// resolve. Effects that act for one player read their `Defined$` through this.
     bool namesOnePlayer() const;
+    /// `ValidLibrary Card.TopLibrary+ControlledBy <P>` / `...OwnedBy <P>`: a card selector that really names the
+    /// top card of one player's library. Returns the player form <P> (which namesOnePlayer accepts), or an empty
+    /// string for any other `Defined$` value. <P> says whose library the card comes from, not who acts on it.
+    static QString topOfLibraryPlayer(const QString &defined);
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
     bool namesOwner() const;
     /// OWNED-BY: whether the owner the facts name is one of the players this spec names, with the same meaning the

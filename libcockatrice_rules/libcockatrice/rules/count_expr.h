@@ -52,6 +52,12 @@ struct BoardView
     /// commandKnown, which the server sets once it lists them.
     QList<CardFacts> commandZone;
     bool commandKnown = false;
+    /// The viewer's commanders that no other list holds (the ones in their hand or library), for a count limited
+    /// to commanders they own: a static board does not list those zones card by card, but their owner knows where
+    /// their commanders are. Only meaningful when ownedCommandersKnown, which the server sets when it listed them
+    /// all; a board that lists the hand and library itself leaves this empty.
+    QList<CardFacts> ownedCommanders;
+    bool ownedCommandersKnown = false;
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving
     /// spell itself is one of them.
     QList<CardFacts> stackCards;
@@ -144,6 +150,8 @@ struct BoardView
     /// How often the controller has cast their commanders from the command zone this game
     /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
     std::optional<int> commanderCasts;
+    /// `Count$YouCastThisGame`: the spells the viewer has cast this game, this one excluded; unset when unknown.
+    std::optional<int> spellsCastThisGame;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).
@@ -264,6 +272,7 @@ struct BoardView
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
+    bool chosenPlayerLeft = false; ///< that player is no longer in the game, so they have no cards to count
     std::optional<QList<int>> registeredPlayerIds;   ///< `Registered{Players,Opponents}`, `DefinedRegistered`
     std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
     std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
@@ -505,12 +514,18 @@ public:
     /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`, `Count$TopOfLibraryCMC`), so
     /// the board needs it listed.
     [[nodiscard]] bool usesLibraryCards() const;
+    /// True when every library read of the expression is a `ValidAll` selector limited to commanders the viewer owns:
+    /// such a count is answered from the commanders a board lists from every zone, not from library cards.
+    [[nodiscard]] bool libraryReadsOnlyCommanders() const;
     /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
     /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
     [[nodiscard]] bool countsRememberedInZone() const;
     /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
     /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
     [[nodiscard]] bool usesRevealedHand() const;
+    /// The expression looks at the cards of the caster's hand, not only at how many there are
+    /// (`Count$ValidHand Land.YouOwn`).
+    [[nodiscard]] bool usesOwnHandCards() const;
     /// The expression reads the cards exiled with the source (`ExiledWith$...`), so the server has to gather them.
     [[nodiscard]] bool usesExiledWith() const;
 

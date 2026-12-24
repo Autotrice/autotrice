@@ -251,6 +251,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::AtMaxSpeed;
     } else if (prop == QLatin1String("!MaxSpeed")) {
         spec.kind = K::NotAtMaxSpeed;
+    } else if (prop == QLatin1String("isMonarch")) {
+        // `Player.isMonarch`: M'Baku's "if that player is the monarch" (ConditionPlayerContains$).
+        spec.kind = K::IsMonarch;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (prop == QLatin1String("!EnchantedBy")) {
@@ -633,6 +636,19 @@ bool PlayerSpec::namesOnePlayer() const
         default:
             return true;
     }
+}
+
+QString PlayerSpec::topOfLibraryPlayer(const QString &defined)
+{
+    const QString value = defined.trimmed();
+    for (const QString &prefix : {QStringLiteral("ValidLibrary Card.TopLibrary+ControlledBy "),
+                                  QStringLiteral("ValidLibrary Card.TopLibrary+OwnedBy ")}) {
+        if (value.startsWith(prefix)) {
+            const QString who = value.mid(prefix.size()).trimmed();
+            return PlayerSpec::parse(who).namesOnePlayer() ? who : QString();
+        }
+    }
+    return {};
 }
 
 bool PlayerSpec::namesOwner() const

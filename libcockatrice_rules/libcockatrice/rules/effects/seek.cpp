@@ -7,6 +7,7 @@
 // `DefinedCards$` stay manual.
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 #include "seek_make_card.h"
@@ -19,7 +20,7 @@ namespace
 
 QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Num", "Type", "Types", "RememberFound", "Defined"};
+    static const QSet<QString> allowed = {"Num", "Type", "Types", "RememberFound", "Defined", "DefinedCards"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:Seek"));
@@ -27,6 +28,10 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("seek:player"));
+    }
+    if (ability.has(QStringLiteral("DefinedCards")) &&
+        topNOfLibraryCount(ability.param(QStringLiteral("DefinedCards"))) == 0) {
+        reasons.append(QStringLiteral("param:Seek.DefinedCards"));
     }
     if (ability.has(QStringLiteral("Num"))) {
         const QString num = ability.param(QStringLiteral("Num")).trimmed();

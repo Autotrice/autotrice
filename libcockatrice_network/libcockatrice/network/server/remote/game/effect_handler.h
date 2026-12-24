@@ -49,6 +49,8 @@ struct EffectTarget
     Server_Player *controller = nullptr; ///< whose zone the card is in
 };
 
+class PlannedEffect;
+
 /// What a handler sees while it plans one link. Valid only for the duration of the plan() call.
 /// The cards "remembered" across the links of one resolve (Forge `RememberChanged$`, `RememberMilled$`,
 /// `Defined$ Remembered`). Planning-time bookkeeping only, like the leaving and damage marks: it lives in the
@@ -58,6 +60,15 @@ struct EffectTarget
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
+    /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
+    QHash<const Server_Card *, int> voteCounts;
+    /// True when such a card vote ran, even if nobody cast a vote (then `voteCounts` is empty).
+    bool votedAll = false;
+    /// DRAFT-REMEMBER: the effect that conjures the card a `RememberDrafted$ True` Draft remembers. The card does not
+    /// exist while the chain is planned, so the next ChangeZone of Remembered folds into this effect instead.
+    /// Planning-time only, like the cards; null when no such Draft ran or its card was already moved.
+    PlannedEffect *pendingConjure = nullptr;
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `cards.size()` for `Remembered$Amount` when set.
     std::optional<int> amount;
@@ -73,7 +84,7 @@ struct RememberedCards
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
     /// W23-6: the players who really discarded at least one card in a `RememberDiscardingPlayers$ True` Discard of
     /// this resolve (`Draw | Defined$ Remembered`). playersProduced says such a Discard ran, even if nobody discarded.
-    /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
+    /// Planning-time only, like the cards; a pause saves their ids.
     QList<Server_Player *> players;
     bool playersProduced = false;
     /// The hands an earlier RevealHand of this resolve showed to the caster (every card they held then), by player.
@@ -226,6 +237,10 @@ struct EffectPlanContext
         markLeaving;                                            ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+    /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
+    /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
+    /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
+    std::function<void(Server_Card *)> markDyingExile;
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
     std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
@@ -236,6 +251,8 @@ struct EffectPlanContext
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
+    const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
@@ -282,6 +299,13 @@ public:
     /// Q5b: the group this effect files the tokens it makes under (RememberTokens$): a later link of the resolve that
     /// reads `Defined$ Remembered` finds them there, as it finds a Token link's. -1: none.
     int tokenGroup = -1;
+    /// DRAFT-REMEMBER: a following `ChangeZone | Origin$ Hand | Defined$ Remembered` link folds into the effect that
+    /// conjures the card: it is made in @p zoneName (a ZoneNames name) instead of the hand, tapped when @p tapped.
+    /// False when the effect makes nothing a move can fold into.
+    virtual bool foldConjureMove(const QString &, bool)
+    {
+        return false;
+    }
     /// The tokens execute() made, once it has run; the resolver files them under tokenGroup.
     [[nodiscard]] virtual QList<Server_Card *> madeTokens() const
     {
@@ -541,6 +565,9 @@ std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
+/// Keeps @p playerId on @p source as the player it chose (ChoosePlayer; read as `Player.Chosen`) when the plan runs
+/// and the source is still on the battlefield. Undone by the ChooseCard family.
+std::shared_ptr<PlannedEffect> makeChosenPlayerEffect(Server_Card *source, int playerId);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
 /// family). Remove drops them instead.
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,

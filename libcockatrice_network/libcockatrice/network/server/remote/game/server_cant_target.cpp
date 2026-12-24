@@ -22,6 +22,74 @@
 namespace serverrules
 {
 
+bool ignoresTargetProtection(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *card,
+                             const Server_Player *player,
+                             bool hexproof)
+{
+    if (!game || !game->getAutomateCardEffects() || !caster || (!card && !player)) {
+        return false;
+    }
+    // One line of a static: @p entry is the Effect hosting it (null for a printed line on a permanent), @p controller
+    // the player who controls the host and @p host the card carrying it.
+    const auto lineIgnores = [&](const rules::ScriptAbility &line, const Server_Player *controller,
+                                 const Server_Card *host, const EffectStaticSource *entry) {
+        const rules::IgnoreProtectionStatic spec = rules::IgnoreProtectionStatic::parse(line);
+        if (!spec.isSupported() || spec.hexproof != hexproof) {
+            return false;
+        }
+        const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
+        if (spec.rememberedActivator) {
+            if (!entry || !entry->rememberedPlayers.contains(caster->getPlayerId())) {
+                return false;
+            }
+        } else if (!spec.activatorMatches(casterControls)) {
+            return false;
+        }
+        if (player) {
+            return spec.playerMatches(player->getPlayerId() == controller->getPlayerId());
+        }
+        if (!spec.hasCard || !card->getZone()) {
+            return false;
+        }
+        if (spec.effectSource) {
+            return host && card == host;
+        }
+        const int cardControllerId = card->getZone()->getPlayer()->getPlayerId();
+        rules::CardFacts facts =
+            factsOf(library, card, cardControllerId == controller->getPlayerId(), card == host, false, host);
+        if (entry) {
+            markRemembered(facts, *entry, card);
+        }
+        return spec.card.matches(facts) == rules::Match::Yes;
+    };
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.controller && lineIgnores(entry.ability, entry.controller, entry.card, &entry)) {
+            return true;
+        }
+    }
+    // A printed `S:Mode$ IgnoreHexproof | IgnoreShroud` line on a face-up permanent (Glaring Spotlight, Kaya, Bane of
+    // the Dead, Nowhere to Run) applies while that permanent is on the battlefield.
+    for (Server_Player *controller : livePlayers(game)) {
+        for (const Server_Card *host : permanentsOf(controller)) {
+            if (host->getFaceDown() || !exists(host)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, host);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (line.api == QLatin1String("IgnoreHexproof") || line.api == QLatin1String("IgnoreShroud")) {
+                    if (lineIgnores(line, controller, host, nullptr)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 namespace
 {
 
@@ -242,6 +310,9 @@ QString playerKeywordRefusal(Server_Game *game,
     const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
     const bool opponent = caster->getPlayerId() != player->getPlayerId();
     const QList<Server_Player *> players = livePlayers(game);
+    // IGNORE-PROTECTION: an Effect lets the caster target this player as though it had no shroud / hexproof.
+    const bool ignoreShroud = ignoresTargetProtection(game, library, caster, nullptr, player, false);
+    const bool ignoreHexproof = ignoresTargetProtection(game, library, caster, nullptr, player, true);
     // Whether the static @p ability, held by @p card of the player, applies now and stops this targeting.
     const auto stops = [&](const rules::ScriptAbility &ability, const Server_Card *card, const rules::CardFace *face,
                            Server_Player *controller) {
@@ -252,7 +323,7 @@ QString playerKeywordRefusal(Server_Game *game,
         if (!spec.supported()) {
             return false;
         }
-        bool blocks = spec.shroud || (spec.hexproof && opponent);
+        bool blocks = (spec.shroud && !ignoreShroud) || (spec.hexproof && opponent && !ignoreHexproof);
         if (!blocks && source) {
             const rules::CardFacts facts = factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(),
                                                    source == card, false, card);
@@ -327,10 +398,10 @@ QString playerKeywordRefusal(Server_Game *game,
             return QStringLiteral("that player has protection from everything %1").arg(until);
         }
         // CR 702.18a shroud stops everyone; CR 702.11c hexproof only the opponents of its player.
-        if (buff.addKeywords.contains(QStringLiteral("Shroud"))) {
+        if (!ignoreShroud && buff.addKeywords.contains(QStringLiteral("Shroud"))) {
             return QStringLiteral("that player has shroud %1").arg(until);
         }
-        if (opponent) {
+        if (opponent && !ignoreHexproof) {
             for (const QString &keyword : buff.addKeywords) {
                 if (keyword == QLatin1String("Hexproof")) {
                     return QStringLiteral("that player has hexproof %1").arg(until);

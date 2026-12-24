@@ -196,7 +196,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // definedPlayers() which is built without it.
     const rules::PlayerSpec definedSpec = rules::PlayerSpec::parse(defined);
     const bool readsOwnTarget = definedSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
-                                definedSpec.kind == rules::PlayerSpec::Kind::TargetedOrController;
+                                definedSpec.kind == rules::PlayerSpec::Kind::TargetedOrController ||
+                                // PARENT-TARGET: the controller of the parent link's one target, which the
+                                // handler context carries (the shared definedPlayers() is built without it).
+                                definedSpec.kind == rules::PlayerSpec::Kind::ParentTargetedController;
     QList<Server_Player *> definedTargeted;
     if (readsOwnTarget) {
         definedresolver::resolvePlayers(definedSpec, handlerContext, definedTargeted);
@@ -308,8 +311,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             rules::ValidSelector selector = rules::ValidSelector::parse(
                 part.isEmpty() || rememberedOnly ? QStringLiteral("Card") : part, true, true, false, true);
             // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers
-            // Unknown.
-            if (const QString why = effectsupport::bindSelectorX(selector, part, handlerContext); !why.isEmpty()) {
+            // Unknown. The hand being picked from is listed for the count, since this link reads it itself.
+            if (const QString why = effectsupport::bindSelectorX(selector, part, handlerContext, p); !why.isEmpty()) {
                 gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell),
                                   {}, api, why, QStringLiteral("resolve"));
                 return why;
@@ -830,7 +833,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             game->noteDiscard(gone, p->getPlayerId(), step.causeControllerId);
         }
     }
-    if (!madnessCards.isEmpty()) {
+    if (!madnessCards.isEmpty() && !step.holdMadness) {
         p->askNextMadness(ges);
     }
     if (!undoStep.discardedCardIds.isEmpty() || !topNames.isEmpty()) {

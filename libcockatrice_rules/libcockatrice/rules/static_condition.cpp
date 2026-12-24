@@ -276,6 +276,19 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         }
         return known ? std::optional<bool>(false) : std::nullopt;
     }
+    if (name == QLatin1String("Ferocious")) {
+        // You control a creature with power 4 or greater.
+        const ValidSelector big = ValidSelector::parse(QStringLiteral("Creature.YouCtrl+powerGE4"));
+        bool known = true;
+        for (const CardFacts &card : board.battlefield) {
+            const Match m = big.matches(card);
+            if (m == Match::Yes) {
+                return true;
+            }
+            known = known && m != Match::Unknown;
+        }
+        return known ? std::optional<bool>(false) : std::nullopt;
+    }
     if (name == QLatin1String("Delirium")) {
         static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                               "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
@@ -521,7 +534,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",       "Hellbent", "Metalcraft",
                                           "Delirium",      "Monarch",       "FatefulHour",     "Blessing", "MaxSpeed",
-                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night"};
+                                          "EnduringStory", "MostLife",      "MostCardsInHand", "Night",    "Ferocious"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
             name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {

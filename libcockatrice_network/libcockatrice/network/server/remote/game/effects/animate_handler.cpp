@@ -47,14 +47,16 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     if (!card || !holder || !zone) {
         return false;
     }
+    // A spell on the stack (Chaoslace) takes the buff the way a permanent does.
     const bool onTable = zone->getName() == QLatin1String(ZoneNames::TABLE);
-    if (!onTable &&
+    const bool onStack = zone->getName() == QLatin1String(ZoneNames::STACK);
+    if (!onTable && !onStack &&
         (zone->getName() != QLatin1String(ZoneNames::EXILE) || card->getFaceDown() || !serverrules::exists(card))) {
-        return false; // only a card kept in exile holds a buff off the battlefield
+        return false; // off the battlefield, only a spell or a card kept in exile holds a buff
     }
     one.targetPlayerId = holder->getPlayerId();
     one.targetCardId = card->getId();
-    if (!onTable) {
+    if (!onTable && !onStack) {
         // The card object is the identity across the zones (a hidden zone's ids are positions), so the buff holds
         // it and ends when its zone-change count moves on.
         one.targetCard = card;
@@ -77,6 +79,9 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (buffs.isEmpty()) {
+            return; // every card it was meant for is in a zone where it can't be animated
+        }
         // `Types$ ChosenType`: the Choose link before this one has stored the type by now (links execute in order).
         // No stored type: nothing to become, so the animation does nothing at all.
         if (buffs.first().chosenType) {
@@ -628,6 +633,12 @@ public:
             buff.setToughness = toughness;
             buff.addPower = spec.addPower;
             buff.addToughness = spec.addToughness;
+            if (spec.liveAddPower) {
+                buff.liveAddPowerExpr = std::make_shared<const rules::CountExpr>(spec.addPowerExpr);
+            }
+            if (spec.liveAddToughness) {
+                buff.liveAddToughnessExpr = std::make_shared<const rules::CountExpr>(spec.addToughnessExpr);
+            }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
@@ -652,7 +663,7 @@ public:
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
             if (!aimAtCard(one, entry.second, entry.first)) {
-                continue; // a card outside the battlefield other than one kept in exile is not animated
+                continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
             buffs.append(one);
         }

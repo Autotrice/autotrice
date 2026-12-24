@@ -787,13 +787,19 @@ TEST_F(DelayedTriggerTest, ConditionOnTheChainsRememberedCardsRegistersOnlyWhenS
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "a card was put in hand: the trigger is registered";
-    EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty()) << "it carries nothing";
+    // Since #2898 it carries what the chain remembered, for an Execute$ that reads it (Illusionist's Gambit). This one
+    // doesn't, so it still works once the bear has left the hand, and leaves the bear alone.
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
+    moveTo(game, players[0], bear, ZoneNames::GRAVE);
+    const int graveBefore = cardsIn(players[0], ZoneNames::GRAVE);
     game->setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], firstOffer(players[0]), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(life(players[0]), before + 2);
+    EXPECT_EQ(cardsIn(players[0], ZoneNames::GRAVE), graveBefore) << "the bear stays where it went";
 }
 
 TEST_F(DelayedTriggerTest, ConditionOnTheChainUndoneRegistersNothing)

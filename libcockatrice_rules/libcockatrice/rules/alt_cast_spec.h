@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -58,6 +59,7 @@ struct AltCastSpec
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
                      ///< damage
+        Surge,       ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
         Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
         Harmonize,   ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
                      ///< power, and the spell is exiled instead of going to the graveyard
@@ -66,8 +68,11 @@ struct AltCastSpec
         Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
         JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
                      ///< (CR 702.133)
-        Splice,      ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
-                     ///< hand and pay the cost to add its effect to that spell (CR 702.46)
+        Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
+                   ///< later turn (CR 702.170)
+        Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
+                   ///< hand and pay the cost to add its effect to that spell (CR 702.46)
     };
 
     Kind kind = None;
@@ -154,7 +159,11 @@ inline const QString kEntwineModeKey = QStringLiteral("$entwine$");
  */
 struct ExtraCostChoice
 {
-    bool has = false;    ///< the face has the keyword
+    bool has = false;      ///< the face has the keyword
+    bool optional = false; ///< `K:Bargain`: the last option is "Don't pay" (an empty cost); the sacrifice is option 0
+    /// `K:Teamwork:N` (CR 702.194): optional too; option 0 taps any number of creatures (the cost holds a one-creature
+    /// tap pick that the payment widens) whose total power is at least this. Zero for every other choice.
+    int teamworkPower = 0;
     QList<Cost> options; ///< one per cost field, in script order (an unusable field is kept so indexes stay aligned)
     QStringList texts;   ///< each option as written, for the prompt
     QStringList reasons; ///< why an option can't be used (`cost:Blight`, `cost:two-picks`, `cost:X`); none when all can
@@ -168,12 +177,23 @@ struct ExtraCostChoice
     static ExtraCostChoice forFace(const CardFace &face);
 };
 
+/// KW-TEAMWORK: whether a spell was cast with the teamwork additional cost, from the answer the server recorded
+/// (@p recorded: -1 not asked, 0 no, 1 yes) and the spell's keyword lines. A spell without `K:Teamwork` was not cast
+/// that way; one with it and no record (a manual cast) stays unknown.
+[[nodiscard]] std::optional<bool> teamworkPaid(const QStringList &keywords, int recorded);
+
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
 /// KW-EVOKE: `Condition$ Evoked` on an ability link ("if this permanent was cast for its evoke cost"). The server reads
 /// the gate from the card; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
+/// KW-SURGE: `Condition$ Surge` on an ability link ("if this spell's surge cost was paid"). The server reads the gate
+/// from the card, as for Evoked; withoutKickedCondition strips it too.
+[[nodiscard]] bool hasSurgedCondition(const ScriptAbility &link);
+/// KW-BLITZ: `Condition$ Blitzed` on an ability link ("if this creature was cast for its blitz cost"). The server reads
+/// the gate from the card, as for Evoked; withoutKickedCondition strips it too.
+[[nodiscard]] bool hasBlitzedCondition(const ScriptAbility &link);
 
 /// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
 /// this spell's additional cost was paid"). Unreadable: any other shape.
@@ -249,9 +269,16 @@ struct AltCostPick
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `Unattach<Equipment.Attached+cmcEQX/...>`: the payer picks one matching permanent attached to the ability's own
+    /// permanent, which comes off it. Set only for kind Unattach.
+    bool attachedToSource = false;
     /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
     bool eachOther = false;
     int count = 1;
+    /// Teamwork: any number of cards (at least one) may be picked, not exactly `count`; the picked cards' total power
+    /// must reach minTotalPower. Set by the payment, never by the parser.
+    bool anyCount = false;
+    int minTotalPower = 0;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;
@@ -297,14 +324,26 @@ struct AlternativeCostStatic
     bool free = false;        ///< `Cost$ 0`
     /// `Evoke$ True`: made by CardScript::parse from `K:Evoke:<cost>`; paying it marks the spell evoked
     bool evoke = false;
+    /// `Blitz$ True`: made by CardScript::parse from `K:Blitz:<cost>` (CR 702.152); paying it marks the spell blitzed,
+    /// which its haste, dies-draw and end-step sacrifice riders read
+    bool blitz = false;
+    /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
+    /// which its haste and return-to-hand riders read
+    bool dash = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
+    /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
+    /// one sacrifice pick, and the payment takes the sacrificed permanent's mana value off the generic mana of it
+    bool emerge = false;
     /// `Awaken$ True`: made by CardScript::parse from `K:Awaken:<N>:<cost>`; paying it counts as the awakened (kicked)
     /// cast
     bool awaken = false;
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
+    /// `K:Surge:<cost>` (CR 702.117): made by forSpell, not a script line. Usable only when you (or a teammate) cast a
+    /// spell this turn (see surgeHolds).
+    bool surge = false;
     /// `K:Mayhem:<cost>`: made by forSpell, not a script line. Usable only from a graveyard, for a card discarded this
     /// turn (see TurnHistory::wasDiscarded).
     bool mayhem = false;
@@ -338,6 +377,9 @@ struct AlternativeCostStatic
         return valid && reasons.isEmpty();
     }
 
+    /// Whether this alternative cost is the one a `ValidSA$ Spell.<mode>` permission names (`Blitz`, `Surge`).
+    [[nodiscard]] bool isCastMode(const QString &mode) const;
+
     /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
     /// a CheckSVar$ gate.
     static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
@@ -357,6 +399,12 @@ inline const QString kProwlUnknownType = QStringLiteral("?");
 /// PROWL: whether @p history shows a player dealt combat damage this turn by a creature sharing a type with a
 /// spell whose facts are @p spell. Unknown when a damaging source's types could not be read and none matched.
 Match prowlHolds(const TurnHistory &history, const CardFacts &spell);
+
+/// KW-SURGE: whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
+/// itself is in the history once it is on the stack, so it is skipped by identity (@p selfCard, its zone-change
+/// count). A teammate's cast counts too in a two-player team, but the server keeps no teams, so only the caster is
+/// read. Unknown when the history was truncated (a cast may have been dropped).
+Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges);
 
 } // namespace rules
 

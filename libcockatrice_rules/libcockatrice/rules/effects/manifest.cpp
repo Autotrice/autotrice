@@ -55,7 +55,15 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // plain Manifest and Cloak read it: dread, Incubate, filtered rememberings and every other form stay manual.
     // Cloak also names its default source (`Defined$ TopOfLibrary`), which is the same as no Defined$.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
+    // ACTING-PLAYER: with `ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) the caster manifests the top card
+    // of P's library. Only that one card, for the caster: another manifester, a target or an amount stays manual.
+    if ((ability.api == QLatin1String("Manifest") || cloak) && !PlayerSpec::topOfLibraryPlayer(defined).isEmpty()) {
+        if (!ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("DefinedPlayer"), QStringLiteral("You")).trimmed() == QLatin1String("You") &&
+            ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+            allowed.insert(QStringLiteral("Defined"));
+        }
+    } else if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
         allowed.insert(QStringLiteral("Defined"));
     } else if (cloak && defined == QLatin1String("TopOfLibrary")) {
         allowed.insert(QStringLiteral("Defined"));
@@ -89,7 +97,15 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
         static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
-        if (ability.api == QLatin1String("Incubate") || !(players.contains(who) || who == QLatin1String("Targeted"))) {
+        // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
+        // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
+        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+        const bool ofRemembered =
+            !ability.has(QStringLiteral("ValidTgts")) &&
+            (kind == PlayerSpec::Kind::RememberedController || kind == PlayerSpec::Kind::RememberedOwner) &&
+            !PlayerSpec::parse(who).negated;
+        if (ability.api == QLatin1String("Incubate") ||
+            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

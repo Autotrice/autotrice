@@ -509,7 +509,9 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           // ATTACH-PLAYER: a Curse's player host, named or picked.
           "DB$ Attach | Defined$ Opponent", "DB$ Attach | Defined$ Player", "DB$ Attach | Defined$ Targeted",
           "DB$ Attach | ValidTgts$ Player | Object$ Valid Aura.YouCtrl | Defined$ Targeted",
-          "DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an opponent"}) {
+          "DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an opponent",
+          // #2956: another player may pick the host.
+          "DB$ Attach | Choices$ Creature | Chooser$ Opponent"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Players, a chosen host, an Aura moved by an earlier link's target (Aura Graft's GainControl takes it first),
@@ -517,7 +519,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
     // to a creature" shape with `Choices$ Creature` is automated (attach_move_aura_test).
     for (const char *line :
          {"DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Opponent",
-          "DB$ Attach | Choices$ Creature | Chooser$ Opponent",
+          "DB$ Attach | Choices$ Creature | Chooser$ Opponents",
           "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
           "DB$ Attach | Choices$ Creature | Object$ Self | Defined$ Targeted",
           "DB$ Attach | Chooser$ You | Defined$ Self",

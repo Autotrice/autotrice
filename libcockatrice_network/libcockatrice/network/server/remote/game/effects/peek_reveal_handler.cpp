@@ -105,26 +105,34 @@ public:
         if (!ctx.caster) {
             return QStringLiteral("the caster's library is unavailable");
         }
-        // A target is one player whose library is looked at, instead of Defined$. Several arrows name several
-        // players, each with their own library.
+        // Defined$ names the players whose libraries are looked at; without it, the target is the one player
+        // (several arrows name several players). ACTING-PLAYER: Defined$ wins over the arrow when it names players
+        // (Phyrexian Portal looks at the caster's library, the target only looks; Keen Duelist names the target
+        // and the caster).
         const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
-        if (hasTarget && (!ctx.targeted || ctx.targets.isEmpty())) {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (hasTarget && !ctx.targeted && defined.isEmpty()) {
             return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
         }
-        const QString who = hasTarget ? QStringLiteral("Targeted")
-                                      : link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         QList<Server_Player *> players;
-        if (hasTarget) {
+        if (!defined.isEmpty()) {
+            if (defined == QLatin1String("You")) {
+                players.append(ctx.caster);
+            } else if (ctx.definedPlayers) {
+                players = ctx.definedPlayers(defined);
+            }
+        } else if (hasTarget) {
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
+            }
             for (const EffectTarget &each : ctx.targets) {
                 if (!each.player) {
                     return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
                 }
                 players.append(each.player);
             }
-        } else if (who == QLatin1String("You")) {
+        } else {
             players.append(ctx.caster);
-        } else if (ctx.definedPlayers) {
-            players = ctx.definedPlayers(who);
         }
         if (players.isEmpty()) {
             const QString reason =
@@ -170,8 +178,8 @@ public:
                 return why;
             }
             // "Each player reveals" needs no private look first: the notice shows everyone the same cards.
-            const bool publicAnyway =
-                (hasTarget || who != QLatin1String("You")) && reveal && !optional && revealed.size() == looked.size();
+            const bool publicAnyway = (hasTarget || (!defined.isEmpty() && defined != QLatin1String("You"))) &&
+                                      reveal && !optional && revealed.size() == looked.size();
             if (peek && n > 0 && !publicAnyway) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;

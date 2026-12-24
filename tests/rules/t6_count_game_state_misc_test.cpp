@@ -230,11 +230,26 @@ TEST(T6CountGameStateMisc, PresenceDragonReadsDragonsAndTheReveal)
 
 TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
 {
-    // Each of these needs a record the count context does not carry yet: the activation history, the stack's peak over
-    // the turn, last turn's casts, a roll tally and the colours X was paid with.
+    // Each of these needs a record the count context does not carry yet: the stack's peak over the turn, a roll tally
+    // and the colours X was paid with.
     for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$FinishedEndOfTurnsThisTurn",
-                             "Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl", "Count$xColorPaid B",
+                             "Count$xColorPaid B"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    // The activation history and the casts since your last turn are read since #2830. An unknown lowercase
+    // filter stays manual (a capitalised word is read as a card type, see valid_selector.cpp).
+    for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl",
                              "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"}) {
+        EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.noSuchFilter",
+                             "Count$ThisTurnActivated_Activated.noSuchFilter"}) {
+        EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    // Issue #2960: Equip, Exhaust, PowerUp and Unearth are activation kinds, not card types. Refuse them so they
+    // stay manual instead of being silently misread.
+    for (const char *text : {"Count$ThisTurnActivated_Activated.Equip", "Count$ThisTurnActivated_Activated.Exhaust",
+                             "Count$ThisTurnActivated_Activated.PowerUp", "Count$ThisTurnActivated_Activated.Unearth"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The scry tally now comes from the turn history.

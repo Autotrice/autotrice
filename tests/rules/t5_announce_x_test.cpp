@@ -74,11 +74,34 @@ TEST(AnnounceX, AnnounceXIsTheAmountTheCostCharged)
     // X paid as life is recorded too.
     EXPECT_TRUE(supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ PayLife<X> | Announce$ X",
                           "SVar:X:Count$xPaid\n"));
-    // X taken by a sacrifice is not the X the server records, so the announce has no value to read.
-    const QStringList sacrificed =
-        reasonsFor("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ 1 R Sac<1/Creature.cmcEQX> | Announce$ X",
-                   "SVar:X:Count$xPaid\n");
-    EXPECT_TRUE(sacrificed.contains(QStringLiteral("param:DealDamage.Announce"))) << joined(sacrificed);
+    // X taken by a sacrifice of a card with mana value X is the card's mana value: the server records it (t8-377).
+    EXPECT_TRUE(
+        supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ 1 R Sac<1/Creature.cmcEQX> | Announce$ X",
+                  "SVar:X:Count$xPaid\n"));
+    // A sacrifice that does not fix X (two cards, or no cmcEQX) still leaves the announce unread.
+    for (const char *cost : {"1 R Sac<2/Creature.cmcEQX>", "1 R Sac<1/Creature>"}) {
+        const QStringList reasons = reasonsFor(
+            (std::string("DealDamage | ValidTgts$ Creature | NumDmg$ X | Announce$ X | Cost$ ") + cost).c_str(),
+            "SVar:X:Count$xPaid\n");
+        EXPECT_TRUE(reasons.contains(QStringLiteral("param:DealDamage.Announce"))) << cost << joined(reasons);
+    }
+}
+
+TEST(AnnounceX, SacrificeForXReadsTheCardsManaValue)
+{
+    // Nahiri's Sacrifice: X is the mana value of the artifact or creature sacrificed to pay.
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | Cost$ 1 R Sac<1/Creature.cmcEQX;Artifact.cmcEQX/x> "
+        "| "
+        "Announce$ X | ValidTgts$ Creature | NumDmg$ X | TargetMin$ 0 | TargetMax$ MaxTgts | DividedAsYouChoose$ X\n"
+        "SVar:MaxTgts:Count$Valid Creature\nSVar:X:Count$xPaid\n");
+    const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_FALSE(support.abilities.isEmpty());
+    EXPECT_TRUE(support.abilities.first().reasons.isEmpty()) << joined(support.abilities.first().reasons);
+    // Blight<X> and a variable exile count are not recorded as X yet.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
+                           "Cost$ Blight<X> | Announce$ X",
+                           "SVar:X:Count$xPaid\n"));
 }
 
 TEST(AnnounceX, ANamedAnnounceSVarMustHoldARealValue)

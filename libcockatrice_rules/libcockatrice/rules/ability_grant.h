@@ -27,6 +27,10 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
+    /// `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the source controller's library
+    /// matches. The server's ContinuousWalk reads it for every grant line (same gate as GainedAbilities).
+    bool hasTopCard = false;
+    ValidSelector topCard;
     QStringList abilities;    ///< SVar names from AddAbility$ (split on " & ")
     QStringList triggers;     ///< SVar names from AddTrigger$
     QStringList statics;      ///< SVar names from AddStaticAbility$
@@ -112,7 +116,8 @@ constexpr bool kActivatedGrantsRun = true;
 
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
-/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
+/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. #3026: neither
+/// is a counter cost (`AddCounter<1/M1M1>`, `SubCounter<2/SPORE>`): nothing on that path moves the counters.
 bool grantedCostPayable(const QString &costText);
 
 /// GRANTED-ABILITIES-REST: the line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only

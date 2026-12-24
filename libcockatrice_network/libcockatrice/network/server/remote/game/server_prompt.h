@@ -304,9 +304,6 @@ struct PendingResolve
         /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
         /// index). Asked first; answering it reopens the question for the modes.
         CastExtraCost = 2,
-        /// SPLICE (CR 702.46): which cards from hand to splice onto the spell (PICK_CARDS, min 0, keyed `c<id>`).
-        /// Answered after the modes; the answer is stored on the spell.
-        CastSplice = 3,
     } castChoice = NoCastChoice;
 };
 
