@@ -1072,7 +1072,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     const QString players = link.param(QStringLiteral("RepeatPlayers")).trimmed();
     const QString cards = link.param(QStringLiteral("RepeatCards")).trimmed();
-    const QString defined = link.param(QStringLiteral("DefinedCards")).trimmed();
+    QString defined = link.param(QStringLiteral("DefinedCards")).trimmed();
     const QString typesFrom = link.param(QStringLiteral("RepeatTypesFrom")).trimmed();
     if (int(!players.isEmpty()) + int(!cards.isEmpty()) + int(!defined.isEmpty()) + int(!typesFrom.isEmpty()) > 1) {
         r << QStringLiteral("param:RepeatEach.what:ambiguous");
@@ -1112,6 +1112,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
                 r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
             }
+        }
+        // `Remembered.<selector>`: the remembered cards the selector matches (Desolation: `Remembered.Plains`).
+        // `RememberedLKI`: the remembered cards as they were before the earlier link moved them; the planner reads
+        // them before that link runs, so the board it sees is the last-known one.
+        if (defined.startsWith(QLatin1String("Remembered."))) {
+            const QString valid = QStringLiteral("Card.") + defined.mid(int(QLatin1String("Remembered.").size()));
+            const ValidSelector selector = ValidSelector::parse(valid);
+            if (selector.unsupported.isEmpty()) {
+                plan.definedValid = valid;
+                defined = QStringLiteral("Remembered");
+            }
+        } else if (defined == QLatin1String("RememberedLKI")) {
+            defined = QStringLiteral("Remembered");
         }
         if (defined == QLatin1String("Targeted") || defined == QLatin1String("DirectRemembered") ||
             defined == QLatin1String("Remembered")) {
