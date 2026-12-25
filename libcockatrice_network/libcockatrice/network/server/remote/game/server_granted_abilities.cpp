@@ -532,6 +532,12 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
             continue;
         }
+        // A per-turn limit is counted on the activate path (server_abilities.cpp); a mana ability is not offered
+        // there (server_mana.cpp activationIndexOf answers -1 for a granted line), so a limited one is not automated.
+        if (gained.limitPerTurn > 0) {
+            result.unknown = true;
+            continue;
+        }
         if (rules::parseGrantedMana(*gained.face, gained.line, gained.key).unsupported.isEmpty()) {
             result.lines.append({gained.key, gained.line, gained.face});
         } else {
@@ -645,7 +651,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
@@ -797,7 +803,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                 !activationGateHolds(walk, card, *gained.face, gained.line)) {
                 continue;
             }
-            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
+            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line, gained.limitPerTurn});
         }
     }
     // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when

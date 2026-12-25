@@ -108,6 +108,9 @@ struct TriggerEventRecord
     /// resolve or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card
     /// snapshot).
     std::optional<rules::CardFacts> cardLki;
+    /// The event card is the offering permanent itself, which left the battlefield (its own dies or leaves trigger):
+    /// cardLki then also answers the source's `Count$CardPower` and kin. Z: n/a; R: no; U: yes (whole record).
+    bool cardIsSource = false;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
     /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for
@@ -779,6 +782,29 @@ private:
     // Object state, not CardRulesState: a snapshot must not copy the owning pointers.
     QList<Server_Card *> mergedCards;
     int mergedTop = 0;
+
+public:
+    /// KW-MUTATE leaving (CR 730.3): when a merged permanent leaves the battlefield every component goes to the same
+    /// zone as its own card; this remembers them so the undo of that leave merges them back. Object state (not
+    /// CardRulesState): it must survive resetOnZoneChange. Valid only while the host's zoneChanges is hostChanges + 1.
+    struct DepartedMerge
+    {
+        int hostChanges = -1;
+        int ownerId = -1; ///< the player whose zone took the components
+        QString zone;
+        int oldTop = 0;
+        QList<int> oldIds; ///< each component's id while merged, oldest first
+        QList<int> newIds; ///< the id it has in the zone
+
+        bool operator==(const DepartedMerge &o) const
+        {
+            return hostChanges == o.hostChanges && ownerId == o.ownerId && zone == o.zone && oldTop == o.oldTop &&
+                   oldIds == o.oldIds && newIds == o.newIds;
+        }
+    };
+    DepartedMerge departedMerge;
+
+private:
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;

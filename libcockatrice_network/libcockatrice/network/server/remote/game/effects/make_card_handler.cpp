@@ -76,6 +76,11 @@ public:
         return true;
     }
 
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCards;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = player->getZones().value(zoneName);
@@ -112,6 +117,7 @@ public:
                 ges.enqueueGameEvent(event, player->getPlayerId());
             }
             created.append(card->getId());
+            madeCards.append(card);
         }
         if (created.isEmpty()) {
             return;
@@ -133,6 +139,7 @@ private:
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
     bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
     bool tapped; ///< Battlefield only: the conjured permanents enter tapped.
+    QList<Server_Card *> madeCards; ///< the cards execute() made, for a later link that reads them
 };
 
 class MakeCardHandler : public EffectHandler
@@ -179,7 +186,9 @@ public:
             const Server_Card *event = nullptr;
             if (ctx.spell) {
                 const auto &offered = ctx.spell->getOfferedEvent();
-                event = offered.cardPtr() ? offered.cardPtr() : offered.newCardPtr();
+                event = offered.cardPtr()      ? offered.cardPtr()
+                        : offered.newCardPtr() ? offered.newCardPtr()
+                                               : offered.spellPtr();
             }
             if (!event) {
                 const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
@@ -190,6 +199,7 @@ public:
             name = event->getName();
         }
         QStringList chosenNames;
+        bool rememberedNames = false;
         if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
             // A duplicate of each card a ChooseCard link of this resolve picked (its name, read where it sits now).
             QList<EffectTarget> picked;
@@ -213,6 +223,30 @@ public:
             }
             name = chosenNames.first();
         }
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered")) {
+            // A duplicate of each card an earlier link of this resolve remembered (read where it sits now).
+            // Only the names are read, so a card an earlier link sacrifices or moves (marked leaving) still counts.
+            EffectPlanContext nameCtx = ctx;
+            nameCtx.isLeaving = {};
+            QList<EffectTarget> picked;
+            const QString why = definedresolver::resolveCardsAnywhere(
+                rules::DefinedSpec::parse(QStringLiteral("Remembered")), nameCtx, picked);
+            for (const EffectTarget &target : picked) {
+                if (target.card) {
+                    chosenNames.append(target.card->getName());
+                }
+            }
+            if (!why.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
+            if (chosenNames.isEmpty()) {
+                return {}; // nothing was remembered (CR 609.3): there is nothing to conjure
+            }
+            name = chosenNames.first();
+            rememberedNames = true;
+        }
         if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
@@ -225,12 +259,8 @@ public:
         if (noNameLeft) {
             return {}; // every name is already chosen: there is nothing to conjure (#2806)
         }
-        if (chosenNames.size() > 1) {
+        if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet
-        }
-        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
-        if (!found) {
-            return QStringLiteral("the card database has no card named %1; make it by hand").arg(name);
         }
         const bool onTop = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0");
         if (link.has(QStringLiteral("LibraryPosition")) && !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
@@ -244,13 +274,20 @@ public:
         if (!ctx.caster->getZones().value(zoneName)) {
             return QStringLiteral("the zone is unavailable");
         }
-        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
-        const int gridRow = found.script->faces.isEmpty()
-                                ? 0
-                                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(
-            std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
-                                             link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
+        const QStringList names = rememberedNames ? chosenNames : QStringList{name};
+        for (const QString &each : names) {
+            const rules::CardScriptLibrary::Lookup found = ctx.library->find(each);
+            if (!found) {
+                return QStringLiteral("the card database has no card named %1; make it by hand").arg(each);
+            }
+            const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+            const int gridRow = found.script->faces.isEmpty()
+                                    ? 0
+                                    : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+            out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, each, zoneName, amount, gridRow, onTop,
+                                                                link.param(QStringLiteral("Tapped")).trimmed() ==
+                                                                    QLatin1String("True")));
+        }
         return {};
     }
 

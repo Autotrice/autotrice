@@ -802,8 +802,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 const Server_Card *card = startzone->getCard(cardToMove->card_id());
                 Server_CardZone *ownerZone = nullptr;
                 if (card && card->getAnnotation().contains(QLatin1String("Owner:"))) {
-                    Server_Player *owner = effectsupport::cardOwner(
-                        game, card, qobject_cast<Server_Player *>(startzone->getPlayer()));
+                    Server_Player *owner =
+                        effectsupport::cardOwner(game, card, qobject_cast<Server_Player *>(startzone->getPlayer()));
                     if (owner && owner != targetzone->getPlayer()) {
                         ownerZone = owner->getZones().value(targetName);
                     }
@@ -825,8 +825,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     }
                 }
                 if (!stay.isEmpty()) {
-                    const Response::ResponseCode code =
-                        moveCard(ges, startzone, stay, targetzone, xCoord, yCoord, fixFreeSpaces, undoingDraw, isReversed);
+                    const Response::ResponseCode code = moveCard(ges, startzone, stay, targetzone, xCoord, yCoord,
+                                                                 fixFreeSpaces, undoingDraw, isReversed);
                     if (code != Response::RespOk && result == Response::RespOk) {
                         result = code;
                     }
@@ -1034,6 +1034,45 @@ static QString ownerNameIn(const QString &annotation)
 {
     static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
     return ownerRegex.match(annotation).captured(1).trimmed();
+}
+
+/// KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the zone it went to,
+/// each as its own card. The host remembers them (Server_Card::departedMerge) so undoing the leave merges them back.
+static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Server_CardZone *targetzone, int hostIndex)
+{
+    Server_AbstractPlayer *taker = targetzone->getPlayer();
+    const int oldTop = host->getMergedTop(); // takeMergedCards resets it
+    const QList<Server_Card *> components = host->takeMergedCards();
+    Server_Card::DepartedMerge record;
+    record.hostChanges = host->getZoneChanges();
+    record.ownerId = taker->getPlayerId();
+    record.zone = targetzone->getName();
+    record.oldTop = oldTop;
+    const bool library = targetzone->getName() == ZoneNames::DECK;
+    // The host stays where undoing the leave looks for it (top stays top, bottom stays bottom): components go just
+    // below a host that is not last, and just above a host that is. A host alone in the library is both; the
+    // components go below it.
+    const int size = targetzone->getCards().size();
+    const int hostAt = qMin(hostIndex, size - 1);
+    const bool hostLast = library && size > 1 && hostAt >= size - 1;
+    int at = hostLast ? hostAt - 1 : hostAt;
+    for (Server_Card *component : components) {
+        if (component->getDestroyOnZoneChange()) {
+            // CR 707.10f / 730.3a / 704.5d: a copy (token or spell copy) that changes zones ceases to exist.
+            // retire() deletes it, or parks it while an undo entry still names it.
+            SnapshotRegistry::retire(targetzone->getPlayer()->getGame(), component);
+            continue;
+        }
+        record.oldIds.append(component->getId());
+        component->resetOnZoneChange(ZoneNames::TABLE, targetzone->getName(), !targetzone->hasCoords());
+        component->setId(taker->newCardId());
+        record.newIds.append(component->getId());
+        ++at;
+        targetzone->insertCard(component, library ? at : -1, 0);
+        const int shownX = library ? at : component->getX();
+        ges.enqueueGameEvent(makeCreateTokenEvent(targetzone, component, shownX, 0), taker->getPlayerId());
+    }
+    host->departedMerge = record;
 }
 
 Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
@@ -1282,6 +1321,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
 
         noteOwner(ges, card, recordedOwner, startzone, targetzone);
+
+        if (zoneChanging && startzone->getName() == ZoneNames::TABLE && targetzone->getName() != ZoneNames::TABLE &&
+            !targetzone->hasCoords() && card->isMerged()) {
+            splitMergedComponents(ges, card, targetzone, newX);
+        }
 
         // handle side effects for this card
         onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);

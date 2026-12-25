@@ -357,7 +357,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
-static bool mutateLeavingFlag = false;
+static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
 
 bool mutateLeavingSupported()
 {
@@ -4639,6 +4639,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
                                   controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
+        // Storied: the latch answers once the board no longer proves the story; unset where it isn't tracked.
+        board.enduringStoryLatched = controller->getGame()->hasEnduringStory(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
@@ -5038,6 +5040,11 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
+        // phase only changes between commands, so it need not be part of the cache key.
+        if (controller->getGame()->getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->getActivePhase();
+        }
         board.isExtraTurn = controller->getGame()->isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
