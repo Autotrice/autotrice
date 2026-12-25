@@ -100,8 +100,8 @@ QStringList reasonsOfAll(const QString &text)
 } // namespace
 
 // Pox Plague / Fraying Omnipotence sacrifice loops, and Omen of Fire's sacrifice link alone (kOmen is only that link;
-// the real card's leading ChangeZoneAll keeps it manual with prompt:after-changezoneall): the Sacrifice amount counts the pass player's own
-// permanents, which the pass's own earlier links (life loss, discard) do not change.
+// the real card's leading ChangeZoneAll keeps it manual with prompt:after-changezoneall): the Sacrifice amount counts
+// the pass player's own permanents, which the pass's own earlier links (life loss, discard) do not change.
 TEST(T8680Repeat, HalfYourPermanentsSacrificeLoopsAreRead)
 {
     EXPECT_EQ(reasonsOfText(kPox), QStringList{});

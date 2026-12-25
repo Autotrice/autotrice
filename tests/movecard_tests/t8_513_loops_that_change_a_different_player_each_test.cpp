@@ -116,13 +116,14 @@ const char *kScripts[][2] = {
              "SVar:X:Count$Blessing.1.0\n"
              "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
     // Vona's Hunger as printed: Ascend, so ten permanents make the blessing as the spell resolves.
-    {"ascvona", "Name:Test Ascvona\nManaCost:B\nTypes:Sorcery\nK:Ascend\n"
-                "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ X | "
-                "ConditionSVarCompare$ EQ0 | SubAbility$ DBRepeat\n"
-                "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ "
-                "EQ1 | RepeatSubAbility$ DBSac\n"
-                "SVar:DBSac:DB$ LoseLife | LifeAmount$ 5 | Defined$ Player.IsRemembered\n"
-                "SVar:X:Count$Blessing.1.0\n"},
+    {"ascvona",
+     "Name:Test Ascvona\nManaCost:B\nTypes:Sorcery\nK:Ascend\n"
+     "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ EQ0 | SubAbility$ DBRepeat\n"
+     "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ "
+     "EQ1 | RepeatSubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ LoseLife | LifeAmount$ 5 | Defined$ Player.IsRemembered\n"
+     "SVar:X:Count$Blessing.1.0\n"},
     // #2451: a count of the player's creatures, then a sacrifice of a fixed size.
     {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\n"
