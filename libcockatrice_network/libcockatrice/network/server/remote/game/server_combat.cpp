@@ -1665,6 +1665,9 @@ bool combatDamageOf(Server_Game *game,
     }
     bool ok = false;
     amount = m.captured(combatAssignsToughness(game, library, card, playerId) ? 2 : 1).toInt(&ok);
+    if (ok && amount < 0 && combatAssignsNegativePowerAsPositive(game, library, card, playerId)) {
+        amount = -amount; // CombatDamageNegatePower
+    }
     return ok;
 }
 
