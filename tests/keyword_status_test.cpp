@@ -137,6 +137,8 @@ TEST_F(KeywordStatusTest, KnownProblemCardIsPartialWithIssueSentenceButStillFull
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
     EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2919: reveal the cards and sacrifice it by hand.")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("Known problem, see issue #2919: reveal the cards and sacrifice it by hand."))) << qPrintable(r.summary());
+    EXPECT_FALSE(r.summary().contains(QStringLiteral("play  by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Martyr of Sands"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
@@ -155,6 +157,10 @@ TEST_F(KeywordStatusTest, FirebendingKnownProblemSaysAddTheManaByHand)
     const Result r = query("Test Firebender");
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
     EXPECT_TRUE(r.hasReason(QStringLiteral("Known problem, see issue #2925: add the mana by hand.")));
+    const QString fbSummary = r.summary();
+    EXPECT_TRUE(fbSummary.contains(QStringLiteral("Known problem, see issue #2925: add the mana by hand.")));
+    EXPECT_FALSE(fbSummary.contains(QStringLiteral("play Firebending by hand")));
+    EXPECT_EQ(fbSummary.count(QStringLiteral("#2925")), 1);
 }
 
 TEST_F(KeywordStatusTest, UnlistedCardIsUnchangedByKnownProblems)

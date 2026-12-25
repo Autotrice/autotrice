@@ -81,12 +81,12 @@ QList<KeywordAutomation> buildTable()
     add(R"(Encore)", K::Manual, R"(pay, exile, make the attacking tokens, sacrifice them)");
     add(R"(Visit)", K::Manual, R"(attraction deck, roll and visit ability)");
     add(R"(Modular)", K::Manual, R"(add the counters on entering, move them on death)");
-    add(R"(Bloodthirst)", K::Manual, R"(add the enters counters (and move graft counters))");
+    add(R"(Bloodthirst)", K::Manual, R"(add the enters counters)");
     add(R"(Myriad)", K::Read);
     add(R"(Intimidate)", K::Read);
     add(R"(Banding)", K::Partly, R"(form the band, assign and send the combat damage)");
     add(R"(Doctor's companion)", K::Ignored);
-    add(R"(Dash)", K::Manual, R"(pay the alternative cost, give haste, return/sacrifice at end step (Blitz: draw))");
+    add(R"(Dash)", K::Manual, R"(pay the alternative cost, give haste, return/sacrifice at end step)");
     add(R"(Undying)", K::Read);
     add(R"(Replicate)", K::Manual, R"(pay the extra cost and copy the spell)");
     add(R"(Renown)", K::Read);
@@ -110,7 +110,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Double team)", K::Manual, R"(conjure the duplicate on attack and remove the keyword)");
     add(R"(Assist)", K::Manual, R"(let another player pay part of the cost)");
     add(R"(Umbra armor)", K::Read);
-    add(R"(Sunburst)", K::Manual, R"(add the enters counters (and move graft counters))");
+    add(R"(Sunburst)", K::Manual, R"(add the enters counters)");
     add(R"(Rampage)", K::Read);
     add(R"(Hideaway)", K::Manual, R"(look, exile one face down, put the rest on the bottom)");
     add(R"(Embalm)", K::Manual, R"(pay, exile it from the graveyard and make the token copy)");
@@ -135,7 +135,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Tribute)", K::Manual, R"(opponent chooses counters, or run the unpaid effect)");
     add(R"(Training)", K::Read);
     add(R"(Spectacle)", K::Manual, R"(check the condition and pay the alternative cost)");
-    add(R"(Riot)", K::Manual, R"(choose and add the counter or haste; apply unleash's can't block)");
+    add(R"(Riot)", K::Manual, R"(choose and add the counter or haste)");
     add(R"(Reinforce)", K::Manual, R"(pay, discard, add the counters)");
     add(R"(Protection from green)", K::Read);
     add(R"(MayFlashCost)", K::Partly, R"(pay the extra cost by hand when it is tapping creatures or beholding a Dragon; the server ignores those and refuses the early cast)");
@@ -159,7 +159,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Increment)", K::Read);
     add(R"(Escalate)", K::Read);
     add(R"(Dethrone)", K::Read);
-    add(R"(Amplify)", K::Manual, R"(add the enters counters (and move graft counters))");
+    add(R"(Amplify)", K::Manual, R"(add the enters counters)");
     add(R"(A deck can have any number of cards named CARDNAME.)", K::Ignored);
     add(R"(Web-slinging)", K::Manual, R"(check the condition and pay the alternative cost)");
     add(R"(Provoke)", K::Read);

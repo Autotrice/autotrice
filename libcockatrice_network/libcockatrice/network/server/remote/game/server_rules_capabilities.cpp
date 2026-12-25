@@ -400,7 +400,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                 QSet<QString> sentenceSeen;
                 for (const rules::KeywordGap &gap : allGaps) {
                     if (gap.code == QLatin1String("manual:partly") || gap.code == QLatin1String("manual:note") ||
-                        gap.code == QLatin1String("manual:keyword")) {
+                        gap.code == QLatin1String("manual:known") || gap.code == QLatin1String("manual:keyword")) {
                         if (gap.code == QLatin1String("manual:keyword")) {
                             if (!byHand.contains(gap.family)) {
                                 byHand.append(gap.family);
