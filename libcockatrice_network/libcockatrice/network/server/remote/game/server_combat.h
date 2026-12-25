@@ -292,9 +292,7 @@ struct CombatPlace
     };
     CombatState combat;
     QMap<QPair<int, int>, Member> members; ///< by (player id, card id) in @ref combat
-    int turn = -1;                         ///< which combat it was: the turn, its player and the combat of that turn
-    int activePlayer = -1;
-    int combatsBegun = 0;
+    int serial = 0;                        ///< which combat it was (Server_Game::getCombatSerial)
 };
 
 /// SKIP-PHASE: one pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept

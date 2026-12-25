@@ -740,6 +740,10 @@ public:
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// The number of the last combat that began, counted over the whole game. Unlike TurnHistory::combatsBegun it stays
+    /// when an undo of a resolve or of mana puts the turn history back; only going back to a whole earlier state of the
+    /// game takes it back.
+    int getCombatSerial() const;
     /// EXILED-BY-YOU: the controller of the effect being resolved right now, -1 outside a resolve. A card moved into
     /// exile meanwhile is recorded as exiled by that player.
     int getResolvingControllerId() const

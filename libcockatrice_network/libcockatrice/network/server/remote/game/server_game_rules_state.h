@@ -91,6 +91,7 @@ struct Server_Game::RulesState
     bool spliceOfferHidden = false;     ///< another question closed: the client may have lost an open offer
     int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
     CombatState combatState;
+    int combatSerial = 0; ///< Server_Game::getCombatSerial
     QList<StackRef> stackOrder;
     bool stackDirty = false;
     bool hasLastRemovedStack = false;

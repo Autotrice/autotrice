@@ -50,7 +50,6 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
-#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -1301,12 +1300,6 @@ static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
     state.setBlockOffers({});
 }
 
-static int combatsBegun(const Server_Game *game)
-{
-    const auto history = game->getTurnHistory();
-    return history ? history->combatsBegun : 0;
-}
-
 std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, const Server_Card *card)
 {
     const CombatState &state = game->getCombat();
@@ -1324,9 +1317,7 @@ std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, cons
     }
     auto place = std::make_shared<CombatPlace>();
     place->combat = state;
-    place->turn = game->getTurnNumber();
-    place->activePlayer = game->getActivePlayer();
-    place->combatsBegun = combatsBegun(game);
+    place->serial = game->getCombatSerial();
     const auto remember = [&](const QPair<int, int> &member) {
         Server_Player *holder = findLivePlayer(game, member.first);
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -1359,8 +1350,7 @@ void putBack(Server_Game *game,
     const CombatState &before = place.combat;
     const QPair<int, int> oldKey(playerId, oldCardId);
     const QPair<int, int> newKey(playerId, card->getId());
-    const bool sameCombat = place.turn == game->getTurnNumber() && place.activePlayer == game->getActivePlayer() &&
-                            place.combatsBegun == combatsBegun(game) && game->getActivePhase() >= FIRST_PHASE &&
+    const bool sameCombat = place.serial == game->getCombatSerial() && game->getActivePhase() >= FIRST_PHASE &&
                             game->getActivePhase() <= LAST_PHASE;
     if (!sameCombat) {
         if (card->getAttacking()) {
