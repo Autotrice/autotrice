@@ -44,7 +44,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -100,9 +99,8 @@ public:
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
-const char *kMount =
-    "Name:Test Mount\nManaCost:2 G\nTypes:Creature Horse Mount\nPT:3/3\nK:Saddle:2\n"
-    "A:AB$ CopyPermanent | Cost$ 0 | Choices$ Creature.nonLegendary+SaddledThisTurn\n";
+const char *kMount = "Name:Test Mount\nManaCost:2 G\nTypes:Creature Horse Mount\nPT:3/3\nK:Saddle:2\n"
+                     "A:AB$ CopyPermanent | Cost$ 0 | Choices$ Creature.nonLegendary+SaddledThisTurn\n";
 
 std::string makeDeck()
 {
@@ -131,7 +129,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("mount", kMount);
-                server.library.addScript("giant", kGiant);
+        server.library.addScript("giant", kGiant);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
