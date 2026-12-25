@@ -274,8 +274,8 @@ bool CostPart::isLoyaltyX() const
 
 bool CostPart::isCountersAll() const
 {
-    const bool own = description.isEmpty() || description == QLatin1String("CARDNAME") ||
-                     description == QLatin1String("NICKNAME");
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
     return kind == QLatin1String("SubCounter") && amountText.trimmed() == QLatin1String("All") && own &&
            !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
 }
