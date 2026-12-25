@@ -2829,7 +2829,7 @@ Server_Player::answerSpliceOffer(const PendingResolve &offer, const QStringList 
         }
     }
     game->closeSpliceOffer(offer.promptId, Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setSplicedCardIds(ids);
+    spell->setSplicedCardIds(ids, names);
     if (ids.isEmpty()) {
         return Response::RespOk;
     }

@@ -460,6 +460,9 @@ struct CardRulesState
     /// was answered (an empty list is a real "no splice"). The cards stay in hand. Z: as castModes; R: no (the
     /// annotation names them); U: yes (whole-struct snapshot; the cards never move, so undoing the cast restores it).
     QList<int> splicedCardIds;
+    /// Their names, parallel to splicedCardIds: the spell keeps the text of a card that has left the hand since
+    /// (CR 702.47). Z, R, U as splicedCardIds.
+    QStringList splicedCardNames;
     bool spliceChosen = false;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
@@ -1171,9 +1174,14 @@ public:
     {
         return rules.spliceChosen;
     }
-    void setSplicedCardIds(const QList<int> &ids)
+    [[nodiscard]] const QStringList &getSplicedCardNames() const
+    {
+        return rules.splicedCardNames;
+    }
+    void setSplicedCardIds(const QList<int> &ids, const QStringList &names = {})
     {
         rules.splicedCardIds = ids;
+        rules.splicedCardNames = names;
         rules.spliceChosen = true;
     }
     int getForetoldEpoch() const

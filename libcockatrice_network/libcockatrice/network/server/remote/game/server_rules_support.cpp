@@ -228,6 +228,20 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
+{
+    FaceChoice choice;
+    if (!spell || index < 0 || index >= spell->getSplicedCardNames().size()) {
+        return choice;
+    }
+    const auto found = library.find(spell->getSplicedCardNames().at(index));
+    if (found) {
+        choice.script = found.script;
+        choice.face = found.face;
+    }
+    return choice;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;

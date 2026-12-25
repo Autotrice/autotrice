@@ -6295,16 +6295,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    // SPLICE (CR 702.46): each card spliced onto this spell adds its splice cost to the total; the cards stay in
-    // hand. The offer matched them when the spell was cast; their lines are read again here for the costs.
+    // SPLICE (CR 702.46): each card spliced onto this spell adds its splice cost to the total, wherever the card
+    // is by now. The offer matched them when the spell was cast; their lines are read again here for the costs.
     if (spellFace && library && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty() &&
         !spell->getSplicedCardIds().isEmpty()) {
         const rules::CardFacts spliceFacts = serverrules::factsOf(*library, spell, true);
-        Server_CardZone *spliceHand = player->getZones().value(ZoneNames::HAND, nullptr);
-        for (const int splicedId : spell->getSplicedCardIds()) {
-            const Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
-            const serverrules::FaceChoice splicedChoice =
-                spliced ? serverrules::chooseFace(*library, spliced) : serverrules::FaceChoice();
+        for (int index = 0; index < spell->getSplicedCardIds().size(); ++index) {
+            const serverrules::FaceChoice splicedChoice = serverrules::splicedFaceOf(*library, spell, index);
             const rules::AltCastSpec spec =
                 splicedChoice && spliceFacts.typesKnown
                     ? rules::AltCastSpec::firstSpliceFor(splicedChoice.script->faces[splicedChoice.face],
@@ -6315,7 +6312,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
                 costProblems << QStringLiteral("cost:splice");
                 result.issues
-                    << QStringLiteral("a card spliced onto %1 is no longer in hand: pay by hand").arg(result.cardName);
+                    << QStringLiteral("a card spliced onto %1 can't be read: pay by hand").arg(result.cardName);
                 break;
             }
             cost = cost.plus(spec.cost);

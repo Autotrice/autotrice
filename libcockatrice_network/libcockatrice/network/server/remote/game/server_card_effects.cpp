@@ -6979,22 +6979,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         expand(expand, firstLink, 0);
     }
-    // SPLICE (CR 702.46c): a card spliced onto this spell adds its effect to it. The cards are still in the caster's
-    // hand; each spell ability of theirs is expanded as a link of this spell's chain, reading their SVars. A card's
-    // SVar names that the host or another spliced card also uses are prefixed for it (rules::spliceChain), so no
-    // card's DBDraw (or X) overwrites another's.
+    // SPLICE (CR 702.46c): a card spliced onto this spell adds its effect to it, even when the card has left the
+    // hand since (CR 702.47); each spell ability of theirs is expanded as a link of this spell's chain, reading their
+    // SVars. A card's SVar names that the host or another spliced card also uses are prefixed for it
+    // (rules::spliceChain), so no card's DBDraw (or X) overwrites another's.
     if (!prompts.castProbe && !card->getSplicedCardIds().isEmpty()) {
-        Server_CardZone *spliceHand = caster->getZones().value(ZoneNames::HAND, nullptr);
         int splicedIndex = 0;
-        for (const int splicedId : card->getSplicedCardIds()) {
+        for (int index = 0; index < card->getSplicedCardIds().size(); ++index) {
             if (halted) {
                 break;
             }
-            Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
-            const serverrules::FaceChoice splicedChoice =
-                spliced ? serverrules::chooseFace(library, spliced) : serverrules::FaceChoice();
+            const serverrules::FaceChoice splicedChoice = serverrules::splicedFaceOf(library, card, index);
             if (!splicedChoice) {
-                continue; // it left the hand: its effect is gone, as for a card that changed zones
+                continue;
             }
             const rules::CardFace &splicedFace = splicedChoice.script->faces[splicedChoice.face];
             const rules::SplicedChain splicedChain =
@@ -13040,6 +13037,27 @@ QString runResolveSegment(SegmentContext &seg,
         } else if ((api == QLatin1String("Pump") &&
                     (targeted || link.has(QStringLiteral("Defined")) || !link.has(QStringLiteral("ValidCard")))) ||
                    (api == QLatin1String("PumpAll"))) {
+            // An amount that counts the caster's counters of a kind an earlier step gives (Razorfield Ripper's energy)
+            // is read before that step has run: the players do it.
+            for (int before = seg.startLinkIndex; before < linkIndex; ++before) {
+                const rules::ScriptAbility &gives = supportedLinks.at(before);
+                const QString kind = gives.param(QStringLiteral("CounterType")).trimmed();
+                if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
+                    continue;
+                }
+                for (const char *key : {"NumAtt", "NumDef"}) {
+                    QString amount = link.param(QString::fromLatin1(key)).trimmed();
+                    amount.remove(QLatin1Char('+'));
+                    if (face.svars.value(amount).contains(QStringLiteral("YourCounters") + kind, Qt::CaseInsensitive)) {
+                        const QString why = QStringLiteral("this pump counts %1 counters that an earlier part of it "
+                                                           "gives; resolve it by hand")
+                                                .arg(kind.toLower());
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                          QStringLiteral("resolve"));
+                        return why;
+                    }
+                }
+            }
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
