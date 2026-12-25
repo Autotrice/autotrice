@@ -163,7 +163,7 @@ const QSet<QString> &creatureTypeWords()
         "Bird",         "Blinkmoth",  "Boar",        "Borg",         "Bringer",   "Brushwagg",  "Camarid",
         "Camel",        "Caribou",    "Cat",         "Centaur",      "Cephalid",  "Chameleon",  "Chimera",
         "Citizen",      "Cleric",     "Clown",       "Cockatrice",   "Construct", "Coward",     "Crab",
-        "Crocodile",    "Cyclops",    "Dauthi",      "Demon",        "Detective", "Devil",      "Dinosaur",
+        "Crocodile",    "Cyclops",    "Dalek",       "Dauthi",     "Demon",        "Detective", "Devil",      "Dinosaur",
         "Djinn",        "Doctor",     "Dog",         "Dragon",       "Drake",     "Drone",      "Druid",
         "Dryad",        "Dwarf",      "Efreet",      "Elder",        "Eldrazi",   "Elemental",  "Elephant",
         "Elf",          "Elk",        "Employee",    "Eye",          "Faerie",    "Ferret",     "Fish",
