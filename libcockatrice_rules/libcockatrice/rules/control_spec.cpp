@@ -393,8 +393,14 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
-                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // The resolver's generic "may" asks the caster before the link runs (True only).
+                       QStringLiteral("Optional")},
                       s);
+    if (line.has(QStringLiteral("Optional")) &&
+        line.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:Optional")));
+    }
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
