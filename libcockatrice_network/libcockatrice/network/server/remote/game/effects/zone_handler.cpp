@@ -1770,15 +1770,23 @@ public:
                 }
             }
         }
-        const auto effectsBefore = out.effects.size();
-        const QString reason =
-            effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        // Measured around planMove itself: planRecordingExile may append its own exile-record effects even when the
+        // move declines or pauses, and those must not count as the move happening.
+        qsizetype moveStart = 0;
+        qsizetype moveEnd = 0;
+        const QString reason = effecthandlers::planRecordingExile(link, ctx, out, [&] {
+            moveStart = out.effects.size();
+            const QString moveReason = planMove(link, ctx, out);
+            moveEnd = out.effects.size();
+            return moveReason;
+        });
         if (!reason.isEmpty()) {
             return reason;
         }
-        if (out.effects.size() == effectsBefore) {
+        if (moveEnd == moveStart) {
             return {};
         }
+        const auto effectsBefore = moveStart;
         if (holds && !old.isEmpty()) {
             // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
             out.effects.insert(
