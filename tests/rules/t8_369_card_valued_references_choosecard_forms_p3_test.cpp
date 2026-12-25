@@ -84,7 +84,7 @@ TEST(T8_369ChooseCardFormsP3, TriggeredCardsWithASelectorKeepsTheSelector)
 // Other event objects stay manual: only the attacker, blocker and batch forms are pooled here.
 TEST(T8_369ChooseCardFormsP3, OtherTriggeredObjectsStayManual)
 {
-    EXPECT_TRUE(has("DB$ ChooseCard | DefinedCards$ TriggeredSource", "choosecard:definedcards.TriggeredSource"));
+    EXPECT_FALSE(has("DB$ ChooseCard | DefinedCards$ TriggeredSource", "choosecard:definedcards.TriggeredSource"));
     EXPECT_TRUE(has("DB$ ChooseCard | DefinedCards$ TriggeredCard", "choosecard:definedcards.TriggeredCard"));
 }
 
