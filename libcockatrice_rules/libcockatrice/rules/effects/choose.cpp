@@ -495,8 +495,8 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
-        "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
-        "ExcludeChosen", "ValidDescription", "SelectPrompt", "ValidTgts", "TgtPrompt"};
+        "Defined",       "ChooseFromList",   "AtRandom",     "ValidCards", "ChooseFromDefinedCards",
+        "ExcludeChosen", "ValidDescription", "SelectPrompt", "ValidTgts",  "TgtPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);

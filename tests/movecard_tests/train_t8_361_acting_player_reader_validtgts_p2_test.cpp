@@ -44,15 +44,14 @@ namespace
 
 QStringList faceReasons(const QString &lines, const QString &types = QStringLiteral("Creature Test"))
 {
-    const rules::CardScript script = rules::CardScript::parse(
-        QStringLiteral("Name:Sample\nManaCost:1\nTypes:") + types + QStringLiteral("\nPT:1/1\n") + lines);
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral("Name:Sample\nManaCost:1\nTypes:") +
+                                                              types + QStringLiteral("\nPT:1/1\n") + lines);
     QStringList all;
     for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
         all.append(a.reasons);
     }
     return all;
 }
-
 
 bool raises(const QStringList &reasons, const QString &tag)
 {
@@ -101,7 +100,8 @@ TEST(T8361ValidTgtsP2, NameCardRefusesFormsTheServerCannotAsk)
     // a card target, or a target together with another chooser, stays manual
     EXPECT_TRUE(raises(faceReasons("A:AB$ NameCard | Cost$ T | ValidTgts$ Creature\n"), "choose:name-validtgts"));
     EXPECT_TRUE(raises(faceReasons("A:AB$ NameCard | Cost$ T | ValidTgts$ Player | Defined$ Opponent\n"), "choose"));
-    EXPECT_TRUE(raises(faceReasons("A:AB$ NameCard | Cost$ T | ValidTgts$ Player | TargetMax$ 2\n"), "choose:name-validtgts"));
+    EXPECT_TRUE(
+        raises(faceReasons("A:AB$ NameCard | Cost$ T | ValidTgts$ Player | TargetMax$ 2\n"), "choose:name-validtgts"));
 }
 
 TEST(T8361ValidTgtsP2, FlipCoinReadsACombatRelationTarget)
