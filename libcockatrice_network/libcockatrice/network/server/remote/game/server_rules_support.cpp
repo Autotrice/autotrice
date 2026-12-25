@@ -15,6 +15,7 @@
 #include "server_player.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -513,7 +514,36 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
         return &it->second;
     }
     rules::CardFace merged = *copied;
+    // A granted SVar whose name the copied card already uses (`X`) must not overwrite the card's own: it is renamed,
+    // with every word-bounded use in the granted lines, so each side reads its own value.
+    QMap<QString, QString> renamed;
     for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("SVar:"))) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            const QString svarName = colon > 5 ? item.mid(5, colon - 5) : QString();
+            if (!svarName.isEmpty() && copied->svars.contains(svarName) &&
+                copied->svars.value(svarName) != item.mid(colon + 1)) {
+                renamed.insert(svarName, QStringLiteral("Granted_") + svarName);
+            }
+        }
+    }
+    auto rename = [&renamed](QString text) {
+        for (auto r = renamed.cbegin(); r != renamed.cend(); ++r) {
+            text.replace(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(r.key()))),
+                         r.value());
+        }
+        return text;
+    };
+    for (QString item : items) {
+        if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
+            item = rename(item);
+        } else if (!renamed.isEmpty()) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            if (colon > 5) {
+                item = QStringLiteral("SVar:") + rename(item.mid(5, colon - 5)) + QLatin1Char(':') +
+                       rename(item.mid(colon + 1));
+            }
+        }
         if (item.startsWith(QLatin1String("T:"))) {
             merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
         } else if (item.startsWith(QLatin1String("S:"))) {

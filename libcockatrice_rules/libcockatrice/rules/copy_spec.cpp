@@ -3,6 +3,7 @@
 #include "copy_spec.h"
 
 #include "choose_spec.h"
+#include "cost_modifier.h"
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
@@ -493,6 +494,13 @@ struct Parser
             CardFace scratch; // the checks read only the SVars of the face the line came from
             scratch.svars = svars;
             if (!checkStaticLine(scratch, parsed).isEmpty()) {
+                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                continue;
+            }
+            // A cost change aimed at activated abilities (`ValidSpell$ Activated.Equip`) is never applied by the
+            // server's ability pricing, so granting it would promise a reduction nobody pays: it stays manual.
+            if (CostModifier::isCostModifier(parsed) &&
+                parsed.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Activated"))) {
                 refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
                 continue;
             }
