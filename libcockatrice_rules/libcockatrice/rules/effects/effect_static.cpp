@@ -2424,8 +2424,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:MayPlay:") +
                                     reason); // price, limit and condition variants stay manual
             }
-            if (permission.costOnly) {
-                spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only")); // no stored grant to make
+            // A price-only line grants no right to play, so there is nothing to store or list: the price is paid by
+            // hand, as for the same line on a card. One that names remembered cards, or adds flash (no listed
+            // permission carries it here), has no such reading.
+            if (permission.costOnly &&
+                (permission.withFlash ||
+                 ability.param(QStringLiteral("Affected")).contains(QLatin1String("IsRemembered")) ||
+                 ability.param(QStringLiteral("Affected")).contains(QLatin1String("ExiledWithSource")))) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only"));
             }
             // The gate is judged each time the permissions are listed, from the table alone: one that reads the
             // source of the effect, the remembered cards or the target can't be, so it stays manual.
