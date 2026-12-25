@@ -458,7 +458,8 @@ TEST_F(T8361ServerTest, VexingArcanixResolveCanBeUndone)
     const QList<Server_Card *> library = zone(players[1], ZoneNames::DECK)->getCards();
     ASSERT_FALSE(library.isEmpty());
     const QString top = library.first()->getName();
-    const QString named = top == QStringLiteral("Test Bear") ? QStringLiteral("Test Namer") : QStringLiteral("Test Bear");
+    const QString named =
+        top == QStringLiteral("Test Bear") ? QStringLiteral("Test Namer") : QStringLiteral("Test Bear");
     const int life = players[1]->getLifeTotal();
     const int libraryBefore = int(zone(players[1], ZoneNames::DECK)->getCards().size());
     const QString noteBefore = arcanix->getAnnotation();
