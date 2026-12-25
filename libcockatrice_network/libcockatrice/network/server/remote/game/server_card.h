@@ -543,6 +543,9 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
+    /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<QList<rules::CardFacts>> devoured;
     /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
     /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidReturned;
@@ -1475,6 +1478,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidExiled() const
     {
         return rules.paidExiled;
+    }
+    const std::optional<QList<rules::CardFacts>> &getDevoured() const
+    {
+        return rules.devoured;
+    }
+    void setDevoured(std::optional<QList<rules::CardFacts>> facts)
+    {
+        rules.devoured = std::move(facts);
     }
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {

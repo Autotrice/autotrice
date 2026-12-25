@@ -4767,11 +4767,17 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     boardExcluded.insert(match);
                                 }
                             }
+                            // An empty answer is still recorded: the permanent devoured nothing.
+                            plan.devourChoices.append(choice);
                             if (!choice.targets.isEmpty()) {
-                                plan.devourChoices.append(choice);
                                 plan.effectCounters[QStringLiteral("+1/+1")] +=
                                     choice.targets.size() * choice.perCreature;
                             }
+                        } else {
+                            // Nothing to devour: still an answer ("devoured nothing"), not an unrecorded devour.
+                            EnterPlan::DevourChoice choice;
+                            choice.perCreature = devour.perCreature;
+                            plan.devourChoices.append(choice);
                         }
                     }
                 }
@@ -4978,6 +4984,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             if (leaving.isEmpty()) {
+                if (!card->getDevoured()) {
+                    card->setDevoured(QList<rules::CardFacts>{});
+                }
                 continue;
             }
             ResolveRecord devourRecord;
@@ -4992,10 +5001,12 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             int devoured = 0;
+            QList<rules::CardFacts> devouredFacts = card->getDevoured().value_or(QList<rules::CardFacts>{});
             for (int i = 0; i < moves.size(); ++i) {
                 const creaturedamage::ZeroToughnessMove &move = moves[i];
                 if (move.moved) {
                     ++devoured;
+                    devouredFacts.append(devouredCards[i].second);
                     // T5b keyword actions: each card really was sacrificed to the devour question.
                     Server_Card *moved = devouredCards[i].first.data();
                     TriggerEvent event;
@@ -5016,6 +5027,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                                        ges);
                 }
             }
+            card->setDevoured(devouredFacts);
             const QString type = QStringLiteral("+1/+1");
             const int amount =
                 effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,

@@ -239,6 +239,12 @@ struct BoardView
     /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped; unset when the server
     /// did not pay that cost.
     std::optional<QList<CardFacts>> paidTapped;
+    /// The creatures the source permanent devoured as it entered (`Count$Devoured <valid>`), as they were; unset when
+    /// the server did not say, so the amount stays manual. An empty list means it devoured nothing.
+    std::optional<QList<CardFacts>> devoured;
+    /// The number of different names among the unlocked doors of the Rooms you control
+    /// (`Count$DistinctUnlockedDoors`); unset when the server did not read them.
+    std::optional<int> distinctUnlockedDoors;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
