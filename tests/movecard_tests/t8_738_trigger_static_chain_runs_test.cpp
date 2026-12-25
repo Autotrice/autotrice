@@ -368,6 +368,24 @@ TEST(T8738Parse, GethsSummonsIsFullySupported)
     EXPECT_EQ(dumpReasons("g/geths_summons.txt").join("; ").toStdString(), "");
 }
 
+// Still manual: an optional ExiledMoveToGrave cost paid as the permanent enters; a static run asks nothing.
+TEST(T8738Parse, UlamogsDespoilerStaysManual)
+{
+    if (realScript("u/ulamogs_despoiler.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    EXPECT_FALSE(dumpReasons("u/ulamogs_despoiler.txt").isEmpty());
+}
+
+// Still manual: the cards tapped to pay an activation are not recorded on the activation event.
+TEST(T8738Parse, VodalianWarMachineStaysManual)
+{
+    if (realScript("v/vodalian_war_machine.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    EXPECT_FALSE(dumpReasons("v/vodalian_war_machine.txt").isEmpty());
+}
+
 TEST_F(T8738Test, GethsSummonsReturnsACorruptedOpponentsCreatureAndUndoes)
 {
     startGame();
