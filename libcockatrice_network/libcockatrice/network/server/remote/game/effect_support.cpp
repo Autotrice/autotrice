@@ -1099,6 +1099,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
+        board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
+    }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }
