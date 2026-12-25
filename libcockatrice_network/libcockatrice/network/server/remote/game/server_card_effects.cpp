@@ -6681,7 +6681,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberControlled")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberExchanged")).trimmed() == QLatin1String("True") ||
-                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True")) {
+                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
                     optionalRememberCards = true;
                 }
                 if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
