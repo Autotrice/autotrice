@@ -13279,7 +13279,7 @@ QString runResolveSegment(SegmentContext &seg,
                 QList<int> split;
                 if (divided && link.param(QStringLiteral("DividedUpTo")).trimmed() == QLatin1String("True")) {
                     // DividedUpTo$ True: "distribute up to that many". The caster picks how many go on each target,
-                    // none to all of the total together, through one PickAmounts prompt.
+                    // at least 1 each (CR 601.2d), up to the total together, through one PickAmounts prompt.
                     int total = 0;
                     if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total,
                                                  QStringLiteral("0")) ||
@@ -13291,10 +13291,17 @@ QString runResolveSegment(SegmentContext &seg,
                             return QStringLiteral("this spell targets a card, not a player");
                         }
                     }
+                    if (total > 0 && allTargets.size() > total) {
+                        // CR 601.2d: every chosen target gets at least 1 of the divided counters.
+                        return QStringLiteral(
+                                   "%1 targets share only %2 counters, but each needs at least 1; resolve it by hand")
+                            .arg(allTargets.size())
+                            .arg(total);
+                    }
                     if (total > 0 && !allTargets.isEmpty()) {
                         PromptSpec spec;
                         spec.kind = PromptSpec::PickAmounts;
-                        spec.min = 0;
+                        spec.min = int(allTargets.size());
                         spec.max = total;
                         spec.text =
                             QStringLiteral("Distribute up to %1 %2 counters among the targets").arg(total).arg(type);
@@ -13305,7 +13312,8 @@ QString runResolveSegment(SegmentContext &seg,
                             o.playerId = allTargets[i].controller ? allTargets[i].controller->getPlayerId() : -1;
                             o.zoneName = allTargets[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : allTargets[i].zone;
                             o.cardId = allTargets[i].card->getId();
-                            o.max = total;
+                            o.max = total - int(allTargets.size()) + 1;
+                            o.minAmount = 1;
                             o.suggested = total / allTargets.size() + (i < total % allTargets.size() ? 1 : 0);
                             spec.options.append(o);
                         }
@@ -13348,7 +13356,7 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("this spell targets a card, not a player");
                     }
                     if (divided && i < split.size() && split[i] <= 0) {
-                        continue; // DividedUpTo$: this target was given none
+                        continue; // DividedUpTo$ with a total of 0: nothing to put
                     }
                     reason = addCounters(each.card, each.controller, divided && i < split.size() ? split[i] : 0);
                     if (!reason.isEmpty()) {

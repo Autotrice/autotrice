@@ -330,11 +330,15 @@ TEST_F(UpToDividedFlowTest, ThePlayerChoosesAnyTotalUpToTheLimitAndUndoRemovesIt
     const unsigned id = pendingId();
     EXPECT_EQ(divide(players[0], id, {2, 2}), Response::RespContextError); // 4 is more than 3
     EXPECT_EQ(counters(bear), 0);
-    EXPECT_EQ(divide(players[0], id, {0, 2}), Response::RespOk); // fewer than 3, and none on the bear
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(divide(players[0], id, {0, 2}), Response::RespContextError); // CR 601.2d: each target gets at least 1
+    EXPECT_EQ(divide(players[0], id, {0, 0}), Response::RespContextError);
     EXPECT_EQ(counters(bear), 0);
-    EXPECT_EQ(counters(golem), 2);
+    EXPECT_EQ(divide(players[0], id, {1, 1}), Response::RespOk); // fewer than 3 in all
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(counters(bear), 1);
+    EXPECT_EQ(counters(golem), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(counters(bear), 0);
     EXPECT_EQ(counters(golem), 0);
 }
 
