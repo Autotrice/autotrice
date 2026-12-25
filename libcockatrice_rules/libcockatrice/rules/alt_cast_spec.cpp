@@ -129,6 +129,12 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = JumpStart; // KW-JUMPSTART
     } else if (name == QLatin1String("Aftermath")) {
         spec.kind = Aftermath; // KW-AFTERMATH
+    } else if (name == QLatin1String("Plot")) {
+        spec.kind = Plot; // KW-PLOT
+    } else if (name == QLatin1String("Disturb")) {
+        spec.kind = Disturb; // CR 702.146
+    } else if (name == QLatin1String("More Than Meets the Eye")) {
+        spec.kind = MoreThanMeetsTheEye; // CR 702.162
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
@@ -205,6 +211,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-SNEAK: only a mana cost; returning an unblocked attacker is the server's additional cost.
     if (spec.kind == Sneak && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("sneak:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-PLOT: only a mana cost; the plot special action charges it from the pool.
+    if (spec.kind == Plot && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("plot:cost:") + spec.cost.parts.first().kind);
     }
 
     // SPLICE: this slice charges a mana cost; a non-mana splice cost (pay life, discard, ...) stays manual until the
@@ -726,14 +737,29 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
+    out.emerge = line.param(QStringLiteral("Emerge")).trimmed() == QLatin1String("True");
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
+    out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
+    out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
+    out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
+    if (line.has(QStringLiteral("CastFace"))) {
+        // Only the back face is a face a cast can be made as (CR 712.11 / 702.146a).
+        if (line.param(QStringLiteral("CastFace")).trimmed() == QLatin1String("Back")) {
+            out.castBack = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:CastFace"));
+        }
+    }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
     static const QStringList known = {
-        "Mode",       "ValidSA",     "ValidCard",   "ValidPlayer",     "Cost",
-        "EffectZone", "Description", "IsPresent",   "PresentCompare",  "PresentZone",
-        "Condition",  "CheckSVar",   "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
-        "Evoke",      "Blitz",       "Overload",    "Awaken",          "StackDescription"};
+        "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
+        "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
+        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
+        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
+        "CastMode",
+        "CastFace"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -752,6 +778,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
             out.reasons.append(QStringLiteral("validSA:") + validSA);
         }
     }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
     out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
                          line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
@@ -812,10 +839,13 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     if (mode == QLatin1String("Blitz")) {
         return blitz;
     }
+    if (mode == QLatin1String("Dash")) {
+        return dash;
+    }
     if (mode == QLatin1String("Surge")) {
         return surge;
     }
-    return false;
+    return !castMode.isEmpty() && castMode == mode;
 }
 
 QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
@@ -845,10 +875,42 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         } else if (spec.kind == AltCastSpec::Harmonize) {
             alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Disturb || spec.kind == AltCastSpec::MoreThanMeetsTheEye) {
+            // Cast as the back face for the cost: Disturb from a graveyard, More Than Meets the Eye from hand.
+            alt.castBack = true;
+            alt.castMode =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Disturb") : QStringLiteral("MoreThanMeetsTheEye");
+            alt.effectZone = spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).
             alt.sneak = true;
+        } else if (keyword.startsWith(QLatin1String("Web-slinging:"))) {
+            // KW-WEBSLINGING: the cost plus returning a tapped creature you control (the one pick), from hand.
+            const Cost parsedCost = Cost::parse(keyword.mid(13).trimmed());
+            alt.castMode = QStringLiteral("Web-slinging");
+            alt.effectZone = QStringLiteral("Hand");
+            alt.valid = true;
+            alt.cost = parsedCost;
+            CostPart part;
+            part.kind = QStringLiteral("Return");
+            part.amount = 1;
+            part.amountText = QStringLiteral("1");
+            part.selector = QStringLiteral("Creature.tapped+YouCtrl");
+            part.description = QStringLiteral("tapped creature you control");
+            part.raw = QStringLiteral("Return<1/Creature.tapped+YouCtrl/tapped creature you control>");
+            alt.cost.parts.append(part);
+            readPicks(alt);
+            if (!alt.cost.mana.valid) {
+                alt.reasons.append(QStringLiteral("cost:mana"));
+            }
+            for (const QString &reason : alt.cost.unsupportedReasons()) {
+                if (reason != QLatin1String("cost:X")) {
+                    alt.reasons.append(reason);
+                }
+            }
+            result.append(alt);
+            continue;
         } else {
             continue;
         }
@@ -960,6 +1022,41 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
     } else if (part.kind == QLatin1String("Behold")) {
         out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
+    } else if (part.kind == QLatin1String("Unattach") &&
+               !part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+        // UNATTACH-PICK: `Unattach<Equipment.Attached+cmcEQX/text>`: the first field is the selector (the `Attached`
+        // word means attached to the ability's own permanent); the payer picks one such permanent to take off.
+        out.kind = Unattach;
+        out.attachedToSource = true;
+        out.raw = part.raw;
+        out.count = 1;
+        QString selector = part.amountText.trimmed();
+        if (selector.isEmpty() || selector.contains(QLatin1Char(',')) || selector.contains(QLatin1Char(';'))) {
+            reasons.append(QStringLiteral("cost:Unattach:selector"));
+            return false;
+        }
+        QString base = selector;
+        QStringList props;
+        const int dot = selector.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            base = selector.left(dot);
+            for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
+                if (prop == QLatin1String("Attached")) {
+                    continue;
+                }
+                if (prop == QLatin1String("cmcEQX")) {
+                    out.cmcEqualsX = true;
+                } else {
+                    props.append(prop);
+                }
+            }
+        }
+        out.selector =
+            ValidSelector::parse(props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
+        for (const QString &bad : out.selector.unsupported) {
+            reasons.append(QStringLiteral("valid:") + bad);
+        }
+        return out.selector.isSupported();
     } else {
         return false;
     }

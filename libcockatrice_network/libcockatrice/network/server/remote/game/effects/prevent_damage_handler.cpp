@@ -371,6 +371,7 @@ public:
         if (step.delta > 0) {
             EndOfTurnBuff rest = step.addedBuffs.first();
             rest.preventAmount = step.delta;
+            rest.preventSpent = rest.preventOnce && rest.preventAnyVictim;
             game->removeEotBuffs({rest});
         }
         game->addEotBuffs(step.addedBuffs);

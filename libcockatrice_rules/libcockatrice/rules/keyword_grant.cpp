@@ -246,8 +246,10 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         // can't read would make every protected answer Unknown, so it stays manual here.
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString quality = parts.value(1).trimmed();
-        if (quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
-            quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
+        // PROTECTION-FORMS: a controlling-player, chosen-player, chosen-name or chosen-number/parity quality is read by
+        // ProtectionSpec (an unset choice answers Unknown, so the players resolve it); the end of this function
+        // refuses any quality ProtectionSpec cannot read. Only a remembered object has no reader at all.
+        if (quality.contains(QLatin1String("Remembered"))) {
             return false;
         }
         for (int i = 3; i < parts.size(); ++i) {
@@ -669,7 +671,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                keyword != QLatin1String("Cascade") && !(affinity && mod.isSupported())) {
+                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") && !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

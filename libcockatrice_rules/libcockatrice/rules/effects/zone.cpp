@@ -428,7 +428,8 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     const QString decider = ability.param(QStringLiteral("AlternativeDecider")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
-    const bool deciderOk = decider.isEmpty() || decider == QLatin1String("TargetedOwner");
+    const bool deciderOk =
+        decider.isEmpty() || decider == QLatin1String("TargetedOwner") || decider == QLatin1String("ThisTargetedOwner");
     const bool libraryChoice =
         deciderOk && destination == QLatin1String("Library") && alternative == QLatin1String("Library") &&
         ability.has(QStringLiteral("LibraryPositionAlternative")) && !ability.has(QStringLiteral("DestAltSVar"));
@@ -1446,7 +1447,12 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it
     // under your control"); without it a returned card stays under its owner's control, whichever player runs it.
     // A hand pick is judged by its own reader, which reads the caster.
-    if (origin != QLatin1String("Hand")) {
+    // t8-628: `Origin$ All` ("exile it, then return it under an opponent's control": Solkanar the Tainted, Zuko) is
+    // wherever the earlier link left the card; the server reads the single named player it enters under.
+    if (origin == QLatin1String("All")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin != QLatin1String("Hand")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {

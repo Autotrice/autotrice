@@ -19,8 +19,36 @@
 namespace rules
 {
 
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
+{
+    const QString decider = ability.param(QStringLiteral("OptionalDecider")).trimmed();
+    return ability.api == QLatin1String("DealDamage") && !ability.has(QStringLiteral("Optional")) &&
+           !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") &&
+           (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
+}
+
+bool scryAsksEachPlayer(const ScriptAbility &ability)
+{
+    if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
+        ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+        ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    return who == QLatin1String("Player") || who == QLatin1String("Opponent") ||
+           who == QLatin1String("Player.Opponent");
+}
+
 namespace
 {
+
+/// The `Attacking$` value of a Dig that enters the picked creature attacking the trigger's defending player (or a
+/// planeswalker they control). The server and script_support read the same literal.
+QString digAttackingDefenderForm()
+{
+    return QStringLiteral("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+}
 
 /// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
 constexpr int kMaxLook = 20;
@@ -41,7 +69,7 @@ void checkCount(const ScriptAbility &ability, const QString &key, QStringList &r
 /// stays manual, whatever the amount. Reports `param:<Api>.Optional` once.
 void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 {
-    if (ability.has(QStringLiteral("Optional")) &&
+    if (ability.has(QStringLiteral("Optional")) && !scryAsksEachPlayer(ability) &&
         ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         const QString reason = QStringLiteral("param:%1.Optional").arg(ability.api);
         if (!reasons.contains(reason)) {
@@ -296,7 +324,15 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // the source is a spell (no permanent to keep them on).
     flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
-    flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Hans
+    // Eriksson) enters attacking the player the trigger's event defended; script_support judges the trigger scope.
+    if (ability.param(QStringLiteral("Attacking")).trimmed() == digAttackingDefenderForm()) {
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
+    } else {
+        flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    }
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.

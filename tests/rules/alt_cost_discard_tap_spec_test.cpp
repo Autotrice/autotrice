@@ -48,9 +48,11 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
     EXPECT_TRUE(alt("Discard<1/Island> Discard<1/Card.Other>").reasons.contains("cost:several-picks"));
     EXPECT_TRUE(alt("Discard<1/Swamp> tapXType<1/Creature>").reasons.contains("cost:several-picks"));
     for (const char *cost : {"Discard<1/Hand>", "Discard<1/Random>", "Discard<X/Card>", "Discard<1/CARDNAME>",
-                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>", "tapXType<1/Artifact;Creature>"}) {
+                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
+    // A list of types is read since #3110.
+    EXPECT_TRUE(alt("tapXType<1/Artifact;Creature>").isSupported());
     // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); a bare SharesColorWith names the spell.
     EXPECT_TRUE(alt("tapXType<2/Creature.sharesCreatureTypeWith Targeted>").isSupported());
     EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());

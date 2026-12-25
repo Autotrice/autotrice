@@ -87,6 +87,11 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
 
+/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
+bool mutateLeavingSupported();
+void setMutateLeavingSupportedForTest(bool supported);
+
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
 /// refuses; @p reason says why.

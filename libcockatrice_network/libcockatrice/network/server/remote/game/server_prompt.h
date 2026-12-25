@@ -287,9 +287,9 @@ struct PendingResolve
     /// cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the stack to be paid.
     bool madness = false;
     /// KW-MIRACLE (CR 702.94): the question is whether to reveal the first card drawn this turn and cast it for its
-    /// miracle cost (UNLESS_PAY, options `pay` and `decline`). casterId is the drawer and cardId the card in their
-    /// hand; miracleKeyword is the `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in
-    /// hand.
+    /// miracle cost (UNLESS_PAY, options `pay` and `decline`; a split card lists its halves instead: PICK_MODE, options
+    /// `pay:<face>` and `decline`). casterId is the drawer and cardId the card in their hand; miracleKeyword is the
+    /// `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in hand.
     bool miracle = false;
     QString miracleKeyword;
     int crewNeeded = -1;

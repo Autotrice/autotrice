@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -425,7 +426,8 @@ QString activationRefusal(Server_Game *game,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
-                          bool manaAbilityTaps)
+                          bool manaAbilityTaps,
+                          const rules::CardFace *face)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -440,11 +442,9 @@ QString activationRefusal(Server_Game *game,
         }
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
-    const bool isMana = !ability || ability->api == QLatin1String("Mana");
-    const bool isLoyalty =
-        ability &&
-        ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-            0;
+    static const rules::CardFace noFace;
+    const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
+    const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
     const bool isPowerUp =
         ability &&
         ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
