@@ -46,6 +46,7 @@ public:
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
+    QString events; ///< every game event container this player was sent, as text
     QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
     {
         setUserInfo(_userInfo);
@@ -64,8 +65,9 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        events += QString::fromStdString(container.DebugString());
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -281,6 +283,15 @@ TEST_F(DigFaceDownTest, CybershipShapeTakesTheOpponentsCardsFaceDownAsThreeFour)
         EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), c->getId(), types));
         EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
         EXPECT_TRUE(types.contains(QStringLiteral("Cyberman")));
+    }
+}
+
+TEST_F(DigFaceDownTest, FaceDownPicksAreNotNamedInTheLookNotice)
+{
+    ASSERT_EQ(cast(players[0], "Test Ship"), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    for (const QuietUserInterface *ui : uis) {
+        EXPECT_FALSE(ui->events.contains(QStringLiteral("revealed"))) << ui->events.toStdString();
     }
 }
 

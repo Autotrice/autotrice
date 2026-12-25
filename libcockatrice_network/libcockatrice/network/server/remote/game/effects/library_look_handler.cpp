@@ -1143,7 +1143,7 @@ public:
                     for (const Server_Card *c : looked) {
                         result.announced.append(c->getName());
                     }
-                } else if (!revealAnswered && !noReveal &&
+                } else if (!revealAnswered && !noReveal && !faceDown &&
                            !(exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE))) {
                     for (const Server_Card *c : chosen) {
                         result.announced.append(c->getName());
@@ -1315,7 +1315,8 @@ public:
                     result.grave.append(c->getId());
                 } else {
                     place(c->getId(), pickedZone, pickedPos);
-                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                    // A face-down permanent has no printed abilities to inspect (CR 708.2a).
+                    if (pickedZone == QLatin1String(ZoneNames::TABLE) && !faceDown) {
                         if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
                             result.manualTableReasons.insert(c->getId(), why);
                         }
