@@ -6436,6 +6436,36 @@ bool triggerPlayerWord(const QString &value)
     return PlayerSpec::parse(value).usesTriggered();
 }
 
+/// Whether @p face names `IsCorrupted` (a player selector or `HasPropertyIsCorrupted` count) anywhere outside the
+/// chain @p trigger runs: the abilities, statics and replacements, and every SVar the chain does not walk.
+bool readsCorruptedOutsideChain(const CardFace &face, const ScriptAbility &trigger)
+{
+    QSet<QString> chain;
+    for (QString name = trigger.param(QStringLiteral("Execute")).trimmed(); !name.isEmpty() && !chain.contains(name);
+         name = ScriptAbility::parse(face.svars.value(name)).param(QStringLiteral("SubAbility")).trimmed()) {
+        chain.insert(name);
+    }
+    auto names = [](const ScriptAbility &line) {
+        for (const auto &param : line.params) {
+            if (param.second.contains(QLatin1String("IsCorrupted"))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.statics, &face.replacements}) {
+        if (std::any_of(lines->cbegin(), lines->cend(), names)) {
+            return true;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (!chain.contains(it.key()) && it.value().contains(QLatin1String("IsCorrupted"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
 /// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
 /// (or manual) trigger. @p remembers lets a chain an Effect hosts read the cards the Effect keeps as `Remembered`;
@@ -6511,6 +6541,13 @@ bool staticChainAsksNothing(const CardFace &face,
             // zone (RememberAll$ with RememberZone$, judged by checkChain) or the cards an earlier link made
             // (ImprintCards$, judged there too). A forget needs no run.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
+            // The players are kept as the spell is cast, but a target selector or a target count that names
+            // `IsCorrupted` is judged on the live board when the spell resolves, so it would drift from them (a
+            // player who lost poison in between). No such read is faked: the script stays manual.
+            if (PlayerSpec::parse(remember).kind == PlayerSpec::Kind::IsCorrupted &&
+                readsCorruptedOutsideChain(face, trigger)) {
+                return false;
+            }
             const bool readsRemember =
                 !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember) ||
                                         PlayerSpec::parse(remember).kind == PlayerSpec::Kind::IsCorrupted);

@@ -121,12 +121,21 @@ QStringList dumpReasons(const QString &file)
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // A spell whose cast trigger keeps the corrupted opponents and whose resolve reads only that memory.
+    {"drain",
+     "Name:Test Drain\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ LoseLife | Defined$ Remembered | LifeAmount$ 2 | SubAbility$ DBCleanup | SpellDescription$ Drain.\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.Self | Static$ True | Execute$ CountCorrupted\n"
+     "SVar:CountCorrupted:DB$ Bookkeeping | RememberObjects$ Opponent.IsCorrupted\n"
+     "T:Mode$ ChangesZone | Origin$ Stack | Destination$ Any | ValidCard$ Card.Self | Static$ True | "
+     "Execute$ DBCleanup\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Geth's Summons", "Test Bear"}) {
+    for (const char *name : {"Geth's Summons", "Test Bear", "Test Drain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -272,30 +281,6 @@ protected:
         return send(player, command);
     }
 
-    /// Answers the pending "which target goes to this part" question with the first offered arrow.
-    Response::ResponseCode pickFirst(Server_Player *player)
-    {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(game->getPendingResolve()->promptId);
-        cmd.add_option(0);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        return player->cmdPromptResponse(cmd, rc, ges);
-    }
-
-    Response::ResponseCode arrowToGrave(Server_Card *spell, Server_Player *owner, Server_Card *target)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
-        cmd->set_start_player_id(players[0]->getPlayerId());
-        cmd->set_start_zone(ZoneNames::STACK);
-        cmd->set_start_card_id(spell->getId());
-        cmd->set_target_player_id(owner->getPlayerId());
-        cmd->set_target_zone(ZoneNames::GRAVE);
-        cmd->set_target_card_id(target->getId());
-        return send(players[0], command);
-    }
-
     Response::ResponseCode undoCmd(Server_Player *player)
     {
         GameCommand command;
@@ -360,14 +345,6 @@ protected:
     }
 };
 
-TEST(T8738Parse, GethsSummonsIsFullySupported)
-{
-    if (realScript("g/geths_summons.txt").isEmpty()) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
-    EXPECT_EQ(dumpReasons("g/geths_summons.txt").join("; ").toStdString(), "");
-}
-
 // Still manual: an optional ExiledMoveToGrave cost paid as the permanent enters; a static run asks nothing.
 TEST(T8738Parse, UlamogsDespoilerStaysManual)
 {
@@ -386,61 +363,73 @@ TEST(T8738Parse, VodalianWarMachineStaysManual)
     EXPECT_FALSE(dumpReasons("v/vodalian_war_machine.txt").isEmpty());
 }
 
-TEST_F(T8738Test, GethsSummonsReturnsACorruptedOpponentsCreatureAndUndoes)
+/// Geth's Summons keeps the corrupted opponents as it is cast, but its target count (`OneEach`) and its second
+/// `ValidTgts$` branch read `IsCorrupted` on the live board at resolution: a player who lost poison in between
+/// would change them. That is not faked, so the card stays manual.
+TEST(T8738Parse, GethsSummonsStaysManualForLiveCorruptedReads)
+{
+    if (realScript("g/geths_summons.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    EXPECT_FALSE(dumpReasons("g/geths_summons.txt").isEmpty());
+}
+
+/// The same cast-time memory with a resolve that reads only `Remembered` has no live read to drift, so it is run.
+TEST(T8738Parse, CastTimeCorruptedMemoryReadOnlyAsRememberedIsSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[1][1]));
+    ASSERT_FALSE(script.faces.isEmpty());
+    EXPECT_TRUE(rules::checkSupport(script.faces[0]).vetoReasons.isEmpty());
+}
+
+TEST_F(T8738Test, CastTimeCorruptedPlayersAreUsedAfterPoisonIsRemoved)
 {
     startGame();
     const int poisonId = players[1]->getPoisonCounterId();
     ASSERT_NE(poisonId, -1);
     players[1]->getCounters().value(poisonId)->setCount(3);
-    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *spell = put(players[0], "Geth's Summons", ZoneNames::HAND);
+    const int life = players[1]->getLifeTotal();
+    const int otherLife = players[2]->getLifeTotal();
+    Server_Card *spell = put(players[0], "Test Drain", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     spell = zone(players[0], ZoneNames::STACK)->getCards().first();
     ASSERT_EQ(offers(players[0]), 0); // the static line runs, it is never offered
     EXPECT_EQ(spell->getRememberedPlayers(), QList<int>{players[1]->getPlayerId()});
-    ASSERT_EQ(arrowToGrave(spell, players[0], mine), Response::RespOk);
-    ASSERT_EQ(arrowToGrave(spell, players[1], theirs), Response::RespOk);
+    // The poison goes away before the spell resolves: the cast-time result still stands.
+    players[1]->getCounters().value(poisonId)->setCount(0);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
-    while (game->getPendingResolve()) {
-        ASSERT_EQ(pickFirst(players[0]), Response::RespOk);
-    }
-    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 2);
-    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 0);
-    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 0);
-    EXPECT_EQ(size(players[0], ZoneNames::GRAVE), 1);
-    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 1);
-    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getRememberedPlayers(),
-              QList<int>{players[1]->getPlayerId()});
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+    EXPECT_EQ(players[2]->getLifeTotal(), otherLife);
 }
 
-TEST_F(T8738Test, GethsSummonsCastMemoryUndoes)
+TEST_F(T8738Test, PoisonGainedAfterCastDoesNotJoinTheCastTimePlayers)
+{
+    startGame();
+    const int poisonId = players[2]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    const int life = players[2]->getLifeTotal();
+    Server_Card *spell = put(players[0], "Test Drain", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    spell = zone(players[0], ZoneNames::STACK)->getCards().first();
+    EXPECT_TRUE(spell->getRememberedPlayers().isEmpty());
+    players[2]->getCounters().value(poisonId)->setCount(3);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[2]->getLifeTotal(), life);
+}
+
+TEST_F(T8738Test, CastTimeCorruptedMemoryUndoes)
 {
     startGame();
     const int poisonId = players[1]->getPoisonCounterId();
     ASSERT_NE(poisonId, -1);
     players[1]->getCounters().value(poisonId)->setCount(3);
-    Server_Card *spell = put(players[0], "Geth's Summons", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Drain", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     spell = zone(players[0], ZoneNames::STACK)->getCards().first();
+    ASSERT_EQ(spell->getRememberedPlayers(), QList<int>{players[1]->getPlayerId()});
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(spell->getRememberedPlayers().isEmpty());
     EXPECT_FALSE(spell->isRememberedKnown());
-}
-
-TEST_F(T8738Test, GethsSummonsWithNoCorruptedOpponentReturnsOnlyYourCard)
-{
-    startGame();
-    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *spell = put(players[0], "Geth's Summons", ZoneNames::HAND);
-    ASSERT_EQ(moveCmd(players[0], spell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    spell = zone(players[0], ZoneNames::STACK)->getCards().first();
-    EXPECT_TRUE(spell->getRememberedPlayers().isEmpty());
-    ASSERT_EQ(arrowToGrave(spell, players[0], mine), Response::RespOk);
-    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
-    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 1);
 }
 
 } // namespace
