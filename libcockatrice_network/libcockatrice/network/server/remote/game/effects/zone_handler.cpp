@@ -4946,7 +4946,8 @@ private:
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // A token may be picked too: it leaves and ceases to exist. Only one that would be brought back is left.
+            if (card->getFaceDown() || (card->getDestroyOnZoneChange() && spec.untilHostLeaves)) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {

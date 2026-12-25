@@ -228,6 +228,20 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
+{
+    FaceChoice choice;
+    if (!spell || index < 0 || index >= spell->getSplicedCardNames().size()) {
+        return choice;
+    }
+    const auto found = library.find(spell->getSplicedCardNames().at(index));
+    if (found) {
+        choice.script = found.script;
+        choice.face = found.face;
+    }
+    return choice;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -1624,6 +1638,7 @@ void fillCombatRelations(rules::CardFacts &facts,
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
+        facts.attackingYourPermanent = attackingYou && attack->defenderCardId >= 0;
     }
     // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
     // A truncated history may have lost events, so it answers only where a hit was already found.
@@ -2873,6 +2888,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
         // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
@@ -3213,6 +3230,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
                         ++facts.devotionBonus;
                     }
+                }
+            }
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense in
+            // face->loyalty, which reads as 0 here.
+            if (bool loyaltyOk = false; true) {
+                const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
+                const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
+                if (!isPlaneswalker || face->loyalty.trimmed().isEmpty()) {
+                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                } else if (loyaltyOk) {
+                    facts.baseLoyaltyKnown = true;
+                    facts.baseLoyalty = loyalty;
                 }
             }
             facts.keywordsKnown = true;
@@ -5327,6 +5356,17 @@ rules::Match gateConditionHolds(Server_Game *game,
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {
         board.attackedPlayerIds = context->attackedPlayerIds;
+    }
+    if (context && context->attackerControllerId >= 0) {
+        board.triggeredAttackerControllerId = context->attackerControllerId;
+        // An `IsPresent$` gate matches the board facts themselves (a `Count$Valid` gate stamps its own copies).
+        // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+        for (qsizetype i = 0; i < board.battlefield.size() && i < board.battlefieldControllers.size(); ++i) {
+            rules::CardFacts &facts = board.battlefield[i];
+            facts.attackingYouIsDirect = true;
+            facts.triggeredAttackerKnown = true;
+            facts.controlledByTriggeredAttacker = board.battlefieldControllers[i] == context->attackerControllerId;
+        }
     }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.

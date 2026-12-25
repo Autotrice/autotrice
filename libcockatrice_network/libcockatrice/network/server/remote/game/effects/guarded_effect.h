@@ -370,7 +370,12 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false)
 {
-    if (remembersCards(links.at(index))) {
+    // A `ConditionCheckSVar$` step keeps the plain loop below unless such a trigger follows: for it a "no" here means
+    // the condition is read before the earlier links ran (Claim Jumper), not a refusal.
+    if (remembersCards(links.at(index)) &&
+        (!links.at(index).has(QStringLiteral("ConditionCheckSVar")) ||
+         std::any_of(links.cbegin() + index + 1, links.cend(),
+                     [svars](const rules::ScriptAbility &next) { return reflexiveRememberedGate(next, svars); }))) {
         // REFLEX-BOUND: a skipped step remembers nothing, so a later reader planned from its memory would work from a
         // result that never happened; only bound reflexive triggers may read it.
         return rememberedReadersBound(links, index, svars);
