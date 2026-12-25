@@ -38,7 +38,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -104,8 +103,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name :
-             {"Test Bear", "Test Golem", "Test Spread"}) {
+        for (const char *name : {"Test Bear", "Test Golem", "Test Spread"}) {
             deck.addCard(name, "main");
         }
     }
@@ -314,10 +312,9 @@ TEST_F(UpToDividedFlowTest, SupportCheckReadsOnlyTheTargetedFormOfOneKind)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(base) + "DividedUpTo$ True")), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(base) + "DividedUpTo$ False"))
                     .contains("param:PutCounter.DividedUpTo"));
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
-                                              "DividedAsYouChoose$ 3 | DividedUpTo$ True"))
-            .contains("param:PutCounter.DividedUpTo"));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
+                                                      "DividedAsYouChoose$ 3 | DividedUpTo$ True"))
+                    .contains("param:PutCounter.DividedUpTo"));
 }
 
 TEST_F(UpToDividedFlowTest, ThePlayerChoosesAnyTotalUpToTheLimitAndUndoRemovesIt)

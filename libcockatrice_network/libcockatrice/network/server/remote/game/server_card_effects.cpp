@@ -13296,9 +13296,8 @@ QString runResolveSegment(SegmentContext &seg,
                         spec.kind = PromptSpec::PickAmounts;
                         spec.min = 0;
                         spec.max = total;
-                        spec.text = QStringLiteral("Distribute up to %1 %2 counters among the targets")
-                                        .arg(total)
-                                        .arg(type);
+                        spec.text =
+                            QStringLiteral("Distribute up to %1 %2 counters among the targets").arg(total).arg(type);
                         for (int i = 0; i < allTargets.size(); ++i) {
                             PromptOption o;
                             o.key = QStringLiteral("c%1").arg(allTargets[i].card->getId());
