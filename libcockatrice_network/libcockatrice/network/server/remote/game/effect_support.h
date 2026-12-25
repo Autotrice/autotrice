@@ -772,9 +772,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
-/// The seat after @p caster's in turn order among @p players (conceded seats skipped), the player
+/// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
 /// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
-int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Player *caster);
+int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
@@ -782,6 +782,7 @@ int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Playe
 /// never reaches here) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers;
 /// left unknown when it carries no readable memory).
 void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const Server_Game *game,
                                const QList<Server_Player *> &players,
                                const Server_Player *caster,
                                const Server_Card *offer,

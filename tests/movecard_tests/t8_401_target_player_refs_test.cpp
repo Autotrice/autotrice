@@ -224,12 +224,34 @@ TEST_F(TargetPlayerRefTest, NextOpponentToYourLeftIsTheSeatAfterTheCaster)
             rules::CardFacts facts;
             facts.typesKnown = true;
             facts.types = {QStringLiteral("Creature")};
-            effectsupport::applyTargetPlayerRefFacts(facts, all, players[caster], nullptr, players[owner]);
+            effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[caster], nullptr, players[owner]);
             EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy NextOpponentToYourLeft"), facts),
                       owner == left ? rules::Match::Yes : rules::Match::No)
                 << caster << "/" << owner;
         }
     }
+}
+
+TEST_F(TargetPlayerRefTest, NextOpponentToYourLeftFollowsReseatedSeatOrder)
+{
+    startGame();
+    const QList<Server_Player *> all{players[0], players[1], players[2]};
+    // Seats 2, 1, 0: the seat after player 0 is player 2, not the next player id.
+    game->reorderPlayerSeats({QStringLiteral("C"), QStringLiteral("B"), QStringLiteral("A")});
+    ASSERT_EQ(game->getSeatOrder(), (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId(),
+                                                players[0]->getPlayerId()}));
+    EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[0]), players[2]->getPlayerId());
+    EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[2]), players[1]->getPlayerId());
+    rules::CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = {QStringLiteral("Creature")};
+    effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[0], nullptr, players[2]);
+    EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy NextOpponentToYourLeft"), facts), rules::Match::Yes);
+    rules::CardFacts wrong;
+    wrong.typesKnown = true;
+    wrong.types = {QStringLiteral("Creature")};
+    effectsupport::applyTargetPlayerRefFacts(wrong, game, all, players[0], nullptr, players[1]);
+    EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy NextOpponentToYourLeft"), wrong), rules::Match::No);
 }
 
 TEST_F(TargetPlayerRefTest, ChoosingPlayerIsTheCaster)
@@ -239,12 +261,12 @@ TEST_F(TargetPlayerRefTest, ChoosingPlayerIsTheCaster)
     rules::CardFacts facts;
     facts.typesKnown = true;
     facts.types = {QStringLiteral("Creature")};
-    effectsupport::applyTargetPlayerRefFacts(facts, all, players[1], nullptr, players[1]);
+    effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[1], nullptr, players[1]);
     EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), facts), rules::Match::Yes);
     rules::CardFacts other;
     other.typesKnown = true;
     other.types = {QStringLiteral("Creature")};
-    effectsupport::applyTargetPlayerRefFacts(other, all, players[1], nullptr, players[2]);
+    effectsupport::applyTargetPlayerRefFacts(other, game, all, players[1], nullptr, players[2]);
     EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), other), rules::Match::No);
 }
 
@@ -263,13 +285,13 @@ TEST_F(TargetPlayerRefTest, DelayTriggerRememberedReadsTheOffersPlayers)
     };
     // No remembered set on the offer: unknown, never a guess.
     rules::CardFacts none = creature();
-    effectsupport::applyTargetPlayerRefFacts(none, all, players[0], offer, players[2]);
+    effectsupport::applyTargetPlayerRefFacts(none, game, all, players[0], offer, players[2]);
     EXPECT_EQ(judge(sel, none), rules::Match::Unknown);
     offer->setRemembered({}, {players[2]->getPlayerId()}, true);
     rules::CardFacts yes = creature();
-    effectsupport::applyTargetPlayerRefFacts(yes, all, players[0], offer, players[2]);
+    effectsupport::applyTargetPlayerRefFacts(yes, game, all, players[0], offer, players[2]);
     EXPECT_EQ(judge(sel, yes), rules::Match::Yes);
     rules::CardFacts no = creature();
-    effectsupport::applyTargetPlayerRefFacts(no, all, players[0], offer, players[1]);
+    effectsupport::applyTargetPlayerRefFacts(no, game, all, players[0], offer, players[1]);
     EXPECT_EQ(judge(sel, no), rules::Match::No);
 }

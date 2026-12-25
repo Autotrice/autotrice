@@ -1319,7 +1319,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
     // `ControlledBy NextOpponentToYourLeft` / `ChoosingPlayer` / `DelayTriggerRemembered` read the table, not the card.
     effectsupport::applyTargetPlayerRefFacts(
-        facts, caster && caster->getGame() ? serverrules::livePlayers(caster->getGame()) : QList<Server_Player *>(),
+        facts, caster ? caster->getGame() : nullptr,
+        caster && caster->getGame() ? serverrules::livePlayers(caster->getGame()) : QList<Server_Player *>(),
         caster, targeting, controller);
     if (onBattlefield && caster && caster->getGame()) {
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.

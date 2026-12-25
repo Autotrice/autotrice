@@ -176,7 +176,7 @@ void applyRememberedDefenderFacts(rules::CardFacts &facts,
 
 int nextOpponentLeftId(const EffectPlanContext &ctx)
 {
-    return nextOpponentLeftOf(ctx.players, ctx.caster);
+    return nextOpponentLeftOf(ctx.game, ctx.players, ctx.caster);
 }
 
 /// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
@@ -191,21 +191,41 @@ void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, 
 
 } // namespace
 
-int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Player *caster)
+int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
 {
-    QList<const Server_Player *> seats;
+    if (!caster) {
+        return -1;
+    }
+    // Seat order (shuffled or reseated games), then any live player without a seat by id, as nextTurn() does.
+    QList<int> seats = game ? game->getSeatOrder() : QList<int>();
+    QList<int> live;
     for (const Server_Player *p : players) {
         if (p && !p->getConceded()) {
-            seats.append(p);
+            live.append(p->getPlayerId());
         }
     }
-    std::sort(seats.begin(), seats.end(),
-              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-    const int at = seats.indexOf(caster);
-    return at >= 0 && seats.size() > 1 ? seats[(at + 1) % seats.size()]->getPlayerId() : -1;
+    std::sort(live.begin(), live.end());
+    for (int id : live) {
+        if (!seats.contains(id)) {
+            seats.append(id);
+        }
+    }
+    seats.removeIf([&live, caster](int id) { return !live.contains(id) && id != caster->getPlayerId(); });
+    const qsizetype at = seats.indexOf(caster->getPlayerId());
+    if (at < 0) {
+        return -1;
+    }
+    for (qsizetype i = 1; i < seats.size(); ++i) {
+        const int id = seats[(at + i) % seats.size()];
+        if (live.contains(id)) {
+            return id;
+        }
+    }
+    return -1;
 }
 
 void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const Server_Game *game,
                                const QList<Server_Player *> &players,
                                const Server_Player *caster,
                                const Server_Card *offer,
@@ -214,7 +234,7 @@ void applyTargetPlayerRefFacts(rules::CardFacts &facts,
     if (facts.controllerId < 0 && controller) {
         facts.controllerId = controller->getPlayerId();
     }
-    facts.nextOpponentLeftId = nextOpponentLeftOf(players, caster);
+    facts.nextOpponentLeftId = nextOpponentLeftOf(game, players, caster);
     facts.choosingPlayerId = caster ? caster->getPlayerId() : -1;
     if (offer && offer->isRememberedKnown() && controller) {
         facts.rememberedPlayerKnown = true;
