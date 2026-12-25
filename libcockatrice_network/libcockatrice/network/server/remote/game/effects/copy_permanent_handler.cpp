@@ -1776,8 +1776,8 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
     } else if (namesTriggeredBecomer(spec)) {
         // The trigger's event object (the host an Aura or Equipment attached to) becomes the copy.
         QList<EffectTarget> named;
-        if (const QString reason =
-                definedresolver::resolveCards(rules::DefinedSpec::parse(spec.cloneTarget), ctx, ZoneNames::TABLE, named);
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.cloneTarget), ctx,
+                                                                 ZoneNames::TABLE, named);
             !reason.isEmpty()) {
             return reason;
         }

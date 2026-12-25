@@ -18,8 +18,6 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/script_support.h>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -33,7 +31,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -272,12 +272,15 @@ QString planLine(T8506Test &t,
     return handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
 }
 
-
 const QString kBladeLine = "DB$ Clone | ValidTgts$ Creature.YouCtrl | Optional$ True | "
                            "CloneTarget$ TriggeredTargetLKICopy | Duration$ UntilUnattached";
 
 /// Plans and runs the Blade of Shared Souls copy: @p host becomes a copy of @p copied while @p blade stays on it.
-void copyWhileAttached(T8506Test &t, Server_Card *blade, Server_Card *host, Server_Card *copied, QList<ResolveUndoStep> &steps)
+void copyWhileAttached(T8506Test &t,
+                       Server_Card *blade,
+                       Server_Card *host,
+                       Server_Card *copied,
+                       QList<ResolveUndoStep> &steps)
 {
     EffectPlan plan;
     const QString why = planLine(t, kBladeLine, blade, copied, {}, plan, nullptr, host);
@@ -331,7 +334,8 @@ TEST_F(T8506Test, BladeCopyEndsWhenTheEquipmentIsUnattachedOrBounced)
     CardToMove move;
     move.set_card_id(blade2->getId());
     GameEventStorage ges2;
-    ASSERT_EQ(players[0]->moveCard(ges2, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges2, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND),
+                                   0, 0),
               Response::RespOk);
     game->recomputeStatics(ges2);
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
@@ -349,7 +353,8 @@ TEST_F(T8506Test, BladeCopyEndsWhenTheHostDies)
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_FALSE(blade->getParentCard());
@@ -396,11 +401,12 @@ TEST_F(T8506Test, UntilHostLeavesPlayEndsWhenTheSourceLeavesTheBattlefield)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *giant = put(players[1], "Test Giant");
     EffectPlan plan;
-    ASSERT_EQ(planLine(*this,
-                       "DB$ Clone | ValidTgts$ Creature.Other | CloneTarget$ ParentTarget | Duration$ UntilHostLeavesPlay",
-                       blade, giant, {bear}, plan)
-                  .toStdString(),
-              std::string());
+    ASSERT_EQ(
+        planLine(*this,
+                 "DB$ Clone | ValidTgts$ Creature.Other | CloneTarget$ ParentTarget | Duration$ UntilHostLeavesPlay",
+                 blade, giant, {bear}, plan)
+            .toStdString(),
+        std::string());
     ASSERT_EQ(plan.effects.size(), 1);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
@@ -410,7 +416,8 @@ TEST_F(T8506Test, UntilHostLeavesPlayEndsWhenTheSourceLeavesTheBattlefield)
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant")); // not attached to anything, but the source is in play
     CardToMove move;
     move.set_card_id(blade->getId());
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
@@ -430,12 +437,13 @@ QStringList reasonsOf(const char *text)
 
 TEST(T8506Rules, AnAttachedCopyIsReadAndASourceTiedCloneNoLongerNamesTheDuration)
 {
-    EXPECT_TRUE(reasonsOf("Name:Blade\nManaCost:2 U\nTypes:Artifact Equipment\n"
-                          "T:Mode$ Attached | ValidSource$ Card.Self | TriggerZones$ Battlefield | ValidTarget$ Creature | "
-                          "Execute$ TrigCopy\n"
-                          "SVar:TrigCopy:DB$ Clone | ValidTgts$ Creature.YouCtrl+!TriggeredTarget | Optional$ True | "
-                          "CloneTarget$ TriggeredTargetLKICopy | Duration$ UntilUnattached\n")
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("Name:Blade\nManaCost:2 U\nTypes:Artifact Equipment\n"
+                  "T:Mode$ Attached | ValidSource$ Card.Self | TriggerZones$ Battlefield | ValidTarget$ Creature | "
+                  "Execute$ TrigCopy\n"
+                  "SVar:TrigCopy:DB$ Clone | ValidTgts$ Creature.YouCtrl+!TriggeredTarget | Optional$ True | "
+                  "CloneTarget$ TriggeredTargetLKICopy | Duration$ UntilUnattached\n")
+            .isEmpty());
     // Secret Invasion's exile link is still manual (the exiled card named as ParentTarget), but not for its durations.
     const QStringList secret = reasonsOf(
         "Name:Secret\nManaCost:1 U U\nTypes:Enchantment Aura\nK:Enchant:Creature.YouCtrl\n"
