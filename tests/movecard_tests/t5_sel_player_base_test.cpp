@@ -288,9 +288,9 @@ TEST_F(PlayerBaseTest, ChoosePlayerReadsTheYouBase)
 
 TEST_F(PlayerBaseTest, ChoosePlayerChoicesAreJudgedByPlayerSpec)
 {
-    for (const char *choices : {"Player", "Opponent", "Player.Opponent", "You", "Player.withMostLife",
-                                "Player.withLowestLife",
-                                "Player.Opponent+lifeEQX", "Player.IsCorrupted", "Player.controlsCreature.Creature"}) {
+    for (const char *choices :
+         {"Player", "Opponent", "Player.Opponent", "You", "Player.withMostLife", "Player.withLowestLife",
+          "Player.Opponent+lifeEQX", "Player.IsCorrupted", "Player.controlsCreature.Creature"}) {
         const QByteArray line = QByteArray("DB$ ChoosePlayer | Defined$ You | Choices$ ") + choices;
         EXPECT_TRUE(reasons(line.constData()).isEmpty())
             << choices << ": " << reasons(line.constData()).join(',').toStdString();
