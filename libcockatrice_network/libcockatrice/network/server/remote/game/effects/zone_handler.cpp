@@ -1752,7 +1752,36 @@ public:
         if (ctx.remembered && ctx.remembered->pendingConjure) {
             return planDraftedMove(link, ctx);
         }
-        return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        if (link.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True")) {
+            return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        }
+        // `Unimprint$ True`: what was imprinted before this move is dropped from the source and this resolve's
+        // memory; cards this very move imprints (Duplicant's `Imprint$`) stay. One plan, so one undo unit.
+        const int keepFrom = ctx.remembered ? int(ctx.remembered->imprinted.size()) : 0;
+        QList<Server_Card *> old = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>{};
+        Server_Card *holder = ctx.sourcePermanent;
+        const bool holds =
+            holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (holds) {
+            for (Server_Card *each : holder->getImprintedCards()) {
+                if (!old.contains(each)) {
+                    old.append(each);
+                }
+            }
+        }
+        const QString reason =
+            effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if (holds && !old.isEmpty()) {
+            out.effects.append(
+                effecthandlers::makeImprintEffect(holder, old, false, effecthandlers::RememberMode::Remove));
+        }
+        if (ctx.remembered) {
+            ctx.remembered->imprinted = ctx.remembered->imprinted.mid(keepFrom);
+        }
+        return {};
     }
 
     /// DRAFT-REMEMBER: `Origin$ Hand | Destination$ Battlefield (or Exile) | Defined$ Remembered` right after a
