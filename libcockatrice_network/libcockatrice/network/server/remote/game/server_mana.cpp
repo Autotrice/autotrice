@@ -1875,7 +1875,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         const rules::CardFacts facts = serverrules::factsOf(library, card, true);
         if (facts.typesKnown && facts.types.contains(QStringLiteral("Creature"))) {
             bool unknown = false;
-            if (!combatKeywordsOf(library, card, &unknown).contains(QStringLiteral("Haste"), Qt::CaseInsensitive)) {
+            if (!combatKeywordsOf(library, card, &unknown).contains(QStringLiteral("Haste"), Qt::CaseInsensitive) &&
+                !serverrules::activatesAsIfHaste(game, library, card)) {
                 return refused(QStringLiteral("%1 has summoning sickness").arg(card->getName()), unknown);
             }
         }
@@ -5516,7 +5517,7 @@ rules::ManaPool CostPayer::poolOf(Server_Player *player)
 
 /// CR 302.6: a creature that came under its controller's control this turn can't pay its own {T} (haste lifts it).
 /// Anything else, or a creature whose types can't be read, is left to the caller to treat as tappable only when known.
-static bool tapBlockedBySickness(const rules::CardScriptLibrary &library, const Server_Card *card)
+static bool tapBlockedBySickness(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card->getSummoningSick()) {
         return false;
@@ -5529,6 +5530,9 @@ static bool tapBlockedBySickness(const rules::CardScriptLibrary &library, const 
         return false;
     }
     bool unknown = false;
+    if (serverrules::activatesAsIfHaste(game, library, card)) {
+        return false;
+    }
     return !combatKeywordsOf(library, card, &unknown).contains(QStringLiteral("Haste"), Qt::CaseInsensitive) || unknown;
 }
 
@@ -7615,7 +7619,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *source = spell->getOfferedTriggerSource();
         if (source && sourceTable && sourceTable->getCard(source->getId()) == source && !source->getTapped() &&
-            !tapBlockedBySickness(*library, source)) {
+            !tapBlockedBySickness(game, *library, source)) {
             grantedTapSource = source;
         }
     }

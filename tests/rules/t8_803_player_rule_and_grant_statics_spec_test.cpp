@@ -61,3 +61,18 @@ TEST(T8803PlayerRuleAndGrantStaticsSpecTest, UnreadableSelectorKeepsItManual)
         supportOf("Mode$ ActivateAbilityAsIfHaste | ValidCard$ Creature.NoSuchWord | Description$ x");
     EXPECT_TRUE(support.vetoed);
 }
+
+TEST(T8803PlayerRuleAndGrantStaticsSpecTest, AsIfHasteWithoutValidCardKeepsItManual)
+{
+    EXPECT_TRUE(supportOf("Mode$ ActivateAbilityAsIfHaste | Description$ x").vetoed);
+}
+
+TEST(T8803PlayerRuleAndGrantStaticsSpecTest, AsIfHasteUnreadNarrowingParamsKeepItManual)
+{
+    for (const char *extra : {"ValidSA$ Activated", "Caster$ You", "AffectedZone$ Graveyard", "EffectZone$ All",
+                              "Condition$ PlayerTurn", "IsPresent$ Card", "CheckSVar$ X"}) {
+        const QByteArray line =
+            QByteArray("Mode$ ActivateAbilityAsIfHaste | ValidCard$ Creature.YouCtrl | Description$ x | ") + extra;
+        EXPECT_TRUE(supportOf(line.constData()).vetoed) << extra;
+    }
+}

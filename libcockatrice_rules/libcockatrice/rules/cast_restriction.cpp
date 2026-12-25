@@ -157,6 +157,21 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
+    if (out.kind == ActivateAsIfHaste) {
+        // Only `ValidCard$` (+ `Description$`/`Mode$`) is read: the server asks whether the activating creature
+        // matches. Anything that narrows the static another way (ValidSA, Caster, zones, conditions) is not enforced.
+        static const QStringList unread = {"ValidSA",   "Caster",      "Activator",      "AffectedZone", "EffectZone",
+                                           "Origin",    "Phases",      "PlayerTurn",     "Condition",    "CheckSVar",
+                                           "IsPresent", "SVarCompare", "PresentCompare", "PresentZone"};
+        for (const QString &key : unread) {
+            if (ability.has(key)) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        }
+        if (!out.hasCard) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
+        }
+    }
     if (out.kind == NumLoyaltyAct) {
         // `Twice$ True` or `Additional$ N` (N >= 1), not both. Planeswalker-only: it needs a ValidCard$ to say whose.
         if (ability.has(QStringLiteral("Twice"))) {
@@ -368,12 +383,14 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Origin")));
         }
     }
-    // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$) applies in every zone.
+    // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$)
+    // applies in every zone.
     const bool allZones = out.kind == CantBeActivated && !ability.has(QStringLiteral("ValidCard")) &&
                           (ability.has(QStringLiteral("Activator")) ||
                            ability.param(QStringLiteral("ValidSA")).contains(QLatin1String("Cycling")));
     if (!ability.has(QStringLiteral("AffectedZone"))) {
-        out.affectedZones = allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
+        out.affectedZones =
+            allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
     } else {
         out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone")));
     }
