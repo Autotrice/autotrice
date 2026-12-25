@@ -185,6 +185,56 @@ function(get_tag_name commit)
 
 endfunction()
 
+# Autotrice server releases (docs/releasing.md) are annotated prod-X.Y.Z tags, whose message has the release's flower on a
+# "Codename: <name>" line. Sets GIT_PROD_RELEASE when the commit is one.
+function(get_prod_release)
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} describe --exact-match --match "prod-*" HEAD
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    RESULT_VARIABLE res_var
+    OUTPUT_VARIABLE GIT_TAG
+    ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if(NOT ${res_var} EQUAL 0 OR NOT GIT_TAG MATCHES "^prod-([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+    return()
+  endif()
+  set(GIT_PROD_RELEASE
+      "${GIT_TAG}"
+      PARENT_SCOPE
+  )
+  set(PROJECT_VERSION_MAJOR
+      ${CMAKE_MATCH_1}
+      PARENT_SCOPE
+  )
+  set(PROJECT_VERSION_MINOR
+      ${CMAKE_MATCH_2}
+      PARENT_SCOPE
+  )
+  set(PROJECT_VERSION_PATCH
+      ${CMAKE_MATCH_3}
+      PARENT_SCOPE
+  )
+  set(PROJECT_VERSION_LABEL
+      ""
+      PARENT_SCOPE
+  )
+
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} for-each-ref "refs/tags/${GIT_TAG}" "--format=%(contents)"
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    OUTPUT_VARIABLE GIT_TAG_MESSAGE
+  )
+  # Letters, spaces, apostrophes and hyphens only, as the name ends up in a C++ string.
+  if(GIT_TAG_MESSAGE MATCHES "\nCodename:[ \t]*([A-Za-z][A-Za-z' -]*)")
+    string(STRIP "${CMAKE_MATCH_1}" codename)
+    set(PROJECT_VERSION_RELEASENAME
+        "${codename}"
+        PARENT_SCOPE
+    )
+  endif()
+  message(STATUS "Commit is a server release, git tag: ${GIT_TAG}")
+endfunction()
+
 # START OF MAIN
 
 # fallback defaults
@@ -198,7 +248,10 @@ find_package(Git)
 if(GIT_FOUND)
   get_commit_id()
   get_commit_date()
-  get_tag_name(${GIT_COMMIT_ID})
+  get_prod_release()
+  if(NOT GIT_PROD_RELEASE)
+    get_tag_name(${GIT_COMMIT_ID})
+  endif()
 else()
   message(WARNING "Git not found. Build will not contain git revision info.")
 endif()
