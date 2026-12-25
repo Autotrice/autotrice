@@ -159,6 +159,20 @@ bool linkSweepsGraveyard(const rules::ScriptAbility &link)
            !link.param(QStringLiteral("ChangeType")).contains(QLatin1String("IsRemembered"));
 }
 
+/// Whether @p link sweeps whole hands, picked by what is in them when it runs.
+bool linkSweepsHand(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("ChangeZoneAll") &&
+           link.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"));
+}
+
+/// Whether @p link puts cards into a hand when it runs (a bounce).
+bool linkFillsHand(const rules::ScriptAbility &link)
+{
+    return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+           link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Hand");
+}
+
 /// T8-480: whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
 /// that shuffles, or a plain library search (it shuffles unless it says not to).
 bool linkShufflesLibrary(const rules::ScriptAbility &link)
@@ -10687,6 +10701,12 @@ QString runResolveSegment(SegmentContext &seg,
                 // #2790: the cards an earlier link mills are in the graveyard only once it has run.
                 for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                     shouldPause = shouldPause || supportedLinks.at(earlier).api == QLatin1String("Mill");
+                }
+            }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && linkSweepsHand(link)) {
+                // The cards an earlier link bounces are in a hand only once it has run.
+                for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                    shouldPause = shouldPause || linkFillsHand(supportedLinks.at(earlier));
                 }
             }
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) && readsCardDamageSource(link)) {

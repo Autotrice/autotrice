@@ -257,19 +257,14 @@ TEST(T8_714NotedSelector, OwnerAndControllerReadTheNotedSet)
     ASSERT_TRUE(owned.isSupported());
     EXPECT_EQ(owned.matches(ownedBy(1)), rules::Match::Yes);
     EXPECT_EQ(owned.matches(ownedBy(0)), rules::Match::No);
+    // ControlledBy stays manual: static and target evaluators never read the game's notes.
     const auto ctrl = rules::ValidSelector::parse(QStringLiteral("Creature.ControlledBy Player.NotedForFoes"));
-    ASSERT_TRUE(ctrl.isSupported());
-    rules::CardFacts f = ownedBy(2);
-    f.typesKnown = true;
-    f.types = {"Creature"};
-    EXPECT_EQ(ctrl.matches(f), rules::Match::Yes);
-    f.controllerId = 0;
-    EXPECT_EQ(ctrl.matches(f), rules::Match::No);
-    // An unnoted name is nobody; without the game's notes the answer stays unknown.
-    f.notedPlayers.clear();
-    EXPECT_EQ(ctrl.matches(f), rules::Match::No);
-    f.notedPlayersKnown = false;
-    EXPECT_EQ(ctrl.matches(f), rules::Match::Unknown);
+    EXPECT_FALSE(ctrl.isSupported());
+    // A negated or non-Each form is never read as the plain noted set.
+    const auto negated = rules::ValidSelector::parse(QStringLiteral("Card.OwnedBy !Player.NotedForFoes"));
+    EXPECT_NE(negated.matches(ownedBy(1)), rules::Match::Yes);
+    const auto opp = rules::ValidSelector::parse(QStringLiteral("Card.OwnedBy Opponent.NotedForFoes"));
+    EXPECT_NE(opp.matches(ownedBy(1)), rules::Match::Yes);
 }
 
 TEST(T8_714NotedSelector, StepBetweenWorldsRaisesNoSelectorReason)

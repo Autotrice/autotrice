@@ -2278,7 +2278,6 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
         case PlayerSpec::Kind::IsCorrupted:
-        case PlayerSpec::Kind::NotedFor:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2481,7 +2480,8 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return known(facts.activePlayerKnown, facts.controlledByActivePlayer);
         case PlayerSpec::Kind::NotedFor:
             // The controller is one of the players noted under the name (an unnoted name is nobody).
-            if (!facts.notedPlayersKnown || facts.controllerId < 0) {
+            if (!facts.notedPlayersKnown || facts.controllerId < 0 || spec.negated ||
+                spec.base != PlayerSpec::Kind::Each) {
                 return Match::Unknown;
             }
             return facts.notedPlayers.value(spec.notedName).contains(facts.controllerId) ? Match::Yes : Match::No;
