@@ -627,6 +627,10 @@ inline bool svarReads(const QString &text, Reads &out)
     if (castFixedCount(body)) {
         return true;
     }
+    // Dungeons completed only grow when a Venture resolves, which writes everything; no other link changes it.
+    if (body.startsWith(QLatin1String("DungeonsCompleted$"))) {
+        return true;
+    }
     if (body.startsWith(QLatin1String("Number$"))) {
         // A literal, or the placeholder an earlier link's produced SVar (ExcessSVar$, StoreSVar$) is stored under:
         // the value is written into the plan's SVars before the link that reads it runs.
