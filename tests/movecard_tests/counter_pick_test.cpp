@@ -561,6 +561,8 @@ TEST_F(CounterPickTest, OptionalAddOrRemoveConfirmGoesToTheDefinedTriggeredPlaye
     ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    // The question names the counter and the card, not the bare API word.
+    EXPECT_EQ(ask.prompt().text(), "Do you want to put an oil counter on Test Toggle Trig or remove one from it?");
     // The triggered player's "may" is theirs to answer, not the controller's.
     GameEventStorage wrong;
     EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, wrong), Response::RespOk);

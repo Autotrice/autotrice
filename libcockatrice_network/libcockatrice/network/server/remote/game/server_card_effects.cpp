@@ -6169,6 +6169,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             link.param(QStringLiteral("ChangeTypeDesc"), QStringLiteral("a card")).trimmed();
                         desc = QStringLiteral("search your library for %1").arg(what);
                     }
+                    if (desc.isEmpty() && link.api == QLatin1String("AddOrRemoveCounter")) {
+                        // Name the counter (and the card, for Defined$ Self) instead of the bare API word.
+                        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+                        const QString counter = kind.isEmpty() || kind == QLatin1String("Any")
+                                                    ? QStringLiteral("a counter")
+                                                    : QStringLiteral("%1 %2 counter")
+                                                          .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower())
+                                                                   ? QStringLiteral("an")
+                                                                   : QStringLiteral("a"),
+                                                               kind.toLower());
+                        desc = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self")
+                                   ? QStringLiteral("put %1 on %2 or remove one from it").arg(counter, card->getName())
+                                   : QStringLiteral("put or remove %1").arg(counter);
+                    }
                     spec.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? link.api : desc);
                     spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                                     {QStringLiteral("no"), QStringLiteral("No")}};
