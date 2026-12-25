@@ -692,6 +692,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
         effectsupport::applySpellChosenType(facts, ctx.remembered);
         if (zone && !onTable) {
+            facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
         }

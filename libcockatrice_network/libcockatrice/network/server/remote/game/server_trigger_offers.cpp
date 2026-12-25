@@ -369,12 +369,20 @@ void fillRecordOwner(Server_Game *game, const TriggerEvent &event, TriggerEventR
     }
 }
 
+DepartedEventCard departedCardOf(const TriggerEvent &event)
+{
+    return {{event.subjectKey, event.subjectZoneChanges}, event.facts, event.controllerId};
+}
+
 /// TRIG-CTX: the record an offer carries: the event's own record plus the objects of the events folded into it.
 TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, const TriggerEvent &event)
 {
     TriggerEventRecord record = eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked,
                                                candidate.attackers, candidate.matchedAttackers);
     fillRecordOwner(game, event, record);
+    if (event.kind == rules::TriggerSpec::Event::Dies) {
+        record.departedCard = departedCardOf(event);
+    }
     const TriggerEventRecord &extra = candidate.extraObjects;
     appendUniqueObjects(record.eventAttackers, record.eventAttackerZoneChanges, extra.eventAttackers,
                         extra.eventAttackerZoneChanges);
@@ -2356,10 +2364,15 @@ void offerTriggers(Server_Game *game,
                     const Server_Card *entering = event.kind == rules::TriggerSpec::Event::Entered
                                                       ? qobject_cast<Server_Card *>(event.subject.data())
                                                       : nullptr;
+                    std::optional<DepartedEventCard> departed;
+                    if (event.kind == rules::TriggerSpec::Event::Dies) {
+                        departed = departedCardOf(event);
+                    }
                     const rules::Match gate =
                         spec.gate.conditional
                             ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
-                                                          watcher.card.data(), entering, &context)
+                                                          watcher.card.data(), entering, &context,
+                                                          departed ? &*departed : nullptr)
                             : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
@@ -3182,12 +3195,15 @@ void offerTriggers(Server_Game *game,
         int limitEpoch = turnEpoch; // GameActivationLimit counts under Server_Card::kGameEpoch instead
         QString grantSvar;
         bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
+        // A gate counted for the card that left is rechecked for that card, so its offer never shares a token.
+        bool departedGate = false;
         if (c.ward < 0) {
             const Prepared &prep = fromEffect || granted
                                        ? watcher.effectPrep
                                        : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
+            departedGate = spec.gate.eventCardSource && event.kind == rules::TriggerSpec::Event::Dies;
             // DamageDoneOnce's DamageAmount judges the batch's total, which only the completed offer knows: the
             // per-event match left it alone (damage_done.cpp).
             if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.amountJudgedOnTotal() &&
@@ -3250,7 +3266,7 @@ void offerTriggers(Server_Game *game,
             ownToken = roomForAll.value(controller);
         }
         OpenGroup *grp = nullptr;
-        if (c.ward < 0 && !fromEffect && !ownToken) {
+        if (c.ward < 0 && !fromEffect && !ownToken && !departedGate) {
             for (OpenGroup &open : openGroups) {
                 if (open.offer && open.controller == controller && open.name == watcher.name &&
                     open.providerId == watcher.providerId && open.activeFace == watcher.activeFace &&
@@ -3441,7 +3457,8 @@ void offerTriggers(Server_Game *game,
         // A trigger with a plain event can take later candidates into its token; one with a per-watcher limit only
         // from the same watcher permanent.
         const bool limited = limit > 0 || resolvedLimit > 0;
-        if (!fromEffect && !ownToken && event.kind != rules::TriggerSpec::Event::State && (!limited || watcher.card)) {
+        if (!fromEffect && !ownToken && !departedGate && event.kind != rules::TriggerSpec::Event::State &&
+            (!limited || watcher.card)) {
             openGroups.append({offer, controller, watcher.name, watcher.providerId, watcher.activeFace, c.trigger,
                                event.kind, limited ? watcher.card.data() : nullptr, granted,
                                granted ? watcher.grantName : QString(), granted ? watcher.grantProviderId : QString(),

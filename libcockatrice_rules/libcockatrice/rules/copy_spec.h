@@ -48,6 +48,11 @@ struct CopySpec
         /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
         /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
         UntilFaceDown,
+        /// Clone `UntilUnattached`: the copy lasts while the ability's source (an Aura or Equipment) stays attached to
+        /// the permanent that became the copy; the server's sweep ends it (Server_Game::endSourceTempCopies).
+        UntilUnattached,
+        /// Clone `UntilHostLeavesPlay`: the copy lasts while the ability's source stays on the battlefield.
+        UntilHostLeavesPlay,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 

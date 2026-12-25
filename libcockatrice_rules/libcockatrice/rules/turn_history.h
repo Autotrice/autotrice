@@ -86,6 +86,7 @@ struct TurnSacrifice
     int playerId = -1; ///< the player who sacrificed it
     int ownerId = -1;  ///< -1 when not known
     CardFacts facts;   ///< typesKnown is false when hidden (face-down)
+    QPair<quintptr, int> card{0, -1}; ///< the object sacrificed (card, zone changes then); only compared
 };
 
 /// Noncombat damage one source dealt this turn, with the source as it was when it dealt it (last-known facts).
@@ -182,6 +183,8 @@ struct TurnHistory
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
+    /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
+    QHash<int, int> handStarted;
     QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
@@ -437,7 +440,8 @@ struct TurnHistory
     /// nullopt when an in-scope sacrifice could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
                                                      int viewerId,
-                                                     SacrificeScope scope = SacrificeScope::AnyPlayer) const;
+                                                     SacrificeScope scope = SacrificeScope::AnyPlayer,
+                                                     std::optional<QPair<quintptr, int>> self = std::nullopt) const;
     /// `PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn`: how many distinct card types are among the permanents
     /// @p viewerId sacrificed this turn; nullopt when a sacrifice's types are unknown or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrificedTypes(int viewerId) const;
