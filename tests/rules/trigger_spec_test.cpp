@@ -333,9 +333,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added
-    // Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and
-    // SpellAbilityCopy spellings of existing modes.
+    // #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife.
+    // #2138 added Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared,
+    // ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -428,7 +428,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "TurnFaceUp",
                                                 "Unattached",
                                                 "UnlockDoor",
-                                                "Untaps"}));
+                                                "Untaps",
+                                                "Vote"}));
     EXPECT_EQ(lines(apis), lines(QSet<QString>{"AbilityCast",
                                                "AbilityResolves",
                                                "AbilityTriggered",
@@ -541,7 +542,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "Unattached",
                                                "UnlockDoor",
                                                "UntapAll",
-                                               "Untaps"}));
+                                               "Untaps",
+                                               "Vote"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
