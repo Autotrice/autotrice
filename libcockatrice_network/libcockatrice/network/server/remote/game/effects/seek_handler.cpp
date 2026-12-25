@@ -228,6 +228,11 @@ public:
                             it.value() += changelings;
                         }
                     }
+                    if (typeCounts.isEmpty() && changelings > 0) {
+                        // Only Changelings: every creature type is tied at the changeling count, and the only
+                        // creatures that can match are the Changelings themselves (each is every type).
+                        libraryProminent.append(QStringLiteral("Changeling"));
+                    }
                     int most = 0;
                     for (auto it = typeCounts.cbegin(); it != typeCounts.cend(); ++it) {
                         most = qMax(most, it.value());

@@ -3860,9 +3860,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
             m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("OppProtect")) {
-            // A Siege battle is controlled by the opponent of its protector (CR 310.8a, 310.11a), so a battle an
-            // opponent protects is one you control.
-            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
+            // The protector is chosen separately from the controller (CR 310.8a, 310.11a): in a 3+ player game, on a
+            // stolen battle or a controller-protected one the controller says nothing about the protector. The facts
+            // carry no protector, so the server can't answer.
+            m = Match::Unknown;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("YouDontOwn")) {

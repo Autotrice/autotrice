@@ -86,8 +86,8 @@ TEST(T8728SelPlayerSuperlativesTest, LibraryProminentTypeNeedsTheSearchedLibrary
     EXPECT_EQ(sel.matches(facts), Match::No);
 }
 
-// Joyful Stormsculptor: a battle's protector is its controller, so `OppProtect` reads as an opponent's battle.
-TEST(T8728SelPlayerSuperlativesTest, OppProtectReadsAsTheBattlesProtector)
+// Joyful Stormsculptor: `OppProtect` needs the battle's protector, which the facts don't carry, so it stays Unknown.
+TEST(T8728SelPlayerSuperlativesTest, OppProtectStaysUnknownWithoutAProtector)
 {
     const QString text = QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Creature Elf\nPT:1/1\n"
@@ -101,10 +101,10 @@ TEST(T8728SelPlayerSuperlativesTest, OppProtectReadsAsTheBattlesProtector)
     facts.types = {QStringLiteral("Battle")};
     facts.youControlKnown = true;
     facts.youControl = false;
-    // Siege: the opponent of the protector controls it (CR 310.8a), so an opponent-protected battle is yours.
-    EXPECT_EQ(opp.matches(facts), Match::No);
+    // The controller is not the protector (CR 310.8a, 310.11a): multiplayer, stolen and controller-protected battles.
+    EXPECT_EQ(opp.matches(facts), Match::Unknown);
     facts.youControl = true;
-    EXPECT_EQ(opp.matches(facts), Match::Yes);
+    EXPECT_EQ(opp.matches(facts), Match::Unknown);
 }
 
 // Faceless Agent: a Changeling candidate has every creature type (CR 702.73a).
