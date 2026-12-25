@@ -6,7 +6,6 @@
 #include "repeat_each.h"
 
 #include "copy_spec.h"
-
 #include "count_expr.h"
 #include "effect_registry.h"
 #include "flow_spec.h"
@@ -801,14 +800,40 @@ linkfacts::Facts playerStatFacts(const QString &stat)
     return facts;
 }
 
+/// +1 when the link runs only if its spell was kicked (`Condition$ Kicked`), -1 when only if it was not (a
+/// `ConditionCheckSVar$` on `Count$TimesKicked` compared `EQ0`), 0 otherwise. Opposite gates exclude each other.
+int kickGate(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    if (link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked") &&
+        !link.has(QStringLiteral("ConditionCheckSVar"))) {
+        return 1;
+    }
+    const QString check = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    if (!check.isEmpty() && !link.has(QStringLiteral("Condition")) &&
+        svars.value(check).trimmed() == QLatin1String("Count$TimesKicked") &&
+        link.param(QStringLiteral("ConditionSVarCompare")).trimmed() == QLatin1String("EQ0")) {
+        return -1;
+    }
+    return 0;
+}
+
 /// True when a link before @p index of the pass writes what the player-stat amount at @p index reads (Pox: the
 /// discard after the life loss is fine, the life loss writes only life).
-bool earlierLinkDisturbsStat(int index, const QString &stat, const QList<ScriptAbility> &chain)
+bool earlierLinkDisturbsStat(int index,
+                             const QString &stat,
+                             const QList<ScriptAbility> &chain,
+                             const ScriptAbility &self,
+                             const QMap<QString, QString> &svars)
 {
     linkfacts::Reads reads;
     reads.facts = playerStatFacts(stat);
     linkfacts::Writes before;
     for (int i = 0; i < index && i < chain.size(); ++i) {
+        // AFTER-EFFECT: a link gated on "not kicked" never runs when this one (gated on "kicked") does, so its
+        // writes cannot make a stat read for the kicked case stale (Maddening Cacophony's two mills).
+        if (kickGate(chain.at(i), svars) * kickGate(self, svars) < 0) {
+            continue;
+        }
         before.add(chain.at(i));
     }
     return linkfacts::conflicts(reads, before);
@@ -1615,7 +1640,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl). A plain player
                 // stat (`PlayerCountRemembered$LifeTotal/HalfUp`) is baked the same way, and is stale if a link
                 // before it in the pass writes what it reads.
-                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
                     r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
                 } else {
                     amount.link = linkIndex;
@@ -1662,7 +1687,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         }
                     }
                 } else if (linkIndex != 0 && !amount.count &&
-                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
                     // on any link; a player stat (life, hand size) is read when the pass is planned, so an earlier
                     // link that writes it makes it stale (Pox's discard after the life loss is fine).

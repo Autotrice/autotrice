@@ -928,6 +928,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "Attacking",
                                           "Hidden",
                                           "Optional",
+                                          "OptionalPrompt", // only the question text; the pick is the same
                                           "RememberChanged",
                                           "RememberLKI",
                                           "SelectPrompt",
