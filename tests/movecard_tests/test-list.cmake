@@ -942,6 +942,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
+  t8_746_copyspell_retarget_choices_test
   train_t8_751_exchange_control_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
