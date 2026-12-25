@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QString>
+#include <optional>
 
 namespace rules
 {
@@ -45,6 +46,15 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
 /// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
+
+/// PLACER: the one player the counters of @p link are put by. @p placer is null when `Placer$` is absent or names the
+/// controller: the caster puts them. Returns a refusal reason when the word doesn't name exactly one player.
+QString resolvePlacer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *&placer);
+
+/// The ids of the players "remembered" means for the link being planned: the ones an earlier link of this resolve
+/// remembered, else the ones the source permanent stored. Empty when it is known that nobody was remembered; nullopt
+/// when the server doesn't know the memory.
+std::optional<QList<int>> rememberedPlayerIds(const EffectPlanContext &ctx);
 
 } // namespace definedresolver
 

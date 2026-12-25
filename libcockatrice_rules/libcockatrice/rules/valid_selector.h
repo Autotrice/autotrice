@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace rules
 {
@@ -100,6 +101,11 @@ struct CardFacts
     /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the sources that dealt combat damage to the
+    /// card's controller this turn: one entry per distinct source. Known only where the
+    /// caller read the turn history (and it is not truncated).
+    bool controllerDamagersKnown = false;
+    std::vector<CardFacts> controllerDamagers;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.
@@ -127,6 +133,9 @@ struct CardFacts
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
     bool offBattlefield = false;
+    /// ChangesZoneAll: the card moved because a player played it as a land (`ValidCause$ LandAbility`), not because
+    /// an effect put it onto the battlefield. Read off the batch the move was part of.
+    bool landPlayCause = false;
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
@@ -260,6 +269,10 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYouLkiKnown = false;
+    bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
@@ -330,6 +343,15 @@ struct CardFacts
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
     bool evoked = false;
+    /// KW-BLITZ: `blitzed`: the permanent was cast for its blitz cost (CR 702.152); known as evokedKnown is.
+    bool blitzedKnown = false;
+    bool blitzed = false;
+    /// KW-DASH: `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
+    bool dashedKnown = false;
+    bool dashed = false;
+    /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
+    bool impendedKnown = false;
+    bool impended = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -414,6 +436,13 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
+    /// unless the server filled it from its per-card exiler record.
+    bool exiledByYouKnown = false;
+    bool exiledByYou = false;
+    /// `surveilledThisTurn`: a Surveil put the card into the graveyard this turn.
+    bool surveilledKnown = false;
+    bool surveilledThisTurn = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -507,6 +536,10 @@ struct CardFacts
     /// summoning sick). controlledSinceTurnKnown is false where the server does not read that flag.
     bool controlledSinceTurnKnown = false;
     bool controlledSinceTurnStart = false;
+    /// `cameUnderControlSinceLastUpkeep` (Echo): it came under its controller's control after that player's previous
+    /// upkeep began. cameUnderControlKnown is false where the server has no stamp (never answer "no echo due").
+    bool cameUnderControlKnown = false;
+    bool cameUnderControlSinceUpkeep = false;
     /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
     /// (the plain form), or its mana cost is the source's (the `$CardManaCost` form). Each Known flag is set only where
     /// the caller could compare the card with the source; else the property is unanswerable.
@@ -522,6 +555,17 @@ struct CardFacts
     /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
     bool attackedLastTurnKnown = false;
     bool attackedLastTurn = false;
+    /// THIS-TURN-COUNTERS: `countersReceivedThisTurn_<cmp><n>_<kind>_You`: the counters put on this card this turn,
+    /// from TurnHistory::countersAdded: who put them, the Forge counter name and the amount. Known only where the
+    /// server read the history and it was not truncated; the selector sums them by putter and kind.
+    struct CountersReceived
+    {
+        int putterId = -1;
+        QString kind;
+        int amount = 0;
+    };
+    bool countersReceivedThisTurnKnown = false;
+    QList<CountersReceived> countersReceivedThisTurn;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
@@ -600,9 +644,16 @@ struct CardFacts
     /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
     bool harnessedKnown = false;
     bool harnessed = false;
+    /// `tributeDeclined`: the opponent was asked to pay tribute and declined (a record the server keeps on the
+    /// permanent; false while the Tribute was left to the player).
+    bool tributeDeclinedKnown = false;
+    bool tributeDeclined = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
+    /// `UnlockedDoors`: how many doors of a Room permanent are unlocked (CR 709.5), from the same record.
+    bool unlockedDoorsKnown = false;
+    int unlockedDoors = 0;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;
@@ -628,6 +679,9 @@ struct CardFacts
     bool nameless = false;
     bool manaCostKnown = false;
     QString manaCost;
+    /// `Mode$ Devotion | ValidPlayer$ You` statics this permanent carries: each adds one to its controller's devotion
+    /// to every colour (Altar of the Pantheon), read by Count$Devotion.
+    int devotionBonus = 0;
     /// True when the card is a split/Room card away from the stack and battlefield, so it definitively has both
     /// halves' names (CR 709.4b / 709.5c).
     bool nameBothHalves = false;
@@ -663,16 +717,19 @@ struct CardFacts
         bool known = false;
         QStringList colors;
     };
-    NameRef sourceNameRef;               ///< bare / `Self`
-    NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
-    NameRef yourGraveyardNames;          ///< `YourGraveyard`
-    NameRef graveyardNames;              ///< `Graveyard`
-    NameRef battlefieldNames;            ///< `Battlefield`
-    NameRef nonTokenNames;               ///< `NonToken` (nontoken permanents on the battlefield)
-    NameRef otherYourBattlefieldNames;   ///< `OtherYourBattlefield` (other permanents you control)
-    NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
-    NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
-    NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
+    NameRef sourceNameRef;             ///< bare / `Self`
+    NameRef attachedHostNameRef;       ///< `Enchanted` / `Equipped`
+    NameRef yourGraveyardNames;        ///< `YourGraveyard`
+    NameRef graveyardNames;            ///< `Graveyard`
+    NameRef battlefieldNames;          ///< `Battlefield`
+    NameRef nonTokenNames;             ///< `NonToken` (nontoken permanents on the battlefield)
+    NameRef otherYourBattlefieldNames; ///< `OtherYourBattlefield` (other permanents you control)
+    NameRef roomYouCtrlNames;          ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
+    NameRef chosenCardNames;           ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
+    NameRef imprintedNames;            ///< `Imprinted` (names of the cards imprinted on the source)
+    /// `ThisTurnCast`: the names of the spells cast this turn, for a Play pool that casts a card sharing one's name
+    /// (Twinning Glass). The play handler supplies it; unknown where it did not.
+    NameRef thisTurnCastNames;
     CreatureTypeRef sourceTypeRef;       ///< bare / `Self`
     CreatureTypeRef attachedHostTypeRef; ///< `Enchanted` / `Equipped`
     /// `ChosenCard` / `Imprinted` for `sharesCreatureTypeWith`: the union over every such card (any shared subtype
@@ -692,13 +749,20 @@ struct CardFacts
     {
         NameRef names;
         CreatureTypeRef types;
+        /// `SharesColorWith Valid <selector>`: the colours of the cards the nested selector matched.
+        ColorRef colors;
     };
-    CardSetRef rememberedRef;        ///< `Remembered` (cards an earlier link of this resolve remembered)
-    CardSetRef sacrificedRef;        ///< `Sacrificed` (cards the ability's own cost sacrificed)
-    CardSetRef exiledRef;            ///< `Exiled` (cards an earlier link of this resolve exiled)
-    CardSetRef discardedRef;         ///< `Discarded` (cards the ability's own cost discarded)
-    CardSetRef triggeredCardsRef;    ///< `TriggeredCards` (every object of the offered trigger)
-    CardSetRef triggeredAttackerRef; ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
+    CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
+    CreatureTypeRef attachedBySacrificedTypeRef; ///< `AttachedBy Sacrificed` (the host a sacrificed Aura was on)
+    CardSetRef exiledRef;                        ///< `Exiled` (cards an earlier link of this resolve exiled)
+    CardSetRef discardedRef;                     ///< `Discarded` (cards the ability's own cost discarded)
+    CardSetRef triggeredCardsRef;                ///< `TriggeredCards` (every object of the offered trigger)
+    CardSetRef triggeredAttackerRef;             ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
+    /// SHARES-VALID-REF: `shares<Attr>With Valid <selector>` (also `ValidExile <selector>`): the cards matching
+    /// the nested selector, keyed by the reference as written ("Valid Creature.YouCtrl"). The server fills a key
+    /// from the live board; a missing key leaves the reference unanswerable (Unknown), never "every card".
+    QHash<QString, CardSetRef> selectorRefs;
     /// `SharesColorWith` references: bare / `Self`, `Enchanted` / `Equipped`, `ChosenCard`, `Imprinted`, `Targeted`
     /// and `TriggeredCard` / `TriggeredCardLKICopy`.
     ColorRef sourceColorRef;
@@ -708,6 +772,13 @@ struct CardFacts
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
     ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
+    /// `TopOfLibrary`: the colours of the top card of the source controller's library, read by the server from the
+    /// live library (Crown of Convergence). Unknown where no top card was read.
+    ColorRef topOfLibraryColorRef;
+    /// `TriggeredProduced`: the mana letters the triggering event's tap produced (TapsForMana), as the offer
+    /// recorded them. Unknown outside such an event, so the test is unanswerable there rather than "no colour".
+    QString triggeredProducedMana;
+    bool triggeredProducedManaKnown = false;
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
@@ -832,6 +903,9 @@ public:
         Base base = Base::None;
         /// `withMoreLandsThanYou`: the player controls more lands than the source's controller.
         bool moreLandsThanYou = false;
+        /// `withMostPermanentInPlay`: the player controls more permanents than each other player (a tie names
+        /// nobody, like Forge's "more permanents than each other player").
+        bool mostPermanents = false;
 
         [[nodiscard]] bool isSupported() const
         {
@@ -842,6 +916,9 @@ public:
         /// The more-lands property against @p hasMoreLands (unset: the board can't be read). Yes without the property;
         /// Unknown never satisfies a restriction (a "can't" needs to be certain).
         [[nodiscard]] Match moreLands(std::optional<bool> hasMoreLands) const;
+        /// The most-permanents property against @p hasMost (unset: the board can't be read). Yes without the
+        /// property; Unknown never satisfies a restriction.
+        [[nodiscard]] Match mostPermanentsMatch(std::optional<bool> hasMost) const;
     };
     static PlayerTerm parsePlayerTerm(const QString &text);
 
@@ -849,6 +926,11 @@ public:
     {
         return unsupported.isEmpty();
     }
+    /// CONSERVATIVE REQUIREMENTS: the words every alternative requires (a positive base or property, never a
+    /// negated or `non` one), so a card the selector matches has all of them. Empty when an alternative requires
+    /// nothing this can name, or when the alternatives require different words. A caller asking "can this only
+    /// match X?" compares these lists; a missing word answers no, never a wrong yes.
+    [[nodiscard]] QStringList requiredWords() const;
     /// True when the selector uses an `X` numeric comparison (`cmcLEX`, `powerGEX`, ...).
     [[nodiscard]] bool usesX() const
     {
@@ -875,6 +957,9 @@ public:
     {
         return source.contains(QLatin1String("DamagedBy"));
     }
+    /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
+    /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
+    [[nodiscard]] QStringList shareValidRefs() const;
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 

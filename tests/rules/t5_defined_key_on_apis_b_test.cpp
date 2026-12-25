@@ -131,18 +131,22 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("Pump | Defined$ Self | ThisDefinedAndTgts$ Self | NumAtt$ +3")
                     .contains("param:Pump.ThisDefinedAndTgts"));
     // ChooseFromDefined$ is only read for forms the Defined$ resolver knows in that shape.
-    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | Shuffle$ True | Origin$ Library | "
+    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
     // Manifest's DefinedPlayer$ is the caster, the opponents/every player or an earlier target's controller.
     EXPECT_TRUE(spell("ManifestDread | DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE1")
                     .contains("param:ManifestDread.DefinedPlayer"));
-    EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted")
-                    .join(QLatin1Char(' '))
-                    .contains("Manifest.DefinedPlayer"));
-    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is not read there.
+    // #2789: or this link's own player targets, but not on ManifestDread, and not some other player beside them.
+    EXPECT_EQ(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted"),
+              QStringList{});
+    EXPECT_TRUE(spell("ManifestDread | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted")
+                    .contains("targets:ManifestDread"));
+    EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ ChosenPlayer")
+                    .contains("param:Manifest.DefinedPlayer"));
+    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is accepted only when it names the same player (#3095).
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ TriggeredPlayer | "
+                      "DB$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ TriggeredPlayer | "
                       "Origin$ Hand | Destination$ Library | LibraryPosition$ -1")
                     .contains("param:ChangeZoneAll.DefinedPlayer"));
     // AddOrRemoveCounter moves counters between permanents; a player counter is not read.
@@ -150,10 +154,17 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                       "DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
                       "CounterType$ DOOM | CounterNum$ 1")
                     .contains("param:AddOrRemoveCounter.DefinedPlayer"));
-    // A move that takes the source with it is read only as `Self` beside a required target.
-    EXPECT_TRUE(chain("ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self",
-                      "DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
-                      "ThisDefinedAndTgts$ ParentTarget | Origin$ Battlefield | Destination$ Exile")
+    // A move that takes another card with its targets reads `Self` and `ParentTarget` (#2795: Don & Leo, Problem
+    // Solvers), but not the top card of a library (Suspend Aggression).
+    EXPECT_FALSE(
+        chain("Phase | Phase$ End of Turn | ValidPlayer$ You",
+              "DB$ TargetOnly | ValidTgts$ Artifact.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBMove\n"
+              "SVar:DBMove:DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+              "ThisDefinedAndTgts$ ParentTarget | Origin$ Battlefield | Destination$ Exile\n")
+            .join(QLatin1Char(' '))
+            .contains("ThisDefinedAndTgts"));
+    EXPECT_TRUE(spell("ChangeZone | ValidTgts$ Permanent.nonLand | ThisDefinedAndTgts$ TopOfLibrary | "
+                      "Origin$ Battlefield | Destination$ Exile")
                     .join(QLatin1Char(' '))
                     .contains("ThisDefinedAndTgts"));
     // A parameterized keyword grant whose parameter set is named separately is not read.

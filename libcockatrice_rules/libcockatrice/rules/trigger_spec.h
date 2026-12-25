@@ -105,7 +105,9 @@ struct TriggerSpec
         Devoured,
         /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
         GiveGift,
-        Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
+        Exerted, ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
+        /// A cumulative upkeep was paid or not paid (the expanded `K:Cumulative upkeep` link; trigger_mode.cpp).
+        PayCumulativeUpkeep,
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
         SpellCopy,         ///< a spell was copied (trigger_mode.cpp)
@@ -203,6 +205,7 @@ struct TriggerSpec
     /// server knows its controller when an effect discards (false: the cause is not read).
     bool validCauseSpellAbility = false;
     PlayerFilter validCausePlayer = PlayerFilter::Any; ///< ... and whose it must be, against the watcher's controller
+    bool notFirstLand = false; ///< LandPlayed triggers: only a land that was not its player's first land play this turn
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Drawn triggers: `FirstCardInDrawStep$ True` (only the first card its drawer draws in a draw step) or `False`
     /// (every card but that one). The server knows the ordinal within the draw step from the turn history.
@@ -290,7 +293,10 @@ struct TriggerSpec
         /// each other player (the type is in TriggerSpec::designationType).
         PlayerWithMostType,
         /// `TriggeredDefender.withMostLife`: no other player has more life than the attacked player.
-        DefenderHasMostLife
+        DefenderHasMostLife,
+        /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
+        /// opponent this declaration does not attack.
+        AttackerHasUnattackedOpponent
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
@@ -413,6 +419,8 @@ struct TriggerSpec
     /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
     /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
+    /// BecomeMonarch triggers: `BeginTurn$ You`, the watcher's controller held the monarchy as the turn began.
+    bool beginTurnMonarchYou = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
     bool sourceSpellOnly = false;
@@ -465,6 +473,11 @@ struct TriggerSpec
     /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
+    /// ChangesZoneAll: `ValidCause$ LandAbility`, the cards moved because a land was played (false: no cause
+    /// parameter was read).
+    bool validCauseLandAbility = false;
+    /// ChangesZoneAll: `InvertValidCause$ True`, the trigger wants the moves that were NOT for the cause.
+    bool invertValidCause = false;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
     /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
@@ -486,6 +499,14 @@ struct TriggerSpec
         Lost
     };
     WonFilter won = WonFilter::Any;
+    /// PayCumulativeUpkeep: `Paid$ True` / `False`, narrowing to a paid or a declined upkeep; `Any` matches either.
+    enum class PaidFilter
+    {
+        Any,
+        Paid,
+        NotPaid
+    };
+    PaidFilter paid = PaidFilter::Any;
     /// RolledDie: one `ValidResult$` test ("4", "GE4", "LE3", ...); the roll passes when any listed test holds.
     struct RollTest
     {

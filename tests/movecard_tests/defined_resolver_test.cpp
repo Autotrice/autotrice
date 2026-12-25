@@ -1698,6 +1698,39 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesYouEachAndEveryOpponent)
     EXPECT_EQ(run("Player.Opponent"), run("Opponent"));
 }
 
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTheNextOpponentToYourLeftAndTheNonTargetedController)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[1];
+    ctx.players = {players[0], players[1], players[2]};
+    QList<Server_Player *> out;
+    // The turn order passes to the left: the seat after the caster's in player id order.
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NextOpponentToYourLeft"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+    // Every player but the target's controller (Fractured Identity).
+    out.clear();
+    ctx.targetedController = players[0];
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_EQ(idsOf(out), (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
+    // A targeted player is its own controller.
+    out.clear();
+    ctx.targetPlayer = players[2];
+    EXPECT_TRUE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_EQ(idsOf(out), (QList<int>{players[0]->getPlayerId(), players[1]->getPlayerId()}));
+    // No target at all: a refusal, never a silent no-op.
+    ctx.targetPlayer = nullptr;
+    ctx.targetedController = nullptr;
+    out.clear();
+    EXPECT_FALSE(
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
 TEST_F(DefinedResolverTest, ResolvePlayersReadsChosenTargetedControllerAndRememberedPlayers)
 {
     startGame();
@@ -2143,6 +2176,11 @@ TEST_F(DefinedResolverTest, TriggeredCardsReadsTheBatchOfTheOffer)
     ctx.players = {players[0], players[1], players[2]};
     ctx.spell = offer;
     QList<EffectTarget> out;
+    // A spell on the stack has no event to read.
+    EXPECT_FALSE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
+                     .isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+    offer->setOfferedTrigger(0, first);
     ASSERT_TRUE(definedresolver::resolveCards(rules::DefinedSpec::parse("TriggeredCards"), ctx, ZoneNames::TABLE, out)
                     .isEmpty());
     ASSERT_EQ(out.size(), 2);

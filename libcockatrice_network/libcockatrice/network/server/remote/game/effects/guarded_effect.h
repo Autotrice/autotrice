@@ -76,9 +76,9 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false)
 {
-    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
-                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
-                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
+    static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
+                                       "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
+                                       "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(link.api)) {
@@ -238,7 +238,8 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
-        if (rules::linkfacts::Writes::tailNeutral(next)) {
+        if (rules::linkfacts::Writes::tailNeutral(next) ||
+            rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||

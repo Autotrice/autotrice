@@ -73,10 +73,10 @@ bool parseAmount(const ScriptAbility &ability,
         reasons.append(expr.unsupported);
         return false;
     }
-    if (expr.usesLibraryCards()) {
-        reasons.append(QStringLiteral("count:ValidLibrary"));
-        return false;
-    }
+    // A count over the cards of the controller's own library (`Count$ValidLibrary Creature.YouOwn`) is read by the
+    // server, which lists that library for the static (server_pt_statics populateSourceBoard); only the number leaves.
+    // A selector that looks at another player's library never parses (count_expr), and a board without the listing
+    // reads the count as unknown, so the cards stay manual.
     amount.negate = negate;
     amount.expr = expr;
     amount.perAffected = perAffected;
@@ -199,7 +199,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         ValidSelector::parse(result.defining                           ? QStringLiteral("Card.Self")
                              : hasDefined                              ? definedSelector
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
-                                                                       : QStringLiteral("Card"));
+                                                                       : QStringLiteral("Card"),
+                             false, false, false, false, false, false,
+                             // `Creature.attacking ChosenPlayer`: the attack's defender is read from the combat state,
+                             // the chosen player from the static's source card.
+                             true);
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
         "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",

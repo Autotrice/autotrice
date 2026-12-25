@@ -130,8 +130,16 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
             refuse(spec, QStringLiteral("grants:Triggers.unparsed"));
             continue;
         }
+        // ANIM-EXILE (t8-507): a trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
+        // and a battlefield grant keeps its own zone. Any other zone is still refused: the server offers a granted
+        // trigger only for a card on the battlefield or in exile.
         const QString triggerZones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-        if (!triggerZones.isEmpty() && triggerZones != QLatin1String("Battlefield")) {
+        bool zonesReadable = true;
+        for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString zone = raw.trimmed();
+            zonesReadable = zonesReadable && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
+        }
+        if (!zonesReadable) {
             refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones);
         }
         for (const QString &reason : checkTriggerLine(scratch, trigger)) {
@@ -162,6 +170,25 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         spec.triggers.append(name);
     }
+}
+
+/// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
+/// activate from. Granted abilities are only offered from the battlefield or exile (matching the trigger zone check),
+/// so any other zone is a restriction that stays manual.
+bool activationZoneReadable(const QString &value)
+{
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Exile")};
+    for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        bool known = false;
+        for (const QString &zone : zones) {
+            known = known || part.compare(zone, Qt::CaseInsensitive) == 0;
+        }
+        if (!known) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate or mana path can run
@@ -204,7 +231,11 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        bool restricted = line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Activator"));
+        // ANIM-EXILE (t8-507): the activation command reads ActivationZone$, so a zone it can activate from (exile
+        // for a card kept there) is not a restriction; an unreadable zone still is.
+        const QString activationZone = line.param(QStringLiteral("ActivationZone")).trimmed();
+        bool restricted = (!activationZone.isEmpty() && !activationZoneReadable(activationZone)) ||
+                          line.has(QStringLiteral("Activator"));
         // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are read by the offer's gate, which is checked for a granted
         // line; every other reason is only enforced on a printed ability.
         const StaticCondition gate = StaticCondition::parseParams(line);
@@ -230,7 +261,17 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
         }
         // The activate path runs it: a whole-number ActivationLimit$ is counted on the receiver and a loyalty-only
         // cost is paid there. Anything else it refuses (an unreadable gate, a loyalty marker with more to pay).
-        if (!grantedActivationRuns(scratch, line, true)) {
+        // ANIM-EXILE: grantedActivationRuns judges a grant activated from the battlefield and refuses any
+        // ActivationZone$; the command reads the zone, so the probe leaves that one parameter out.
+        ScriptAbility probe;
+        probe.kind = line.kind;
+        probe.api = line.api;
+        for (const auto &param : line.params) {
+            if (param.first != QLatin1String("ActivationZone")) {
+                probe.params.append(param);
+            }
+        }
+        if (!grantedActivationRuns(scratch, probe, true)) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
@@ -290,8 +331,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 }
                 // A cost SVar the combat reader prices is read from this same face (CombatRestriction::costVar),
                 // so it does not name a second face's SVar.
-                if (param.first == QLatin1String("Cost") &&
-                    !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
+                if (param.first == QLatin1String("Cost") && !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
                     continue;
                 }
                 static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
@@ -400,7 +440,21 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                     continue;
                 }
                 bool ok = false;
-                const int amount = line.param(key).trimmed().toInt(&ok);
+                const QString text = line.param(key).trimmed();
+                const int amount = text.toInt(&ok);
+                static const QRegularExpression svarName(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+                if (!ok && !line.has(QStringLiteral("CharacteristicDefining")) && svarName.match(text).hasMatch()) {
+                    // A live count (`AddPower$ X`, X an SVar the board answers): followed on every recompute.
+                    const bool power = key == QLatin1String("AddPower");
+                    CountExpr expr = CountExpr::parse(QStringLiteral("SVar$") + text, svars);
+                    if (!expr.isSupported() || expr.usesTarget()) {
+                        refuse(spec, QStringLiteral("grants:staticAbilities"));
+                        continue;
+                    }
+                    (power ? spec.liveAddPower : spec.liveAddToughness) = true;
+                    (power ? spec.addPowerExpr : spec.addToughnessExpr) = expr;
+                    continue;
+                }
                 if (!ok || line.has(QStringLiteral("CharacteristicDefining"))) {
                     refuse(spec, QStringLiteral("grants:staticAbilities"));
                     continue;
@@ -587,6 +641,18 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
         refuse(spec, QStringLiteral("svar-missing:") + name);
         return;
     }
+    // "Doesn't untap during your untap step while it has a <TYPE> counter" (Glyph of Delusion, Mindbender Spores).
+    {
+        const QMap<QString, QString> untap = lineParams(svars, name, "Event", "Untap");
+        static const QRegularExpression held(QStringLiteral("^Card\\.Self\\+counters_GE1_([A-Za-z0-9_]+)$"));
+        const QRegularExpressionMatch m = held.match(untap.value(QStringLiteral("ValidCard")));
+        if (!untap.isEmpty() && m.hasMatch() && untap.size() == 3 &&
+            untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
+            untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
+            spec.untapHeldCounter = m.captured(1);
+            return;
+        }
+    }
     QMap<QString, QString> event = lineParams(svars, name, "Event", "Moved");
     const QString bodyName = event.take(QStringLiteral("ReplaceWith"));
     if (event.value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
@@ -660,6 +726,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
+        } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
+            // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
+            // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
+            if (isTrue(value)) {
+                spec.remembersAffected = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
         } else if (key == QLatin1String("sVars")) {
             // ANIM-SVARS: the SVars are handed to the permanent, but every granted line is read from the
             // animating card's face, where they already live. A name the face lacks is the only refusal.
@@ -727,6 +801,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Toughness")) {
             parsePtSide(spec, key, value, svars, spec.hasToughness, spec.toughness, spec.toughnessIsExpr,
                         spec.toughnessExpr);
+        } else if (key == QLatin1String("Name")) {
+            // NAME-IN-EFFECT: the animation renames the permanent. Only a plain name is kept: a name a choice or an
+            // imprint fills in can't be read here, and CARDNAME is the card's own name, which the buff need not set.
+            if (value.isEmpty() || value == QLatin1String("CARDNAME") || value.startsWith(QLatin1String("Chosen")) ||
+                value.startsWith(QLatin1String("Imprint")) || value.startsWith(QLatin1String("Remembered"))) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            } else {
+                spec.newName = value;
+            }
         } else if (key == QLatin1String("Types")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();

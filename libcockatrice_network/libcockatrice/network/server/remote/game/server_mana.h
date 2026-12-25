@@ -106,6 +106,15 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
+    /// player's; undo taps them again.
+    struct UntappedPick
+    {
+        int playerId = -1;
+        int cardId = -1;
+        QString name;
+    };
+    QList<UntappedPick> untappedPicks;
     /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
     /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
     int lifePaid = 0;
@@ -148,8 +157,19 @@ struct ManaRecord
     QList<UnattachedForCost> unattachedForCost;
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
+    bool mutateRecorded =
+        false; ///< PayCost: the payment marked the spell as a mutating cast; undoing it clears the mark
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
+    bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
+    bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
+    bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
+    /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
+    /// `faceBefore` (the face it was cast as) back.
+    bool faceRecorded = false;
+    QString faceBefore;
+    bool exileRecorded = false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -166,6 +186,9 @@ struct ManaRecord
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
+    /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
+    /// returns the card to hand, while it is still there plotted.
+    bool plotRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
@@ -210,6 +233,10 @@ struct ManaRecord
     /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or
     /// self.
     int sacrificedCardId = -1;
+    /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
+    QList<int> sacrificedCardIds;
+    /// MANA-X-SAC: X for the rider's `Count$xPaid`; -1 when the cost has no X.
+    int xPaid = -1;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
@@ -220,6 +247,8 @@ struct ManaRecord
     /// PersistentMana$ True mana spent by this action and the turn epoch it belonged to, so undo in the same turn
     /// restores persistent retention as well.
     rules::ManaPool persistentSpent;
+    /// The CombatMana$ True part of persistentSpent, so undo restores its end-of-combat bound too.
+    rules::ManaPool combatSpent;
     int persistentEpoch = -1;
     /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
     /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or
@@ -465,8 +494,14 @@ struct CostPayResult
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
+    bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
+    bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
+    bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
+    bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
+    QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
@@ -481,8 +516,9 @@ struct CostPayResult
     struct AltPickNeeded
     {
         bool needed = false;
-        bool players = false; ///< pick an opponent, not cards
-        bool convoke = false; ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool players = false;  ///< pick an opponent, not cards
+        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool anyCount = false; ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         int count = 1;
         QString text;
         QList<AltPickOption> options;

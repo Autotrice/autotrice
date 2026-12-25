@@ -107,8 +107,10 @@ TEST(T6SelSpellBase, TargetSpecBlamesTheValidTgtsParameter)
     const TargetSpec notOwner = TargetSpec::parse(QStringLiteral("Player.!CardOwner"));
     EXPECT_TRUE(notOwner.isSupported());
     EXPECT_TRUE(notOwner.notCardOwner);
-    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).unsupported,
-              QStringList{QStringLiteral("ValidTgts.Player.LostLifeThisTurn")});
+    // `Player.LostLifeThisTurn` is read from the turn history now; the opponent form isn't.
+    EXPECT_TRUE(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).isSupported());
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Opponent.LostLifeThisTurn")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Opponent.LostLifeThisTurn")});
     EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.Bogus")).unsupported,
               QStringList{QStringLiteral("ValidTgts.Player.Bogus")});
 }

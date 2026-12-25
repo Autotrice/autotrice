@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -193,15 +194,17 @@ private:
 
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
 /// or the library) and enters @p player's battlefield face down; undo puts each card back where it was, face down
-/// again if it was.
+/// again if it was. With @p fromTop the cards were planned as the top cards of their libraries, and one that is no
+/// longer on top is skipped.
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
     ManifestRememberedEffect(Server_Player *_player,
                              QList<Server_Card *> _cards,
                              bool _cloaked = false,
-                             bool _tapped = false)
-        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped)
+                             bool _tapped = false,
+                             bool _fromTop = false)
+        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped), fromTop(_fromTop)
     {
     }
 
@@ -215,6 +218,9 @@ public:
             Server_CardZone *from = card ? card->getZone() : nullptr;
             if (!from || from == table || !from->getPlayer()) {
                 continue; // moved since the plan, or already a permanent
+            }
+            if (fromTop && (from->getName() != QLatin1String(ZoneNames::DECK) || from->getCards().first() != card)) {
+                continue; // the top of the library changed since the plan: never act on the wrong card
             }
             const int ownerId = from->getPlayer()->getPlayerId();
             const int slot = int(from->getCards().indexOf(card));
@@ -255,6 +261,7 @@ private:
     QList<Server_Card *> cards;
     bool cloaked;
     bool tapped;
+    bool fromTop;
 };
 
 class IncubateEffect : public PlannedEffect
@@ -332,6 +339,12 @@ public:
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
+        // MANIFEST-FROM-HAND: the cards to manifest are chosen from a player's hand (`Choices$ ...
+        // ChoiceZone$ Hand`). The server has no hand picker for Manifest yet, and taking the top of the
+        // library instead would manifest a different card.
+        if (link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"))) {
+            return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
+        }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
         if (targetsPlayers) {
             if (link.api != QLatin1String("Manifest")) {
@@ -354,7 +367,12 @@ public:
             }
         }
         const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (who == QLatin1String("TargetedController")) {
+        if (who == QLatin1String("Targeted")) {
+            // MANIFEST-TARGETS: the link's own player targets are the manifesters, set above.
+            if (!targetsPlayers) {
+                return QStringLiteral("%1 names its targets but takes none").arg(link.api);
+            }
+        } else if (who == QLatin1String("TargetedController")) {
             if (ctx.parentTargets.size() != 1 || !ctx.parentTargetController) {
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
@@ -365,6 +383,29 @@ public:
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
             manifesters = ctx.definedPlayers(who);
+        } else if (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) {
+            // t8-084: every controller (owner) of the cards an earlier link remembered manifests. Read at plan time,
+            // when those cards have not moved yet, so the zone holder is the controller.
+            if (targetsPlayers || !ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("%1 needs the cards an earlier link remembered; resolve it by hand")
+                    .arg(link.api);
+            }
+            QSet<Server_Player *> named;
+            for (Server_Card *card : ctx.remembered->cards) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (holder) {
+                    named.insert(who == QLatin1String("RememberedOwner")
+                                     ? effectsupport::cardOwner(ctx.game, card, holder)
+                                     : holder);
+                }
+            }
+            manifesters.clear();
+            for (Server_Player *p : ctx.players) {
+                if (named.contains(p)) {
+                    manifesters.append(p);
+                }
+            }
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
@@ -388,10 +429,38 @@ public:
             return planHandChoices(link, ctx, out, manifesters.first(), remember);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
+        // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the
+        // manifester: the caster manifests the top card of P's library (CR 701.40a: under the manifesting player's
+        // control, whoever owns it).
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (const QString topPlayer = rules::PlayerSpec::topOfLibraryPlayer(defined); !topPlayer.isEmpty()) {
+            if (dread || targetsPlayers || (!who.isEmpty() && who != QLatin1String("You")) ||
+                link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
+                return QStringLiteral("%1 from another player's library is not resolved by the server in this form yet")
+                    .arg(link.api);
+            }
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("%1 can't name its players here yet").arg(link.api);
+            }
+            const QList<Server_Player *> libraries = ctx.definedPlayers(topPlayer);
+            if (libraries.isEmpty()) {
+                return QStringLiteral("%1 names no player whose library to manifest from").arg(link.api);
+            }
+            QList<Server_Card *> tops;
+            for (Server_Player *each : libraries) {
+                const Server_CardZone *deck = each->getZones().value(ZoneNames::DECK);
+                if (deck && !deck->getCards().isEmpty()) {
+                    tops.append(deck->getCards().first());
+                }
+            }
+            if (remember) {
+                ctx.remembered->produced = true; // even when every library is empty
+            }
+            return planCards(ctx, out, ctx.caster, tops, remember, cloak, tapped, true);
+        }
         // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
         // of the library, `Amount$` limiting how many (all of them without it). Cloak's default source is the top of
         // the library, which it may name (`Defined$ TopOfLibrary`).
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (!defined.isEmpty() && !(cloak && defined == QLatin1String("TopOfLibrary"))) {
             if (defined != QLatin1String("Remembered")) {
                 return QStringLiteral("%1 can't manifest %2 yet").arg(link.api, defined);
@@ -473,6 +542,20 @@ public:
             }
             picked.append(card);
         }
+        return planCards(ctx, out, player, picked, remember, cloak, tapped, false);
+    }
+
+    /// Plans the face-down entry of @p picked, each from the zone it is in, under @p player's control. @p fromTop: they
+    /// are the top cards of their libraries, and must still be when the effect runs.
+    static QString planCards(const EffectPlanContext &ctx,
+                             EffectPlan &out,
+                             Server_Player *player,
+                             const QList<Server_Card *> &picked,
+                             bool remember,
+                             bool cloak,
+                             bool tapped,
+                             bool fromTop)
+    {
         if (picked.isEmpty()) {
             return {};
         }
@@ -485,7 +568,7 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped));
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped, fromTop));
         return {};
     }
 
@@ -655,7 +738,8 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
+        out.effects.append(
+            std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
         return {};
     }
 
@@ -673,8 +757,7 @@ public:
                 return QStringLiteral("the player whose card was manifested is no longer in the game");
             }
             if (!card || !card->getFaceDown()) {
-                return QStringLiteral(
-                    "a card manifested from the Remembered set has left the battlefield or was turned face up");
+                return QStringLiteral("a manifested card has left the battlefield or was turned face up");
             }
             return {};
         }
@@ -769,7 +852,18 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted || !ctx.library || !ctx.caster) {
+        // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
+        // controller). You or no Defined$ is the caster.
+        Server_Player *actor = ctx.caster;
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && ctx.definedPlayers) {
+            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (named.size() != 1) {
+                return QStringLiteral("Incubate for %1 is not resolved by the server yet").arg(who);
+            }
+            actor = named.first();
+        }
+        if ((ctx.targeted && who.isEmpty()) || !ctx.library || !actor) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int amount = 1;
@@ -804,7 +898,7 @@ public:
             int replaced = 1;
             QString why;
             if (!effectsupport::replacedTokenCount(
-                    *ctx.library, ctx.players, ctx.caster,
+                    *ctx.library, ctx.players, actor,
                     effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced,
                     &why)) {
                 return why;
@@ -813,7 +907,7 @@ public:
                 return QStringLiteral(
                     "a replacement effect changes how many Incubator tokens are created; incubate by hand");
             }
-            out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
+            out.effects.append(std::make_shared<IncubateEffect>(actor, look, amount, ctx.library, ctx.players));
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;

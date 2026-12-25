@@ -2,7 +2,6 @@
 # commander: Resurgent Belief / Tom Bombadil
 # tier: seed
 # votes: 2
-# url: https://github.com/tasogare-digitalily/mtg-decks/blob/main/tom%20bombadil.cod
 1 Resurgent Belief
 1 Tom Bombadil
 1 "Ach! Hans, Run!"

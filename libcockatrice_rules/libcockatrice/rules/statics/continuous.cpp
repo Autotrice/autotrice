@@ -348,7 +348,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             // COMBAT-REFS: a battlefield keyword grant is matched with the source's combat relations filled, so
             // blockingSource / blockedBySource are not a reason there.
             const bool combatAffected = grant.present && grant.zones.names(QStringLiteral("Battlefield"));
-            for (const QString &part : ValidSelector::parse(selector, false, false, combatAffected).unsupported) {
+            // `Creature.attacking ChosenPlayer`: a P/T static reads the attack's defender from the combat state and
+            // the chosen player from its source card (PtStatic::parse reads the same selector the same way).
+            // Goad$ and RemoveAllAbilities$ skip valid: reasons in their own readers, so a line carrying either (or an
+            // unsupported P/T line) keeps the refusal here.
+            const bool attackingAffected = ptOnOthers && !goad.present && !loseAbilities.present;
+            for (const QString &part :
+                 ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
+                     .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {
@@ -361,8 +368,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 reasons.append(QStringLiteral("static-param:Continuous.CantHaveKeyword"));
             }
         } else if (key == QLatin1String("TopCardOfLibraryIs")) {
-            // TOP-CARD-GATE: KeywordGrant and PtStatic read it from the controller's live top card.
-            if (!grant.hasTopCard && !pt.hasTopCard) {
+            // TOP-CARD-GATE: KeywordGrant, PtStatic and GainedAbilities read it from the controller's live top card.
+            if (!grant.hasTopCard && !pt.hasTopCard && !gains.hasTopCard && !abilityGrant.hasTopCard) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             }
         } else if (key == QLatin1String("SharedKeywordsZone") || key == QLatin1String("SharedRestrictions")) {

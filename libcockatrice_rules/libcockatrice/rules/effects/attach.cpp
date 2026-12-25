@@ -22,6 +22,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -84,12 +85,10 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     // Self) is attached, the Aura or Equipment when only `Defined$` names the host.
     if (choosing) {
         // ATTACH-CHOOSER: the picking player, resolved by the server's chooser reader. A form that names one
-        // player is asked; a set of players (or an unreadable form) can't answer as one.
+        // player is asked (the shared reader, which reads Opponent as the one opponent or the one picked); a set of
+        // players (or an unreadable form) can't answer as one.
         const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
-        const PlayerSpec::Kind chooserKind = PlayerSpec::parse(chooser).kind;
-        if (!chooser.isEmpty() &&
-            (chooserKind == PlayerSpec::Kind::Unsupported || chooserKind == PlayerSpec::Kind::Each ||
-             chooserKind == PlayerSpec::Kind::Opponents || chooserKind == PlayerSpec::Kind::OppNonTriggeredTarget)) {
+        if (!chooser.isEmpty() && !chooserNamesOnePlayer(chooser)) {
             reasons.append(QStringLiteral("attach:chooser"));
         }
         if (ability.has(QStringLiteral("Choices"))) {
@@ -102,7 +101,19 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             if (sameControllerAsHost) {
                 choices.chop(sharesControllerWithHost.size());
             }
-            if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
+            // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment
+            // Alteration): the Attach handler judges the host-type reference; each selector part is checked here.
+            const QList<SharesTypeWithHostChoice> sameTypeAsHost = parseSharesTypeWithHostChoices(choices);
+            if (!sameTypeAsHost.isEmpty()) {
+                for (const SharesTypeWithHostChoice &alt : sameTypeAsHost) {
+                    if (!rules::ValidSelector::parse(alt.selector).unsupported.isEmpty()) {
+                        reasons.append(QStringLiteral("attach:choices"));
+                    }
+                }
+                if (ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("Optional"))) {
+                    reasons.append(QStringLiteral("attach:choices"));
+                }
+            } else if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }
             if (TargetSpec::parse(choices).players != TargetSpec::None) {

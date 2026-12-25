@@ -127,6 +127,10 @@ const char *kScripts[][2] = {
                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
                   "SVar:DBA:DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ "
                   "Creature\nSVar:X:Count$ValidGraveyard Card.RememberedPlayerCtrl\n"},
+    {"tithe", "Name:Test Tithe\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+              "SVar:DBA:DB$ Sacrifice | Defined$ You | Amount$ X | SacValid$ Creature\nSVar:X:Count$Valid "
+              "Creature.RememberedPlayerCtrl\n"},
     {"owner loop", "Name:Test Owner Loop\nManaCost:B\nTypes:Sorcery\n"
                    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
                    "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
@@ -156,7 +160,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
                              "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card",
-                             "Test Blim", "Test Ravager", "Test Excruciator"}) {
+                             "Test Blim", "Test Ravager", "Test Excruciator", "Test Tithe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -497,10 +501,42 @@ TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
     startGame();
     put(players[1], "Test Bear");
     put(players[1], "Test Bear", ZoneNames::GRAVE);
-    for (const char *name : {"Test Turn", "Test Cull", "Test Sac Grave"}) {
+    for (const char *name : {"Test Turn", "Test Sac Grave"}) {
         EXPECT_NE(cast(name), Response::RespOk) << name;
         expectLife(40, 40, 40);
         EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << name;
+    }
+}
+
+// #2916: the caster sacrifices for every player's creatures, so one pass may change the caster's own count for another.
+TEST_F(RepeatEachPlayerCountsTest, ASacrificeByTheCasterForEachPlayersCreaturesStaysManual)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+    }
+    // More than enough for the first pass, so it would have to ask which one.
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    EXPECT_NE(cast("Test Tithe"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), i == 0 ? 3 : 1) << "nothing ran, player " << i;
+    }
+}
+
+// T8-513: a Sacrifice whose amount counts the pass player's own creatures is planned for every pass (the passes
+// act on different players, so one pass's sacrifice doesn't make the next pass's count stale).
+TEST_F(RepeatEachPlayerCountsTest, ASacrificeShareOfEachPlayersCreaturesResolves)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+    }
+    ASSERT_EQ(cast("Test Cull"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one candidate for one sacrifice asks nothing";
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 0) << "player " << i;
     }
 }
 

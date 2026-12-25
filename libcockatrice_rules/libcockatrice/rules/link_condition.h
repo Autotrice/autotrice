@@ -32,6 +32,9 @@ struct LinkCondition
 {
     bool present = false;      ///< the link carries a ConditionPresent$
     bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    /// `ConditionPresent$ Player|Opponent|You` with `ConditionDefined$ Remembered`: count the remembered players
+    /// (the form as written) instead of cards. Empty when the present word is a card selector.
+    QString rememberedPlayerForm;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone instead of the battlefield. Empty = the battlefield.
     QString zone;
@@ -76,8 +79,18 @@ struct LinkCondition
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        out.selector = ValidSelector::parse(link.param(QStringLiteral("ConditionPresent")).trimmed());
-        if (!out.selector.isSupported()) {
+        const QString presentText = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        out.selector = ValidSelector::parse(presentText);
+        if (out.onRemembered && !out.selector.isSupported()) {
+            // A player word counts the remembered players: a PutCounter's RememberPut or a Discard's
+            // RememberDiscardingPlayers fills them. Only the base words the resolver can match.
+            const PlayerSpec who = PlayerSpec::parse(presentText);
+            if (who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                who.kind == PlayerSpec::Kind::You) {
+                out.rememberedPlayerForm = presentText;
+            }
+        }
+        if (!out.selector.isSupported() && out.rememberedPlayerForm.isEmpty()) {
             if (out.selector.unsupported.isEmpty()) {
                 out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
             } else {
@@ -150,6 +163,9 @@ struct LinkGate
     QList<int> phases;         ///< `ConditionPhases$`: the phase numbers the gate holds in (a range is expanded)
     bool hasPresence = false;  ///< ConditionPresent$/ConditionDefined$/ConditionCompare$/ConditionZone$
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
+    /// `ConditionPresent$ Player|Opponent|You` with `ConditionDefined$ Remembered`: count the remembered players
+    /// (the form as written) instead of cards. Empty when the present word is a card selector.
+    QString rememberedPlayerForm;
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
     /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
@@ -205,8 +221,11 @@ struct LinkGate
 
     static bool hasPresenceKeys(const ScriptAbility &link)
     {
+        // T8-514: ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
+        // resolver measures it when the step is reached); it is no presence count of its own then.
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-               link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+               (link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionCheckSVar"))) ||
+               link.has(QStringLiteral("ConditionZone"));
     }
 
     /// Forge's own presence keys (`IsPresent$` with `PresentCompare$` / `PresentZone$` / `PresentDefined$`), the
@@ -261,6 +280,7 @@ struct LinkGate
         }
         const QString name = link.param(QStringLiteral("Condition")).trimmed();
         if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Evoked") ||
+            name == QLatin1String("Surge") || name == QLatin1String("Blitzed") ||
             name == QLatin1String("OptionalCost")) {
             return false;
         }
@@ -479,7 +499,21 @@ struct LinkGate
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
                 // A cast flag (`Kicked <n>`, `Bargain`) is fixed when the spell was cast, so no link of the resolve
                 // can.
-                if (!StaticCondition::isCastFlag(out.named.named)) {
+                // Threshold and Delirium read only the caster's graveyard (a zone other than the ones with a fact of
+                // their own), Hellbent only the hand: a link that doesn't move cards through them can't change them.
+                // A gated link that remembers what it produced stays manual after an earlier link: when the gate is
+                // false the producer is skipped and a later ungated RememberedCard tail has nothing to read.
+                bool remembers = false;
+                for (const auto &param : link.params) {
+                    remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
+                }
+                if (StaticCondition::isCastFlag(out.named.named)) {
+                } else if (!remembers && (out.named.named == QLatin1String("Threshold") ||
+                                          out.named.named == QLatin1String("Delirium"))) {
+                    out.reads.facts.bits |= linkfacts::Other;
+                } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
+                    out.reads.facts.bits |= linkfacts::Hand;
+                } else {
                     out.reads.facts.add(linkfacts::Facts::everything());
                 }
             }
@@ -692,10 +726,26 @@ struct LinkGate
         out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
                                             /*allowNamedVar=*/false,
                                             /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
-        for (const QString &part : out.selector.unsupported) {
-            out.reasons.append(QStringLiteral("valid:") + part);
+        const QString definedConditionForm = link.has(QStringLiteral("ConditionDefined"))
+                                                 ? link.param(QStringLiteral("ConditionDefined")).trimmed()
+                                                 : QString();
+        if ((definedConditionForm == QLatin1String("Remembered") ||
+             definedConditionForm == QLatin1String("RememberedLKI")) &&
+            !out.selector.isSupported()) {
+            // A player word counts the remembered players an earlier link produced (a PutCounter's RememberPut):
+            // only the base words the resolver can match.
+            const PlayerSpec who = PlayerSpec::parse(present);
+            if (who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                who.kind == PlayerSpec::Kind::You) {
+                out.rememberedPlayerForm = present;
+            }
         }
-        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
+        if (out.rememberedPlayerForm.isEmpty()) {
+            for (const QString &part : out.selector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+        }
+        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty() && out.rememberedPlayerForm.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
         out.stateDependent = changing.match(present).hasMatch();
@@ -715,7 +765,8 @@ struct LinkGate
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed && !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
+        if (!out.sacrificed &&
+            !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
         }
         if (out.onBattlefield) {

@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -28,7 +29,10 @@ void repeatPasses(const rules::ScriptAbility &link,
                   bool *lazy)
 {
     ctx.players = players;
-    const bool stops = hasRepeatStop(link);
+    // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
+    // resolver runs it and asks at the marker, once the players have seen what the pass did.
+    const bool optional = rules::isOptionalRepeat(link);
+    const bool stops = optional || hasRepeatStop(link);
     if (lazy) {
         *lazy = stops;
     }
@@ -48,7 +52,7 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
         key = rules::ScriptAbility::parse(ctx.svars->value(key)).param(QStringLiteral("SubAbility")).trimmed();
     }
-    if (times * passLinks > 64) {
+    if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
         *halted = true;
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
@@ -163,6 +167,9 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
             return RepeatVerdict::Stop;
         }
     }
+    if (!hasRepeatStop(marker)) {
+        return RepeatVerdict::Again; // an optional Repeat with no stop condition: only the players' answer ends it
+    }
     const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
     const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
     const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
@@ -236,7 +243,9 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             const bool sacrifices =
                 link.api == QLatin1String("Sacrifice") && key == QLatin1String("RememberSacrificed");
             const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");
-            if (!destroys && !sacrifices && !discards) {
+            // VOTE-COUNTS: a card vote that keeps every voted card (the cards stay where they were).
+            const bool votes = link.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects");
+            if (!destroys && !sacrifices && !discards && !votes) {
                 return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);
             }
             produced = true;

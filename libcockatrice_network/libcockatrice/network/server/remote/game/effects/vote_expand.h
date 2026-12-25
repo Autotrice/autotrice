@@ -17,9 +17,9 @@
 // VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
 //
 // CARD-VOTE: with `VoteCard$` the vote is over cards instead of Choices$ SVars: each voter picks one card from the
-// ValidSelector pool, judged as that voter sees it ("you" is the voter), the cards with the most votes are
-// remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no vote. The caller
-// gathers the pool and writes the memory (cardVote's poolOf / remember).
+// ValidSelector pool, judged as the effect's controller sees it ("you" is the controller, CR 701.38), the cards with
+// the most votes are remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no
+// vote. The caller gathers the pool and writes the memory (cardVote's poolOf / remember).
 //
 // ASSIGN-GROUP: AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
 // answers one PICK_MODE prompt per player ("<player>: friend or foe"), then each Choices$ SVar runs once per player
@@ -108,6 +108,24 @@ inline bool voteVoters(const rules::ScriptAbility &link,
 inline rules::ScriptAbility withVoteNum(rules::ScriptAbility link, int count)
 {
     const QString name = QStringLiteral("VoteNum");
+    const QString number = QStringLiteral("Number$%1").arg(count);
+    for (auto &param : link.params) {
+        const QString value = param.second.trimmed();
+        if (value == name) {
+            param.second = number;
+        } else if (value.startsWith(QStringLiteral("SVar$") + name) &&
+                   (value.size() == 5 + name.size() || value.at(5 + name.size()) == QLatin1Char('/'))) {
+            param.second = number + value.mid(5 + name.size());
+        }
+    }
+    return link;
+}
+
+/// @p link with each amount that reads `Votes` (or `SVar$Votes/<math>`) turned into the inline number @p count: the
+/// votes the card of a `AmountFromVotes$` pass got.
+inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
+{
+    const QString name = QStringLiteral("Votes");
     const QString number = QStringLiteral("Number$%1").arg(count);
     for (auto &param : link.params) {
         const QString value = param.second.trimmed();
@@ -313,10 +331,11 @@ bool splice(const rules::ScriptAbility &link,
 }
 
 /// CARD-VOTE: a `VoteCard$` vote. @p poolOf names, for one voter, the cards that voter may vote for (the selector is
-/// judged as that voter sees it, "you" being the voter, CR 701.38) and fills a refusal when a card can't be judged;
-/// each voter picks one through @p ask. The cards with the most votes are handed to @p remember, then the vote's
-/// `VoteSubAbility$` is spliced in. A voter with no card to vote for casts no vote. Returns false (doing nothing) for
-/// any other link.
+/// judged as the effect's controller sees it, "you" being the controller, CR 701.38) and fills a refusal when a card
+/// can't be judged; each voter picks one through @p ask. The cards with the most votes are handed to @p remember (with
+/// `RememberVotedObjects$ True`, every card that got a vote, plus each one's count), then
+/// the vote's `VoteSubAbility$` is spliced in. A voter with no card to vote for casts no vote. Returns false (doing
+/// nothing) for any other link.
 template <typename Ask, typename Splice, typename Pool, typename Remember>
 bool cardVote(const rules::ScriptAbility &link,
               const rules::CardFace &face,
@@ -401,7 +420,16 @@ bool cardVote(const rules::ScriptAbility &link,
             winners.append(each);
         }
     }
-    remember(winners);
+    if (link.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True")) {
+        // VOTE-COUNTS: every card that got a vote, in the order first voted for, with its count.
+        QHash<const Server_Card *, int> counts;
+        for (Server_Card *each : std::as_const(voted)) {
+            counts.insert(each, votes.value(each));
+        }
+        remember(voted, counts);
+    } else {
+        remember(winners, QHash<const Server_Card *, int>());
+    }
     const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));

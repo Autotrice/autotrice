@@ -36,6 +36,10 @@ struct ChooseSpec
     /// `ExcludeColorsFrom$ Valid Card.Self`: the source permanent's own colours are dropped from the options when
     /// the choice is made (Opulent Clomper). Only that one selector is read.
     bool excludeSourceColors = false;
+    /// EXCLUDE-CHOSEN: `ExcludeChosen$ True`: the names this permanent has already chosen are dropped from the
+    /// options. Only read on a fixed list of an activated ability (the permanent keeps the list); a spell, a
+    /// sub-ability chain, a typed name and a random pick stay `choose:name-excludechosen`.
+    bool excludeChosen = false;
     /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
@@ -198,6 +202,9 @@ struct ChooseNumberSpec
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
     bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
+    /// A single player the shared player resolver names (`Defined$ EnchantedController`); the server finds them when
+    /// the choice is made and they answer. Empty for the caster or a RepeatEach pass player.
+    QString chooserDefined;
     static constexpr int kMaxFree = 1000000; ///< highest number a free-number prompt accepts
     QStringList
         reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
@@ -282,6 +289,17 @@ struct EtbChooseSpec
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
+    /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
+    bool opponentChooses() const
+    {
+        return !branchSvars.isEmpty() && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Opponent");
+    }
+    /// `DB$ ChoosePlayer | Defined$ You | Choices$ Player[.Opponent]`: the controller picks a player and the permanent
+    /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
+    bool playerChoice = false;
+    bool opponentsOnly = false;
+    /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
+    [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 
     bool isReadable() const
     {

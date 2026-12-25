@@ -154,6 +154,8 @@ struct TriggerEvent
     bool firstTokenBatch = false;  ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
     int expendBefore = 0;          ///< ManaExpend: mana spent casting spells this turn before paying this cost
     bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
+    /// PayCumulativeUpkeep events: the expanded cumulative upkeep was paid (true) or declined (false).
+    bool upkeepPaid = false;
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
     // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
     QPointer<QObject> crewCard;    ///< the crewing Server_Card

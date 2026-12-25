@@ -246,8 +246,10 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         // can't read would make every protected answer Unknown, so it stays manual here.
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString quality = parts.value(1).trimmed();
-        if (quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
-            quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
+        // PROTECTION-FORMS: a controlling-player, chosen-player, chosen-name or chosen-number/parity quality is read by
+        // ProtectionSpec (an unset choice answers Unknown, so the players resolve it); the end of this function
+        // refuses any quality ProtectionSpec cannot read. Only a remembered object has no reader at all.
+        if (quality.contains(QLatin1String("Remembered"))) {
             return false;
         }
         for (int i = 3; i < parts.size(); ++i) {
@@ -324,6 +326,39 @@ bool effectZonesWalked(const ScriptAbility &ability)
     return true;
 }
 
+SharedKeywordSpec SharedKeywordSpec::parse(const ScriptAbility &ability)
+{
+    SharedKeywordSpec result;
+    if (!ability.has(QStringLiteral("SharedKeywordsZone"))) {
+        if (ability.has(QStringLiteral("SharedRestrictions"))) {
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+        }
+        return result;
+    }
+    result.present = true;
+    ScriptAbility zoneLine;
+    zoneLine.params.append({QStringLiteral("AffectedZone"), ability.param(QStringLiteral("SharedKeywordsZone"))});
+    const AffectedZones zones = AffectedZones::parse(zoneLine);
+    // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
+    if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
+    } else if (zones.all) {
+        result.zones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
+                        QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
+    } else {
+        result.zones = zones.words;
+    }
+    if (!ability.has(QStringLiteral("SharedRestrictions"))) {
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+    } else {
+        result.restrictions = ValidSelector::parse(ability.param(QStringLiteral("SharedRestrictions")).trimmed());
+        if (!result.restrictions.unsupported.isEmpty()) {
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+        }
+    }
+    return result;
+}
+
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
@@ -350,6 +385,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                           "AffectedZone", "EffectZone", "AddType", "SetPower", "SetToughness",
                                           "Station", "CanBlockAmount", "CanBlockAny", "AddAbility", "AddTrigger",
                                           "AddSVar", "Goad", "SetColor", "AddColor",
+                                          // CONT-REMOVE-KEYWORD: RemoveKeyword$/CantHaveKeyword$ are KeywordRemoval's;
+                                          // a line grants a keyword and removes another at once (Sky Tether).
+                                          "RemoveKeyword", "CantHaveKeyword",
                                           // ANIM-SPEC-KEYS: the CDA flag is the P/T reader's (layer 7a); a keyword
                                           // granted beside it still applies.
                                           "CharacteristicDefining",
@@ -397,32 +435,12 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     }
     // SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying" (Cairn
     // Wanderer). Each written keyword is granted only while a card in the named zones matching the restriction has it.
-    if (ability.has(QStringLiteral("SharedKeywordsZone"))) {
-        result.shared = true;
-        ScriptAbility zoneLine;
-        zoneLine.params.append({QStringLiteral("AffectedZone"), ability.param(QStringLiteral("SharedKeywordsZone"))});
-        const AffectedZones zones = AffectedZones::parse(zoneLine);
-        // The library is hidden and no card shares keywords across it: refuse rather than read a whole deck.
-        if (!zones.isSupported() || zones.names(QStringLiteral("Library"))) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedKeywordsZone")));
-        } else if (zones.all) {
-            result.sharedZones = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
-                                  QStringLiteral("Command"),     QStringLiteral("Stack"),     QStringLiteral("Hand")};
-        } else {
-            result.sharedZones = zones.words;
-        }
-        if (!ability.has(QStringLiteral("SharedRestrictions"))) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
-        } else {
-            result.sharedRestrictions =
-                ValidSelector::parse(ability.param(QStringLiteral("SharedRestrictions")).trimmed());
-            if (!result.sharedRestrictions.unsupported.isEmpty()) {
-                result.unsupported.append(
-                    attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
-            }
-        }
-    } else if (ability.has(QStringLiteral("SharedRestrictions"))) {
-        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:SharedRestrictions")));
+    if (ability.has(QStringLiteral("SharedKeywordsZone")) || ability.has(QStringLiteral("SharedRestrictions"))) {
+        const SharedKeywordSpec spec = SharedKeywordSpec::parse(ability);
+        result.shared = spec.present;
+        result.sharedZones = spec.zones;
+        result.sharedRestrictions = spec.restrictions;
+        result.unsupported.append(spec.unsupported);
     }
 
     QString selector = continuousAffectedSelector(ability, result.unsupported);
@@ -510,7 +528,10 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "RemoveKeyword", "CantHaveKeyword",
                                           "AffectedZone", "EffectZone",
                                           // ANIM-SPEC-KEYS: the P/T reader judges these; the removal is still read.
-                                          "AddPower", "AddToughness"};
+                                          "AddPower", "AddToughness",
+                                          // CONT-REMOVE-KEYWORD: AddKeyword$ is KeywordGrant's; a line grants a
+                                          // keyword and removes another at once (Sky Tether).
+                                          "AddKeyword"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
@@ -650,7 +671,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                keyword != QLatin1String("Cascade") && !(affinity && mod.isSupported())) {
+                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") && !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;
@@ -667,10 +688,23 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
-        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::TypeCycling &&
-             spec.kind != AltCastSpec::Miracle) ||
-            !spec.isSupported()) {
+        // Plain Cycling and TypeCycling are read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE);
+        // Foretell when the card is foretold (Dream Devourer grants a bare one: the cost is the affected card's mana
+        // cost reduced by {2}, read by the foretell action).
+        bool read = false;
+        switch (spec.kind) {
+            case AltCastSpec::Cycling:
+            case AltCastSpec::TypeCycling:
+            case AltCastSpec::Miracle:
+                read = spec.isSupported();
+                break;
+            case AltCastSpec::Foretell:
+                read = keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty() || spec.isSupported();
+                break;
+            default:
+                break;
+        }
+        if (!read) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
         }
     }

@@ -12,6 +12,7 @@
 #include "valid_selector.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -74,6 +75,13 @@ struct ManaAbility
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
+    /// MANA-X-SAC: the N is `X` (`Sac<X/Valid>`): the player picks at least one permanent and X is how many they
+    /// sacrificed. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
+    bool sacAmountIsX = false;
+    QString sacRaw; ///< the whole cost part as written, for naming it in a reason
+    /// `Exile<1/Valid>` (Food Chain): the pick in sacValid is exiled, not sacrificed; the amount may read it as
+    /// `Exiled$CardManaCost`.
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>` in the cost: the player taps N untapped permanents they control that match
     /// tapSelector. Picked like the sacrifice above (numeric entries of Command_TapForMana::choice); a cost never has
     /// both. Empty when the cost has none.
@@ -83,6 +91,9 @@ struct ManaAbility
     /// MANA-X-TAP: the N is `X` (`tapXType<X/Valid>`): the player picks at least one permanent and X is how many they
     /// picked. The amount must then be that same X (`Amount$ X` with `SVar:X:Count$xPaid`).
     bool tapAmountIsX = false;
+    /// MANA-UNTAP-PICK: the pick is `untapYType<N/Valid>`: the permanents must be tapped already (they may be an
+    /// opponent's) and become untapped, instead of the reverse.
+    bool tapUntaps = false;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
     QString tapRaw;         ///< the whole cost part as written, for naming it in a reason
     /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` cost part. The
@@ -128,6 +139,12 @@ struct ManaAbility
     bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    /// MANA-ACTIVATION-GATES: `SorcerySpeed$ True` — the casting timing: only in the controller's own main phase
+    /// with nothing on the stack. The server refuses the tap otherwise; play by hand still works.
+    bool sorcerySpeed = false;
+    /// MANA-ACTIVATION-GATES: `ActivationPhases$` — the server phase numbers (1 = upkeep .. 10 = end step) the
+    /// ability may be activated in; empty = any. A present but unreadable value is a parse reason instead.
+    QSet<int> activationPhases;
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
     bool counted = false;
@@ -147,6 +164,11 @@ struct ManaAbility
     /// `Valid$ Defined.ExiledWith` with `ReflectProperty$ Is` (Pit of Offerings): the colours of the cards the
     /// source's own exiled-with records hold, read by the server at tap time. reflectValid is then unused.
     bool reflectExiledWith = false;
+    /// MANA-REFLECT-PICK: `Valid$ Defined.Sacrificed` / `Defined.Untapped`: the colours of the permanent the cost
+    /// sacrifices or untaps (Squandered Resources, Benthic Explorers). The server reads the pick; before it is made it
+    /// offers the colours of every candidate. reflectValid is then unused.
+    bool reflectSacrificed = false;
+    bool reflectUntapped = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).

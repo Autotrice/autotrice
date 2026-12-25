@@ -27,8 +27,10 @@
 #include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -744,10 +746,11 @@ namespace
 
 /// `TokenAttacking$ True` (rule 508.4): who the new tokens attack, chosen at plan time. What the source attacks, else
 /// the only opponent, else asked. `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked.
+/// `TokenAttacking$ Remembered`: the player the RepeatEach pass is on, which instantiate() wrote into the link.
 /// Outside combat the tokens just enter. Sets @p pending when the question is open.
 QString chooseTokenDefender(const EffectPlanContext &ctx,
                             Server_Player *controller,
-                            bool fromTrigger,
+                            const rules::CopySpec &spec,
                             int &playerId,
                             int &cardId,
                             bool &pending)
@@ -760,7 +763,15 @@ QString chooseTokenDefender(const EffectPlanContext &ctx,
         ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }
-    if (fromTrigger) {
+    if (spec.attackingRememberedPlayerId >= 0) {
+        // `TokenAttacking$ Remembered`: the Myriad tokens attack the player this RepeatEach pass is on.
+        if (!findLivePlayer(ctx.game, spec.attackingRememberedPlayerId)) {
+            return QStringLiteral("the player the tokens should attack has left the game; make them attack by hand");
+        }
+        playerId = spec.attackingRememberedPlayerId;
+        return {};
+    }
+    if (spec.attackingTriggeredTarget) {
         // `TokenAttacking$ TriggeredAttackedTarget`: the player the trigger saw attacked (the event record's
         // defending player; the controller of an attacked planeswalker for the AttackedTarget$ form).
         if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().defendingPlayer >= 0) {
@@ -917,8 +928,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         // `TokenAttacking$ True` on a populate (Ghired): the token enters tapped and attacking, the same choice the
         // other copy forms make.
         bool pending = false;
-        if (const QString reason =
-                chooseTokenDefender(ctx, ctx.caster, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
+        if (const QString reason = chooseTokenDefender(ctx, ctx.caster, spec, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1134,14 +1144,24 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         return {}; // nothing matched / remembered: no copies
     }
     // The copies' creator (`Controller$`): the caster unless the link names one player (the target's controller,
-    // a remembered card's controller, ...). Several creators are not planned here: one token set per card and
-    // player would need each player's own replacements.
+    // a remembered card's controller, ...).
     QList<Server_Player *> controllers;
     if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
         return reason;
     }
     if (controllers.size() != 1) {
-        return QStringLiteral("the copies go to more than one player; copy them by hand");
+        // Several creators ("each player other than its controller creates a token that's a copy of it", Fractured
+        // Identity): plan each player's own token set, so each reads their own replacements and owns their tokens.
+        for (Server_Player *controller : std::as_const(controllers)) {
+            rules::CopySpec one = spec;
+            one.controller = QStringLiteral("You");
+            EffectPlanContext playerCtx = ctx;
+            playerCtx.caster = controller;
+            if (const QString reason = planCopiesOfCards(one, playerCtx, out, cards, remembered); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        return {};
     }
     Server_Player *const controller = controllers.first();
     // `TokenAttacking$ True`: every token enters attacking the same defender, chosen once.
@@ -1149,8 +1169,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     int attackCard = -1;
     if (spec.attacking) {
         bool pending = false;
-        if (const QString reason =
-                chooseTokenDefender(ctx, controller, spec.attackingTriggeredTarget, attackPlayer, attackCard, pending);
+        if (const QString reason = chooseTokenDefender(ctx, controller, spec, attackPlayer, attackCard, pending);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1606,7 +1625,7 @@ public:
             (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
-            (!spec.definedName.isEmpty() &&
+            ((!spec.definedName.isEmpty() || !spec.validSupportedCopy.isEmpty()) &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking &&
              (spec.api != rules::CopySpec::Api::CopyPermanent || inheritsTarget(spec) || spec.targetsController() ||
@@ -1719,6 +1738,40 @@ public:
                 return {}; // no copies: nothing happens
             }
             spec.numCopies = computed;
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.validSupportedCopy.isEmpty()) {
+            // POOL-COPY: a random card of the scripts whose front face passes the selector; the copy is then the named
+            // card's token. The draw is kept on the spell, so a replan or an undo plans the same card again.
+            const auto refuse = [&](const QString &reason) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            };
+            if (!ctx.spell || !rng || !ctx.library) {
+                return refuse(QStringLiteral("the server can't draw a random card here; copy by hand"));
+            }
+            QHash<QString, int> variables;
+            for (const QString &variable : rules::nameFilterVariables(spec.validSupportedCopy)) {
+                int amount = 0;
+                if (!effectsupport::evalAmount(variable, ctx, &amount)) {
+                    return refuse(QStringLiteral("can't work out %1 for the card to copy; copy by hand").arg(variable));
+                }
+                variables.insert(variable, amount);
+            }
+            const QStringList pool = rules::randomNameCandidates(*ctx.library, spec.validSupportedCopy, variables);
+            if (pool.isEmpty()) {
+                return refuse(QStringLiteral("no card matches %1; copy by hand").arg(spec.validSupportedCopy));
+            }
+            const QString shape = QStringLiteral("pool|") + spec.validSupportedCopy + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            spec.definedName = pool.at(*rank % int(pool.size()));
+            return planNamedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {
             return planNamedCopy(spec, ctx, out);
@@ -1853,8 +1906,8 @@ public:
             int attackCard = -1;
             if (spec.attacking) {
                 bool pending = false;
-                if (const QString reason = chooseTokenDefender(ctx, controllers.first(), spec.attackingTriggeredTarget,
-                                                               attackPlayer, attackCard, pending);
+                if (const QString reason =
+                        chooseTokenDefender(ctx, controllers.first(), spec, attackPlayer, attackCard, pending);
                     !reason.isEmpty()) {
                     return reason;
                 }

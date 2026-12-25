@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "copy_spec.h"
 
+#include "choose_spec.h"
 #include "defined_spec.h"
 #include "keyword_grant.h"
 #include "replacement_spec.h"
@@ -122,6 +123,9 @@ struct Parser
                                                 "AtEOT",
                                                 "Controller",
                                                 "DefinedName",
+                                                "ValidSupportedCopy",
+                                                "RandomCopied",
+                                                "RandomNum",
                                                 "SetColor",
                                                 "AddColors",
                                                 "SetCreatureTypes",
@@ -134,14 +138,18 @@ struct Parser
                                                 "WithCountersType",
                                                 "WithCountersAmount",
                                                 "AtEOTTrig"};
-        static const QSet<QString> clone = {
-            "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
-            "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
+        static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
+                                            "AddTypes",         "SetPower",        "SetToughness",
+                                            "AddKeywords",      "NonLegendary",    "SetColor",
+                                            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+                                            "IntoPlayTapped",   "ChoiceZone",      "NewName",
+                                            "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
-                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
+        static const QSet<QString> spell = {
+            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -260,6 +268,11 @@ struct Parser
             // A Clone reverts at its controller's next turn; a CopyPermanent's token stays and only a haste
             // `PumpDuration$` ends then (effects/copy_permanent.cpp refuses any other pump keyword).
             spec.duration = CopySpec::Duration::UntilYourNextTurn;
+        } else if (value.compare(QLatin1String("UntilFacedown"), Qt::CaseInsensitive) == 0 &&
+                   spec.api == CopySpec::Api::Clone) {
+            // T8-511: the copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary
+            // Clone handler still refuses it, as it has no face-down hook).
+            spec.duration = CopySpec::Duration::UntilFaceDown;
         } else {
             spec.duration = CopySpec::Duration::Other;
             refuse(QStringLiteral("duration:") + value);
@@ -600,6 +613,12 @@ struct Parser
             static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
                                                 "ChosenPlayer", "ParentTarget"};
             ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
+            if (!ok && who == QLatin1String("NonTargetedController")) {
+                // Every player but the target's controller (Fractured Identity): the target is this link's own or
+                // one an earlier link took (Defined$ Targeted).
+                ok = spec.api == CopySpec::Api::CopyPermanent &&
+                     (!spec.validTgts.isEmpty() || spec.defined == QLatin1String("Targeted"));
+            }
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -644,6 +663,16 @@ struct Parser
             // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("DefinedName")) {
             definedName(value);
+        } else if (key == QLatin1String("ValidSupportedCopy")) {
+            // POOL-COPY: the copy source is picked from the card scripts by a selector (Momir, Pool of Vigorous
+            // Growth). Only a random pick (RandomCopied$ True, one card) is run; a chosen pick stays manual.
+            spec.validSupportedCopy = value;
+        } else if (key == QLatin1String("RandomCopied")) {
+            boolFlag(key, value, spec.randomCopied);
+        } else if (key == QLatin1String("RandomNum")) {
+            if (value != QLatin1String("1")) {
+                refuse(QStringLiteral("value:%1.RandomNum").arg(api));
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -720,6 +749,20 @@ struct Parser
                 // The defender is the player the trigger saw attacked: the handler reads it from the event record.
                 spec.attacking = true;
                 spec.attackingTriggeredTarget = true;
+            } else if (value.startsWith(QLatin1String("RepeatEachPlayer"))) {
+                // The player the RepeatEach pass is on (Myriad): repeat_each.cpp rewrites `Remembered` to this name
+                // and instantiate() appends the player's id. A plain `Remembered` outside a pass never gets here.
+                spec.attacking = true;
+                const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                if (colon >= 0) {
+                    bool ok = false;
+                    const int id = value.mid(colon + 1).section(QLatin1Char('&'), 0, 0).toInt(&ok);
+                    if (!ok) {
+                        refuse(QStringLiteral("value:%1.TokenAttacking").arg(api));
+                    } else {
+                        spec.attackingRememberedPlayerId = id;
+                    }
+                }
             } else {
                 boolFlag(key, value, spec.attacking);
             }
@@ -818,6 +861,9 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("CopyForEachCanTarget")) {
+            spec.copyForEachCanTarget = value;
+            validOf(value, spec.copyForEachSelector);
         } else if (key == QLatin1String("TargetType")) {
             targetType(value);
         } else if (key == QLatin1String("Choices")) {
@@ -827,6 +873,10 @@ struct Parser
             cloneTarget(value);
         } else if (key == QLatin1String("TargetUnique")) {
             boolFlag(key, value, spec.targetUnique);
+        } else if (key == QLatin1String("ImprintRememberedNoCleanup")) {
+            // The copied card stays imprinted on the source after the resolve (the server never clears imprints
+            // by itself), so the flag is read and kept for the handler's decision, not acted on separately.
+            boolFlag(key, value, spec.imprintRememberedNoCleanup);
         }
     }
 };
@@ -901,6 +951,9 @@ enum class RememberedTail
 {
     None,
     CountersOnly,
+    /// T8-593: a Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
+    /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's TOKEN-MEMORY path).
+    Paused,
     Other
 };
 
@@ -926,10 +979,17 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
                                       !link.has(QStringLiteral("ValidTgts")) &&
                                       !link.has(QStringLiteral("ConditionDefined")) &&
                                       !link.has(QStringLiteral("Optional"));
-                if (!counters) {
+                const bool pausedReader =
+                    (link.api == QLatin1String("Goad") || link.api == QLatin1String("Animate")) &&
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                    !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("ConditionDefined")) &&
+                    !link.has(QStringLiteral("Optional"));
+                if (!counters && !pausedReader) {
                     return RememberedTail::Other;
                 }
-                result = RememberedTail::CountersOnly;
+                if (pausedReader || result == RememberedTail::None) {
+                    result = pausedReader ? RememberedTail::Paused : RememberedTail::CountersOnly;
+                }
             }
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -949,9 +1009,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
               : line.api == QLatin1String("CopySpellAbility") ? Api::CopySpellAbility
                                                               : Api::CopyPermanent;
     Parser p{out, svars, apiName(out.api)};
-    if (out.api == Api::CopyPermanent) {
-        out.controller = line.param(QStringLiteral("Controller")).trimmed();
-    }
+    // Controller$ is judged by Parser::controller below (which player makes the copy / token). The copy spell reads
+    // it at resolve, so it is kept for every copy API.
+    out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
@@ -986,7 +1046,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly;
+        out.tokensReadLater = tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }
@@ -997,8 +1057,16 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
+    if (!out.validSupportedCopy.isEmpty()) {
+        if (!out.randomCopied || !out.defined.isEmpty() || !out.definedName.isEmpty() || !out.validTgts.isEmpty() ||
+            !out.choices.isEmpty() || out.populate || !nameFilterSupportedAtRandom(out.validSupportedCopy, &svars)) {
+            p.refuse(QStringLiteral("param:%1.ValidSupportedCopy").arg(p.api));
+        }
+    } else if (out.randomCopied) {
+        p.refuse(QStringLiteral("param:%1.RandomCopied").arg(p.api));
+    }
     if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
-        !out.populate) {
+        out.validSupportedCopy.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;

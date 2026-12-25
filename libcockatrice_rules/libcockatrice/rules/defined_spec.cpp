@@ -125,6 +125,17 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // SPAWNER-REF: the offer carries the spawning trigger's record beside its own, so the inner subject is read
         // exactly like the bare form; the flag tells the server which record to read it from.
         DefinedSpec inner = parse(v.mid(8));
+        // Only the event record is kept: its Triggered* objects or its stack objects. Anything else (the cards the
+        // spawner's cost sacrificed) would be read from this link instead, so the form stays unread.
+        const bool recordForm =
+            inner.kind == Triggered || inner.kind == TriggeredNew || inner.kind == TriggeredAttacker ||
+            inner.kind == TriggeredBlocker || inner.kind == TriggeredTarget || inner.kind == TriggeredSource ||
+            inner.kind == TriggeredCards || inner.kind == TriggeredSpellAbilityTargets ||
+            (inner.kind == StackObject &&
+             (inner.stackRef == StackRef::TriggeredSpellAbility || inner.stackRef == StackRef::TriggeredSourceSA));
+        if (!recordForm) {
+            return spec;
+        }
         inner.form = v;
         inner.spawner = true;
         return inner;
@@ -181,8 +192,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v.startsWith(QLatin1String("AttachedBy "))) {
         // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
-        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). Only the
-        // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
+        // continuous `AffectedDefined$ AttachedBy Self` is read by the static path, not here). The trigger-subject
+        // forms read the offer's record of the host of the card that set it off, as it left; `Sacrificed` reads the
+        // host a cost's sacrificed Aura was on (kept when it left the battlefield).
         const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
         switch (inner.kind) {
             case Triggered:
@@ -191,6 +203,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             case TriggeredBlocker:
             case TriggeredTarget:
             case TriggeredSource:
+            // CONNECT: the host of a sacrificed Aura, read from what the cost left behind (the Crown cycle).
+            case Sacrificed:
                 if (inner.selectorErrors.isEmpty()) {
                     spec.kind = AttachedBy;
                     spec.parts = {inner};
@@ -215,8 +229,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
-    } else if (v == QLatin1String("TriggeredCards")) {
+    } else if (v == QLatin1String("TriggeredCards") || v.startsWith(QLatin1String("TriggeredCards."))) {
+        // COPY-BATCH: the batch of a ChangesZoneAll trigger, a trailing `.selector` keeping only matching cards
+        // (`TriggeredCards.Artifact,Creature`: an artifact or creature card of the batch).
         spec.kind = TriggeredCards;
+        parseFilter(spec, v);
     } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy, spec.plural); triggered != Unsupported) {
         // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource /
         // TriggeredSpellAbilityTargets, each with or without the LKICopy spelling, a plural spelling and a trailing
@@ -301,18 +318,6 @@ DefinedSpec DefinedSpec::parse(const QString &value)
 
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
 {
-    if (spawner) {
-        // SPAWNER-REF: the offer carries the spawning trigger's event record, so a Spawner> form names its Triggered*
-        // objects (or its stack objects); nothing else of the spawner is kept.
-        const bool recordForm = kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
-                                kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
-                                kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
-                                (kind == StackObject && (stackRef == StackRef::TriggeredSpellAbility ||
-                                                         stackRef == StackRef::TriggeredSourceSA));
-        if (!recordForm) {
-            return {QStringLiteral("defined:%1.%2").arg(api, form)};
-        }
-    }
     if (kind == StackObject) {
         // STACK-OBJECTS: Counter and CopySpellAbility act on a stack object; every other API reads cards in a zone.
         // Parent names the ability that spawned the link, which only a copy follows.
@@ -394,7 +399,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if ((kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
-         kind == TriggeredTarget || kind == TriggeredSource) &&
+         kind == TriggeredTarget || kind == TriggeredSource || kind == TriggeredCards) &&
         !selectorErrors.isEmpty()) {
         // A filtered trigger subject (`TriggeredCardLKICopy.Spider`): the selector must be fully understood.
         QStringList out;

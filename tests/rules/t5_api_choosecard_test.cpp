@@ -45,11 +45,12 @@ TEST(ChooseCardTargetShape, ALoneCardTargetIsTheChoice)
 
 TEST(ChooseCardTargetShape, ATargetThatIsNotTheWholeChoiceStaysManual)
 {
-    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1"));
-    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | TargetMax$ 2"));
+    // a lone target of any count is the choice now
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1"));
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | TargetMax$ 2"));
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | Defined$ You"));
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | Choices$ Creature"));
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | Defined$ You"));
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Creature | Amount$ 2"));
     // a player target is still the chooser, not the choice
     EXPECT_TRUE(specOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Creature.TargetedPlayerCtrl").targetedChooser);
@@ -103,9 +104,10 @@ TEST(ChooseCardLibrary, ATargetedOpponentPicksFromTheCastersRememberedLibrary)
     EXPECT_TRUE(spec.fromRemembered);
     EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | "
                           "ChoiceZone$ Library | Amount$ 1 | Mandatory$ True"));
-    // the whole library, or a non-targeted chooser of it, stays manual
+    // a chooser the line names picks from the same remembered cards; the whole library stays manual
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Opponent | Choices$ Creature | ChoiceZone$ Library"));
-    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library"));
+    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature | ChoiceZone$ Library"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library"));
 }
 
 TEST(ChooseCardDefinedCards, RememberedReadsTheResolvesRememberedPool)

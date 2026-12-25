@@ -678,9 +678,10 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
 
-TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesStayManual)
+TEST(ReplacementDamageDoublers, EnchantedPlayerLineIsReadAndChosenPlayerLineStaysManual)
 {
-    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
+    // The player an Aura enchants is read since #3119 (Curse of Bloodletting).
+    EXPECT_EQ(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
               ReplacementSpec::DamageAmountLine);
     EXPECT_NE(
         doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen").kind,
@@ -828,6 +829,7 @@ CardFace gatedWinFace(const QString &winLine)
     f.svars.insert("Ult", "DB$ Draw | NumCards$ 7 | SubAbility$ WinGame");
     f.svars.insert("WinGame", winLine);
     f.svars.insert("X", "Count$ValidLibrary Card.YouOwn");
+    f.svars.insert("Later", "DB$ Draw | NumCards$ X");
     f.abilities.append(
         ScriptAbility::parse("AB$ Draw | Cost$ SubCounter<8/LOYALTY> | Planeswalker$ True | NumCards$ 7 | "
                              "SubAbility$ WinGame"));
@@ -846,14 +848,19 @@ TEST(ReplacementRunChain, GatedWinsGameAfterADrawIsSupported)
 {
     const CardFace f = gatedWinFace("DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0");
     EXPECT_FALSE(abilityVetoed(f));
+    // #2723: "you may" beside the gate is asked too.
+    EXPECT_FALSE(abilityVetoed(gatedWinFace("DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "
+                                            "ConditionSVarCompare$ EQ0")));
 }
 
 TEST(ReplacementRunChain, GatedWinsGameWithUnreadableConditionStaysRefused)
 {
+    // The last one: an ungated link after the win whose amount is a count (a literal one would not, #3210) keeps the
+    // optional gate from being read again after the draw.
     for (const char *line : {"DB$ WinsGame | Defined$ You | ConditionCheckSVar$ Missing | ConditionSVarCompare$ EQ0",
                              "DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ Nonsense",
                              "DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "
-                             "ConditionSVarCompare$ EQ0"}) {
+                             "ConditionSVarCompare$ EQ0 | SubAbility$ Later"}) {
         EXPECT_TRUE(abilityVetoed(gatedWinFace(QString::fromLatin1(line)))) << line;
     }
 }

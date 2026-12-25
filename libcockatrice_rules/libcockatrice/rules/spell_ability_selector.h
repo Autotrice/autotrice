@@ -13,6 +13,10 @@
 namespace rules
 {
 
+/// Whether the server offers @p mode as a cast mode (`Spell.<mode>`): its alternative cost is priced and the cast
+/// records the mode on the spell. A mode it does not run keeps a reason and the card stays manual.
+[[nodiscard]] bool castModeIsRun(const QString &mode);
+
 /**
  * What one `Spell.<prop>` / `Activated.<prop>` term is judged against: the spell or ability being cast or
  * activated, and the facts the server has read about it.
@@ -30,6 +34,7 @@ struct SpellAbilityFacts
     bool isTapCost = false;
     bool isEquipAbility = false;
     bool isCyclingAbility = false;
+    bool isPowerUpAbility = false;
     /// The spell's card facts, for the ordinary `Spell.<prop>` words (the Spell base is already known to hold).
     CardFacts spell;
     /// `Spell.IsTargeting <sel>`: the spell's chosen targets. targetsKnown is false before they are chosen (the
@@ -128,6 +133,7 @@ private:
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
+        Tri powerUp = Tri::Unset;
         bool morphUp = false;    ///< `Static.MorphUp`
         bool foretell = false;   ///< `Static.Foretelling`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`

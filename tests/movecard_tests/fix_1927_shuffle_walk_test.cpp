@@ -311,17 +311,21 @@ TEST_F(Fix1927ShuffleWalkTest, LaterShuffleOfTheSearchedPlayersLibraryIsSupporte
     EXPECT_FALSE(reasons.contains(QStringLiteral("zone:ChangeZone.Shuffle"))) << reasons.join(',').toStdString();
 }
 
-// #1927 (1): a remembered permanent leaving the battlefield into a library is not shuffled by planCards, so the
-// support check must refuse it instead of marking it automated.
-TEST_F(Fix1927ShuffleWalkTest, RememberedPermanentLeavingTheBattlefieldIntoALibraryIsRefused)
+// #1927 (1): planCards shuffles a remembered permanent from the battlefield into a library since #2810 (Weeping
+// Angel). A move to any other zone has nothing to shuffle, so the support check refuses it.
+TEST_F(Fix1927ShuffleWalkTest, RememberedPermanentLeavingTheBattlefieldShufflesOnlyIntoALibrary)
 {
-    const QStringList reasons = linkReasons(
+    const QStringList library = linkReasons(
         QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Library | "
                        "Shuffle$ True"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.Shuffle"))) << reasons.join(',').toStdString();
+    EXPECT_FALSE(library.contains(QStringLiteral("param:ChangeZone.Shuffle"))) << library.join(',').toStdString();
+    const QStringList hand =
+        linkReasons(QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Hand | "
+                                   "Shuffle$ True"));
+    EXPECT_TRUE(hand.contains(QStringLiteral("param:ChangeZone.Shuffle"))) << hand.join(',').toStdString();
 }
 
-// ...while the origins planCards does shuffle for stay automated.
+// Hand and exile are shuffled from as well.
 TEST_F(Fix1927ShuffleWalkTest, RememberedCardsFromHandOrExileShuffleIntoALibrary)
 {
     for (const char *origin : {"Hand", "Exile"}) {

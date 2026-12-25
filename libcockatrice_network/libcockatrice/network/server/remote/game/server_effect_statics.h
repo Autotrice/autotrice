@@ -90,6 +90,10 @@ struct EffectStatic
     /// `SetChosenNumber$`: the number the resolve stamped on the effect, read by its cost statics as
     /// `Count$ChosenNumber`.
     std::optional<int> chosenNumber;
+    /// The name or colour the spell that made this effect chose (`ChooseColor` / `NameCard` of the same resolve):
+    /// the choice outlives the spell, so an Effect-hosted line reads it as `ChosenColor` / `NamedCard`.
+    QString chosenName;
+    QString chosenColor;
     /// The player an earlier `ChoosePlayer` link of the resolve picked, read by a combat static as `ChosenPlayer`.
     std::optional<int> chosenPlayerId;
     /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
@@ -100,12 +104,25 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
+    /// EXTRA-TURN-DELAYED: true when @ref triggers holds an `AddTurn` link's `ExtraTurnDelayedTrigger$` SVar (parsed
+    /// with extraTurnDelayedTriggerLine). @ref delayedExecute overrides `Execute$` when non-empty (abilities sharing
+    /// the same delayed trigger SVar with different executes, e.g. normal vs Cleave).
+    bool extraTurnDelayed = false;
+    QString delayedExecute;
+    /// EXTRA-TURN-DELAYED: source identity captured at plan time so a copied spell or token copy retired on zone
+    /// change still runs its delayed trigger and any chained DB$ Effect it creates.
+    bool detachedSource = false;
+    QString sourceName;
+    QString sourceProviderId;
+    QString sourceActiveFace;
+    QString sourceCopyOf;
+    QString sourceTokenScript;
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
-    bool fired = false;  ///< its offer was made; it offers nothing more
+    bool fired = false; ///< its offer was made; it offers nothing more
     /// `OneOff$ True` on these triggers: each is spent after its one offer, the entry keeping its other triggers.
     QStringList oneOffTriggers;
     /// The one-off triggers already offered: skipped at their original ordinal, so a pending offer keeps its place.
@@ -142,7 +159,11 @@ struct EffectStatic
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
                abilities == o.abilities && isPermanent() == o.isPermanent() &&
                (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
-                   (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
+                   (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) &&
+               extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute &&
+               detachedSource == o.detachedSource && sourceName == o.sourceName &&
+               sourceProviderId == o.sourceProviderId && sourceActiveFace == o.sourceActiveFace &&
+               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript;
     }
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
@@ -160,14 +181,19 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 /// and any other effect follows the card too, or looks it up by id when the object isn't there.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 
+/// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
+/// source card itself has been retired (CR 707.10 / 603.7).
+const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry);
+
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
 {
     Server_Player *controller = nullptr;
-    const Server_Card *card = nullptr;     ///< the card whose script holds the static (not on the battlefield)
+    const Server_Card *card = nullptr;     ///< the card whose script holds the static (null for a retired token)
     const rules::CardFace *face = nullptr; ///< its face
     rules::ScriptAbility ability;          ///< the static line, parsed (an effect naming several has one source each)
     QString description;                   ///< "Card name: what it does", for the game state
+    QString sourceName;                    ///< captured name, valid even when @ref card is null
     bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
     bool remembersPlayer =
@@ -175,11 +201,18 @@ struct EffectStaticSource
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
     std::optional<int> chosenNumber;   ///< `SetChosenNumber$`: read by a cost static as `Count$ChosenNumber`
+    QString chosenColor;               ///< the spell's chosen colour, read by a line as `ChosenColor`
+    QString chosenName;                ///< the spell's chosen name, read by a line as `NamedCard`
     std::optional<int> chosenPlayerId; ///< the player a `ChoosePlayer` link picked, read as `ChosenPlayer`
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
+    /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
+    QList<const Server_Card *> rememberedCast = {};
+    /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
+    /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
+    QList<const Server_Card *> rememberedLeft = {};
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
@@ -230,6 +263,11 @@ Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
 /// having left it meanwhile (CR 400.7).
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
 
+/// Whether the card @p object names was cast from its watched zone and is now on the stack, one zone change on (CR
+/// 400.7: the spell is a new object, but the cast is the very act the effect's permission was for). The effect keeps
+/// it while it pays (Abstruse Appropriation's mana conversion); it is let go once the spell leaves the stack.
+bool rememberedObjectCast(Server_Game *game, const RememberedObject &object);
+
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
 /// unanswerable when the effect remembers nothing.
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card);
@@ -257,6 +295,11 @@ struct EffectTriggerSource
     QSet<QString> spentTriggers;           ///< the one-off ones already offered, skipped at their ordinal
     bool permanent = false;
     bool delayed = false;
+    bool extraTurnDelayed = false;
+    QString delayedExecute;
+    QString sourceName;
+    QString sourceProviderId;
+    QString sourceActiveFace;
 };
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.
@@ -284,6 +327,8 @@ struct EffectReplacementSource
     QList<bool> needsRememberedCard;
     QList<int> rememberedPlayers; ///< F3-12: the remembered players still in the game, as EffectStaticSource has them
     std::optional<int> chosenNumber; ///< `SetChosenNumber$`: read by a line as `Count$ChosenNumber`
+    QString chosenColor;             ///< the spell's chosen colour, read by a line as `ChosenColor`
+    QString chosenName;              ///< the spell's chosen name, read by a line as `NamedCard`
     int effectId = -1;               ///< RX1: the EffectStatic this came from (what a once-only line retires)
     /// RX1: parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
     /// effect is used up when the line prevents damage.

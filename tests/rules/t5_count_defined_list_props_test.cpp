@@ -80,6 +80,21 @@ TEST(T5CountDefinedListProps, RevealedReadsTheRevealedCards)
     EXPECT_EQ(eval("RevealedCards$CardPower", board), 7);
 }
 
+TEST(T5CountDefinedListProps, OriginalHostReadsTheGrantor)
+{
+    // R6a: the card a granted ability was printed on; unset when the ability was printed itself.
+    EXPECT_EQ(eval("OriginalHost$CardPower", BoardView()), std::nullopt);
+    BoardView board;
+    CardFacts aura = card("Aura", 0, 2, {QStringLiteral("Enchantment")});
+    aura.countersKnown = true;
+    aura.counters = {{QStringLiteral("TRAINING"), 2}};
+    board.originalHostCard = aura;
+    EXPECT_EQ(eval("OriginalHost$CardCounters.ALL", board), 2);
+    EXPECT_EQ(eval("OriginalHost$CardCounters.TRAINING", board), 2);
+    board.originalHostCard->countersKnown = false;
+    EXPECT_EQ(eval("OriginalHost$CardCounters.ALL", board), std::nullopt);
+}
+
 TEST(T5CountDefinedListProps, DistinctPropertiesCountOncePerValue)
 {
     BoardView board;
@@ -225,6 +240,33 @@ TEST(T5CountDefinedListProps, ValidZoneHeadsCountTheirZoneLists)
     EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), std::nullopt);
 }
 
+TEST(T5CountDefinedListProps, ValidAllCountsEveryListedZone)
+{
+    BoardView board;
+    board.battlefield = QList<CardFacts>{card("B1", 1, 1)};
+    board.yourGraveyard = QList<CardFacts>{card("G1", 2, 2)};
+    board.commandZone = QList<CardFacts>{card("C1", 3, 3)};
+    board.commandKnown = true;
+    board.exileKnown = true;
+    board.yourHand = QList<CardFacts>{card("H1", 4, 4)};
+    for (QList<CardFacts> *zone : {&board.battlefield, &board.yourGraveyard, &board.commandZone, &*board.yourHand}) {
+        for (CardFacts &c : *zone) {
+            c.ownerKnown = true;
+            c.youOwn = true;
+        }
+    }
+    // The library is not listed: the count is unknown, never the four cards of the other zones.
+    EXPECT_EQ(eval("Count$ValidAll Card.YouOwn", board), std::nullopt);
+    board.yourLibrary = QList<CardFacts>{card("L1", 5, 5), card("L2", 6, 6)};
+    for (CardFacts &c : *board.yourLibrary) {
+        c.ownerKnown = true;
+        c.youOwn = true;
+    }
+    EXPECT_EQ(eval("Count$ValidAll Card.YouOwn", board), 6);
+    // Another player's hand or library is not listed: a selector that could match their cards stays manual.
+    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card"), {}).isSupported());
+}
+
 TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 {
     // Owned by other slices or needing records the count context has not: the reason names the form. Bare list
@@ -235,7 +277,6 @@ TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
         {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
         {QStringLiteral("TargetedByTarget$Valid Card"), QStringLiteral("count:TargetedByTarget")},
-        {QStringLiteral("Count$ValidAll Card.YouOwn"), QStringLiteral("count:ValidAll")},
     };
     for (const auto &[text, reason] : forms) {
         const bool headIsCount = text.startsWith(QLatin1String("Count$"));

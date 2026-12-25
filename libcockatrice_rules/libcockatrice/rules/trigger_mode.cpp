@@ -198,6 +198,57 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
     mode.events.append(rule);
     registry.add(mode);
 }
+/// Mode$ PayCumulativeUpkeep: the expanded `K:Cumulative upkeep` link answered (paid or declined), noted by the
+/// unless payment in server_card_effects.cpp. ValidCard$ judges the permanent (Card.Self for every card that watches
+/// its own upkeep) and Paid$ True/False narrows to one answer; absent matches either. The event carries the
+/// permanent's last-known facts, so a declined upkeep (the permanent was sacrificed) still reads its age counters.
+void parsePayCumulativeUpkeep(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::PayCumulativeUpkeep;
+    eventparams::checkParams(trigger, spec, QStringLiteral("PayCumulativeUpkeep"),
+                             {"ValidCard", "Paid", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    const QString paid = trigger.param(QStringLiteral("Paid")).trimmed();
+    if (paid.isEmpty()) {
+        spec.paid = TriggerSpec::PaidFilter::Any;
+    } else if (paid == QLatin1String("True")) {
+        spec.paid = TriggerSpec::PaidFilter::Paid;
+    } else if (paid == QLatin1String("False")) {
+        spec.paid = TriggerSpec::PaidFilter::NotPaid;
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:PayCumulativeUpkeep.Paid"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
+}
+
+bool payCumulativeUpkeepMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes &&
+           (spec.paid == TriggerSpec::PaidFilter::Any ||
+            (spec.paid == TriggerSpec::PaidFilter::Paid) == context.upkeepPaid);
+}
+
+void registerPayCumulativeUpkeepTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("PayCumulativeUpkeep");
+    mode.apis = {QStringLiteral("PayCumulativeUpkeep")};
+    mode.parse = parsePayCumulativeUpkeep;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::PayCumulativeUpkeep;
+    rule.matches = payCumulativeUpkeepMatches;
+    // A declined upkeep sacrifices the source first, so its own watcher is a leaver by the time it is offered.
+    rule.watchesLeavers = true;
+    rule.defaultText = QStringLiteral("Whenever a cumulative upkeep is paid or not paid.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 /// `Phase$` as Cockatrice phase numbers, for the modes that narrow by phase (Crewed, ...). The same names
 /// changes_zone.cpp reads: a comma list of steps, each a name or an `A->B` range in turn order. False when a name is
 /// unknown or a range runs backwards.
@@ -544,8 +595,8 @@ bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
     return !spec.activatorEnchantedBy || context.casterIsEnchantedPlayer;
 }
 
-/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
-/// monarch as the turn began") is not read yet.
+/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ You ("if you were the
+/// monarch as the turn began") reads only the word You (TurnHistory::monarchAtTurnStart).
 void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::BecomeMonarch;
@@ -556,8 +607,17 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
-        spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        if (trigger.param(QStringLiteral("BeginTurn")).trimmed() == QLatin1String("You")) {
+            spec.beginTurnMonarchYou = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        }
     }
+}
+
+bool becomeMonarchMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return (!spec.beginTurnMonarchYou || context.watcherWasMonarchAtTurnStart) && playerSubjectMatches(spec, context);
 }
 
 /// Mode$ Adapt: a permanent adapted (a PutCounter with `Adapt$ N` put counters on it). ValidCard$ judges it.
@@ -746,7 +806,7 @@ void registerBecomeMonarchTrigger(TriggerModeRegistry &registry)
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::BecomeMonarch;
-    rule.matches = playerSubjectMatches;
+    rule.matches = becomeMonarchMatches;
     rule.subjectIsPlayer = true;
     rule.defaultText = QStringLiteral("Whenever a player becomes the monarch.");
     mode.events.append(rule);
@@ -1326,20 +1386,7 @@ void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
                              {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
-    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
-    if (!cause.isEmpty()) {
-        const QString base = cause.section(QLatin1Char('.'), 0, 0);
-        const QString who = cause.section(QLatin1Char('.'), 1);
-        if (base != QLatin1String("SpellAbility") ||
-            (who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl") && !who.isEmpty())) {
-            spec.unsupported.append(QStringLiteral("trigger-param:Countered.ValidCause"));
-        } else {
-            spec.validCauseSpellAbility = true;
-            spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
-                                    : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
-                                                                      : TriggerSpec::PlayerFilter::Any;
-        }
-    }
+    eventparams::readValidCause(trigger, spec, QStringLiteral("Countered"));
     const QString sa = trigger.param(QStringLiteral("ValidSA")).trimmed();
     if (!sa.isEmpty()) {
         // `Spell` and `Spell.<props>` are the card the spell is (as SpellCast reads them); a card type stands alone.
@@ -1496,6 +1543,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTransformedTrigger(*this);
     registerCounterAddedTrigger(*this);
     registerClashedTrigger(*this);
+    registerPayCumulativeUpkeepTrigger(*this);
     registerRolledDieTrigger(*this);
     registerFlippedCoinTrigger(*this);
     registerExploitedTrigger(*this);

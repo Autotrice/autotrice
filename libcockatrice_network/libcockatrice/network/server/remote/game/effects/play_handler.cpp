@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -21,6 +22,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -170,6 +172,8 @@ public:
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
         }
+        // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
+        madeCopy = copy;
 
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -181,12 +185,19 @@ public:
         undoSteps.append(undoStep);
     }
 
+    /// TOKEN-MEMORY: the cast copy, filed under tokenGroup so a later link of this resolve reads it as remembered.
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCopy ? QList<Server_Card *>{madeCopy.data()} : QList<Server_Card *>{};
+    }
+
 private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
     QString notedName;
     QString notedProviderId;
+    QPointer<Server_Card> madeCopy; ///< the copy execute() put on the stack, if any
 };
 
 class PlayCardEffect : public PlannedEffect
@@ -679,6 +690,19 @@ public:
         const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
         const serverrules::RefCardsScope refCards(refTargeted, refTargeted != nullptr, ctx.triggeredCard,
                                                   ctx.triggeredCard != nullptr);
+        // `sharesNameWith ThisTurnCast` (Twinning Glass): the names of the spells cast this turn, from the turn
+        // history. A cast whose name cannot be read leaves the reference unknown rather than skipping it.
+        rules::CardFacts::NameRef thisTurnCastNames;
+        if (ctx.game && ctx.game->getTurnHistory() && !ctx.game->getTurnHistory()->castsTruncated) {
+            thisTurnCastNames.known = true;
+            for (const rules::TurnCast &cast : ctx.game->getTurnHistory()->casts) {
+                if (!cast.spell.card.nameKnown) {
+                    thisTurnCastNames.known = false;
+                    continue;
+                }
+                thisTurnCastNames.names.append(cast.spell.card.name);
+            }
+        }
         // The player-relative selector terms (`ControlledBy TriggeredTarget`, `TargetedPlayerCtrl`, ...) read whose
         // zone the card is in, answered from what this plan already knows.
         const auto fillPlayerFacts = [&](rules::CardFacts &facts, Server_Player *holder) {
@@ -767,6 +791,7 @@ public:
                 facts.xValue = x;
             }
             fillPlayerFacts(facts, owner);
+            facts.thisTurnCastNames = thisTurnCastNames;
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -824,13 +849,16 @@ public:
         // PLAY-REPEATS: the same card may be cast again (each cast is a copy; the support check requires CopyCard$).
         const bool repeats = link.param(QStringLiteral("AllowRepeats")).trimmed() == QLatin1String("True");
         int amount = int(candidates.size());
+        bool computedAmount = false;
         if (!castAll) {
             bool ok = false;
             amount = amountParam.toInt(&ok);
-            if (!ok && repeats) {
+            if (!ok) {
+                // `Amount$ X`: the count an SVar works out (a roll's result, ...).
                 ok = effectsupport::evalAmount(amountParam, ctx, &amount);
+                computedAmount = ok;
             }
-            if (!ok || amount < 0 || (amount == 0 && !repeats)) {
+            if (!ok || amount < 0 || (amount == 0 && !repeats && !computedAmount)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
             }
             if (amount == 0) {
@@ -840,22 +868,27 @@ public:
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
-        const bool anyNumber = castAll && candidates.size() > 1 && optional;
+        // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
+        const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
         QList<Candidate> chosen;
+        bool pickedWithMinZero = false;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = otherController ? player->getPlayerId() : -1;
+            const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
-            spec.max = amount;
+            spec.max = castAll ? int(candidates.size()) : shownMax;
+            pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
@@ -881,7 +914,7 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController) &&
+             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
@@ -976,6 +1009,25 @@ public:
                 ctx.remembered->cards.removeAll(cand.card);
             }
         }
+        // PLAY-REMEMBER: a cast copy exists only once the plan runs. All the copies this link makes join one token
+        // group, which the resolver turns into remembered cards when it resumes before the first link that reads
+        // them (TOKEN-MEMORY).
+        if (ctx.remembered && copyCard &&
+            link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True")) {
+            if (!ctx.nextTokenGroup) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
+            }
+            const int group = (*ctx.nextTokenGroup)++;
+            for (const std::shared_ptr<PlannedEffect> &effect : out.effects) {
+                if (auto *copyEffect = dynamic_cast<PlayCopyEffect *>(effect.get())) {
+                    copyEffect->tokenGroup = group;
+                }
+            }
+            ctx.remembered->pendingTokenGroups.append(group);
+        }
         return {};
     }
 
@@ -1013,6 +1065,9 @@ public:
         QString name;
         if (ctx.remembered && ctx.remembered->plannedChosenName) {
             name = *ctx.remembered->plannedChosenName;
+            if (name.isEmpty()) {
+                return {}; // every name is already chosen: there is nothing to copy (#2806)
+            }
         } else if (ctx.sourcePermanent) {
             name = ctx.sourcePermanent->getChosenName();
         }

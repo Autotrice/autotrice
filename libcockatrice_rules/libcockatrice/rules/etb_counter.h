@@ -31,7 +31,8 @@ struct EtbCounter
     QString compareOp = QStringLiteral("GE"); ///< EQ NE GE GT LE LT
     int compareValue = 1;
     /// `ValidCard$ Card.Self+<props>`: the entering card's own cast-history props, `!` negating. Understood:
-    /// `wasCastByYou`, `wasCastFromYourHandByYou`, `escaped`. The server judges them from where the card was cast from.
+    /// `wasCastByYou`, `wasCastFromYourHandByYou`, `escaped`, `impended`. The server judges them from where the card
+    /// was cast from.
     QStringList selfProps;
     /// K-TAIL: `Adamant$ <White|Blue|Black|Red|Green|Any>`: at least three mana of that colour (Any: of one colour) was
     /// spent to cast it. The `WUBRG` letter, `*` for Any; empty when there is no such condition.
@@ -61,6 +62,8 @@ struct EtbDevour
 {
     int perCreature = 0; ///< N, the counters per sacrificed permanent
     QString selector;    ///< ValidSelector text for what may be sacrificed, e.g. `Creature.YouCtrl+Other`
+    /// Amplify (CR 702.38): the question is a reveal from hand, not a sacrifice; @ref selector names the hand cards.
+    bool reveal = false;
     QStringList unsupported;
 
     bool isValid() const

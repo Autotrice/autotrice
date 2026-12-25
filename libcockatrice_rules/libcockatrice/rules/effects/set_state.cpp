@@ -60,23 +60,37 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     return reasons;
 }
 
-/// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). The door state is on the permanent, so only
-/// the target form is read; the `Choices$` forms stay manual.
+/// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5), or of the Room a `Choices$` selector lists
+/// (Ghostly Dancers). The door state is on the permanent, so only these two forms are read.
 QStringList checkUnlockDoor(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax", "Mode", "SorcerySpeed"};
+    static const QSet<QString> allowed = {"ValidTgts", "TgtPrompt",    "TargetMin", "TargetMax",
+                                          "Mode",      "SorcerySpeed", "Choices",   "ChoiceTitle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
     if (mode != QLatin1String("Unlock") && mode != QLatin1String("Lock") && mode != QLatin1String("LockOrUnlock")) {
         reasons.append(QStringLiteral("param:UnlockDoor.Mode"));
     }
+    const bool choices = ability.has(QStringLiteral("Choices"));
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players != TargetSpec::None || spec.cardTerms.isEmpty() || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:UnlockDoor"));
         }
+        if (choices) {
+            reasons.append(QStringLiteral("param:UnlockDoor.Choices")); // one subject, not both
+        }
+    } else if (choices) {
+        // The controller picks a Room the selector lists; the server asks and runs the same door change.
+        const QString valid = ability.param(QStringLiteral("Choices")).trimmed();
+        if (valid.isEmpty()) {
+            reasons.append(QStringLiteral("param:UnlockDoor.Choices"));
+        }
+        for (const QString &part : ValidSelector::parse(valid).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
     } else {
-        reasons.append(QStringLiteral("param:UnlockDoor.ValidTgts")); // a Choices$ pick stays manual
+        reasons.append(QStringLiteral("param:UnlockDoor.ValidTgts")); // nothing names the Room
     }
     reasons.removeDuplicates();
     return reasons;

@@ -48,7 +48,7 @@ struct AnimateSpec
 
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
-    bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
     /// The exact target-naming form `defineTargeted` read (`Targeted`, or `ParentTarget` for the target of the
     /// targeted link just before this one). The handler resolves this form, so a multi-target parent link names
     /// every one of its permanents instead of the chain's whole target list.
@@ -64,7 +64,10 @@ struct AnimateSpec
     bool defineMemory = false;
     QString defineMemoryForm;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
-    TargetSpec targets;          ///< `ValidTgts$`
+    /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
+    /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
+    bool remembersAffected = false;
+    TargetSpec targets; ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
@@ -81,6 +84,12 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A `staticAbilities$` line's `AddPower$ X` / `AddToughness$ X` count (Iron Man Armor): a layer 7c bonus the
+    /// server re-reads against the board on every recompute, like the live set count above.
+    bool liveAddPower = false;
+    bool liveAddToughness = false;
+    CountExpr addPowerExpr;
+    CountExpr addToughnessExpr;
     /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
@@ -91,6 +100,9 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
+    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
+    QString newName;
     bool removeCardTypes = false;
     bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
@@ -163,6 +175,10 @@ struct AnimateSpec
     /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
     /// exiled instead (a bounce or a shuffle still moves it normally).
     bool exileIfDies = false;
+    /// A `Replacements$` untap line (`Event$ Untap | ValidCard$ Card.Self+counters_GE1_<TYPE> |
+    /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
+    /// step while it has a counter of this type. Empty when no such line is granted.
+    QString untapHeldCounter;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

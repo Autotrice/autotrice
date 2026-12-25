@@ -365,20 +365,22 @@ TEST_F(ChangezoneStackParentTest, SpellGoesToLibraryBottomAndUndoBringsItBack)
     EXPECT_EQ(countNamed(zone(players[0], ZoneNames::DECK), "Test Echo Bottom"), 0);
 }
 
-TEST_F(ChangezoneStackParentTest, SpellShufflesIntoLibraryAndTheShuffleRefusesUndo)
+TEST_F(ChangezoneStackParentTest, SpellShufflesIntoLibraryAndUndoBringsItBack)
 {
     startGame();
     put(players[0], "Test Echo Shuffle", ZoneNames::HAND);
     Server_Card *spell = put(players[0], "Test Echo Shuffle", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> libraryBefore = zone(players[0], ZoneNames::DECK)->getCards();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(countNamed(zone(players[0], ZoneNames::DECK), "Test Echo Shuffle"), 1);
     EXPECT_EQ(countNamed(zone(players[0], ZoneNames::GRAVE), "Test Echo Shuffle"), 0);
-    // The shuffle loses the old order, so the whole resolve is refused and nothing changes.
+    // The shuffle keeps the old order, so undo finds the spell wherever the shuffle left it (#2790).
     GameEventStorage undoGes;
-    EXPECT_NE(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_EQ(countNamed(zone(players[0], ZoneNames::DECK), "Test Echo Shuffle"), 1);
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards(), QList<Server_Card *>{spell});
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards(), libraryBefore);
 }
 
 TEST_F(ChangezoneStackParentTest, LibraryPositionDownTheLibraryStaysManual)

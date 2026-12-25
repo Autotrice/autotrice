@@ -379,6 +379,15 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("RememberSource")) {
+            // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
+            // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
+            // token when it enters (the token handler), not merged into this resolve's remembered set.
+            if (value == QLatin1String("True")) {
+                effect.rememberSource = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("ImprintTokens")) {
             // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
             // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).
@@ -434,6 +443,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The token enters blocking the creature the trigger's event named. The other forms (a target, an
+            // imprinted card) stay manual.
+            if (value == QLatin1String("TriggeredAttacker")) {
+                effect.blockingTriggeredAttacker = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) {
             // AG1/Z6: text markers (the line's text is printed elsewhere); they change nothing about the token.
             if (value != QLatin1String("True")) {
@@ -472,10 +489,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
          effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
-    if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
-        refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower")
-                                          : QStringLiteral("token-param:TokenToughness"));
-    }
+    // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it
+    // from the script when the tokens are made (a script that prints no plain number there stays manual).
     // TOKEN-COUNTERS: `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
     if (!effect.counterType.isEmpty() && effect.counterAmount == 0 && effect.counterAmountExpr.isEmpty()) {
         effect.counterAmount = 1;

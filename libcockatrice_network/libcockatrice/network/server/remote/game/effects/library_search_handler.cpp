@@ -24,14 +24,17 @@
 #include "server_response_containers.h"
 
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -468,7 +471,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const bool topOrBottom = !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
             mode = SearchMode::Remember;
-        } else if (topOrBottom && !spec.rememberChanged && !spec.tapped) {
+        } else if (topOrBottom && !spec.tapped) {
+            // `RememberChanged$ True` with a position: the pick is remembered where it was put, for a later link.
             mode = SearchMode::Position;
         } else {
             return manual;
@@ -486,6 +490,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     Server_Player *receiver = nullptr;
     if (spec.gainControl && spec.destination == Zone::Battlefield) {
         receiver = ctx.caster;
+        // `GainControl$ Targeted | ParentTarget | <one player>`: the named player takes the found card (Yavimaya
+        // Dryad).
+        const QString who = spec.gainControlWho.trimmed();
+        if (who != QLatin1String("True") && who != QLatin1String("You")) {
+            QList<Server_Player *> named;
+            if (who == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who gets the found card; resolve it by hand");
+            }
+            receiver = named.first();
+        }
         if (!receiver || receiver->getConceded()) {
             return QStringLiteral("can't tell who gets the found card; resolve it by hand");
         }
@@ -635,8 +656,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return deck;
     };
     QList<Server_Card *> pool;
+    // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
+    const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
+    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0) {
+        return manual;
+    }
     for (Server_CardZone *zone : sources) {
-        pool.append(zone->getCards());
+        if (topDivisor > 0 && zone == deck) {
+            pool.append(zone->getCards().mid(0, rules::topFractionOfLibraryCount(topDivisor, zone->getCards().size())));
+        } else {
+            pool.append(zone->getCards());
+        }
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
@@ -665,6 +695,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
         QList<Server_Card *> candidates;
         QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
         int considered = 0;
+        // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
+        rules::CardFacts selectorRefs;
+        serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
+                                          searcher ? searcher->getPlayerId() : -1);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -677,6 +711,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.xValue = selectorX;
+            facts.selectorRefs = selectorRefs.selectorRefs;
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
@@ -726,6 +761,34 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 .arg(considered)
                 .arg(want);
         }
+        // `AtRandom$ True`: the server takes the cards itself instead of asking (the support check refused every
+        // pick a player would shape). Each card gets a rank kept on the spell, so planning again after a prompt
+        // answer takes the same cards instead of drawing anew.
+        if (spec.atRandom) {
+            if (!ctx.spell || !rng) {
+                return manual;
+            }
+            if (!unchecked.isEmpty()) {
+                return QStringLiteral("a card in the library can't be checked; search by hand");
+            }
+            QList<QPair<int, Server_Card *>> ranked;
+            for (Server_Card *card : candidates) {
+                // The keys are negative (dice rolls count from 0) and tell this pick apart from the zone pick's.
+                const int rollKey = -(7000000 + searcher->getPlayerId() * 100000 + card->getId() + 1);
+                std::optional<int> rank = ctx.spell->getRolledResult(rollKey);
+                if (!rank) {
+                    rank = int(rng->rand(0, 1000000));
+                    ctx.spell->setRolledResult(rollKey, *rank);
+                }
+                ranked.append({*rank, card});
+            }
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto &a, const auto &b) { return a.first < b.first; });
+            for (const auto &entry : ranked.mid(0, qMin(wanted, int(candidates.size())))) {
+                chosenCards.append(entry.second);
+            }
+            continue; // no prompt: the option limit below does not apply
+        }
         if (candidates.size() > kMaxSearchOptions) {
             return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
         }
@@ -738,7 +801,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // narrower pool this search doesn't read).
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
-                                             spec.chooseFromDefined.isEmpty()));
+                                             (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
@@ -852,6 +915,87 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 }
                 chosenCards = ordered;
             }
+        }
+    }
+    // CONNECT: `AttachAfter$ <selector>`: the found card enters, then the searcher picks a host among the permanents
+    // the selector names (Quest for the Holy Relic, Stonehewer Giant). With no legal host it enters unattached; one
+    // host is taken without a question. The question comes after the card pick, so it is the next stored answer.
+    if (!spec.attachAfter.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) && !chosenCards.isEmpty()) {
+        if (receiver) {
+            return manual; // the card enters another player's battlefield; "you" is not the searcher then
+        }
+        const rules::ValidSelector hostSelector = rules::ValidSelector::parse(spec.attachAfter);
+        if (!hostSelector.isSupported()) {
+            return manual;
+        }
+        struct HostChoice
+        {
+            Server_Card *card;
+            Server_Player *controller;
+        };
+        QMap<QString, HostChoice> byKey;
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = searcher->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a permanent to attach the found card to");
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
+                    continue;
+                }
+                const rules::Match m =
+                    hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, p == searcher));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can host the found card; attach it by hand")
+                        .arg(nameOf(permanent));
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                bool unsure = false;
+                if (!effecthandlers::attachedToRefusal(ctx, chosenCards.first(), searcher, permanent, p, nullptr,
+                                                       &unsure)
+                         .isEmpty()) {
+                    if (unsure) {
+                        // The found card is private until it enters, so the reason doesn't name it.
+                        return QStringLiteral("can't tell whether %1 can host the found card; resolve it by hand")
+                            .arg(nameOf(permanent));
+                    }
+                    continue; // an illegal host (an Aura's Enchant, protection, "can't be equipped"): never offered
+                }
+                PromptOption option;
+                option.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                option.label = nameOf(permanent);
+                option.playerId = p->getPlayerId();
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = permanent->getId();
+                prompt.options.append(option);
+                byKey.insert(option.key, {permanent, p});
+                if (prompt.options.size() > 40) {
+                    return QStringLiteral("too many permanents can host the found card; attach it by hand");
+                }
+            }
+        }
+        if (!prompt.options.isEmpty()) {
+            QString chosenKey;
+            if (prompt.options.size() == 1) {
+                chosenKey = prompt.options.first().key;
+            } else {
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the question is pending
+                }
+                chosenKey = keys.first();
+            }
+            const HostChoice host = byKey.value(chosenKey);
+            if (!host.card) {
+                return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
+            }
+            attachHost = host.card;
+            attachController = host.controller;
         }
     }
     QList<int> chosenIds;

@@ -789,10 +789,15 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
         UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
                                     "Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent")))
             .isSupported());
-    EXPECT_FALSE(
-        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")))
-            .isSupported());
+    // An IsPresent$ gate is read and measured in the untap step; one with a property the server can't read is refused.
+    const UntapOtherStatic gated = UntapOtherStatic::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")));
+    EXPECT_TRUE(gated.isSupported());
+    EXPECT_TRUE(gated.condition.conditional);
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
+                                             "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ "
+                                             "Card.NotAProperty")))
+                     .isSupported());
     EXPECT_FALSE(
         UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
                                     "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command")))
@@ -827,7 +832,7 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
     EXPECT_FALSE(mine->getTapped());
     EXPECT_FALSE(rock->getTapped());
     EXPECT_TRUE(theirs->getTapped()); // not YouCtrl for the source
-    EXPECT_TRUE(gated->getTapped());  // the gate is unsupported, so the line does nothing
+    EXPECT_TRUE(gated->getTapped());  // its IsPresent$ gate does not hold, so the line does nothing
 }
 
 TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
