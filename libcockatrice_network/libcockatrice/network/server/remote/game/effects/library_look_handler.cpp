@@ -406,8 +406,9 @@ public:
         if (game) {
             // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
             if (result.api == QLatin1String("Scry")) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(),
-                                      int(result.looked.size())); // TriggerCount$ScryNum
+                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(), int(result.looked.size()),
+                                      -1,
+                                      int(result.bottom.size())); // TriggerCount$ScryNum, ScryBottom
             } else if (result.api == QLatin1String("Surveil")) {
                 // The cards looked at, for `Count$YouSurveilThisTurn`.
                 game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId(),

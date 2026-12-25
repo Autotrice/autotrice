@@ -148,6 +148,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.cmc = event.eventCmc;
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
+    record.scryBottom = event.scryBottom;
     record.rollHighest = event.rollHighest;
     record.opponentsAttacked = opponentsAttacked;
     record.attackers = attackers;
@@ -1339,8 +1340,22 @@ void offerTriggers(Server_Game *game,
                 serverrules::fillSelectorRefFacts(spell.card, each, game, *library, controller->getPlayerId(), source);
             }
         }
-        const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
-        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
+        QString xVar;
+        bool conflict = false;
+        const auto take = [&](bool uses, const QString &var) {
+            if (!uses || conflict) {
+                return;
+            }
+            if (xVar.isEmpty()) {
+                xVar = var;
+            } else if (xVar != var) {
+                conflict = true;
+                xVar.clear();
+            }
+        };
+        take(spec.spellFilter.usesX(), spec.spellFilter.xVar());
+        take(spec.hasSpellAbilityFilter && spec.spellAbilityFilter.usesX(), spec.spellAbilityFilter.xVar());
+        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty() || conflict) {
             return;
         }
         const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
@@ -1360,6 +1375,11 @@ void offerTriggers(Server_Game *game,
                 board.sourcePower = own.power;
                 board.sourceToughness = own.toughness;
             }
+        }
+        // `Count$CardManaCost` in a SpellCast/ValidSA filter names the triggering spell's mana value (Ancient
+        // Cellarspawn, Tokka & Rahzar), while CardPower/CardCounters above stay the watcher's.
+        if (spell.card.cmcKnown) {
+            board.sourceCard = spell.card;
         }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
@@ -1388,6 +1408,8 @@ void offerTriggers(Server_Game *game,
         }
         context.dayTimeKnown = event.kind == rules::TriggerSpec::Event::DayTimeChanges;
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
+        context.scryBottomKnown = event.kind == rules::TriggerSpec::Event::Scry && event.scryBottom >= 0;
+        context.scryBottom = event.scryBottom;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.activationKinds = event.activationKinds;
@@ -1515,6 +1537,7 @@ void offerTriggers(Server_Game *game,
                 context.sourceIsTurnPlayer = tapper == turnPlayer;
                 // Attacker$: this tap was the declaration of an attacker (marked by the combat code).
                 context.tappedAsAttacker = event.tappedAsAttacker;
+                context.tappedForTeamwork = event.tappedForTeamwork;
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
@@ -1527,6 +1550,19 @@ void offerTriggers(Server_Game *game,
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
+                context.casterIsRemembered = false;
+                if (watcher.effectId >= 0) {
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id != watcher.effectId) {
+                            continue;
+                        }
+                        context.casterIsRemembered = entry.rememberedPlayers.contains(event.controllerId);
+                        break;
+                    }
+                } else if (watcher.card && event.controllerId >= 0) {
+                    const QList<int> remembered = watcher.card->getRememberedPlayers();
+                    context.casterIsRemembered = remembered.contains(event.controllerId);
+                }
                 context.spell.card.youControl = context.casterIsController;
                 // IsSingleTarget$: the event says whether the spell or ability has one target and can have no other.
                 context.spellOnlyTarget = event.spellOnlyTarget;
@@ -1579,6 +1615,25 @@ void offerTriggers(Server_Game *game,
                     context.priorTargets.clear();
                     for (const SpellTargetRecord &prior : event.priorTargets) {
                         context.priorTargets.append(toFacts(prior));
+                    }
+                    // `Spell.IsTargeting <sel>` on a ValidSA/ValidCard filter reads the spell's arrows.
+                    context.spell.card.stackTargetsKnown = true;
+                    context.spell.card.stackCasterId = event.controllerId;
+                    context.spell.card.targetCardFacts.clear();
+                    context.spell.card.targetPlayerIds.clear();
+                    const auto addStackTarget = [&](const SpellTargetRecord &record) {
+                        if (record.isPlayer) {
+                            context.spell.card.targetPlayerIds.append(record.playerId);
+                            return;
+                        }
+                        auto facts = std::make_shared<rules::CardFacts>(record.facts);
+                        facts->youControl = record.controllerId == watcherId;
+                        facts->isSource = watcher.card && record.card && watcher.card.data() == record.card.data();
+                        context.spell.card.targetCardFacts.append(facts);
+                    };
+                    addStackTarget(event.target);
+                    for (const SpellTargetRecord &prior : event.priorTargets) {
+                        addStackTarget(prior);
                     }
                 }
                 for (rules::SpellFacts &past : context.castHistory) {
@@ -1820,6 +1875,19 @@ void offerTriggers(Server_Game *game,
                                                       : nullptr;
                     context.activatorIsSourceController =
                         sourceController && sourceController->getPlayerId() == subjectController;
+                    // `ValidSA$ ...ManaFromTreasure`: the paid ability token carries the mana provenance.
+                    const auto *ability = qobject_cast<const Server_Card *>(event.abilityToken.data());
+                    const Server_Card *paid = ability ? ability : subject;
+                    if (paid && paid->getSpentFrom().known) {
+                        context.activationPaidKnown = true;
+                        context.activationSpentFrom = paid->getSpentFrom();
+                    }
+                    const Server_Card *host = ability ? ability->getOfferedTriggerSource() : subject;
+                    if (host) {
+                        context.activationHostKnown = true;
+                        context.activationHostId = host->getId();
+                        context.activationHostZoneChanges = host->getZoneChanges();
+                    }
                     if (event.spellTargetEvent) {
                         // TargetsValid$ / IsSingleTarget$: a target was just chosen for the ability, judged like a
                         // spell's target (a permanent or a player, as this watcher sees it).

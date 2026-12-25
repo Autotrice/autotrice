@@ -750,9 +750,22 @@ bool handOrGravePlayerPick(const ScriptAbility &ability)
            !ability.has(QStringLiteral("Defined"));
 }
 
-/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library`, untargeted and of the caster's own zones: one pick
-/// across both zones (the hidden one shown only to the chooser). `DefinedPlayer$` / `Chooser$` name whose zones they
-/// are and are read by their own paths; `Defined$` leaves the pick to the defined-card paths.
+/// Whether `Origin$` names exactly @p zones, in any order.
+bool originIs(const ScriptAbility &ability, QStringList zones)
+{
+    QStringList written = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : written) {
+        zone = zone.trimmed();
+    }
+    written.sort();
+    zones.sort();
+    return written == zones;
+}
+
+/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library | Hand,Command`, untargeted and of the caster's own
+/// zones: one pick across both zones (the hidden one shown only to the chooser). Of the command zone only commanders
+/// are cards. `DefinedPlayer$` / `Chooser$` name whose zones they are and are read by their own paths; `Defined$`
+/// leaves the pick to the defined-card paths.
 bool ownTwoZonePick(const ScriptAbility &ability)
 {
     if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
@@ -764,21 +777,10 @@ bool ownTwoZonePick(const ScriptAbility &ability)
         zone = zone.trimmed();
     }
     zones.sort();
-    return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
+    return zones == QStringList{QStringLiteral("Command"), QStringLiteral("Hand")} ||
+           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
            zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Library")} ||
            zones == QStringList{QStringLiteral("Hand"), QStringLiteral("Library")};
-}
-
-/// Whether `Origin$` names exactly @p zones, in any order.
-bool originIs(const ScriptAbility &ability, QStringList zones)
-{
-    QStringList written = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
-    for (QString &zone : written) {
-        zone = zone.trimmed();
-    }
-    written.sort();
-    zones.sort();
-    return written == zones;
 }
 
 QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination);
@@ -1159,7 +1161,12 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
                                           "AttachedTo",       "Optional",
                                           "NoReveal",         "ForgetOtherRemembered",
                                           "WithCountersType", "WithCountersAmount"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Hand,Command is read only as a pick onto the battlefield (Next of Kin): a commander leaving the command zone any
+    // other way, or with an entry rider, stays manual.
+    static const QSet<QString> commandAllowed = {"Origin",    "Destination",     "ChangeType",   "ChangeTypeDesc",
+                                                 "Mandatory", "RememberChanged", "SelectPrompt", "Hidden"};
+    const bool withCommand = originIs(ability, {QStringLiteral("Command"), QStringLiteral("Hand")});
+    QStringList reasons = checkLinkParams(ability, withCommand ? commandAllowed : allowed, playerChosen, svars);
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     reasons.append(tappedReasons(ability));
@@ -1195,7 +1202,7 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     const bool toLibrary = destination == QLatin1String("Library");
     static const QSet<QString> destinations = {"Hand", "Battlefield", "Library", "Exile"};
-    if (!destinations.contains(destination)) {
+    if (!destinations.contains(destination) || (withCommand && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // A card put into the library lands on the top or bottom; several cards picked need an order or a shuffle.
