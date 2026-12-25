@@ -3215,6 +3215,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
+            if (bool loyaltyOk = false; true) {
+                const int loyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
+                if (face->loyalty.trimmed().isEmpty()) {
+                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                } else if (loyaltyOk) {
+                    facts.baseLoyaltyKnown = true;
+                    facts.baseLoyalty = loyalty;
+                }
+            }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
