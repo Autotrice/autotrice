@@ -854,6 +854,7 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
+    bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
     /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
@@ -2196,6 +2197,16 @@ public:
     void setOfferedChosenPlayerId(int id)
     {
         offeredChosenPlayerId = id;
+    }
+    /// CR 113.7a: `CantCopy$ True` on the line this ability token stands for, latched when the token is made (see
+    /// serverrules::latchOfferedCantCopy) so it holds after the source leaves, is deleted or loses its copy state.
+    bool getOfferedCantCopy() const
+    {
+        return offeredCantCopy;
+    }
+    void setOfferedCantCopy(bool value)
+    {
+        offeredCantCopy = value;
     }
     Server_Card *getOfferedTriggerSource() const
     {
