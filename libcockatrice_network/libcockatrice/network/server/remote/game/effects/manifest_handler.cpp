@@ -339,10 +339,14 @@ public:
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        // MANIFEST-FROM-HAND: the cards to manifest are chosen from a player's hand (`Choices$ ...
-        // ChoiceZone$ Hand`). The server has no hand picker for Manifest yet, and taking the top of the
-        // library instead would manifest a different card.
-        if (link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"))) {
+        // MANIFEST-FROM-HAND: the cards to manifest are chosen from a hand (`Choices$ ... | ChoiceZone$ Hand`).
+        // Only a plain Manifest of the caster's own hand is read (CHOICE-ZONE below); any other form is refused,
+        // since taking the top of the library instead would manifest a different card.
+        const bool fromHand = link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"));
+        if (fromHand && (link.api != QLatin1String("Manifest") || targetsPlayers ||
+                         !link.has(QStringLiteral("Choices")) ||
+                         link.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Hand") ||
+                         link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
@@ -417,16 +421,10 @@ public:
         if (remember && !ctx.remembered) {
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
-        // CHOICE-ZONE: `Choices$ ... | ChoiceZone$ Hand` on a plain Manifest picks cards from the caster's own
-        // hand and manifests them face down (Scroll of Fate). The prompt goes to the hand's owner only.
-        if (link.has(QStringLiteral("Choices"))) {
-            if (link.api != QLatin1String("Manifest") || targetsPlayers || manifesters.size() != 1 ||
-                manifesters.first() != ctx.caster ||
-                link.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Hand") ||
-                link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined"))) {
-                return QStringLiteral("%1 with Choices is not resolved by the server yet").arg(link.api);
-            }
-            return planHandChoices(link, ctx, out, manifesters.first(), remember);
+        // CHOICE-ZONE: the caster picks cards from their own hand and manifests them face down (Scroll of Fate).
+        // The prompt goes to the hand's owner only.
+        if (fromHand) {
+            return planHandChoices(link, ctx, out, ctx.caster, remember);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
         // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the

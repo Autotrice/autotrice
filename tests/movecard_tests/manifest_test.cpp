@@ -139,6 +139,9 @@ const char *kScripts[][2] = {
      "Name:Test Manifest Hand Remember\nManaCost:2 U\nTypes:Sorcery\n"
      "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | RememberManifested$ True | SubAbility$ DBPut\n"
      "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // A hand pick for anyone but the caster stays refused.
+    {"manifesthandother", "Name:Test Manifest Hand Other\nManaCost:2 U\nTypes:Sorcery\n"
+                          "A:SP$ Manifest | Choices$ Card.YouCtrl | ChoiceZone$ Hand | DefinedPlayer$ Opponent\n"},
 };
 
 std::string makeDeck()
@@ -166,6 +169,7 @@ std::string makeDeck()
     deck.addCard("Test Cloak Remembered", "main");
     deck.addCard("Test Manifest Hand", "main");
     deck.addCard("Test Manifest Hand Remember", "main");
+    deck.addCard("Test Manifest Hand Other", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -891,6 +895,7 @@ TEST_F(ManifestTest, ManifestFromHandChoicesAsksTheCasterAndUndoes)
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
 }
+
 // CHOICE-ZONE: the hand pick is a Remembered producer, so a later link reads the picked card (the produced flag is
 // set like the library path's) and the whole resolve undoes as one unit.
 TEST_F(ManifestTest, ManifestFromHandChoicesFeedsALaterRememberedLinkAndUndoes)
@@ -911,4 +916,17 @@ TEST_F(ManifestTest, ManifestFromHandChoicesFeedsALaterRememberedLinkAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+}
+
+// A hand pick the server doesn't read is refused: nothing is asked and no library card is manifested instead.
+TEST_F(ManifestTest, ManifestFromAnotherPlayersHandIsRefused)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Manifest Hand Other", ZoneNames::STACK);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
 }
