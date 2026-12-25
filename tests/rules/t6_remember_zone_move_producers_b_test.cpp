@@ -194,13 +194,13 @@ TEST(T6RememberZoneMoveProducersB, DigRemembersRevealedOnlyWhenEveryLookedCardIs
 
 // --- Counter: the cards spliced onto the countered spell -------------------------------------------
 
-TEST(T6RememberZoneMoveProducersB, SplicedMemoryOfACounteredSpellStaysManual)
+TEST(T6RememberZoneMoveProducersB, SplicedMemoryOfACounteredSpellIsRead)
 {
-    // Minamo's Meddling: splice is not modelled, so the cards spliced onto the countered spell can't be read.
-    EXPECT_TRUE(hasReason("Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
-                          "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
-                          "RememberSplicedOntoCounteredSpell$ True | SubAbility$ DBDiscard\n"
-                          "SVar:DBDiscard:DB$ Discard | Defined$ TargetedController | "
-                          "DiscardValid$ Card.sharesNameWith Remembered | Mode$ RevealDiscardAll\n",
-                          "param:Counter.RememberSplicedOntoCounteredSpell"));
+    // Minamo's Meddling: the discard reads the cards spliced onto the countered spell.
+    EXPECT_TRUE(noReason("Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
+                         "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
+                         "RememberSplicedOntoCounteredSpell$ True | SubAbility$ DBDiscard\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ TargetedController | "
+                         "DiscardValid$ Card.sharesNameWith Remembered | Mode$ RevealDiscardAll\n",
+                         "param:Counter.RememberSplicedOntoCounteredSpell"));
 }
