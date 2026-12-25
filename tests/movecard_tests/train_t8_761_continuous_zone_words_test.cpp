@@ -64,7 +64,8 @@ TEST(T8_761ContinuousZoneWords, GlitchGhostSurveyorGraveyardHostedGrantStaysRefu
         "Condition$ MaxSpeed | AddAbility$ ABDraw\n"
         "SVar:ABDraw:AB$ Draw | PrecostDesc$ Max speed - | Cost$ 3 ExileFromGrave<1/CARDNAME/this card> | "
         "ActivationZone$ Graveyard | Secondary$ True | SpellDescription$ Draw a card.");
-    // The grant itself (Graveyard-hosted Draw, MaxSpeed gate) has no server reader, so the zone word is not the only gap.
+    // The grant itself (Graveyard-hosted Draw, MaxSpeed gate) has no server reader, so the zone word is not the only
+    // gap.
     EXPECT_TRUE(s.vetoed);
 }
 
@@ -87,7 +88,8 @@ TEST(T8_761ContinuousZoneWords, BesiegedVikingVillageBoastGrantStaysRefused)
         "S:Mode$ Continuous | Affected$ Creature | AddAbility$ ABBoast | EffectZone$ Command\n"
         "SVar:ABBoast:AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Boast$ True\n"
         "T:Mode$ ChaosEnsues | TriggerZones$ Command | Execute$ TrigPutCounter\n"
-        "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Creature.YouCtrl+attackedThisTurn | CounterType$ Indestructible | "
+        "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Creature.YouCtrl+attackedThisTurn | CounterType$ "
+        "Indestructible | "
         "CounterNum$ 1");
     // A Boast PutCounter grant has no server reader (Planechase plane, shelved).
     EXPECT_TRUE(s.vetoed);
