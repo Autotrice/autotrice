@@ -559,9 +559,6 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
            (api == QLatin1String("ChooseCard") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum")) ||
-           // T8-491: a pump amount counted per iteration ("+1/+0 for each creature that player controls"): the
-           // count reads the pass frame (its card as Remembered, its combat entry) when the link runs.
-           (api == QLatin1String("Pump") && key == QLatin1String("NumAtt")) ||
            // T8-264: a ChooseNumber bound is the pass player's count, read when the pass is planned.
            (api == QLatin1String("ChooseNumber") && key == QLatin1String("Max")) ||
            // T8-355: the tap-any-number pool size, read per pass like the other counts.
@@ -1634,7 +1631,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         // reader can work it out while the pass runs (the pass frame supplies the remembered player
                         // or card): RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A
                         // plain Remembered$Amount stays with the remembered-set machinery above.
-                        const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
+                        // T8-491: a loop over cards may leave its pump's power too ("+1/+0 for each creature that player
+                        // controls"): the count reads the pass's card and its attack. A pump amount is never baked.
+                        const bool cardPump = plan.over == Over::Cards && sub.api == QLatin1String("Pump") &&
+                                              key == QLatin1String("NumAtt");
+                        const bool deferred = (takesCountAmount(sub.api, key) || cardPump) &&
+                                              !rememberedAmountText(amountText) &&
                                               CountExpr::parseAmount(value, svars).isSupported();
                         if (!deferred) {
                             r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
