@@ -422,8 +422,20 @@ private:
             if (!zoneName || !selector.isSupported() || !ctx.library) {
                 return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
             }
+            // The piles are made of the cards of the player Defined$ names (Fight or Flight, Death or Glory). A
+            // selector that names the pass's player itself (`RememberedPlayerCtrl`) looks at every player's cards.
+            QList<Server_Player *> holders = ctx.players;
+            if (!link.param(QStringLiteral("ValidCards")).contains(QLatin1String("RememberedPlayer"))) {
+                Server_Player *holder = nullptr;
+                QString why;
+                bool waiting = false;
+                if (!playerFor(link.param(QStringLiteral("Defined")), ctx, holder, why, waiting)) {
+                    return waiting ? QString() : why;
+                }
+                holders = {holder};
+            }
             QList<Server_Card *> cards;
-            for (Server_Player *player : ctx.players) {
+            for (Server_Player *player : std::as_const(holders)) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.

@@ -3459,6 +3459,14 @@ resolvepause::SavedTarget saveTargetValue(Server_Game *game, const Target &t)
     return out;
 }
 
+/// An Omen that resolved goes into its owner's library; the caller shuffles it as the move's follow-up.
+void omenIntoLibrary(effectsupport::MoveVerdict &verdict)
+{
+    verdict = effectsupport::MoveVerdict();
+    verdict.zone = ZoneNames::DECK;
+    verdict.shuffle = true;
+}
+
 void moveSpellOffStack(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        Server_Card *card,
@@ -3557,6 +3565,12 @@ void moveSpellOffStack(Server_Game *game,
         exiledNotice.set_zone_name(ZoneNames::EXILE);
         exiledNotice.set_reason("adventure");
         ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
+    } else if (!spellVerdict.redirector && spellVerdict.shuffle &&
+               spellVerdict.zone == QLatin1String(ZoneNames::DECK)) {
+        // An Omen: the shuffle is a follow-up, so undo puts the order back before the card returns to the stack.
+        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::DECK), 0);
+        record.spellMovedCardId = card->getId();
+        record.spellZone = ZoneNames::DECK;
     } else if (buybackToHand) {
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::HAND), 0);
         record.spellMovedCardId = card->getId();
@@ -4575,6 +4589,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             Server_CardZone *zone = player->getZones().value(zoneName);
             const bool yours = player == caster;
             for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                if (!serverrules::exists(each)) {
+                    continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, each, battlefield && yours,
                                                               each == sourcePermanent, false, sourcePermanent);
                 if (!battlefield) {
@@ -8610,7 +8627,7 @@ QString runResolveSegment(SegmentContext &seg,
             removal = damagecounters::decide(
                 game, library, battlefield, permanent,
                 {{effectDamageSource, effectDamageSourceController, amount, damageUnpreventable}}, false,
-                game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
+                game->preventShieldOf(battlefield->getPlayerId(), permanent->getId(), effectDamageSource) -
                     plannedPrevented.value(permanent),
                 plannedCounterLoss.value(permanent), ask);
             if (!removal.refusal.isEmpty()) {
@@ -13262,6 +13279,11 @@ QString runResolveSegment(SegmentContext &seg,
             spellFollowUp.clear();
             adventureExile = true;
         }
+        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+            seg.choiceAlternateMode == QLatin1String("Omen") && seg.choiceFaceIndex == 1 && !spellVerdict.redirector) {
+            omenIntoLibrary(spellVerdict); // CR 702.177: the resolved Omen is shuffled into its owner's library
+            spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
+        }
     }
 
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's
@@ -14698,6 +14720,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             spellVerdict.zone = ZoneNames::EXILE;
             spellFollowUp.clear();
             adventureExile = true;
+        }
+        if (st && !fizzled && !flashbackExile && !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
+            st->choiceAlternateMode == QLatin1String("Omen") && st->choiceFaceIndex == 1 && !spellVerdict.redirector) {
+            omenIntoLibrary(spellVerdict);
+            spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
         }
         if (!flashbackExile && !adventureExile && !fizzled && spell->isBuybackPaid() &&
             !spell->getDestroyOnZoneChange() && !spellVerdict.redirector) {

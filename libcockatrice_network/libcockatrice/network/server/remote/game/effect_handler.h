@@ -410,6 +410,13 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
+/// puts @p amount on it, after the board's counter lines.
+int enterCounterCount(Server_Game *game,
+                      const Server_Card *card,
+                      const Server_Player *enterer,
+                      const QString &type,
+                      int amount);
 
 /// A library search (SEARCH-S3, effects/library_search_handler.cpp): the untargeted `ChangeZone` out of the caster's
 /// own library, which ZoneHandler hands over. Returns the refusal reason, or an empty string with @p out filled.

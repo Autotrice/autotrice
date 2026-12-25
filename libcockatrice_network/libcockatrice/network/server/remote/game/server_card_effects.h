@@ -112,6 +112,8 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
+    bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
     /// count here, and @ref targetCard holds the card itself; Server_Game::recomputeStatics keeps the buff while it is
     /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a

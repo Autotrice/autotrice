@@ -53,6 +53,7 @@ const QString kBeforeCopy = QStringLiteral("beforeCopy");
 const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterCopy = QStringLiteral("afterCopy");
 const QString kTempCopy = QStringLiteral("tempCopy");
+const QString kKeptTempCopy = QStringLiteral("keptTempCopy"); ///< an earlier temporary copy was still running
 const QString kNotePrefix = QStringLiteral("Copy of: ");
 const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
 const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
@@ -597,7 +598,13 @@ public:
         const bool untilNextTurn = spec.duration == rules::CopySpec::Duration::UntilYourNextTurn;
         if ((spec.duration == rules::CopySpec::Duration::EndOfTurn || untilNextTurn) && !undoSteps.isEmpty()) {
             // ends at cleanup, or as the controller's next turn begins (Server_Game::sweepDurations)
-            card->setTempCopy(beforeCopy, beforeMods, beforeNote, untilNextTurn ? controller->getPlayerId() : -1);
+            const int until = untilNextTurn ? controller->getPlayerId() : -1;
+            if (card->isTempCopy() && card->getTempCopyUntilPlayer() == until) {
+                // Already a copy that ends at the same time: what it was before that one is what it goes back to.
+                undoSteps.last().data.insert(kKeptTempCopy, true);
+            } else {
+                card->setTempCopy(beforeCopy, beforeMods, beforeNote, until);
+            }
             undoSteps.last().data.insert(kTempCopy, true);
         }
     }
@@ -2197,7 +2204,9 @@ public:
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setCopyOf(step.data.value(kBeforeCopy).toString());
         card->setCopyMods(loadMods(step));
-        card->clearTempCopy();
+        if (!step.data.value(kKeptTempCopy).toBool()) {
+            card->clearTempCopy();
+        }
         card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());

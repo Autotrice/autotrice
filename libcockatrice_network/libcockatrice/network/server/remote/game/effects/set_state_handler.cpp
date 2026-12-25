@@ -175,6 +175,7 @@ private:
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = card->getId();
         buff.addTypes = setTypes;
+        buff.whileFaceDown = true;
         buff.duration = serverrules::Duration::permanent();
         buff.sourceName = sourceName;
         const QList<EndOfTurnBuff> buffs{buff};

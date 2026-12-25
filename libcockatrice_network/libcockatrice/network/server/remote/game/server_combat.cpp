@@ -584,7 +584,7 @@ void sendChanged(Server_Game *game, GameEventStorage &ges)
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     int capacity = 1;
-    if (!game->getAutomateCardEffects() || card->getFaceDown()) {
+    if (!game->getAutomateCardEffects()) {
         return capacity;
     }
     const Server_CardZone *zone = card->getZone();
@@ -603,6 +603,10 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
         buffExtra += buff.canBlockExtra;
     }
     capacity += buffExtra;
+    if (card->getFaceDown()) {
+        return capacity; // a resolved effect reaches a face-down creature; its hidden lines and the statics are not
+                         // read
+    }
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -2567,9 +2571,13 @@ QString planRemovals(Server_Game *game,
             if (key.first != victim->getPlayerId()) {
                 continue;
             }
+            const QList<damagecounters::Hit> dealtTo = hits.value(key);
+            // One attacker: a shield against a single source is known to apply or not. Several: only the shields that
+            // stop any of them count.
+            const Server_Card *onlySource = dealtTo.size() == 1 ? dealtTo.first().source : nullptr;
             const damagecounters::Outcome outcome = damagecounters::decide(
-                game, library, victim, tableCard(game, key.first, key.second), hits.value(key), true,
-                game->preventShieldOf(key.first, key.second), 0,
+                game, library, victim, tableCard(game, key.first, key.second), dealtTo, true,
+                game->preventShieldOf(key.first, key.second, onlySource), 0,
                 [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); });
             if (!outcome.refusal.isEmpty()) {
                 return outcome.refusal;
