@@ -114,6 +114,10 @@ constexpr bool kTriggerGrantsRun = true;
 /// (`AbilityGrant::activatedOnly`).
 constexpr bool kActivatedGrantsRun = true;
 
+/// The per-turn cap on a granted ability: the tighter of the granted line's `ActivationLimit$` and the granting
+/// static's `GainsAbilitiesLimitPerTurn$`. 0 means no limit, and a limit on one side does not loosen the other.
+int grantedActivationLimit(int lineLimit, int grantLimit);
+
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
 /// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. #3026: neither
@@ -176,6 +180,9 @@ struct GainedAbilities
     bool hasTriggersFrom = false;
     FromDefined fromDefined = FromDefined::None;
     AbilityFilter filter;
+    /// `GainsAbilitiesLimitPerTurn$ N`: each gained ability may be activated N times per turn (0: no limit given).
+    /// The activate path counts it per receiving permanent and grant, like `ActivationLimit$` on the gained line.
+    int limitPerTurn = 0;
     QStringList zones; ///< Battlefield, Graveyard, Exile, Library (the top card only)
     /// `TopCardOfLibraryIs$ <selector>`: the gate on the top card of the source controller's library, read from
     /// the live top card like KeywordGrant's. hasTopCard is false when the line has no such gate.
