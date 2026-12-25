@@ -843,6 +843,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  train_t8_578_bestow_unattached_becomes_a_creature_test
   train_t8_591_sub_abilities_that_run_only_if_the_test
   train_t8_508_new_names_from_effects_plus_the_copy_test
   t8_531_counters_that_run_out_vanishing_and_fading_test
