@@ -79,7 +79,6 @@ struct MustTargetStatic
     ValidSelector card; ///< ValidTarget$: what at least one target must be
     bool spell = false;
     bool activated = false;
-    bool triggered = false;
     bool fromYou = false; ///< some ValidSA$ part says YouCtrl: the static's controller's own spells and abilities
     bool fromOpp = false; ///< some part says OppCtrl
     bool fromAny = false; ///< some part names no controller

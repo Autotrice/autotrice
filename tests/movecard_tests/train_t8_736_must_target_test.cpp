@@ -128,14 +128,19 @@ const char *kScripts[][2] = {
              "Description$ Must target a Flagbearer.\n"},
     {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature\n"},
+    {"twin", "Name:Test Twin\nManaCost:R\nTypes:Instant\n"
+             "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | SubAbility$ DBTwo\n"
+             "SVar:DBTwo:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"deny", "Name:Test Deny\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bolt", "Test Raise", "Test Standard Bearer", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Bolt", "Test Raise", "Test Twin", "Test Deny", "Test Standard Bearer", "Test Bear",
+                             "Test Bear", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -468,6 +473,42 @@ TEST_F(MustTargetTest, ASpellAimedAtAnotherZoneIsNotBoundByABattlefieldFlagbeare
     ASSERT_EQ(moveCmd(players[1], {raise}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[1], raise, players[0], dead), Response::RespOk);
     EXPECT_EQ(resolveCmd(players[1], raise), Response::RespOk) << refusalText().toStdString();
+}
+
+TEST_F(MustTargetTest, AFlagbearerThatEntersAfterTheSpellWasCastDoesNotBindItsTargets)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[0], bear), Response::RespOk);
+    place(players[0], "Test Standard Bearer", ZoneNames::TABLE); // in response: the choice was already legal
+    EXPECT_EQ(resolveCmd(players[1], bolt), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "the bolt killed the bear";
+}
+
+TEST_F(MustTargetTest, OneFlagbearerAmongTwoLinksSatisfiesTheRuleForTheWholeSpell)
+{
+    startGame();
+    Server_Card *flag = place(players[0], "Test Standard Bearer", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *twin = place(players[1], "Test Twin", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], twin, players[0], flag), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[1], twin), Response::RespOk) << refusalText().toStdString();
+}
+
+TEST_F(MustTargetTest, ACounterspellIsNotBoundByABattlefieldFlagbearer)
+{
+    startGame();
+    place(players[0], "Test Standard Bearer", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deny = place(players[1], "Test Deny", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[1], {deny}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], deny, players[0], bolt), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[1], deny), Response::RespOk) << refusalText().toStdString();
 }
 
 TEST(MustTargetParse, OnlyTheFormsTheServerRunsAreRead)

@@ -508,6 +508,10 @@ QList<MustTargetRule> mustTargetRules(Server_Game *game,
     }
     for (Server_Player *controller : livePlayers(game)) {
         for (const Server_Card *card : permanentsOf(controller)) {
+            // 601.2c: targets are chosen as the spell is cast; a permanent that arrived after binds nothing.
+            if (targeting->getStackStamp() != 0 && card->getTimestamp() > targeting->getStackStamp()) {
+                continue;
+            }
             const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                 const rules::MustTargetStatic spec = rules::MustTargetStatic::parse(line);
