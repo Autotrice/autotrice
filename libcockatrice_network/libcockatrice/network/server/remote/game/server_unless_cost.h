@@ -130,10 +130,10 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return true;
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
-        // t8-764: the cards the source exiled that are still in exile; without the source nothing can be paid.
+        // t8-764: the cards the source exiled that are still in exile (a face-down one is left to the link's refusal).
         if (part.selector == QLatin1String("Card.ExiledWithSource")) {
             if (!sourcePermanent || !payer->getGame()) {
-                return false;
+                return true; // the source is gone from view: the ChangeZone link judges and refuses with its reason
             }
             int recorded = 0;
             for (const Server_Card *card : serverrules::exiledWithHost(payer->getGame(), sourcePermanent)) {

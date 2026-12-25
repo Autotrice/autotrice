@@ -37,6 +37,7 @@
 #include "exiled_with.h"
 #include "server_response_containers.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -440,6 +441,10 @@ bool readsExiledWith(const rules::CardFace *face)
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
                (line.api == QLatin1String("CopyPermanent") &&
                 line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
+               // t8-764: a cost that puts the host's exiled cards into their graveyards (`ExiledMoveToGrave<1/Card.
+               // ExiledWithSource/...>`).
+               (line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledMoveToGrave<")) &&
+                line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
@@ -4558,6 +4563,7 @@ private:
                     zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
                 }
                 const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
+                                      : graveExilePick ? QStringLiteral("exile")
                                       : anyGrave   ? QStringLiteral("a graveyard")
                                                    : whose + (!zonesText.isEmpty() ? zonesText
                                                               : fromHand           ? QStringLiteral(" hand")
@@ -5795,7 +5801,10 @@ static bool exilesUnrecorded(const rules::CardFace *face)
         return true;
     }
     const auto unrecorded = [](const rules::ScriptAbility &line) {
-        if (line.param(QStringLiteral("Cost")).contains(QLatin1String("Exile"))) {
+        // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
+        QString cost = line.param(QStringLiteral("Cost"));
+        cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
+        if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
         if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {

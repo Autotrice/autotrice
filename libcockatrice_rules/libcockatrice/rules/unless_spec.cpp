@@ -1078,6 +1078,9 @@ QString textOf(const CostPart &part)
         return QStringLiteral("exile it from the graveyard");
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
+        if (part.selector == QLatin1String("Card.ExiledWithSource")) {
+            return QStringLiteral("put %1 card(s) exiled with this into their owner's graveyard").arg(number);
+        }
         return QStringLiteral("put %1 card(s) an opponent owns from exile into their graveyard").arg(number);
     }
     if (part.kind == QLatin1String("Draw")) {
@@ -1177,7 +1180,14 @@ ScriptAbility UnlessSpec::fromTriggerCost(const ScriptAbility &link)
     if (!link.isValid() || link.kind != QLatin1String("AB") || !link.has(QStringLiteral("Cost"))) {
         return link;
     }
-    const QString cost = link.param(QStringLiteral("Cost")).trimmed();
+    QString cost = link.param(QStringLiteral("Cost")).trimmed();
+    // t8-764: "put a card exiled with it into its owner's graveyard. If you do, ...": a lone such cost is not a
+    // choice; it is paid without a question whenever the source has a card to give (Foreboding Steamboat).
+    static const QRegularExpression exiledWithOnly(
+        QStringLiteral("^ExiledMoveToGrave<[^/<>]*/Card\\.ExiledWithSource(/[^<>]*)?>$"));
+    if (exiledWithOnly.match(cost).hasMatch()) {
+        cost = QStringLiteral("Mandatory ") + cost;
+    }
     ScriptAbility result = link;
     result.params.clear();
     for (const auto &pair : link.params) {
