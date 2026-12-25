@@ -83,8 +83,8 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
     bool grantsLine = false;
     for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-        grantsLine = grantsLine || (!item.startsWith(QLatin1String("Without:")) &&
-                                    !item.startsWith(QLatin1String("Loyalty:")));
+        grantsLine =
+            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")));
     }
     if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
