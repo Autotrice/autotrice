@@ -178,6 +178,13 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
+        // `TokenBlocking$ <card>`: the tokens enter blocking that card. The handler reads the pass's imprinted card
+        // (Mirror Match) and adds the tokens to its attack's blockers, so only the form where the blocked card is
+        // the copied imprinted set is planned; every other reference stays manual.
+        if (spec.blocking && (spec.blockingDefined != QLatin1String("Imprinted") ||
+                              spec.defined != QLatin1String("Imprinted") || spec.populate)) {
+            reasons.append(QStringLiteral("param:CopyPermanent.TokenBlocking"));
+        }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
         // included) is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||

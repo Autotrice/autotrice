@@ -459,6 +459,7 @@ bool CombatState::clear()
     blockOffers_.clear();
     effectBlockedOffered_.clear();
     effectBlockPairsOffered_.clear();
+    putBlockingPairs_.clear();
     ninjutsuDefenders_.clear();
     return changed;
 }
@@ -1041,7 +1042,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes);
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered);
 static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges);
 
 static QString confirmBlockers(Server_Game *game,
@@ -1392,7 +1394,8 @@ static void offerAttackTriggers(Server_Game *game,
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes)
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered)
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
@@ -1464,6 +1467,9 @@ void offerBlockTriggers(Server_Game *game,
             event.blockerFacts = record.facts;
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
+            if (state.putOntoBattlefieldBlocking(attackerKey, blockerKey)) {
+                return; // it never blocked as a declaration does: the attacker's events only
+            }
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
             TriggerEvent blocks;
             blocks.kind = rules::TriggerSpec::Event::Blocks;
@@ -1541,6 +1547,9 @@ void offerBlockTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
+    if (offered) {
+        offered->append(created);
+    }
     if (changes.isEmpty()) {
         state.setBlockOffers(created);
     } else if (!early) {
@@ -2964,6 +2973,12 @@ QString CombatResolver::deal(Server_Player *dealer,
         if (!reason.isEmpty()) {
             return reason;
         }
+        if (const Server_Card *replacer =
+                counters > 0 ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
+                                                               rules::ReplacementSpec::AddCounterEvent, victimCard)
+                             : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
+        }
     }
 
     // RX1: a once-only Effect line is used up by the damage it prevents. All the damage of the step is one event, so a
@@ -3023,6 +3038,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<int, BodyPlan> bodies;
     {
         QMap<int, int> milledSoFar;
+        QSet<const Server_Card *> chainHolders; // permanents with counters whose chain body is already planned
         bool fogged = false;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             fogged = fogged || buff.combatFog;
@@ -3054,6 +3070,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             using Body = rules::ReplacementSpec::DamageBody;
             if (hit.body.api == Body::Redirect || hit.body.api == Body::Chain) {
                 const bool chain = hit.body.api == Body::Chain;
+                // Each body is planned on the board as it stands, so a second one would count the counters the first
+                // takes off again (Underdark Beholder).
+                if (chain && !hit.holder->getCounters().isEmpty()) {
+                    if (chainHolders.contains(hit.holder)) {
+                        return refuse(QStringLiteral("%1 replaces damage from several sources and its counters change "
+                                                     "in between; send the damage by hand")
+                                          .arg(hit.holder->getName()));
+                    }
+                    chainHolders.insert(hit.holder);
+                }
                 // S5b: a redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
                 // redirect also deals the rest here, which this path doesn't plan.
                 if (!chain && hit.body.split > 0) {
@@ -3126,7 +3152,12 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             for (Server_Player *p : body.targets) {
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
-                    continue; // the holder gets the counters; checked when they land
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            library, players, rules::ReplacementSpec::AddCounterEvent, hit.holder)) {
+                        return refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand")
+                                          .arg(nameOf(replacer)));
+                    }
+                    continue; // the holder gets the counters
                 }
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
                     if (!p->hasLifeCounter()) {

@@ -182,6 +182,14 @@ const char *kScripts[][2] = {
     {"destroysac", "Name:Test Destroy Sac\nManaCost:2 R\nTypes:Sorcery\n"
                    "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSac\n"
                    "SVar:DBSac:DB$ Sacrifice | Defined$ You | SacValid$ Land | Amount$ 1 | Destroy$ True\n"},
+    // #2646: the targeted player picks a creature that is destroyed (Imperial Edict).
+    {"destroyedict", "Name:Test Destroy Edict\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
+    {"stoneguard", "Name:Test Stoneguard\nManaCost:2 W\nTypes:Creature Golem\nPT:2/2\nK:Indestructible\n"},
+    {"mourner",
+     "Name:Test Mourner\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
     // T8-592: the second discard names the first link's targeted player (Rakdos Augermage).
     {"parentdiscard", "Name:Test Parent Discard\nManaCost:B R\nTypes:Sorcery\n"
                       "A:SP$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose | "
@@ -237,7 +245,8 @@ std::string makeDeck()
                              "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",
                              "Test Destroy Sac",   "Test Parent Discard", "Test Parent Sac",
                              "Test Clash Discard", "Test Watcher",        "Test Recoil Untapped",
-                             "Test Scry Dmg",      "Test Rem Grave",      "Test Rem Steal"}) {
+                             "Test Scry Dmg",      "Test Rem Grave",      "Test Rem Steal",
+                             "Test Destroy Edict", "Test Stoneguard",     "Test Mourner"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -1283,6 +1292,73 @@ TEST_F(F17PauseMultiTest, DestroySacrificeAfterAnEarlierStepPausesAndDestroysThe
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+// #2646: the pick's prompt names what will happen to the card, which matters for an indestructible one.
+TEST_F(F17PauseMultiTest, DestroyPickPromptSaysDestroy)
+{
+    startGame();
+    put(players[0], "Test Forest", ZoneNames::TABLE);
+    put(players[0], "Test Desert", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Destroy Sac", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->spec.text, QStringLiteral("Destroy 1 permanent(s)"));
+    EXPECT_EQ(promptSentTo(uis[0], p->promptId).prompt().text(), "Destroy 1 permanent(s)");
+}
+
+TEST_F(F17PauseMultiTest, SacrificePickPromptSaysSacrifice)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Dryad", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Parent Sac", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->spec.text, QStringLiteral("Sacrifice 1 permanent(s)"));
+    EXPECT_EQ(promptSentTo(uis[1], p->promptId).prompt().text(), "Sacrifice 1 permanent(s)");
+}
+
+TEST_F(F17PauseMultiTest, AnIndestructibleCreaturePickedForADestroySacrificeStays)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Stoneguard", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Destroy Edict", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->responderId, players[1]->getPlayerId());
+    ASSERT_GE(optionIndex(p, guard->getId()), 0) << "an indestructible creature is a legal choice";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], {optionIndex(p, guard->getId())}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), (QStringList{"Test Stoneguard", "Test Bear"}));
+    EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
+}
+
+TEST_F(F17PauseMultiTest, ACreatureDestroyedByADestroySacrificeOffersItsDiesTrigger)
+{
+    startGame();
+    Server_Card *mourner = put(players[1], "Test Mourner", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Destroy Edict", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeReason(ges).toStdString();
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], {optionIndex(p, mourner->getId())}, done), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Mourner"});
+    EXPECT_EQ(names(players[1], ZoneNames::STACK).size(), 1) << "the dies trigger is offered";
 }
 
 TEST_F(F17PauseMultiTest, ParentTargetDiscardAfterAnEarlierDiscardPausesAndAsksTheCaster)

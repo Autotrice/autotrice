@@ -23,8 +23,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -45,15 +47,19 @@ namespace
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    // An activated pump with the "creatures attacking your opponents" clause.
+    {"drummer", "Name:Test Drummer\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ PumpAll | Cost$ 0 | ValidCards$ Creature.attacking Opponent | NumAtt$ +1 | NumDef$ +1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 28; ++i) {
+    for (int i = 0; i < 27; ++i) {
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Goblin", "main");
+    deck.addCard("Test Drummer", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -418,11 +424,40 @@ TEST_F(TrainT5aSelCombatRefsTest, AttackFactsFollowTheDefender)
     EXPECT_EQ(test("Creature.attacking Opponent", relations(toOther, players[0])), Match::Yes);
     EXPECT_EQ(test("Creature.attacking Player", relations(toOther, players[0])), Match::Yes);
     EXPECT_EQ(test("Creature.attacking Player", relations(idle, players[0])), Match::No);
+    EXPECT_EQ(test("Creature.attacking Opponent", relations(idle, players[0])), Match::No);
+    EXPECT_EQ(test("Creature.attacking You", relations(idle, players[0])), Match::No);
+    EXPECT_EQ(test("Creature.!attacking Opponent", relations(idle, players[0])), Match::Yes);
     // attackingAlone: another attacker of the same controller means no.
     EXPECT_EQ(test("Creature.attackingAlone", relations(toYou, players[0])), Match::No);
     game->getCombat().setAttacks({});
     attack(toYou, players[0]->getPlayerId());
     EXPECT_EQ(test("Creature.attackingAlone", relations(toYou, players[0])), Match::Yes);
+}
+
+TEST_F(TrainT5aSelCombatRefsTest, PumpAllOfAttackingOpponentSkipsIdleCreatures)
+{
+    startGame();
+    Server_Card *drummer = put(players[0], "Test Drummer");
+    Server_Card *attacking = put(players[0], "Test Bear");
+    Server_Card *ownIdle = put(players[0], "Test Bear");
+    Server_Card *otherIdle = put(players[1], "Test Bear");
+    ASSERT_TRUE(drummer && attacking && ownIdle && otherIdle);
+    attack(attacking, players[1]->getPlayerId());
+
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    Command_ActivateAbility activate;
+    activate.set_card_id(drummer->getId());
+    activate.set_ability_index(0);
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(zone(players[0], ZoneNames::STACK)->getCards().last()->getId());
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+
+    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), attacking->getId()), QStringLiteral("+1/+1"));
+    EXPECT_TRUE(game->eotSummaryOf(players[0]->getPlayerId(), ownIdle->getId()).isEmpty());
+    EXPECT_TRUE(game->eotSummaryOf(players[1]->getPlayerId(), otherIdle->getId()).isEmpty());
 }
 
 TEST_F(TrainT5aSelCombatRefsTest, BlockingAloneAndBlockedFacts)

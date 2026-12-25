@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -108,6 +109,23 @@ TEST(DamageSourceCardRefs, UnreadFormsStayManual)
         QStringLiteral("A:SP$ DealDamage | NumDmg$ 2 | DamageSource$ Valid Enchantment | ValidTgts$ Creature\n")));
 }
 
+// Only the exact forms are read: a filtered reference or a last-known-information one stays with the players.
+TEST(DamageSourceCardRefs, FilteredAndLkiFormsStayManual)
+{
+    for (const char *form : {"Remembered.Unsupported", "ChosenCard.Unsupported"}) {
+        EXPECT_TRUE(refusesDamageSource(QStringLiteral("A:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl | "
+                                                       "Mandatory$ True | RememberChosen$ True | SubAbility$ DBDmg\n"
+                                                       "SVar:DBDmg:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Creature | "
+                                                       "DamageSource$ %1\n")
+                                            .arg(QLatin1String(form))))
+            << form;
+    }
+    EXPECT_TRUE(refusesDamageSource(QStringLiteral(
+        "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | TriggerZones$ Battlefield | "
+        "Execute$ TrigDmg\n"
+        "SVar:TrigDmg:DB$ DamageAll | ValidPlayers$ Opponent | NumDmg$ 1 | DamageSource$ TriggeredSourceLKICopy\n")));
+}
+
 // Played through the server: the card the reference names deals the damage, so its Infect keyword turns the damage
 // into -1/-1 counters; a spell with no named source would mark damage on the creature instead.
 class QuietRng : public RNG_Abstract
@@ -178,6 +196,20 @@ const char *kScripts[][2] = {
                   "A:SP$ Amass | Type$ Zombie | Num$ 2 | RememberAmass$ True | SubAbility$ DBDmg\n"
                   "SVar:DBDmg:DB$ DamageAll | ValidCards$ Creature.nonArmy | NumDmg$ X | DamageSource$ Remembered\n"
                   "SVar:X:Remembered$CardPower\n"},
+    {"giant", "Name:Test Giant\nManaCost:4\nTypes:Creature Giant\nPT:4/4\nK:Infect\n"},
+    {"crush",
+     "Name:Test Crush\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ ChooseCard | Defined$ You | Choices$ Creature.Giant+YouCtrl | Mandatory$ True | SubAbility$ DBDmg\n"
+     "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X | DamageSource$ ChosenCard\n"
+     "SVar:X:ChosenCard$CardPower\n"},
+    {"demon", "Name:Test Demon\nManaCost:6\nTypes:Creature Demon\nPT:6/6\n"},
+    {"champion", "Name:Test Champion Call\nManaCost:3 R\nTypes:Sorcery\n"
+                 "A:SP$ DigUntil | Valid$ Creature.YouOwn | FoundDestination$ Battlefield | "
+                 "RevealedDestination$ Library | Shuffle$ True | RememberFound$ True | SubAbility$ DBDmg\n"
+                 "SVar:DBDmg:DB$ DamageAll | NumDmg$ X | ValidPlayers$ Opponent | DamageSource$ Remembered | "
+                 "ConditionDefined$ Remembered | ConditionPresent$ Creature.Demon | SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                 "SVar:X:Remembered$CardPower\n"},
     {"plain", "Name:Test Plain Strike\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 1\n"},
 };
@@ -185,9 +217,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Chosen Strike", "Test Remembered Strike", "Test Imprinted Strike",
-                             "Test Plain Strike", "Test Infector", "Test Wall", "Test Army",
-                             "Test Brutality"}) {
+    for (const char *name :
+         {"Test Chosen Strike", "Test Remembered Strike", "Test Imprinted Strike", "Test Plain Strike", "Test Infector",
+          "Test Wall", "Test Army", "Test Brutality", "Test Giant", "Test Crush", "Test Demon", "Test Champion Call"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -319,7 +351,7 @@ protected:
 
     /// Puts @p spell on the stack aimed at @p target (an artifact is on the table and activated instead) and
     /// answers the card choice with the first creature offered.
-    void playAt(const QString &spell, Server_Card *target, bool expectResolved = true)
+    void playAt(const QString &spell, Server_Card *target)
     {
         Server_Card *onStack = nullptr;
         if (spell == QLatin1String("Test Imprinted Strike")) {
@@ -350,10 +382,6 @@ protected:
         resolve.set_card_id(onStack->getId());
         GameEventStorage ges;
         const Response::ResponseCode resolved = players[0]->cmdResolveCard(resolve, rc, ges);
-        if (!expectResolved) {
-            EXPECT_FALSE(noticeText(ges).isEmpty()) << "the server should say it left the damage to the players";
-            return;
-        }
         ASSERT_EQ(resolved, Response::RespOk) << noticeText(ges).toStdString();
         if (const PendingResolve *pending = game->getPendingResolve()) {
             Command_PromptResponse answer;
@@ -363,6 +391,18 @@ protected:
             ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk)
                 << noticeText(done).toStdString();
         }
+    }
+
+    void resolveUntargeted(const QString &spell)
+    {
+        Server_Card *onStack = put(players[0], spell, ZoneNames::STACK);
+        ASSERT_NE(onStack, nullptr);
+        Command_ResolveCard resolve;
+        resolve.set_card_id(onStack->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk) << noticeText(ges).toStdString();
+        EXPECT_TRUE(noticeText(ges).isEmpty()) << noticeText(ges).toStdString();
     }
 
     /// The chosen creature deals the damage: the Infect wall takes a counter, no damage.
@@ -412,8 +452,46 @@ TEST_F(DamageSourcePlayTest, DamageFromAnAmassedArmyIsNotCountedBeforeTheAmass)
     Server_Card *army = put(players[0], "Test Army");
     Server_Card *wall = put(players[1], "Test Wall");
     ASSERT_TRUE(army && wall);
-    playAt(QStringLiteral("Test Brutality"), wall, false);
-    EXPECT_NE(wall->getDamage(), 1) << "damage counted from the Army's power before the amass";
+    Server_Card *onStack = put(players[0], "Test Brutality", ZoneNames::STACK);
+    ASSERT_NE(onStack, nullptr);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(onStack->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0) << "damage counted from the Army's power before the amass";
+}
+
+// Aspiring Champion shape: the card the dig puts onto the battlefield deals damage equal to its power.
+TEST_F(DamageSourcePlayTest, TheDugUpDemonDealsItsPowerToEachOpponent)
+{
+    startGame();
+    Server_Card *demon = put(players[0], "Test Demon", ZoneNames::HAND);
+    ASSERT_NE(demon, nullptr);
+    CardToMove move;
+    move.set_card_id(demon->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::DECK), 0, 0),
+        Response::RespOk);
+    resolveUntargeted(QStringLiteral("Test Champion Call"));
+    EXPECT_EQ(players[1]->getLifeTotal(), 34);
+}
+
+// Crush Underfoot shape: the amount is the chosen Giant's power; undo takes the counters back.
+TEST_F(DamageSourcePlayTest, ChosenGiantDealsItsPowerAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *giant = put(players[0], "Test Giant");
+    Server_Card *wall = put(players[1], "Test Wall");
+    ASSERT_TRUE(giant && wall);
+    playAt(QStringLiteral("Test Crush"), wall);
+    EXPECT_EQ(totalCounters(wall), 4);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(totalCounters(wall), 0);
 }
 
 } // namespace

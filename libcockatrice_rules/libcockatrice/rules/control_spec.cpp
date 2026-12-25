@@ -7,6 +7,7 @@
 #include "script_support.h"
 #include "target_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <utility>
 
@@ -248,7 +249,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
 
     if (line.has(QStringLiteral("NewController"))) {
         s.newController = line.param(QStringLiteral("NewController")).trimmed();
-        if (!isPlayerRef(s.newController)) {
+        // T8-653: `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
+        // than one player qualifies. The mass take (parseGainControlMassTake) keeps refusing it.
+        if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Opponent")) {
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
@@ -324,7 +327,16 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     if (line.has(QStringLiteral("ValidTgts")) && !s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:massTakeCardTarget"));
     }
-    if (s.allValid.contains(QStringLiteral("Triggered")) ||
+    // `Artifact.ControlledBy TriggeredTarget` (Hellkite Tyrant): the trigger's own player is read from the offered
+    // event by the mass scan, so a `ControlledBy Triggered<player>` property is not an unnamed player. Any other
+    // Triggered word (a card, a spell) still is.
+    static const QRegularExpression triggeredControllerRe(
+        QStringLiteral("ControlledBy Triggered(Target|Player|DefendingPlayer)(?![A-Za-z])"));
+    QString allValidOtherTriggered = s.allValid;
+    if (s.allSelector.isSupported()) {
+        allValidOtherTriggered.remove(triggeredControllerRe);
+    }
+    if (allValidOtherTriggered.contains(QStringLiteral("Triggered")) ||
         (s.allValid.contains(QStringLiteral("Targeted")) && !s.targetsPlayer)) {
         addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
     }
@@ -393,8 +405,14 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
-                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // The resolver's generic "may" asks the caster before the link runs (True only).
+                       QStringLiteral("Optional")},
                       s);
+    if (line.has(QStringLiteral("Optional")) &&
+        line.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:Optional")));
+    }
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
