@@ -15,6 +15,7 @@
 #include "effects/minigame_expand.h"
 #include "effects/replacement_body.h"
 #include "effects/resolve_arms.h"
+#include "effects/secret_number_expand.h"
 #include "effects/token_replace.h"
 #include "effects/vote_expand.h"
 #include "resolve_pause.h"
@@ -6446,6 +6447,102 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                bidDropped, targetZonesOf(link), true);
                            return bidWhy.isEmpty() && bidTargets.isEmpty();
                        }(),
+                       halted, prompts.refusal)) {
+        } else if (linkCheck.isEmpty() &&
+                   secretnumberexpand::expand(
+                       link, *expandFace,
+                       [&] {
+                           // SECRET-NUMBERS: the choosers in turn order from the caster. TargetedAndYou's player is the
+                           // one an arrow of an earlier link (Expert-Level Safe's TargetOnly) names. CR 608.2b: an
+                           // illegal target is left out, and the target pass fizzles a spell with no legal one.
+                           const QString who = link.param(QStringLiteral("Defined")).trimmed();
+                           secretnumberexpand::Choosers chosen{voteexpand::votersFrom(caster, players)};
+                           QList<Server_Player *> &choosers = chosen.players;
+                           if (who == QLatin1String("Opponent")) {
+                               choosers.removeAll(caster);
+                           } else if (who == QLatin1String("TargetedAndYou")) {
+                               Server_Player *targeted = nullptr;
+                               const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+                               for (const rules::ScriptAbility &earlier : chain) {
+                                   QList<Target> found;
+                                   QStringList dropped;
+                                   if (!earlier.has(QStringLiteral("ValidTgts")) || arrows.isEmpty() ||
+                                       !readLinkTargets(library, caster, card, sourcePermanent, earlier, arrows, found,
+                                                        dropped, targetZonesOf(earlier), true)
+                                            .isEmpty()) {
+                                       continue;
+                                   }
+                                   for (const Target &each : found) {
+                                       targeted = each.player && !each.card ? each.player : targeted;
+                                   }
+                               }
+                               choosers.erase(
+                                   std::remove_if(choosers.begin(), choosers.end(),
+                                                  [&](Server_Player *p) { return p != caster && p != targeted; }),
+                                   choosers.end());
+                               // The spell's only target: one arrow that names nobody now, or none because the target
+                               // left. With more arrows another target may be legal, so the caster still chooses.
+                               const int vanished = card->getVanishedTargets();
+                               const bool lostArrow =
+                                   arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() && !charmModeChosen;
+                               chosen.targetsGone = !targeted && (lostArrow || (arrows.size() == 1 && vanished == 0));
+                               if (!targeted && arrows.isEmpty() && !lostArrow) {
+                                   choosers.clear(); // no target to read yet: nobody is asked and the link refuses
+                               }
+                           }
+                           return chosen;
+                       }(),
+                       chain, ask, [&](const auto &b) { self(self, b, depth + 1); },
+                       [&](const QList<secretnumberexpand::Pass> &passes) {
+                           // Each result runs as a RepeatEach pass over its chooser, with their number written into the
+                           // links that read it.
+                           const QList<rules::ScriptAbility> before = chain;
+                           QHash<Server_Player *, int> lifeLost; // planned by the passes so far, for `.../HalfUp` reads
+                           QList<rules::ScriptAbility> others;   // any other link a pass added
+                           const int group = repeatGroups++;
+                           int pass = 0;
+                           for (const secretnumberexpand::Pass &each : passes) {
+                               const rules::RepeatEachPlan plan = voteexpand::eachVotePlan(
+                                   each.key, rules::secretNumberSvars(expandFace->svars, each.number));
+                               if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players ||
+                                   plan.deferred || plan.countsDisturbedBy(before + others)) {
+                                   halted = true;
+                                   prompts.refusal = QStringLiteral(
+                                       "this choice's result can't be run for each player; resolve it by hand");
+                                   return;
+                               }
+                               const int passFrom = int(chain.size());
+                               for (const rules::ScriptAbility &planned :
+                                    plan.instantiate(each.player->getPlayerId(), [&](const QString &name) {
+                                        const int value = repeatPlayerStat(each.player, name, &plan.countSvars);
+                                        // The numbers lost by the earlier passes are not off the total yet (Goblin
+                                        // Game).
+                                        return name == QLatin1String("LifeTotal")
+                                                   ? qMax(0, value - lifeLost.value(each.player))
+                                                   : value;
+                                    })) {
+                                   const rules::ScriptAbility filled =
+                                       secretnumberexpand::withChosenNumber(planned, expandFace->svars, each.number);
+                                   self(self, filled, depth + 1);
+                                   if (halted) {
+                                       return;
+                                   }
+                                   if (filled.api == QLatin1String("LoseLife") &&
+                                       filled.param(QStringLiteral("LifeAmount"))
+                                           .startsWith(QLatin1String("Number$"))) {
+                                       lifeLost[each.player] += each.number;
+                                   } else {
+                                       others.append(filled);
+                                   }
+                               }
+                               tagPass(passFrom, int(chain.size()), group, pass++);
+                               repeatPassPlayers[group].append(each.player);
+                           }
+                       },
+                       [&](const QList<Server_Player *> &top) {
+                           expansionRemembered.players = top;
+                           expansionRemembered.playersProduced = true;
+                       },
                        halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
