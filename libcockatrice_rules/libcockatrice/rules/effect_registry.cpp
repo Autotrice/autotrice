@@ -181,8 +181,16 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         const CountExpr e = CountExpr::parseAmount(text, *svars);
         return e.isSupported() && (allowTarget || !e.usesTarget());
     };
-    if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
-        ok = amountOk(expr, type == QLatin1String("Targeted"));
+    if (type == QLatin1String("Count") || type == QLatin1String("Targeted") || type == QLatin1String("Triggered")) {
+        // Forge writes a bare property (`CardToughness`, `CardCounters.LOYALTY`) for Targeted and Triggered; the
+        // reader needs the list head in front, the way Count gets `Count$`.
+        QString text = expr;
+        if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+            (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+            text = (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
+                   text;
+        }
+        ok = amountOk(text, type != QLatin1String("Count"));
     } else if (type == QLatin1String("Calculate")) {
         static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
         const QRegularExpressionMatch m = calcRe.match(expr);
