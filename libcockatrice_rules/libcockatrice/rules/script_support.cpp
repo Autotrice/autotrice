@@ -3158,7 +3158,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -3373,8 +3373,8 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
-            // it is attached to is read live; the others come from the trigger's event or the chain's targets. Any
-            // other form (Remembered, TriggeredSource, ...) stays manual.
+            // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
+            // card an earlier link remembered, chose or imprinted. Any other form stays manual.
             const QString who = value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
@@ -3400,7 +3400,12 @@ void checkParams(const ScriptAbility &ability,
             // RememberObjects, a DigUntil's RememberFound). The server reads the live remembered list and leaves the
             // damage to the players unless it holds exactly one permanent on a battlefield.
             const bool remembered = who == QLatin1String("Remembered");
-            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself && !remembered) {
+            // CARD-REF-DAMAGE-SOURCE: the chosen or imprinted card (a producer is judged by the chain walk below) and
+            // the source of the trigger's DamageDone event. Exact forms only: a filtered or LKI form stays manual.
+            const bool memory = who == QLatin1String("ChosenCard") || who == QLatin1String("Imprinted");
+            const bool eventSource = who == QLatin1String("TriggeredSource") && triggerScope.hasTriggeredSource;
+            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself && !remembered &&
+                !memory && !eventSource) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -4479,10 +4484,10 @@ void checkChain(const CardFace &face,
             // planned, before the Destroy runs: the target is read as it was (CR 608.2h). That stands when the
             // Destroy is the only link that chooses targets and nothing else written disturbs the gate. The server
             // refuses a target that holds a regeneration shield (it would stay, changed).
-            const bool destroyedTargetGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
-                                             !flow.paused && !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-                                             flow.targetDestroys == 1 && flow.writes.targetLinks == 1 &&
-                                             !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
+            const bool destroyedTargetGate =
+                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !flow.paused &&
+                !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) && flow.targetDestroys == 1 &&
+                flow.writes.targetLinks == 1 && !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
             const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
@@ -4582,7 +4587,8 @@ void checkChain(const CardFace &face,
             flow.remembers && !flow.rememberedMayMissPlayers;
         const bool rememberedNumberReadable =
             flow.rememberedNumberPlanned && count == QLatin1String("Count$RememberedNumber");
-        if (!reread && !rememberedSizeReadable && !rememberedNumberReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
+        if (!reread && !rememberedSizeReadable && !rememberedNumberReadable &&
+            !linkfacts::svarStableAfter(count, flow.writes) &&
             (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
@@ -5379,11 +5385,16 @@ void checkChain(const CardFace &face,
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
-    // REMEMBERED-DAMAGE-SOURCE: an earlier link (or the permanent's stored memory) must have remembered the card.
+    // REMEMBERED-DAMAGE-SOURCE: an earlier link (or the permanent's stored memory) must have remembered the card;
+    // CARD-REF-DAMAGE-SOURCE: likewise for the chosen and imprinted cards.
     if ((ability.api == QLatin1String("DealDamage") || ability.api == QLatin1String("DamageAll")) &&
-        ability.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("Remembered") && !flow.remembers &&
         !readsStoredMemory(face)) {
-        reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
+        const QString source = ability.param(QStringLiteral("DamageSource")).trimmed();
+        if ((source == QLatin1String("Remembered") && !flow.remembers) ||
+            (source == QLatin1String("ChosenCard") && !flow.choseCard) ||
+            (source == QLatin1String("Imprinted") && !flow.imprints)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, source));
+        }
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an arrow (this link's own `ValidTgts$` or an earlier link's), `ParentTarget`
@@ -5533,9 +5544,8 @@ void checkChain(const CardFace &face,
                 flow.rememberedDamagedPlayers = true;
             }
             if (key == QLatin1String("RememberRedirectedExcess") && ability.api == QLatin1String("DealDamage") &&
-                !std::any_of(ability.params.cbegin(), ability.params.cend(), [](const auto &pair) {
-                    return pair.first.startsWith(QLatin1String("Condition"));
-                })) {
+                !std::any_of(ability.params.cbegin(), ability.params.cend(),
+                             [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
                 flow.rememberedNumberPlanned = true;
             }
             // P6a/T5b: the producer plans the cards it remembers, wherever they end up; a later gate reads that set
