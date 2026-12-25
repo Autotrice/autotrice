@@ -2618,7 +2618,12 @@ public:
             // t8-628: a remembered card found wherever an earlier link left it (`Origin$ All`) reads one too.
             const bool rememberedAnywhere = spec.defined == QLatin1String("Remembered") && definedAnywhere &&
                                             destination == QLatin1String(ZoneNames::TABLE) && !playerPick;
-            if (!rememberedAnywhere &&
+            // t8-684: a delayed trigger that carries the card and a player (Plague Reaver: `RememberObjects$ Targeted &
+            // SacrificedCards`) returns the remembered card under the remembered player's control.
+            const bool delayedTaker = controller == QLatin1String("DelayTriggerRemembered") &&
+                                      spec.defined == QLatin1String("Remembered") && ctx.remembered &&
+                                      origin == QLatin1String(ZoneNames::GRAVE) && !playerPick;
+            if (!rememberedAnywhere && !delayedTaker &&
                 (origin != QLatin1String(ZoneNames::GRAVE) || playerPick || (!ctx.targeted && spec.defined.isEmpty()) ||
                  spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith"))) {
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -2626,8 +2631,9 @@ public:
             QList<Server_Player *> named;
             if (controller == QLatin1String("ParentTarget")) {
                 effecthandlers::parentTargetPlayers(ctx, named);
-            } else if (const QString reason =
-                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(controller), ctx, named);
+            } else if (const QString reason = definedresolver::resolvePlayers(
+                           rules::PlayerSpec::parse(delayedTaker ? QStringLiteral("Remembered") : controller), ctx,
+                           named);
                        !reason.isEmpty()) {
                 return reason;
             }
