@@ -607,9 +607,9 @@ TEST(BranchPhasingRestSupport, NearbyFormsStayManual)
     const auto reasons = [](const char *text) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(QString::fromLatin1(text)));
     };
-    // A plain selector is read since #3170; one that names the source is not.
+    // A plain selector is read since #3170; one that reads the source card itself is not.
     EXPECT_EQ(reasons("DB$ Phases | AllValid$ Creature"), QStringList{});
-    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Other").contains("param:Phases.AllValid"));
+    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Self").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | Defined$ Self | PhaseInOrOut$ True").contains("param:Phases.PhaseInOrOut"));
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature | PhaseInOrOut$ True").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | ValidTgts$ Player").contains("valid:Player"));
