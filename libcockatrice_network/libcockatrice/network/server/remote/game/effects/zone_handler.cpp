@@ -316,7 +316,7 @@ public:
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
-        if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+        if (!snap.wasToken) { // for a library too: a stolen card gets a new id on the way, and undo looks for it
             snap.movedCardId = card->getId();
         }
         undoSteps.append(undoStep);
