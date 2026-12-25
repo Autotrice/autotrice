@@ -81,7 +81,8 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
-    if (!namedByTrigger && !namedByChoice && (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
+    if (!namedByTrigger && !namedByChoice &&
+        (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
     if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {

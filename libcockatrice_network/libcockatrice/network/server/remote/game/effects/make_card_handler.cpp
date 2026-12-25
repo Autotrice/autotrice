@@ -5,8 +5,8 @@
 // step deletes the cards.
 
 #include "../../server_response_containers.h"
-#include "../effect_handler.h"
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../game_state_snapshot.h"
 #include "../server_card.h"
@@ -193,8 +193,8 @@ public:
         if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
             // A duplicate of each card a ChooseCard link of this resolve picked (its name, read where it sits now).
             QList<EffectTarget> picked;
-            const QString why =
-                definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, picked);
+            const QString why = definedresolver::resolveCardsAnywhere(
+                rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, picked);
             for (const EffectTarget &target : picked) {
                 if (target.card) {
                     chosenNames.append(target.card->getName());

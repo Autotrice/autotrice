@@ -75,8 +75,9 @@ QStringList chosenReasons(const char *makeCardParams)
                        "A:AB$ ChooseCard | Cost$ U | ActivationZone$ Hand | Mandatory$ True | ChoiceZone$ Hand | "
                        "Choices$ Creature.YouOwn | Amount$ 1 | SubAbility$ DBConjure\n"
                        "SVar:DBConjure:DB$ MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand") +
-        QString::fromLatin1(makeCardParams) + QStringLiteral(" | SubAbility$ DBCleanup\n"
-                                                             "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
+        QString::fromLatin1(makeCardParams) +
+        QStringLiteral(" | SubAbility$ DBCleanup\n"
+                       "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     QStringList out;
     for (const auto &a : s.abilities) {
