@@ -4092,6 +4092,9 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The server
+    /// plans those counters ahead of the amounts, so `Count$CardPower` / `Count$CardToughness` read the result.
+    bool onlySelfPowerCounters = true;
     bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
     bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
@@ -4761,7 +4764,9 @@ void checkChain(const CardFace &face,
             // so it stands only when none of them can change what it counts.
             const bool amountReadable =
                 amount.isEmpty() || isInteger(amount) ||
-                (stable(textOf(amount)) &&
+                ((stable(textOf(amount)) ||
+                  (flow.onlySelfPowerCounters && (textOf(amount) == QLatin1String("Count$CardPower") ||
+                                                  textOf(amount) == QLatin1String("Count$CardToughness")))) &&
                  amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
@@ -4823,6 +4828,17 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
         flow.earlier = ability.api.toLower();
+    }
+    if (flow.onlySelfPowerCounters && !linkfacts::Writes::isNeutral(ability.api)) {
+        bool literal = false;
+        ability.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&literal);
+        const QString counter = ability.param(QStringLiteral("CounterType")).trimmed().toUpper();
+        flow.onlySelfPowerCounters =
+            ability.api == QLatin1String("PutCounter") && literal &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+            (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
+            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
+            conditionTextOf(ability).isEmpty();
     }
     flow.writes.add(ability);
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
