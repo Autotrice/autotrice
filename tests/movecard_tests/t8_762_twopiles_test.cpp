@@ -106,9 +106,11 @@ const char *kScripts[][2] = {
      "DestinationZone$ Exile | RememberChanged$ True | ExileFaceDown$ True | SubAbility$ DBDig\n"
      "SVar:DBDig:DB$ Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True | SubAbility$ DBPiles\n"
      "SVar:DBPiles:DB$ TwoPiles | Zone$ Exile | DefinedPiles$ Remembered,Imprinted | Chooser$ Opponent | "
-     "ChosenPile$ ToGrave | UnchosenPile$ ToHand | SubAbility$ DBCleanup\n"
+     "ChosenPile$ ToGrave | UnchosenPile$ DBPlay | SubAbility$ DBCleanup\n"
      "SVar:ToGrave:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Graveyard\n"
-     "SVar:ToHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True | Optional$ True | "
+     "Amount$ 1 | ForgetPlayed$ True | SubAbility$ DBChangeZone\n"
+     "SVar:DBChangeZone:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Hand\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"},
 };
 
@@ -401,6 +403,19 @@ TEST_F(TwoPilesDefinedTest, ChooserPicksOneOfTheTwoMadePilesAndEachGoesWhereScri
 
     GameEventStorage pickAnswer;
     ASSERT_EQ(answer(players[1], pickRequest.prompt().prompt_id(), {1}, pickAnswer), Response::RespOk); // pile 2
+    // Pile 1 (the face-down first Dig) is the one left: Play asks which of its cards to cast, and the caster casts
+    // none.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the caster";
+    const Event_PromptRequest playRequest = requestOf(pickAnswer);
+    ASSERT_TRUE(playRequest.has_prompt());
+    EXPECT_EQ(playRequest.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    // The caster looks at the face-down pile now: the cast prompt names its cards.
+    const QString castable = optionLabels(playRequest).join(QStringLiteral(", "));
+    EXPECT_TRUE(castable.contains(QStringLiteral("Test Hidden D"))) << castable.toStdString();
+    EXPECT_TRUE(castable.contains(QStringLiteral("Test Hidden C"))) << castable.toStdString();
+    GameEventStorage playAnswer;
+    ASSERT_EQ(answer(players[0], playRequest.prompt().prompt_id(), {}, playAnswer), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), hand0 + 2) << "the other pile went to the hand";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 3)
@@ -432,6 +447,11 @@ TEST_F(TwoPilesDefinedTest, TheOtherPileGoesToTheGraveWhenTheFirstIsChosen)
     ASSERT_TRUE(pickRequest.has_prompt());
     GameEventStorage pickAnswer;
     ASSERT_EQ(answer(players[1], pickRequest.prompt().prompt_id(), {0}, pickAnswer), Response::RespOk); // pile 1
+    // Pile 2 is the one left: the caster casts none of it, so it all goes to the hand.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage playAnswer;
+    ASSERT_EQ(answer(players[0], requestOf(pickAnswer).prompt().prompt_id(), {}, playAnswer), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 3);
     bool sawD = false;
     for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
