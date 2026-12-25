@@ -296,6 +296,13 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
+    /// `DB$ RepeatEach | RepeatCards$ <valid> | RepeatSubAbility$ <ManaReflected>` (Sasaya's Essence): the reflected
+    /// mana is added once for each battlefield card matching @c repeatSelector (read against the tapped permanent as
+    /// `TriggeredCard`), instead of once. @c repeatExcludesTapped is the `+!TriggeredCard` part: the tapped permanent
+    /// itself is not counted.
+    bool repeatEach = false;
+    ValidSelector repeatSelector;
+    bool repeatExcludesTapped = false;
     /// `Produced$ Any` / `Combo Any`: `anyColorAmount` mana of colours (WUBRG) the tapping player picks. `fixed` is
     /// then empty.
     bool anyColor = false;
