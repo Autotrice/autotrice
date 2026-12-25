@@ -101,6 +101,10 @@ const char *kScripts[][2] = {
      "SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Remembered$Amount\n"},
+    {"surge", "Name:Test Surge\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 5 | SubAbility$ DBMore\n"
+              "SVar:DBMore:DB$ GainLife | LifeAmount$ 1 | Condition$ EnduringStory | ConditionLifeTotal$ You | "
+              "ConditionLifeAmount$ GE45\n"},
 };
 
 /// A card the server has no script for, so its types are unread.
@@ -478,6 +482,21 @@ TEST_F(StoriedLatchTest, AnUnreadPermanentLeavesAMissingLatchUnknown)
     put(players[0], "Test King", ZoneNames::TABLE);
     game->applyAdvisorySbas(ges);
     EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
+}
+
+TEST_F(StoriedLatchTest, ALifeGateBesideTheStoryIsReadAfterTheEarlierGain)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE);
+    GameEventStorage ges;
+    game->applyAdvisorySbas(ges);
+    ASSERT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
+    Server_Card *spell = put(players[0], "Test Surge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[0]), 46) << "a latched story does not settle the life total the first step changes";
 }
 
 TEST_F(StoriedLatchTest, LoremasterTriggerDealsDamageAfterTheBoardShrank)

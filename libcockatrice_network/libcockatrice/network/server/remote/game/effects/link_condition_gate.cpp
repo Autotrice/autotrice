@@ -255,9 +255,14 @@ bool storyUndisturbed(const QList<rules::ScriptAbility> &links,
     if (gate.named.named != QLatin1String("EnduringStory") || !ctx.game) {
         return false;
     }
-    for (const char *other : {"ConditionPresent", "ConditionCheckSVar", "ConditionDefined", "ConditionPlayerDefined",
-                              "ConditionChosenColor"}) {
-        if (links.at(index).has(QString::fromLatin1(other))) {
+    // Only the turn and phase keys may stand beside `Condition$`: nothing in a resolve changes them. Any other
+    // condition or presence key is a read of its own that the earlier links may disturb.
+    static const QStringList steady = {"Condition", "ConditionPlayerTurn", "ConditionOpponentTurn", "ConditionPhases",
+                                       "ConditionFirstCombat"};
+    for (const auto &pair : links.at(index).params) {
+        const QString &key = pair.first;
+        if ((key.startsWith(QLatin1String("Condition")) && !steady.contains(key)) ||
+            key.startsWith(QLatin1String("IsPresent")) || key.startsWith(QLatin1String("Present"))) {
             return false;
         }
     }
