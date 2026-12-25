@@ -615,10 +615,6 @@ public:
             return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
                        // 701.25c)
         }
-        if (count > kMaxLook) {
-            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
-                .arg(api, QString::number(count), QString::number(kMaxLook));
-        }
         int change = 1;
         const QString changeText = link.param(QStringLiteral("ChangeNum")).trimmed();
         const bool takeAll = isDig && changeText == QLatin1String("All");
@@ -633,6 +629,12 @@ public:
         QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
         if (changeValid.isEmpty()) {
             changeValid = link.param(QStringLiteral("ChangeType")).trimmed(); // Forge's older spelling of the filter
+        }
+        // The cap bounds what a player is offered to choose from. Exiling every card looked at ("all but the bottom
+        // N") offers nothing, so a library of any size can be done.
+        if (count > kMaxLook && !rules::digExilesEveryLookedCard(link)) {
+            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
+                .arg(api, QString::number(count), QString::number(kMaxLook));
         }
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
@@ -926,12 +928,16 @@ public:
                 if (!ctx.ask(confirm, reply)) {
                     return {};
                 }
+                // Answered either way, the remembered set is known: empty after a "no", so the declined card is
+                // not IsRemembered and isn't offered.
+                if (ctx.remembered) {
+                    ctx.remembered->produced = true;
+                }
                 if (reply.value(0) == QLatin1String("yes")) {
                     for (Server_Card *c : looked) {
                         result.announced.append(c->getName());
                         if (ctx.remembered) {
                             ctx.remembered->cards.append(c);
-                            ctx.remembered->produced = true;
                         }
                     }
                 }

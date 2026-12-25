@@ -374,6 +374,26 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
     return record;
 }
 
+/// Marks @p record when the offering permanent is itself the card that left the battlefield: alone (its Dies or
+/// ZoneChanged event) or as one of a ChangesZoneAll batch, whose facts then become its last-known ones.
+void noteDepartedSource(TriggerEventRecord &record,
+                        const Watcher &watcher,
+                        const Candidate &candidate,
+                        const TriggerEvent &event)
+{
+    if (watcher.card || watcher.leaverEvent != candidate.event) {
+        return;
+    }
+    if (watcher.leaverCard >= 0) {
+        record.cardIsSource = true; // only a card that left a battlefield is made a batch leaver
+        record.cardLki = event.batch.value(watcher.leaverCard).facts;
+        record.cardLkiController = event.batch.value(watcher.leaverCard).controllerId;
+        return;
+    }
+    record.cardIsSource =
+        event.kind == rules::TriggerSpec::Event::Dies || event.originZone == QLatin1String(ZoneNames::TABLE);
+}
+
 /// The record a Ward offer carries: the targeting spell and its controller (who pays or has it countered).
 TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
 {
@@ -2155,7 +2175,13 @@ void offerTriggers(Server_Game *game,
                     const QString destination =
                         event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
                     QSet<int> disabledBatch;
-                    if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                    // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
+                    // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
+                    const bool dashReturn =
+                        prep.face && i < prep.face->triggers.size() &&
+                        prep.face->triggers.at(i).param(QStringLiteral("Execute")) == QLatin1String("DashSchedule");
+                    if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (watcher.card || watcher.leaverEvent >= 0)) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         for (const Doubler &disabler : disablers) {
                             const bool covers =
@@ -2526,7 +2552,8 @@ void offerTriggers(Server_Game *game,
                         (watcher.card ? watcher.zone == table
                                       : (watcher.leaverEvent >= 0 &&
                                          events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::Cycled));
-                    if (!doublers.isEmpty() && watcher.effectId < 0 && (permanentWatcher || !watcher.zone.isEmpty())) {
+                    if (!doublers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (permanentWatcher || !watcher.zone.isEmpty())) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         if (watcherFacts.typesKnown) {
                             const bool isDeclared = event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
@@ -2556,6 +2583,7 @@ void offerTriggers(Server_Game *game,
                                 bool causeOk = true;
                                 switch (st.cause) {
                                     case Cause::None:
+                                    case Cause::Room: // a dungeon's room ability: venture_handler doubles it
                                         break;
                                     case Cause::Moved:
                                     case Cause::Subject:
@@ -3003,6 +3031,7 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
+            noteDepartedSource(member.event, watcher, c, event);
             // A watcher that left in the same move has no card here, as for the offer's first member.
             member.chosenPlayerId = watcher.card ? watcher.card->getChosenPlayerId() : -1;
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
@@ -3123,7 +3152,9 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(recordFor(game, c, event));
+        TriggerEventRecord record = recordFor(game, c, event);
+        noteDepartedSource(record, watcher, c, event);
+        offer->setOfferedEvent(record);
         if (fromEffect) {
             // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's
             // `Spawner>` subjects read the original event instead of this offer's own.

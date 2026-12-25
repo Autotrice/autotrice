@@ -202,6 +202,12 @@ public:
         mayPlay = _mayPlay;
     }
 
+    /// DRAFT-REMEMBER: the effect remembers the card @p source conjures; it does not exist until that effect has run.
+    void setLateCards(const PlannedEffect *source)
+    {
+        lateSource = source;
+    }
+
     /// CAST-AFFINITY: the keywords a spell cast through one of those permissions has.
     /// `Stackable$ False`: no second identical entry is added.
     void setStackable(bool _stackable)
@@ -239,6 +245,13 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (lateSource) {
+            for (Server_Card *made : lateSource->madeTokens()) {
+                if (made && !cards.contains(made)) {
+                    cards.append(made);
+                }
+            }
+        }
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
             // CE5: with an imprinted set beside it the remembered cards keep to the zone they were taken in (the
@@ -247,6 +260,12 @@ public:
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
+            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty()) {
+                const rules::CardFacts facts = serverrules::factsOf(*library, card, false);
+                if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
+                    entry.rememberedNames.append(facts.name);
+                }
+            }
         }
         for (const Server_Card *card : imprinted) {
             if (const Server_CardZone *zone = card->getZone()) {
@@ -460,6 +479,7 @@ private:
                 }
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
+                g.effectHost = const_cast<Server_Card *>(source);
                 out.append(g);
             }
         }
@@ -473,6 +493,7 @@ private:
     QStringList watchedZones;
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
+    const PlannedEffect *lateSource = nullptr; ///< DRAFT-REMEMBER: the effect whose conjured card is remembered
     QStringList castKeywords;
     bool stackable = true;
 };
@@ -693,6 +714,19 @@ public:
                 }
             }
         }
+        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
+        // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
+        EffectStatic departed;
+        if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
+            ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
+            spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
+            departed.detachedSource = true;
+            departed.sourceName = ctx.spell->getName();
+            departed.sourceProviderId = ctx.spell->getProviderId();
+            departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourcePlayerId = ctx.caster->getPlayerId();
+            detachedParent = &departed;
+        }
         if ((!source || !source->getZone() || !source->getZone()->getPlayer()) && !detachedParent) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
@@ -789,6 +823,10 @@ public:
             }
             entry.controllerId = owner->getPlayerId();
         } else if (!spec.ownerWord.isEmpty()) {
+            if (spec.ownerWord == QLatin1String("Player.IsRemembered") && ctx.remembered && ctx.remembered->produced &&
+                ctx.remembered->players.isEmpty()) {
+                return {}; // an earlier link ran and remembered no player (all its damage prevented): nobody gets one
+            }
             // CE7: the owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
             const QString refuse = resolveOwners(spec.ownerWord, ctx, link, owners);
             if (!refuse.isEmpty()) {
@@ -1050,6 +1088,7 @@ public:
                    (fromAbility && zoneName == QLatin1String(ZoneNames::EXILE));
         };
         // FX-S4: which cards the effect remembers (CE5: and which it imprints, by the same forms).
+        const PlannedEffect *lateSource = nullptr; // DRAFT-REMEMBER: a card not made yet
         const auto gather = [&](const QString &form, bool forRemember, QList<Server_Card *> &cards) -> QString {
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(form);
             if (form == QLatin1String("Targeted")) {
@@ -1092,17 +1131,23 @@ public:
                         QStringLiteral("the server can't judge which permanents this effect remembers; apply it "
                                        "by hand"));
                 }
-                const rules::ValidSelector selector = rules::ValidSelector::parse(spec.rememberValid);
+                const rules::ValidSelector selector =
+                    rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
                     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                         if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                             continue;
                         }
-                        const rules::Match m = selector.matches(serverrules::factsOf(
+                        rules::CardFacts facts = serverrules::factsOf(
                             *ctx.library, permanent, p == ctx.caster,
                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                        // `blockedBySource` / `blockingSource` read the combat as it stands when the effect resolves.
+                        serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,
+                                                         ctx.game->getCombat(), ctx.caster,
+                                                         ctx.remembered ? &ctx.remembered->cards : nullptr);
+                        const rules::Match m = selector.matches(facts);
                         if (m == rules::Match::Unknown) {
                             return refuse(QStringLiteral("can't tell whether %1 matches; apply it by hand")
                                               .arg(effecthandlers::nameOf(permanent)));
@@ -1163,12 +1208,15 @@ public:
                 }
             } else if (defined.kind == rules::DefinedSpec::Remembered && defined.selector.source.isEmpty()) {
                 // Remembered, RememberedCard: what an earlier link of this resolve remembered
-                if (!ctx.remembered || !ctx.remembered->produced) {
+                if (forRemember && ctx.remembered && ctx.remembered->conjured) {
+                    lateSource = ctx.remembered->conjured; // the drafted card is made when the plan runs
+                } else if (!ctx.remembered || !ctx.remembered->produced) {
                     return QStringLiteral(
                         "this effect uses cards remembered by another effect, which the server doesn't keep; "
                         "apply it by hand");
+                } else {
+                    cards = ctx.remembered->cards;
                 }
-                cards = ctx.remembered->cards;
             } else {
                 // Any other Defined form the effect may remember (a filtered target or remembered list, the event's
                 // card, the attached host...): the shared Defined reader names the cards, and refuses what it can't
@@ -1217,6 +1265,7 @@ public:
         armEndStep(effect);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);
+        effect->setLateCards(lateSource);
         effect->setCastKeywords(castKeywords);
         effect->setEmblemCard(emblemName, emblemText);
         out.effects.append(effect);

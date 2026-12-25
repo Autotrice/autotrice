@@ -1239,7 +1239,7 @@ CardScript CardScript::parse(const QString &text)
                 }
                 alternatives.append(type == QLatin1String("Creature")
                                         ? QStringLiteral("Creature.Other+YouCtrl")
-                                        : QStringLiteral("Creature.%1+Other+YouCtrl").arg(type));
+                                        : QStringLiteral("Permanent.%1+Other+YouCtrl").arg(type));
             }
             if (!valid) {
                 continue;
@@ -1696,9 +1696,9 @@ CardScript CardScript::parse(const QString &text)
                                                 "TriggerDescription$ Replicate")));
     }
     // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
-    // records the count as the kick count, which stays on the permanent), and "when this creature enters, if its
-    // squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base 1/1). The
-    // trigger needs a recorded payment: a token copy or a blinked object has none, so it never fires again.
+    // records the count as timesCostRepeated, never as a kick; it stays on the permanent), and "when this creature
+    // enters, if its squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base
+    // 1/1). The trigger needs a recorded payment: a token copy or a blinked object has none, so it never fires again.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             const QString line = keyword.trimmed();
@@ -1712,14 +1712,14 @@ CardScript CardScript::parse(const QString &text)
             }
             if (squad) {
                 face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ SquadCount"));
-                face.svars.insert(QStringLiteral("SquadCount"), QStringLiteral("Count$TimesKicked"));
+                face.svars.insert(QStringLiteral("SquadCount"), QStringLiteral("Count$TimesCostRepeated"));
             } else {
                 face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | "
                                                        "SetPower$ 1 | SetToughness$ 1"));
             }
             face.triggers.append(ScriptAbility::parse(
                 QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
-                               "Card.Self+kicked | Execute$ %1 | TriggerDescription$ %2")
+                               "Card.Self+extraCostRepeated | Execute$ %1 | TriggerDescription$ %2")
                     .arg(copy, squad ? QStringLiteral("Squad") : QStringLiteral("Offspring"))));
             break;
         }

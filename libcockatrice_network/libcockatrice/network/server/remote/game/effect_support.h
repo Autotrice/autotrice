@@ -265,6 +265,10 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace = QString());
 
+/// True while @ref moveCards runs: the server moves the card to pay a cost or carry out an effect, not a player by
+/// hand.
+[[nodiscard]] bool serverIsMovingCards();
+
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
 inline int libraryIndexOf(int destinationX, int size)

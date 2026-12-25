@@ -941,6 +941,25 @@ struct ForetellStatics
     bool unknown = false; ///< a matching static the server can't price: pay the cost by hand
 };
 
+/// True when one of @p player's permanents changes what plotting costs (`ValidSpell$ Static.Plotting`, Doc Aurlock).
+/// The server doesn't work that price out, so the payment is left to the player.
+bool plotCostChanges(const rules::CardScriptLibrary &library, const Server_Player *player)
+{
+    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(library, permanent);
+        if (face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &st) {
+                return st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Static.Plotting"));
+            })) {
+            return true;
+        }
+    }
+    return false;
+}
+
 ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player)
 {
     ForetellStatics out;
@@ -1103,7 +1122,22 @@ void Server_Player::onCardsMoved(GameEventStorage &ges,
     if (!targetOwner) {
         return;
     }
+    QList<const Server_Card *> arrived;
     for (const Server_Card *card : movedCards) {
+        arrived.append(card);
+        // KW-MUTATE (CR 903.9a applies to each card): a merged permanent that just left the battlefield also put its
+        // components here; only the card that was on the battlefield is in movedCards.
+        const Server_Card::DepartedMerge &split = card->departedMerge;
+        if (startzone->getName() == ZoneNames::TABLE && split.zone == targetzone->getName() &&
+            split.hostChanges == card->getZoneChanges()) {
+            for (const Server_Card *component : targetzone->getCards()) {
+                if (split.newIds.contains(component->getId())) {
+                    arrived.append(component);
+                }
+            }
+        }
+    }
+    for (const Server_Card *card : std::as_const(arrived)) {
         if (card->isCommander() && targetOwner->ownsCommander(card)) {
             targetOwner->notifyCommanderZoneChange(card, targetzone, ges);
         }
@@ -1207,14 +1241,15 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     }
 
     // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
-    // their own main phase with an empty stack (a special action at sorcery speed), is plotted: the plot cost is
+    // their own main phase with an empty stack (a special action at sorcery speed), is plotted (not when the server
+    // exiles it to pay a cost or for an effect): the plot cost is
     // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
     // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
     // the cost and returns the card to hand. Any other move of the card ends it.
     if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
         targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
         targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
-        !card->isOfferedTrigger()) {
+        !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
@@ -1229,7 +1264,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     request.hasCost = true;
                     request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
                     request.cost = plot.cost;
-                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    const bool costChanges = plotCostChanges(*library, this);
+                    const CostPayResult paid =
+                        costChanges ? CostPayResult()
+                                    : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
                     Event_GameLogNotice notice;
                     notice.set_card_id(card->getId());
                     notice.set_zone_name(ZoneNames::EXILE);
@@ -1246,6 +1284,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         QStringList why = paid.issues;
                         if (!paid.reason.isEmpty()) {
                             why.prepend(paid.reason);
+                        }
+                        if (costChanges) {
+                            why << QStringLiteral("a plotting cost change applies");
                         }
                         gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
                                           QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
@@ -2803,7 +2844,7 @@ Server_Player::answerSpliceOffer(const PendingResolve &offer, const QStringList 
         }
     }
     game->closeSpliceOffer(offer.promptId, Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setSplicedCardIds(ids);
+    spell->setSplicedCardIds(ids, names);
     if (ids.isEmpty()) {
         return Response::RespOk;
     }

@@ -135,8 +135,8 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.spell, b.spell) && same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) &&
            same(a.cardController, b.cardController) && same(a.defendingPlayer, b.defendingPlayer) &&
            same(a.attackerController, b.attackerController) && same(a.damagedPlayer, b.damagedPlayer) &&
-           same(a.damagedCard, b.damagedCard) &&
-           same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) && same(a.cardLki, b.cardLki) &&
+           same(a.damagedCard, b.damagedCard) && same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) &&
+           same(a.cardLki, b.cardLki) && same(a.cardIsSource, b.cardIsSource) &&
            same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
            same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
            same(a.attacker, b.attacker) && same(a.attackerZoneChanges, b.attackerZoneChanges) &&
@@ -182,12 +182,12 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.escapeCast, b.escapeCast) &&
            same(a.enteredCastFrom, b.enteredCastFrom) && same(a.castModes, b.castModes) &&
            same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
-           same(a.splicedCardIds, b.splicedCardIds) && same(a.spliceChosen, b.spliceChosen) &&
-           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
-           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
-           same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
-           same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
-           same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
+           same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
+           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
+           same(a.timesKicked, b.timesKicked) && same(a.timesReplicated, b.timesReplicated) &&
+           same(a.timesCostRepeated, b.timesCostRepeated) && same(a.optionalCostPaid, b.optionalCostPaid) &&
+           same(a.bargained, b.bargained) && same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
            same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
            same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.exiledByPlayerId, b.exiledByPlayerId) && same(a.surveilledEpoch, b.surveilledEpoch) &&

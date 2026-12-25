@@ -228,6 +228,20 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
+{
+    FaceChoice choice;
+    if (!spell || index < 0 || index >= spell->getSplicedCardNames().size()) {
+        return choice;
+    }
+    const auto found = library.find(spell->getSplicedCardNames().at(index));
+    if (found) {
+        choice.script = found.script;
+        choice.face = found.face;
+    }
+    return choice;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -357,7 +371,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
-static bool mutateLeavingFlag = false;
+static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
 
 bool mutateLeavingSupported()
 {
@@ -2873,6 +2887,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
         // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
@@ -4646,6 +4662,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
                                   controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
+        // Storied: the latch answers once the board no longer proves the story; unset where it isn't tracked.
+        board.enduringStoryLatched = controller->getGame()->hasEnduringStory(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
@@ -5045,6 +5063,11 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
+        // phase only changes between commands, so it need not be part of the cache key.
+        if (controller->getGame()->getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->getActivePhase();
+        }
         board.isExtraTurn = controller->getGame()->isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());

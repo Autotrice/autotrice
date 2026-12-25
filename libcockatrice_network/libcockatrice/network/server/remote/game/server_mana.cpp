@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -3662,6 +3663,15 @@ void grantSpentManaKeywords(Server_Game *game,
     grant(permanent, true);
 }
 
+/// Squad and Offspring are paid like a kicker (`Command_PayCost::kicks`), but a spell cast so isn't kicked.
+bool hasSquadOrOffspring(const rules::CardFace &face)
+{
+    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &keyword) {
+        const QString word = keyword.trimmed();
+        return word.startsWith(QLatin1String("Squad:")) || word.startsWith(QLatin1String("Offspring:"));
+    });
+}
+
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
@@ -3881,6 +3891,39 @@ std::optional<int> costTally(const rules::CostModifier &mod,
         }
         return count;
     }
+    if (mod.tally == rules::CostModifier::Tally::SharedTypesExiled) {
+        // Cemetery Prowler: the card types the spell shares with the cards exiled with the source. A card with no
+        // readable types, or a face-down one, can't be compared, so the price stays manual.
+        static const QSet<QString> coreTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
+                                                "Instant",  "Kindred", "Land",     "Planeswalker",
+                                                "Sorcery",  "Tribal",  "Dungeon"};
+        const rules::CardFacts own = serverrules::factsOf(library, spell, true, false, false, source);
+        // A type-changing static leaves printed types unreliable, so that too is priced by hand.
+        if (!own.typesKnown || spell->getFaceDown() ||
+            serverrules::anyTypeChangingStatic(serverrules::livePlayers(game), library)) {
+            return std::nullopt;
+        }
+        QSet<QString> exiledTypes;
+        for (const Server_Card *card : serverrules::exiledWithHost(game, source)) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, source);
+            if (!facts.typesKnown || card->getFaceDown()) {
+                return std::nullopt;
+            }
+            for (const QString &word : facts.types) {
+                if (coreTypes.contains(word)) {
+                    exiledTypes.insert(word == QLatin1String("Tribal") ? QStringLiteral("Kindred") : word);
+                }
+            }
+        }
+        QSet<QString> ownTypes; // each type counts once; Tribal is Kindred's old name
+        for (const QString &word : own.types) {
+            if (coreTypes.contains(word)) {
+                ownTypes.insert(word == QLatin1String("Tribal") ? QStringLiteral("Kindred") : word);
+            }
+        }
+        total += static_cast<int>(ownTypes.intersect(exiledTypes).size());
+        return total;
+    }
     bool unknown = false;
     auto count = [&](const rules::CardFacts &facts) {
         const rules::Match match = mod.tallySelector.matches(facts);
@@ -3992,7 +4035,8 @@ void considerCostStatic(CostChanges &out,
                         bool fromEffect = false,
                         std::optional<int> chosenNumber = std::nullopt,
                         const CastFacts &castFacts = {},
-                        const QList<int> *rememberedPlayers = nullptr)
+                        const QList<int> *rememberedPlayers = nullptr,
+                        const QList<const Server_Card *> *rememberedCards = nullptr)
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -4128,7 +4172,11 @@ void considerCostStatic(CostChanges &out,
         const QString pricedZoneName =
             pricedZone ? pricedZone->getName()
                        : QString::fromLatin1(forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK);
-        if (!zoneListHas(mod.affectedZone, pricedZoneName)) {
+        // `Spell.MayPlaySource`: `AffectedZone$` names where the spell was cast from, not the stack it is paid on.
+        const bool fromPermittedZone = !forAbility && spell && mod.validSpell == QLatin1String("Spell.MayPlaySource") &&
+                                       !spell->getCastFromZone().isEmpty() &&
+                                       zoneListHas(mod.affectedZone, spell->getCastFromZone());
+        if (!zoneListHas(mod.affectedZone, pricedZoneName) && !fromPermittedZone) {
             return;
         }
     }
@@ -4166,6 +4214,11 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    if (rememberedCards) {
+        // `Card.IsRemembered` (an Effect's static): the spell is one of the cards the effect remembers.
+        facts.rememberedKnown = true;
+        facts.isRemembered = rememberedCards->contains(spell);
+    }
     // A commander's owner is tracked, so `Card.IsCommander+YouOwn` can be answered.
     for (const Server_Player *owner : serverrules::livePlayers(game)) {
         if (owner->ownsCommander(spell)) {
@@ -4476,11 +4529,10 @@ CostChanges costChanges(Server_Game *game,
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
             // in the plan and no longer make the cost uncertain.
-            const bool optional = costKeyword == QLatin1String("Kicker") ||
-                                  costKeyword == QLatin1String("Multikicker") ||
-                                  costKeyword == QLatin1String("RepeatedCost") ||
-                                  costKeyword == QLatin1String("Squad") || costKeyword == QLatin1String("Offspring") ||
-                                  costKeyword == QLatin1String("Buyback");
+            const bool optional =
+                costKeyword == QLatin1String("Kicker") || costKeyword == QLatin1String("Multikicker") ||
+                costKeyword == QLatin1String("RepeatedCost") || costKeyword == QLatin1String("Squad") ||
+                costKeyword == QLatin1String("Offspring") || costKeyword == QLatin1String("Buyback");
             // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
             // cost uncertain. One it can't read stays a stop (the card is manual).
             const bool readableExtraCost = costKeyword == QLatin1String("AlternateAdditionalCost") &&
@@ -4578,9 +4630,16 @@ CostChanges costChanges(Server_Game *game,
             !effect.controller) {
             continue;
         }
+        // A remembered card being cast is on the stack by now: it is in the second list.
+        const QList<const Server_Card *> known = effect.remembered + effect.rememberedCast;
+        // An Effect's own static sees its own grant as `Spell.MayPlaySource`: that grant has no source permanent.
+        CastFacts effectFacts = castFacts;
+        if (subject && game->getPlayBook().castThroughEffectOf(subject, effect.card)) {
+            effectFacts.modes.insert(QStringLiteral("MayPlaySource"));
+        }
         considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card, ZoneNames::COMMAND,
-                           effect.controller, subject, caster, true, effect.chosenNumber, castFacts,
-                           &effect.rememberedPlayers);
+                           effect.controller, subject, caster, true, effect.chosenNumber, effectFacts,
+                           &effect.rememberedPlayers, effect.remembers ? &known : nullptr);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (forSpell) {
@@ -4589,9 +4648,11 @@ CostChanges costChanges(Server_Game *game,
                 !effect.face || !effect.controller) {
                 continue;
             }
+            // A remembered card being cast is on the stack by now: it is in the second list.
+            const QList<const Server_Card *> known = effect.remembered + effect.rememberedCast;
             considerCostStatic(out, game, pricedFor, library, effect.ability, *effect.face, effect.card,
                                ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
-                               castFacts, &effect.rememberedPlayers);
+                               castFacts, &effect.rememberedPlayers, effect.remembers ? &known : nullptr);
         }
     }
     return out;
@@ -5199,6 +5260,33 @@ CostPayer::CostPayer(Server_Game *_game, Server_Player *_player, const rules::Ca
 {
 }
 
+void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const
+{
+    if (!game || !player || !library || !spell || spell->getFaceDown()) {
+        return;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*library, spell);
+    if (!choice) {
+        return;
+    }
+    const CostChanges changes = costChanges(game, *library, spell, player, choice.script->faces[choice.face]);
+    const int owed = rules::mostGenericOwed(
+        rules::planPayment(rules::Cost::parse(QStringLiteral("0")), rules::ManaPool(), 0, changes.modifiers)
+            .effectiveCost);
+    if (owed <= 0) {
+        return;
+    }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+    notice.set_card_id(spell->getId());
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_value(0);
+    notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
+                          .arg(owed)
+                          .toStdString());
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+}
+
 rules::ManaPool CostPayer::countersOf(Server_Player *player)
 {
     rules::ManaPool pool;
@@ -5717,12 +5805,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
                 if (request.altCost) {
-                    // Dash is the only alternative cost the payment can tell here (dash beside another alternative
-                    // cost is refused below), so a price that names `Spell.Dash` reads it.
+                    // With one alternative cost the payment can tell here how the spell is cast (one beside another is
+                    // picked below), so a price that names `Spell.Dash`, `Spell.Blitz` or `Spell.Surge` reads it.
                     const QList<rules::AlternativeCostStatic> dashAlts =
                         rules::AlternativeCostStatic::forSpell(*spellFace);
-                    if (dashAlts.size() == 1 && dashAlts.first().dash) {
-                        castFacts.modes.insert(QStringLiteral("Dash"));
+                    if (dashAlts.size() == 1) {
+                        if (dashAlts.first().dash) {
+                            castFacts.modes.insert(QStringLiteral("Dash"));
+                        }
+                        if (dashAlts.first().blitz) {
+                            castFacts.modes.insert(QStringLiteral("Blitz"));
+                        }
+                        if (dashAlts.first().surge) {
+                            castFacts.modes.insert(QStringLiteral("Surge"));
+                        }
                     }
                 }
                 // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
@@ -5740,6 +5836,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         backFaceHold.game = game;
                         backFaceHold.before = faceBeforePricing;
                     }
+                }
+                if (hasSquadOrOffspring(*spellFace)) {
+                    castFacts.kicks = 0; // the count pays Squad or Offspring: not a kicked spell (CR 702.33d)
                 }
                 changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
                                       PricedFor::Spell, castFacts);
@@ -6303,16 +6402,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    // SPLICE (CR 702.46): each card spliced onto this spell adds its splice cost to the total; the cards stay in
-    // hand. The offer matched them when the spell was cast; their lines are read again here for the costs.
+    // SPLICE (CR 702.46): each card spliced onto this spell adds its splice cost to the total, wherever the card
+    // is by now. The offer matched them when the spell was cast; their lines are read again here for the costs.
     if (spellFace && library && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty() &&
         !spell->getSplicedCardIds().isEmpty()) {
         const rules::CardFacts spliceFacts = serverrules::factsOf(*library, spell, true);
-        Server_CardZone *spliceHand = player->getZones().value(ZoneNames::HAND, nullptr);
-        for (const int splicedId : spell->getSplicedCardIds()) {
-            const Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
-            const serverrules::FaceChoice splicedChoice =
-                spliced ? serverrules::chooseFace(*library, spliced) : serverrules::FaceChoice();
+        for (int index = 0; index < spell->getSplicedCardIds().size(); ++index) {
+            const serverrules::FaceChoice splicedChoice = serverrules::splicedFaceOf(*library, spell, index);
             const rules::AltCastSpec spec =
                 splicedChoice && spliceFacts.typesKnown
                     ? rules::AltCastSpec::firstSpliceFor(splicedChoice.script->faces[splicedChoice.face],
@@ -6323,7 +6419,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
                 costProblems << QStringLiteral("cost:splice");
                 result.issues
-                    << QStringLiteral("a card spliced onto %1 is no longer in hand: pay by hand").arg(result.cardName);
+                    << QStringLiteral("a card spliced onto %1 can't be read: pay by hand").arg(result.cardName);
                 break;
             }
             cost = cost.plus(spec.cost);
@@ -6653,6 +6749,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             int kicks = 0;
             int replicates = -1; // REPLICATE: the count of a spell whose optional cost is Replicate, never a kick
             int repeats = -1;    // PSEUDO-KICKER: the count of a repeated additional cost, never a kick
+            // Squad and Offspring share the kicker payment, but their count is recorded as `repeats`.
+            const bool squadOrOffspring = hasSquadOrOffspring(*spellFace);
             if (ok && request.hasKicks) {
                 if (request.kicks >= 0 && request.kicks <= kMaxKicks &&
                     replicate.kind == rules::AltCastSpec::Replicate && multi.kind != rules::AltCastSpec::Multikicker &&
@@ -6676,16 +6774,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 } else if (request.kicks == 0) {
                     kicks = 0;
+                    repeats = squadOrOffspring ? 0 : -1;
                 } else if (multi.kind == rules::AltCastSpec::Multikicker) {
                     extra = extra.plus(multi.cost, request.kicks);
-                    kicks = request.kicks;
+                    (squadOrOffspring ? repeats : kicks) = request.kicks;
                 } else if (kicker.kind == rules::AltCastSpec::Kicker && !kicker.hasSecondCost) {
                     if (request.kicks > 1) {
                         ok = false;
                         result.issues << QStringLiteral("this spell can be kicked once");
                     } else {
                         extra = extra.plus(kicker.cost);
-                        kicks = 1;
+                        (squadOrOffspring ? repeats : kicks) = 1;
                     }
                 } else if (kicker.kind == rules::AltCastSpec::Kicker) {
                     ok = false;
@@ -6859,9 +6958,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         for (const QString &line : spellFace->keywords) {
                             const QString word = line.trimmed();
                             kickerLine = kickerLine || word.startsWith(QLatin1String("Kicker")) ||
-                                         word.startsWith(QLatin1String("Multikicker")) ||
-                                         word.startsWith(QLatin1String("Squad")) ||
-                                         word.startsWith(QLatin1String("Offspring"));
+                                         word.startsWith(QLatin1String("Multikicker"));
                         }
                         purpose.facts.kickedKnown = !kickerLine;
                     }

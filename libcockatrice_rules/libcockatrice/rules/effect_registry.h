@@ -178,6 +178,9 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
+/// #2725: a Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the
+/// cap on looked cards does not apply to it.
+bool digExilesEveryLookedCard(const ScriptAbility &ability);
 /// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
 /// the targeted permanent's controller answers the "may", not the caster.
 bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
