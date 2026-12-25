@@ -79,6 +79,10 @@ TEST(CostAmountP3, NonCombatDamageToOpponents)
     board.viewerId = 1;
     board.opponentIds = {2, 3};
     EXPECT_EQ(m.count.evaluate(board), std::optional<int>(6));
+
+    // An opponent who conceded earlier this turn is no longer in opponentIds, but was still dealt the damage.
+    history->damageTaken.insert(4, 7);
+    EXPECT_EQ(m.count.evaluate(board), std::optional<int>(13));
 }
 
 // Counted from the spell's own chosen targets: the price is taken before targets are chosen, so it stays manual
