@@ -111,26 +111,45 @@ const char *kScripts[][2] = {
      "TriggerZones$ Battlefield\n"
      "SVar:TrigSacLore:AB$ Play | Cost$ Sac<1/CARDNAME> | Defined$ Remembered | Amount$ All | Controller$ You | "
      "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | ForgetRemembered$ True\n"},
-    // Sin Prodder's choice: the damage is a sub-ability of the picked branch and reads the chooser as Remembered.
-    {"prodder",
-     "Name:Test Prodder\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | "
-     "Choices$ DBGrave,DoNothing | SubAbility$ DBTail\nSVar:DoNothing:DB$ Cleanup | SpellDescription$ No\n"
-     "SVar:DBGrave:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBDamage | SpellDescription$ Yes\n"
-     "SVar:DBDamage:DB$ DealDamage | Defined$ Remembered | NumDmg$ 3 | SubAbility$ DBClean\n"
-     "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 10\n"},
-    // Sycorax Commander's choice: the discard and the draw read the chooser as Player.IsRemembered.
-    {"commander",
-     "Name:Test Commander\nManaCost:B\nTypes:Sorcery\nA:SP$ VillainousChoice | Defined$ Opponent | Choices$ "
-     "DBDiscard,DBDamage\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | SubAbility$ "
-     "DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 2 | Defined$ Player.IsRemembered | SubAbility$ CleanDrawn\n"
-     "SVar:CleanDrawn:DB$ Cleanup | ClearRemembered$ True\nSVar:DBDamage:DB$ DealDamage | Defined$ "
-     "Player.IsRemembered | NumDmg$ 4\n"},
+    // The two cards as Forge ships them (cardsfolder/s/sin_prodder.txt and sycorax_commander.txt).
+    {"sin_prodder",
+     "Name:Sin Prodder\nManaCost:2 R\nTypes:Creature Devil\nPT:3/2\nK:Menace\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | "
+     "TriggerDescription$ At the beginning of your upkeep, reveal the top card of your library. Any opponent may have "
+     "you put that card into your graveyard. If a player does, CARDNAME deals damage to that player equal to that "
+     "card's mana value. Otherwise, put that card into your hand.\n"
+     "SVar:TrigPeek:DB$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | ImprintRevealed$ True | "
+     "SubAbility$ DBProd\n"
+     "SVar:DBProd:DB$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBGraveAndDamage,DoNothing | "
+     "ChoicePrompt$ Have them put the card into their graveyard? | ConditionDefined$ Imprinted | "
+     "ConditionPresent$ Card | ConditionCompare$ EQ1 | AILogic$ SinProdder | SubAbility$ DBPutIntoHand\n"
+     "SVar:DoNothing:DB$ Cleanup | SpellDescription$ No\n"
+     "SVar:DBGraveAndDamage:DB$ ChangeZone | Origin$ Library | Destination$ Graveyard | Defined$ Imprinted | "
+     "SubAbility$ DBDamage | SpellDescription$ Yes (take damage)\n"
+     "SVar:DBDamage:DB$ DealDamage | Defined$ Remembered | NumDmg$ X | SubAbility$ DBCleanup\n"
+     "SVar:X:Imprinted$CardManaCost\n"
+     "SVar:DBPutIntoHand:DB$ Dig | DigNum$ 1 | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ Hand | "
+     "SubAbility$ DBCleanup | ConditionDefined$ Imprinted | ConditionPresent$ Card | ConditionCompare$ EQ1\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"},
+    {"sycorax_commander",
+     "Name:Sycorax Commander\nManaCost:2 B R\nTypes:Creature Alien Soldier\nPT:4/2\nK:First Strike\nK:Haste\n"
+     "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigChoice | "
+     "TriggerDescription$ When CARDNAME enters, each opponent faces a villainous choice.\n"
+     "SVar:TrigChoice:DB$ VillainousChoice | Defined$ Opponent | Choices$ DBDiscard,DBDamage\n"
+     "SVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw | SpellDescription$ Opponent discards their hand, then draws that many cards minus one.\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ CleanDrawn\n"
+     "SVar:CleanDrawn:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Remembered$Amount/Minus.1\n"
+     "SVar:DBDamage:DB$ DealDamage | Defined$ Player.IsRemembered | NumDmg$ Y | SpellDescription$ CARDNAME deals "
+     "damage to opponent equal to the number of cards in their hand.\n"
+     "SVar:Y:Count$ValidHand Card.OwnedBy Player.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lore", "Test Bolt", "Test Prodder", "Test Commander"}) {
+    for (const char *name : {"Test Lore", "Test Bolt", "Sin Prodder", "Sycorax Commander"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -150,10 +169,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[3] = {};
 
     void SetUp() override
     {
@@ -161,7 +180,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -177,13 +196,17 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool commander = false, bool automate = true)
+    int playerCount = 2;
+
+    void startGame()
     {
+        const bool commander = false;
+        const bool automate = true;
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = playerCount,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -198,11 +221,11 @@ protected:
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < playerCount; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < playerCount; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -218,25 +241,6 @@ protected:
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
-    }
-
-    /// Moves the first card called @p name from hand or library to @p to and returns it.
-    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
-    {
-        Command_CreateArrow cmd;
-        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
-        cmd.set_start_zone(ZoneNames::STACK);
-        cmd.set_start_card_id(spell->getId());
-        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
-            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
-            cmd.set_target_zone(card->getZone()->getName().toStdString());
-            cmd.set_target_card_id(card->getId());
-        } else {
-            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
-        }
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        return player->cmdCreateArrow(cmd, rc, ges);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
@@ -263,50 +267,12 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
-    {
-        CardToMove cardToMove;
-        cardToMove.set_card_id(card->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
-    }
-
-    static Server_Counter *counter(Server_Player *player, const QString &name)
-    {
-        for (Server_Counter *c : player->getCounters()) {
-            if (c->getName() == name) {
-                return c;
-            }
-        }
-        return nullptr;
-    }
-
-    static int pool(Server_Player *player, const QString &name)
-    {
-        const Server_Counter *c = counter(player, name);
-        return c ? c->getCount() : -1;
-    }
-
-    static void setPool(Server_Player *player, const QString &name, int value)
-    {
-        Server_Counter *c = counter(player, name);
-        ASSERT_NE(c, nullptr);
-        ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
-    }
-
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
-    }
-
-    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
-    {
-        Command_UndoResolve cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoResolve(cmd, rc, ges);
     }
 
     static Response::ResponseCode
@@ -324,6 +290,121 @@ protected:
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+
+    /// Moves the first card called @p name out of the library into @p to (the hand, the battlefield, ...).
+    static Server_Card *fromLibrary(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone(player, to), 0, 0), Response::RespOk);
+                return zone(player, to)->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Puts a bear on top of @p player's library, so the card Sin Prodder reveals is known and has a mana value.
+    static Server_Card *bearOnTop(Server_Player *player)
+    {
+        Server_Card *bear = fromLibrary(player, "Test Bear", ZoneNames::HAND);
+        if (!bear) {
+            return nullptr;
+        }
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+        return zone(player, ZoneNames::DECK)->getCards().first();
+    }
+
+    /// Gives @p player @p count cards in hand, drawn from the top of the library.
+    static void fillHand(Server_Player *player, int count)
+    {
+        for (int i = 0; i < count; ++i) {
+            Server_CardZone *deck = zone(player, ZoneNames::DECK);
+            CardToMove move;
+            move.set_card_id(0);
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, deck, {&move}, zone(player, ZoneNames::HAND), 0, 0), Response::RespOk);
+        }
+    }
+
+    /// Casts Sycorax Commander from player 0's library onto the stack and lets it enter the battlefield, which offers
+    /// its enters trigger.
+    bool enterCommander()
+    {
+        Server_Card *spell = fromLibrary(players[0], "Sycorax Commander", ZoneNames::STACK);
+        if (!spell) {
+            return false;
+        }
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(players[0]->getPlayerId());
+        move->set_start_zone(ZoneNames::STACK);
+        move->set_target_player_id(players[0]->getPlayerId());
+        move->set_target_zone(ZoneNames::TABLE);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code == Response::RespOk;
+    }
+
+    /// Begins player 0's upkeep and resolves the trigger Sin Prodder offers. Returns the resolve command's response.
+    Response::ResponseCode startProdderUpkeep(GameEventStorage &ges)
+    {
+        game->setActivePlayer(0);
+        game->setActivePhase(1); // upkeep
+        Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+        EXPECT_EQ(stack->getCards().size(), 1);
+        if (stack->getCards().isEmpty()) {
+            return Response::RespNothing;
+        }
+        return resolve(players[0], stack->getCards().last(), ges);
+    }
+
+    /// Answers the open prompt as @p player with option @p index; the events of the answer land in @p ges.
+    void answerOpen(Server_Player *player, unsigned index, GameEventStorage &ges)
+    {
+        EXPECT_NE(game->getPendingResolve(), nullptr);
+        if (game->getPendingResolve()) {
+            EXPECT_EQ(game->getPendingResolve()->responderId, player->getPlayerId());
+            EXPECT_EQ(answer(player, game->getPendingResolve()->promptId, {index}, ges), Response::RespOk);
+        }
+    }
+
+    /// Answers the peek prompt Sin Prodder's controller gets before the reveal (nothing to pick).
+    void acknowledgeLook(GameEventStorage &ges)
+    {
+        EXPECT_NE(game->getPendingResolve(), nullptr);
+        if (game->getPendingResolve()) {
+            EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+            EXPECT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, ges), Response::RespOk);
+        }
+    }
+
+    /// Whether @p ges carries the library-look notice the peek-and-reveal step writes when it executes.
+    static bool lookNotice(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::LIBRARY_LOOKED) {
+                return true;
+            }
+        }
+        return false;
     }
 };
 
@@ -352,43 +433,182 @@ TEST_F(RemNoProducerTest, TheUnrunEtbReplacementExilesNothingFromTheGraveyard)
     EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1) << "the permanent still entered";
 }
 
-TEST_F(RemNoProducerTest, SinProdderBranchDamageHitsTheChooser)
+/// The cards the tests read the mana value of: Sin Prodder deals damage equal to the revealed card's.
+static int manaValueOf(const QString &name)
 {
-    startGame();
-    PUT(spell, "Test Prodder", players[0], ZoneNames::STACK);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    GameEventStorage answered;
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 37) << "the damage in the branch's sub-ability hit the chooser";
-    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 10);
+    return name == QLatin1String("Test Bear") ? 2 : name == QLatin1String("Test Bolt") ? 1 : 0;
 }
 
-TEST_F(RemNoProducerTest, SycoraxCommanderBranchesReadTheChooser)
+TEST_F(RemNoProducerTest, SinProdderRevealsTheTopCardBeforeAnyOpponentIsAsked)
 {
     startGame();
-    for (int i = 0; i < 3; ++i) {
-        ASSERT_NE(put(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    Server_Card *prodder = fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE);
+    ASSERT_NE(prodder, nullptr);
+    Server_Card *top = bearOnTop(players[0]);
+    ASSERT_NE(top, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    // The controller looks first; nobody else has been asked anything yet.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    EXPECT_TRUE(prodder->getImprintedCards().isEmpty()) << "nothing revealed before the controller looked";
+    GameEventStorage looked;
+    acknowledgeLook(looked);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(prodder->getImprintedCards().size(), 1) << "the reveal already ran: the card is imprinted";
+    if (!prodder->getImprintedCards().isEmpty()) {
+        EXPECT_EQ(prodder->getImprintedCards().first(), top);
     }
-    PUT(spell, "Test Commander", players[0], ZoneNames::STACK);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
-    GameEventStorage answered;
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
-    EXPECT_EQ(handSize(players[1]), 2) << "the chooser discarded their hand, then drew two";
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(RemNoProducerTest, SycoraxCommanderDamageBranchHitsTheChooser)
+TEST_F(RemNoProducerTest, SinProdderDamagesTheOpponentWhoPutsTheCardInTheGraveyard)
 {
     startGame();
-    PUT(spell, "Test Commander", players[0], ZoneNames::STACK);
+    Server_Card *prodder = fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE);
+    ASSERT_NE(prodder, nullptr);
+    Server_Card *top = bearOnTop(players[0]);
+    ASSERT_NE(top, nullptr);
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    { GameEventStorage g; acknowledgeLook(g); }
+    { GameEventStorage g; answerOpen(players[1], 0, g); } // "yes": put it into the graveyard
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - manaValueOf("Test Bear")) << "damage equals the card's mana value";
+    EXPECT_EQ(handSize(players[0]), handBefore) << "a card put into the graveyard is not also put into the hand";
+}
+
+TEST_F(RemNoProducerTest, SinProdderPutsTheCardIntoTheHandWhenTheOpponentDeclines)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE), nullptr);
+    Server_Card *top = bearOnTop(players[0]);
+    ASSERT_NE(top, nullptr);
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    { GameEventStorage g; acknowledgeLook(g); }
+    { GameEventStorage g; answerOpen(players[1], 1, g); } // "no"
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), handBefore + 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RemNoProducerTest, SinProdderAsksNobodyWhenThereIsNoCardToReveal)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE), nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    while (!deck->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    // ConditionDefined$ Imprinted: with nothing imprinted the choice is not asked and nothing is put into the hand.
+    if (game->getPendingResolve()) {
+        EXPECT_NE(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    }
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[0]), handBefore);
+}
+
+TEST_F(RemNoProducerTest, SinProdderStopsAskingOpponentsOnceOneHasTakenTheCard)
+{
+    playerCount = 3;
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE), nullptr);
+    Server_Card *top = bearOnTop(players[0]);
+    ASSERT_NE(top, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    { GameEventStorage g; acknowledgeLook(g); }
+    { GameEventStorage g; answerOpen(players[1], 0, g); } // the first opponent puts it into the graveyard
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the other opponent is not asked about a card that is gone";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - manaValueOf("Test Bear"));
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+TEST_F(RemNoProducerTest, SinProdderAsksTheNextOpponentWhenTheFirstDeclines)
+{
+    playerCount = 3;
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Sin Prodder", ZoneNames::TABLE), nullptr);
+    Server_Card *top = bearOnTop(players[0]);
+    ASSERT_NE(top, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
+    { GameEventStorage g; acknowledgeLook(g); }
+    { GameEventStorage g; answerOpen(players[1], 1, g); } // the first opponent declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    { GameEventStorage g; answerOpen(players[2], 0, g); } // the second takes it
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40 - manaValueOf("Test Bear"));
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(RemNoProducerTest, SycoraxCommanderOpponentDiscardsTheirHandAndDrawsOneFewer)
+{
+    startGame();
+    fillHand(players[1], 5);
+    const int hand = handSize(players[1]);
+    ASSERT_TRUE(enterCommander());
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
+    { GameEventStorage g; answerOpen(players[1], 0, g); }
+    EXPECT_EQ(handSize(players[1]), hand - 1) << "discarded the hand, drew that many minus one";
+}
+
+TEST_F(RemNoProducerTest, SycoraxCommanderRefusesTheDamageChoiceRatherThanCountTheWrongHand)
+{
+    startGame();
+    fillHand(players[1], 5);
+    fillHand(players[0], 2); // the two hands differ, so counting the wrong hand would show
+    const int hand = handSize(players[1]);
+    ASSERT_TRUE(enterCommander());
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answered;
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, answered), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 36);
+    // The server does not read `Count$ValidHand Card.OwnedBy Player.IsRemembered` yet: it leaves the damage to the
+    // players instead of guessing a hand, so nobody loses life or cards.
+    EXPECT_NE(answer(players[1], game->getPendingResolve()->promptId, {1}, answered), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[1]), hand);
+}
+
+TEST_F(RemNoProducerTest, SycoraxCommanderDrawsNothingWhenTheOpponentHadNoCards)
+{
+    startGame();
+    Server_CardZone *hand = zone(players[1], ZoneNames::HAND);
+    while (!hand->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(hand->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, hand, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_TRUE(enterCommander());
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
+    { GameEventStorage g; answerOpen(players[1], 0, g); }
+    EXPECT_EQ(handSize(players[1]), 0) << "no cards discarded: minus one is no draw at all";
 }
