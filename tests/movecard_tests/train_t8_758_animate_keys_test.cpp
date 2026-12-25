@@ -102,8 +102,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Hero", "Test Hero", "Test Lamp", "Test Grant"}) {
+    for (const char *name : {"Test Hero", "Test Hero", "Test Lamp", "Test Grant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -272,8 +271,8 @@ TEST_F(AnimateKeysTest, SupportCheck)
     EXPECT_FALSE(reasons("AB$ AnimateAll | Cost$ 1 T | ValidCards$ Creature.OppCtrl | RemoveKeywords$ Hexproof | "
                          "CantHaveKeyword$ Hexproof & Shroud")
                      .isEmpty());
-    EXPECT_FALSE(reasons("AB$ AnimateAll | Cost$ 1 T | ValidCards$ Creature.OppCtrl | CantHaveKeyword$ Hexproof")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasons("AB$ AnimateAll | Cost$ 1 T | ValidCards$ Creature.OppCtrl | CantHaveKeyword$ Hexproof").isEmpty());
 }
 
 TEST_F(AnimateKeysTest, LosesKeywordsAndCannotGainThemBackOnlyForOpponentsAndUndoes)
