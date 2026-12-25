@@ -2958,6 +2958,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                facts.graveyardDepth = int(zoneCards.indexOf(const_cast<Server_Card *>(card))); // `TopGraveyard<N>`
                 // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
                 // leaves the answer unknown.
                 facts.topCreatureKnown = true;
@@ -4243,6 +4244,28 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     return facts;
 }
 } // namespace
+
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded)
+{
+    rules::CardFacts::NameRef out;
+    bool known = true;
+    for (const Server_Player *p : livePlayers(game)) {
+        for (const Server_Card *perm : permanentsOf(p)) {
+            if (perm == excluded || perm->isOfferedTrigger()) {
+                continue;
+            }
+            bool tokenKnown = false;
+            if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                appendCardName(library, perm, out, known);
+            } else if (!tokenKnown) {
+                known = false;
+            }
+        }
+    }
+    out.known = known;
+    return out;
+}
 
 namespace
 {

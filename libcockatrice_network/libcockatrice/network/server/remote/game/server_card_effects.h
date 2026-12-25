@@ -2,6 +2,7 @@
 #define SERVER_CARD_EFFECTS_H
 
 #include "effect_duration.h"
+#include "remembered_object.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
@@ -484,6 +485,14 @@ struct RegenFollowUp
     QString svar;       ///< the SVar holding the follow-up script
 };
 
+/// #3541: a card a running effect stopped remembering, and its place in the effect's remembered set.
+struct DroppedObject
+{
+    int effectId = -1;
+    int index = 0;
+    RememberedObject object;
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -561,6 +570,9 @@ struct ResolveRecord
     /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
     /// the returned card.
     std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
+    /// #3541: cards that effects dropped because of this resolve while they went on without them, in the order they
+    /// were dropped; undo puts each back into its effect, if that still runs.
+    QList<DroppedObject> droppedObjects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

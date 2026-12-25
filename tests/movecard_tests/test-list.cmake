@@ -196,8 +196,10 @@ set(MOVECARD_STANDARD_TESTS
   fix_2579_mana_ability_facts_test
   fix_3058_stack_damage_prevention_test
   fix_2943_conditional_redirect_test
+  fix_3061_redirect_in_place_test
   fix_3135_chosen_player_pt_test
   fix_3135_chosen_player_left_and_graveyard_test
+  fix_3516_graveyard_exile_reuse_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -740,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_705_static_modifiers_test
+  t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -762,6 +765,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_239_spellcast_share_refs_gameplay_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
+  t8_350_condition_gates_smaller_keys_p4_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
   t8_158_rest_of_effect_options_5_small_new_test
   t8_157_rest_of_persist_chosen_player_on_permanent_test
@@ -790,6 +794,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_375_effect_memory_remembered_and_imprinted_rememb_p3_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   t8_378_amount_and_count_reader_announce_p2_test
+  t8_325_amount_and_count_reader_count_forms_part_p4_test
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
   t8_401_acting_player_reader_controlledby_ownedby_p2_test
   t8_401_spawner_defending_player_runtime_test
@@ -932,6 +937,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  train_t8_648_untap_replacements_that_remove_counters_test
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
@@ -943,6 +949,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_664_phasing_and_play_filters_test
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
+  train_t8_680_repeat_amounts_and_bodies_reading_the_last_test
   train_t8_672_make_card_effects_test
   t8_679_conditions_branches_and_amounts_after_an_earli_v2_rest_test
   train_t8_683_attach_and_attached_to_parameters_test
@@ -959,6 +966,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_719_death_clauses_test
   t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
+  train_t8_723_sel_remembered_test
   train_t8_726_static_damage_kind_test
   t8_727_sel_relation_words_test
   t8_729_static_cant_action_modes_test
@@ -1020,6 +1028,7 @@ set(MOVECARD_STANDARD_TESTS
   token_ateot_test
   token_attached_test
   token_attacking_test
+  token_batch_history_test
   token_created_expend_test
   token_etb_test
   token_identity_test
@@ -1203,6 +1212,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   two_piles_zones_test
   undauntedkw_test
+  undo_dropped_remembered_test
   undo_fidelity_test
   undo_rewind_vote_test
   undo_rewind_resync_test

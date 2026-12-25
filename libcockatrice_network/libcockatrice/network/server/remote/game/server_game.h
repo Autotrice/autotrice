@@ -294,6 +294,7 @@ private:
     bool automateCardEffects;
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
+    QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
@@ -777,6 +778,22 @@ public:
     void noteCardEntered(const QObject *card, const QString &from);
     /// A token was created in @p zoneName for @p playerId: a turn-history entry from no zone (`ThisTurnEntered_*`).
     void noteTokenCreated(const Server_Card *card, const QString &zoneName, int playerId);
+    /// While one is alive, noteTokenCreated notes the tokens without their facts; they are filled in once for all of
+    /// them when it ends, on the board that has them all (tokens made together enter at the same time). Nothing may
+    /// read this turn's history while it is alive.
+    class TokenFactsBatch
+    {
+    public:
+        explicit TokenFactsBatch(Server_Game *game);
+        ~TokenFactsBatch();
+        TokenFactsBatch(const TokenFactsBatch &) = delete;
+        TokenFactsBatch &operator=(const TokenFactsBatch &) = delete;
+
+    private:
+        Server_Game *game;
+        QList<QPointer<const QObject>> tokens;
+        QList<QPointer<const QObject>> *outer;
+    };
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
     QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell);
@@ -1342,7 +1359,7 @@ public:
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
     /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
-    /// back.
+    /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     /// Undo: a buff that ended runs again, in the order the buffs were made.

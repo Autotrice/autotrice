@@ -73,7 +73,7 @@ const QList<Group> &groups()
 struct RefusedBody
 {
     const char *face;
-    const char *family; ///< "replacement" or "trigger-cost"
+    const char *family; ///< "replacement"
 };
 
 const QList<RefusedBody> &refusedBodies()
@@ -90,7 +90,6 @@ const QList<RefusedBody> &refusedBodies()
         {"Bitter Feud", "replacement"},
         {"Deflecting Palm", "replacement"},
         {"New Way Forward", "replacement"},
-        {"Lamplight Phoenix", "trigger-cost"},
     };
     return all;
 }

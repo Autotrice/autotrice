@@ -643,6 +643,18 @@ inline std::optional<rules::CardFacts> lastKnownTarget(const EffectPlanContext &
                                 planning.sourcePermanent && planning.sourcePermanent->getParentCard() == card);
 }
 
+/// What the spell the link targets (or, failing that, the parent link's) targets while it is still on the stack, for
+/// a guarded step that reads `TargetedByTarget$` after an earlier link (Counter) moved the spell away.
+inline std::optional<QList<rules::CardFacts>> lastKnownSpellTargets(const EffectPlanContext &planning)
+{
+    const Server_Card *card =
+        planning.targeted ? nullptr : (planning.targetCard ? planning.targetCard : planning.parentTargetCard);
+    if (!card || !planning.library) {
+        return std::nullopt;
+    }
+    return effectsupport::spellTargetFacts(*planning.library, card, planning.caster);
+}
+
 /// True when @p text reads power or toughness, which static abilities may tie to the board: the guard then brings the
 /// derived values up to date before it reads them.
 inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QString> &svars)
@@ -706,13 +718,15 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
                          readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, svars, remembered, statics, planning, lastKnown](GameEventStorage &ges) {
+    const auto spellTargets = lastKnownSpellTargets(planning);
+    return [link, svars, remembered, statics, planning, lastKnown, spellTargets](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
         fresh.remembered = remembered.get();
         fresh.targetLastKnown = lastKnown;
+        fresh.targetedByTargetLastKnown = spellTargets;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         int left = 0;
@@ -744,12 +758,14 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
         named.targetController = named.targets.first().controller;
     }
     const auto lastKnown = lastKnownTarget(named);
-    return [copy, index, svars, remembered, planning, lastKnown](GameEventStorage &ges) {
+    const auto spellTargets = lastKnownSpellTargets(named);
+    return [copy, index, svars, remembered, planning, lastKnown, spellTargets](GameEventStorage &ges) {
         if (planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
         fresh.targetLastKnown = lastKnown;
+        fresh.targetedByTargetLastKnown = spellTargets;
         fresh.remembered = remembered.get();
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
@@ -772,27 +788,29 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(key), *svars);
     const auto lastKnown = lastKnownTarget(planning);
+    const auto spellTargets = lastKnownSpellTargets(planning);
     // The remembered set as planned: a Cleanup later in the chain clears the live set while planning, before this
     // step runs, so an amount that reads Remembered is measured from this snapshot (as checkSvarReader does).
     auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
                                           : std::shared_ptr<RememberedCards>();
-    return
-        [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered](GameEventStorage &ges, int &out) {
-            if (statics && planning.game) {
-                planning.game->recomputeStatics(ges);
-            }
-            EffectPlanContext fresh = freshContext(planning);
-            fresh.remembered = remembered.get();
-            fresh.targetLastKnown = lastKnown;
-            fresh.svars = svars.get();
-            fresh.players = serverrules::livePlayers(planning.game);
-            int value = 0;
-            if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
-                return false;
-            }
-            out = sign * qMax(0, value);
-            return true;
-        };
+    return [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered,
+            spellTargets](GameEventStorage &ges, int &out) {
+        if (statics && planning.game) {
+            planning.game->recomputeStatics(ges);
+        }
+        EffectPlanContext fresh = freshContext(planning);
+        fresh.remembered = remembered.get();
+        fresh.targetLastKnown = lastKnown;
+        fresh.targetedByTargetLastKnown = spellTargets;
+        fresh.svars = svars.get();
+        fresh.players = serverrules::livePlayers(planning.game);
+        int value = 0;
+        if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
+            return false;
+        }
+        out = sign * qMax(0, value);
+        return true;
+    };
 }
 
 } // namespace guardedeffect

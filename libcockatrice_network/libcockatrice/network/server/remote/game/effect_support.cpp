@@ -495,6 +495,32 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     return out;
 }
 
+std::optional<QList<rules::CardFacts>>
+spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster)
+{
+    if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return std::nullopt;
+    }
+    auto *spellCaster = qobject_cast<Server_Player *>(spell->getZone()->getPlayer());
+    if (!spellCaster) {
+        return std::nullopt;
+    }
+    QList<rules::CardFacts> targets;
+    for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+        if (arrow->getStartCard() != spell) {
+            continue;
+        }
+        if (const auto *card = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+            const bool mine = caster && card->getZone() && card->getZone()->getPlayer() == caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            // A target in a graveyard, exile or hand is not on the battlefield (`inZoneBattlefield`).
+            facts.offBattlefield = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+            targets.append(facts);
+        }
+    }
+    return targets;
+}
+
 /// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
 /// @p unsure (when given) is set when an earlier link of the resolve sends a card off the battlefield that the
 /// board can't place faithfully in its new zone (a copy, a merged or face-down permanent, a back face, or any card
@@ -995,6 +1021,20 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
+    if (ctx.spell && ctx.library && board.manaSpent && board.xPaid && !ctx.spell->getManaSpent().isEmpty() &&
+        ctx.spell->getSpendMatchesPrintedCost() && ctx.spell->getAltCostPaid() == 0 &&
+        ctx.spell->getTimesKicked() <= 0 && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+        // Count$xColorPaid: the part of X each type of mana paid. Only settled when the server saw the spend match the
+        // printed cost exactly (no conversion, tax, modifier, convoke, kicker or alternative cost) and the generic part
+        // cannot absorb it.
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell);
+        if (face) {
+            const QList<int> split = rules::ManaCost::parse(face->manaCost).xColorSplit(*board.manaSpent, *board.xPaid);
+            if (!split.isEmpty()) {
+                board.xColorPaid = split;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
         board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
     } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {
@@ -1187,6 +1227,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
+        if (ctx.spell->getOfferedEvent().rollHighest >= 0) {
+            board.triggerRollHighest = ctx.spell->getOfferedEvent().rollHighest;
+        }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
         board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
@@ -1509,6 +1552,29 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     } else if (source && source->isRememberedKnown()) {
         board.rememberedPlayerIds = source->getRememberedPlayers();
     }
+    // `PlayerCountRememberedController$`: the controllers of the cards an earlier link of this resolve remembered,
+    // read while they are still on the battlefield (the plan pass). A card that is no longer there has no controller
+    // to read, so the set stays unknown and the count is resolved by hand.
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<int> controllers;
+        bool readable = true;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            const auto *holder = zone && zone->getName() == QLatin1String(ZoneNames::TABLE)
+                                     ? qobject_cast<const Server_Player *>(zone->getPlayer())
+                                     : nullptr;
+            if (!holder) {
+                readable = false;
+                break;
+            }
+            if (!controllers.contains(holder->getPlayerId())) {
+                controllers.append(holder->getPlayerId());
+            }
+        }
+        if (readable) {
+            board.rememberedControllerIds = controllers;
+        }
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
@@ -1653,12 +1719,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
             board.spellTargetedCard = chain;
+            // TargetedByTarget$: what that spell targets, from the arrows it has on the stack.
+            if (auto targets = spellTargetFacts(library, chainCard, ctx.caster)) {
+                board.targetedByTargetCards = std::move(*targets);
+            }
             board.targetedCard.reset();
             board.chainTargetsKnown = true;
         } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
             board.targetedCard = chain;
             board.chainTargetsKnown = true;
         }
+    }
+    // The spell has left the stack (an earlier Counter moved it, or it was a copy that ceased to exist and has no
+    // zone): a guarded step reads what it targeted as planned.
+    if (!board.spellTargetedCard && ctx.targetedByTargetLastKnown) {
+        board.targetedByTargetCards = ctx.targetedByTargetLastKnown;
     }
     if (ctx.parentTargetCard) {
         rules::CardFacts parent =
@@ -5047,6 +5122,77 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                     out.append(entry);
                 }
             }
+        }
+    }
+    return out;
+}
+
+QList<UntapCounterTake>
+untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
+{
+    QList<UntapCounterTake> out;
+    if (!game->getAutomateCardEffects()) {
+        return out;
+    }
+    auto *active = qobject_cast<Server_Player *>(game->getPlayers().value(activePlayerId, nullptr));
+    Server_CardZone *activeTable =
+        (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!activeTable) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    const auto take = [&](const rules::CardFace &face, const rules::ScriptAbility &line, Server_Player *holderPlayer,
+                          const Server_Card *holder) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+        if (spec.kind != rules::ReplacementSpec::UntapCounterRemoval) {
+            return;
+        }
+        if (spec.untapCounter.condition.conditional &&
+            serverrules::gateConditionHolds(game, library, spec.untapCounter.condition, face, holderPlayer, holder) !=
+                rules::Match::Yes) {
+            return;
+        }
+        for (const Server_Card *card : activeTable->getCards()) {
+            if (!card->getTapped() || card->getFaceDown() || card->getPhasedOut() || card->isOfferedTrigger() ||
+                std::any_of(out.cbegin(), out.cend(),
+                            [card](const UntapCounterTake &t) { return t.cardId == card->getId(); })) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
+                                                                holder->getParentCard() == card, holder);
+            if (spec.untapCounter.validCard.matches(facts) == rules::Match::Yes) {
+                out.append({card->getId(), spec.untapCounter.counterType, spec.untapCounter.amount,
+                            spec.untapCounter.untapIfRemoved});
+            }
+        }
+    };
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->getPhasedOut() || holder->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                take(*face, line, holderPlayer, holder);
+            }
+        }
+    }
+    // A line a Continuous static granted (`AddReplacementEffect$`): the receiver is the card the source names, the
+    // grantor's face holds the SVars.
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (source.effectId >= 0 || !source.face || !source.card || !source.controller ||
+            source.card->getPhasedOut()) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            take(*source.face, line, source.controller, source.card);
         }
     }
     return out;

@@ -170,6 +170,11 @@ plannedTokenFacts(const rules::CardScriptLibrary &library,
                   const QString &chosenType = {},   ///< `TokenTypes$ ChosenType`: the creature type the token gets
                   const QString &chosenColor = {}); ///< `TokenColors$ ChosenColor`: the colour letter it gets
 
+/// The cards the spell @p spell (on the stack) targets, from its arrows (`TargetedByTarget$`); each carries
+/// offBattlefield when it is not on the battlefield. Unset when @p spell is not on the stack.
+std::optional<QList<rules::CardFacts>>
+spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster);
+
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
 /// resolve X and SVar amounts here through @p ctx.
@@ -724,6 +729,20 @@ DamageBodyHit damageBody(Server_Game *game,
 /// player's untap step. Empty with card effects off.
 QList<std::pair<int, int>>
 untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
+
+/// REPL-UNTAP-COUNTER: a tapped permanent of the active player that a supported
+/// `Event$ Untap | ReplaceWith$ <DB$ RemoveCounter | Defined$ ReplacedCard>` line (printed or granted;
+/// rules::ReplacementSpec::UntapCounterRemoval) takes counters off in the untap step instead of untapping it.
+struct UntapCounterTake
+{
+    int cardId = -1;
+    QString counterType;
+    int amount = 0; ///< 0: every counter of that kind
+    bool untapIfRemoved = false;
+};
+/// The permanents (of @p activePlayerId's table) whose untap such a line replaces. Empty with card effects off.
+QList<UntapCounterTake>
+untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
 /// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
 struct DamageTokenPrevention
