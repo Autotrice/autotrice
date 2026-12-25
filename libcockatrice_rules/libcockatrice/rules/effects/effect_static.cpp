@@ -80,6 +80,10 @@ bool effectRememberPlayerForm(const QString &form)
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
         // The player a DamageDone trigger's damage went to (Stigma Lasher): the resolver reads it from the offer.
         case PlayerSpec::Kind::TriggeredTarget:
+        // The targeted card's owner (Reflector Mage) and "the target or its controller" (Flames of the Blood Hand): the
+        // resolver names both from the chain's target (definedresolver::resolvePlayers).
+        case PlayerSpec::Kind::TargetedOwner:
+        case PlayerSpec::Kind::TargetedOrController:
             return true;
         default:
             return false;
