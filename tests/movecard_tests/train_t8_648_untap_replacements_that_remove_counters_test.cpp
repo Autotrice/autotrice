@@ -105,15 +105,18 @@ const char *kScripts[][2] = {
               "SVar:Untap:DB$ Untap | Defined$ Self | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
               "SVar:X:Count$RememberedSize\n"},
+    {"freezer", "Name:Test Freezer\nManaCost:1 U\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddHiddenKeyword$ This card doesn't untap during "
+                "your next untap step.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Winds", "Test Leech"}) {
+    for (const char *name : {"Test Winds", "Test Leech", "Test Freezer"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 24; ++i) {
+    for (int i = 0; i < 23; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -326,6 +329,19 @@ TEST_F(T8_648UntapCounterTest, AnExertedPermanentKeepsItsCountersBecauseItDoesnt
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "WIND", 2);
     bear->setExerted(true);
+    game->markCommandStart();
+    game->setActivePlayer(1);
+    EXPECT_EQ(counterOn(bear, "WIND"), 2);
+    EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(T8_648UntapCounterTest, AStaticHoldKeepsTheCountersBecauseThePermanentDoesntUntapAnyway)
+{
+    startGame();
+    put(players[0], "Test Winds");
+    put(players[1], "Test Freezer");
+    Server_Card *bear = put(players[1], "Test Bear");
+    tapWith(bear, "WIND", 2);
     game->markCommandStart();
     game->setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "WIND"), 2);
