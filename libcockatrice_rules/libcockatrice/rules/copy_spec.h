@@ -127,6 +127,8 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTCondition$`: the end-step action is done only while this holds (see TokenEffect).
+    TokenEffect::EndStepCondition atEotCondition = TokenEffect::EndStepCondition::None;
     /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
     /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
     /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.

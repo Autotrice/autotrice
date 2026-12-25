@@ -66,6 +66,7 @@ struct ResolveSnapshotCard
     /// undo with the rest of the offer.
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
+    bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;

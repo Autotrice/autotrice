@@ -781,6 +781,8 @@ bool originIs(const ScriptAbility &ability, QStringList zones)
     return written == zones;
 }
 
+QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination);
+
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
 /// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide
 /// whether the caster may decline. @p fromSideboard reads the same pick out of a sideboard ("outside the game"), which
@@ -814,6 +816,10 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "AtRandom",
                                           "AttachedTo",
                                           "ExileFaceDown",
+                                          "FaceDown",
+                                          "FaceDownPower",
+                                          "FaceDownToughness",
+                                          "FaceDownSetType",
                                           "WithMayLook",
                                           "NoReveal",
                                           "GainControl",
@@ -884,6 +890,10 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
     }
+    // T8-466: `FaceDown$ True` on a pick from the caster's hand onto the battlefield (Tezzeret, Cruel Machinist): the
+    // cards enter face down, with the custom P/T and set types faceDownReasons reads.
+    reasons.append(
+        faceDownReasons(ability, fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand"), destination));
     // `Foretold$ True` (Ethereal Valkyrie): the card exiled face down from the hand becomes foretold; the server marks
     // it, and `ForetoldCost$ True` gives it the foretell cost "its mana cost reduced by {2}". Only that shape reads
     // them.
@@ -1619,7 +1629,8 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
     QStringList reasons;
     // The server does not turn a remembered card face down (zone_handler.cpp).
     if (ability.param(QStringLiteral("FaceDown")).trimmed() != QLatin1String("True") ||
-        origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield") ||
+        (origin != QLatin1String("Graveyard") && origin != QLatin1String("Hand")) ||
+        destination != QLatin1String("Battlefield") ||
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
         hasPower != ability.has(QStringLiteral("FaceDownToughness")) || (hasPower && (!powerOk || !toughnessOk))) {
         reasons.append(QStringLiteral("param:ChangeZone.FaceDown"));

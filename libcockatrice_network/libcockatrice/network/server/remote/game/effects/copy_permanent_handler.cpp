@@ -400,11 +400,22 @@ public:
     }
 
     /// ATEOT: the next end step's action on the new tokens. The CreateTokens undo step takes the duties back.
-    void armEndStep(Server_Game *_game, rules::TokenEffect::EndStep _action, const QString &_source)
+    void armEndStep(Server_Game *_game,
+                    rules::TokenEffect::EndStep _action,
+                    const QString &_source,
+                    rules::TokenEffect::EndStepCondition _condition = rules::TokenEffect::EndStepCondition::None,
+                    const Server_Card *_conditionSource = nullptr)
     {
         game = _game;
         endStep = _action;
         endStepSource = _source;
+        endStepCondition = _condition;
+        if (_conditionSource && _conditionSource->getZone() &&
+            _conditionSource->getZone()->getName() == ZoneNames::TABLE) {
+            conditionSourcePlayerId = _conditionSource->getZone()->getPlayer()->getPlayerId();
+            conditionSourceCardId = _conditionSource->getId();
+            conditionSourceZoneChanges = _conditionSource->getZoneChanges();
+        }
     }
 
     /// `PumpKeywords$ Haste` + `PumpDuration$ EOT|UntilYourNextTurn`: each new token gets a non-permanent Haste
@@ -545,6 +556,10 @@ public:
                 duty.card = token;
                 duty.action = static_cast<int>(endStep);
                 duty.source = endStepSource;
+                duty.condition = static_cast<int>(endStepCondition);
+                duty.conditionSourcePlayerId = conditionSourcePlayerId;
+                duty.conditionSourceCardId = conditionSourceCardId;
+                duty.conditionSourceZoneChanges = conditionSourceZoneChanges;
                 game->addEndStepDuty(duty);
             }
         }
@@ -596,6 +611,10 @@ private:
     int blockAttackerCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
+    rules::TokenEffect::EndStepCondition endStepCondition = rules::TokenEffect::EndStepCondition::None;
+    int conditionSourcePlayerId = -1;
+    int conditionSourceCardId = -1;
+    int conditionSourceZoneChanges = 0;
     QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn
     bool hasteUntilNextTurn = false; ///< that Haste lasts until the caster's next turn, not just this turn
     const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
@@ -916,7 +935,7 @@ void appendTokens(const rules::CopySpec &spec,
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
-    effect->armEndStep(ctx.game, spec.atEot, source);
+    effect->armEndStep(ctx.game, spec.atEot, source, spec.atEotCondition, ctx.sourcePermanent);
     if (spec.mustAttackPlayerId >= 0) {
         effect->armMustAttack(ctx.game, spec.mustAttackPlayerId);
     }
