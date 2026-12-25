@@ -28,9 +28,9 @@ ReplacementSpec parseLine(const char *line)
 
 TEST(T8720ReplDamage, SharedColorPreventionIsReadAsAPermanentLine)
 {
-    const ReplacementSpec spec = parseLine(
-        "Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
-        "ValidSource$ Creature.inZoneBattlefield | RelativeToSource$ Creature.SharesColorWith");
+    const ReplacementSpec spec =
+        parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
+                  "ValidSource$ Creature.inZoneBattlefield | RelativeToSource$ Creature.SharesColorWith");
     EXPECT_TRUE(spec.prevention.present);
     EXPECT_TRUE(spec.prevention.sharesColorWithSource);
     EXPECT_TRUE(spec.prevention.permanentSupported());
@@ -38,19 +38,19 @@ TEST(T8720ReplDamage, SharedColorPreventionIsReadAsAPermanentLine)
 
 TEST(T8720ReplDamage, OtherRelativeFormsStayUnsupported)
 {
-    const ReplacementSpec spec = parseLine(
-        "Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
-        "ValidSource$ Creature | RelativeToSource$ Creature.Other");
+    const ReplacementSpec spec =
+        parseLine("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
+                  "ValidSource$ Creature | RelativeToSource$ Creature.Other");
     EXPECT_FALSE(spec.prevention.sharesColorWithSource);
     EXPECT_FALSE(spec.prevention.permanentSupported());
 }
 
 TEST(T8720ReplDamage, WholeCardIsNoLongerVetoed)
 {
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:Test\nManaCost:1 W\nTypes:Enchantment\n"
-        "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
-        "ValidSource$ Creature.inZoneBattlefield | RelativeToSource$ Creature.SharesColorWith\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Enchantment\n"
+                       "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature | "
+                       "ValidSource$ Creature.inZoneBattlefield | RelativeToSource$ Creature.SharesColorWith\n"));
     const FaceSupport s = checkSupport(script.faces[0]);
     EXPECT_FALSE(s.vetoed) << s.vetoReasons.join(QLatin1Char(',')).toStdString();
 }

@@ -1912,10 +1912,10 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
-                                       "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult",
-                                       "RelativeToSource"};
+    static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",          "ActiveZones",
+                                       "ValidSource", "ValidTarget",  "Description",       "Secondary",
+                                       "PlayerTurn",  "DamageAmount", "Hellbent",          "RetiresEffect",
+                                       "GainsLife",   "RedirectTo",   "ReplacementResult", "RelativeToSource"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {

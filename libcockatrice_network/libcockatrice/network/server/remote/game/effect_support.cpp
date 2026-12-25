@@ -3719,8 +3719,8 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
         const rules::CardFacts sf = serverrules::factsOf(library, source, sourceControllerId == holderId, false, false);
-        const rules::CardFacts vf = serverrules::factsOf(library, victimCard, victim->getPlayerId() == holderId,
-                                                         false, false);
+        const rules::CardFacts vf =
+            serverrules::factsOf(library, victimCard, victim->getPlayerId() == holderId, false, false);
         if (!sf.colorsKnown || !vf.colorsKnown) {
             return false;
         }
