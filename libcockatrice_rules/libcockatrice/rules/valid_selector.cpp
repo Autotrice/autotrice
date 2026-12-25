@@ -851,7 +851,7 @@ bool parseNumeric(const QString &prop,
     static const QRegularExpression shape(QStringLiteral(
         // `totalPT` is written `totalPT_EQX` with an underscore in Forge scripts, the others without one: the
         // optional `_` after the stat group covers both.
-        "^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)_?"
+        "^(basePower|baseToughness|baseLoyalty|totalPT|numColors|toughness|power|cmc|numTypes)_?"
         "(GE|LE|EQ|LT|GT|NE|NOT)"
         "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
         "(?:basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)|[A-Z][A-Za-z0-9_]*)$"));
@@ -2794,17 +2794,16 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
         "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
-        "blitzed", "dashed", "impended", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
-        "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
-        "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
+        "extraCostRepeated", "blitzed", "dashed", "impended", "wasCastFromHand", "wasCastFromYourHand",
+        "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast",
+        "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
         "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
         "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
         "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
         "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
         "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
         "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
-        "!ExiledWithSource",
-        "ExiledByYou", "surveilledThisTurn",
+        "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -4475,6 +4474,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.impendedKnown ? Match::Unknown : card.impended ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("dashed")) {
         m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("extraCostRepeated")) {
+        m = !card.extraCostRepeatedKnown ? Match::Unknown : card.extraCostRepeated ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {
         m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("wasCastFromHand")) {
@@ -4622,6 +4623,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
                 statKnown = card.basePowerKnown;
                 have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+            } else if (stat == QLatin1String("baseLoyalty")) {
+                // t8-697: the printed loyalty (0 on a card without one); unknown until the facts carry it.
+                statKnown = card.baseLoyaltyKnown;
+                have = card.baseLoyalty;
             } else if (stat == QLatin1String("totalPT")) {
                 // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
                 statKnown = card.powerKnown;

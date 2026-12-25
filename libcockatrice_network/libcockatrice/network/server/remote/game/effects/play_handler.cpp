@@ -311,7 +311,7 @@ public:
             // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
             card->setManaSpent(QList<int>(6, 0));
             if (Server_Game *game = caster->getGame()) {
-                game->noteSpellCostPaid(card);
+                game->noteSpellCostPaid(card, &ges);
             }
         }
 

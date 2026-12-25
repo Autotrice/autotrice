@@ -430,7 +430,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         const bool loseAbilities = param.first == QLatin1String("RemoveAllAbilities") &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval && !allCreatureTypes && !marker &&
+            !StaticCondition::isGateKey(param.first, ability) && !staticGrant && !typeRemoval && !allCreatureTypes && !marker &&
             !loseAbilities) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
@@ -661,7 +661,7 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !(result.stack && StaticCondition::isGateKey(param.first))) {
+            !(result.stack && StaticCondition::isGateKey(param.first, ability))) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }

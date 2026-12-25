@@ -678,8 +678,16 @@ public:
                 }
             }
         }
+        QList<Server_Card *> exiled;
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
+            if (!spec.zoneHand && entry.second && entry.second->getZone() &&
+                entry.second->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                // An earlier step of this resolve may put it onto the battlefield (Anzrag's Rampage): it is found when
+                // the step runs, so the buff is tied to the object it is then.
+                exiled.append(entry.second);
+                continue;
+            }
             if (spec.zoneHand) {
                 // The buff holds the card object through every zone (like a perpetual pump), so the id is not its key.
                 if (!entry.second || !entry.first) {
@@ -695,6 +703,14 @@ public:
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
             buffs.append(one);
+        }
+        if (!exiled.isEmpty()) {
+            out.effects.append(std::make_shared<AnimateRememberedEffect>(
+                ctx.game, ctx.players, exiled, buff, readsPermanent ? ctx.sourcePermanent : nullptr, false, spec.atEot,
+                spec.chosenColor && !spellColor, true));
+            if (buffs.isEmpty()) {
+                return {};
+            }
         }
         out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs,
                                                            readsPermanent ? ctx.sourcePermanent : nullptr, spec.atEot,
