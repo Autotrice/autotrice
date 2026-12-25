@@ -1306,9 +1306,9 @@ QList<Event_GameLogNotice> exileNotices(const GameEventStorage &ges)
     return result;
 }
 
-// #2718: a cost a permanent grants to other spells is not read: the card says so, and neither it nor the spell offers
-// the cost. The spell is still paid for with its mana cost.
-TEST_F(AltCostTest, ACostGrantedToOtherSpellsStaysManual)
+// #2718 / T8-641: a cost a permanent grants to other spells is not the card's own: it offers no alternative cost, and
+// the payment reads the grant for the spells the line names.
+TEST_F(AltCostTest, ACostGrantedToOtherSpellsIsReadOnlyForTheSpellsItNames)
 {
     startGame();
     Response_CardSupport storm;
@@ -1316,16 +1316,27 @@ TEST_F(AltCostTest, ACostGrantedToOtherSpellsStaysManual)
     EXPECT_EQ(storm.alt_costs_size(), 0) << "the cost is not for casting this card";
     const rules::CardScriptLibrary::Lookup found = server.library.find(QStringLiteral("Test Storm"));
     ASSERT_NE(found.script, nullptr);
-    EXPECT_TRUE(rules::checkSupport(found.script->faces.first()).vetoed);
+    // T8-641: the cost it grants to Bears is read at payment, so the script is no longer vetoed.
+    EXPECT_FALSE(rules::checkSupport(found.script->faces.first()).vetoed);
 
     put(players[0], "Test Storm");
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
     setPool(players[0], "g", 2);
     GameEventStorage ges;
-    EXPECT_NE(pay(players[0], bear, ges, {.alt = true}).code, Response::RespOk);
-    EXPECT_EQ(pool(players[0], "g"), 2) << "nothing is charged";
+    EXPECT_EQ(pay(players[0], bear, ges, {.alt = true}).code, Response::RespOk) << refusalNotice(ges).toStdString();
+    EXPECT_EQ(pool(players[0], "g"), 2) << "the granted cost is {0}";
+}
+
+TEST_F(AltCostTest, ASpellTheGrantingLineDoesNotNameKeepsItsManaCost)
+{
+    startGame();
+    put(players[0], "Test Storm");
+    setPool(players[0], "g", 2);
+    Server_Card *scout = put(players[0], "Test Scout", ZoneNames::STACK);
     GameEventStorage ges2;
-    EXPECT_EQ(pay(players[0], bear, ges2).code, Response::RespOk) << refusalNotice(ges2).toStdString();
+    EXPECT_NE(pay(players[0], scout, ges2, {.alt = true}).code, Response::RespOk);
+    GameEventStorage ges3;
+    EXPECT_EQ(pay(players[0], scout, ges3).code, Response::RespOk) << refusalNotice(ges3).toStdString();
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
