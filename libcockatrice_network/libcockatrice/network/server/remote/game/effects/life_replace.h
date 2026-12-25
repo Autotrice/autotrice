@@ -126,8 +126,18 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     if (!players.isEmpty() && players.first()->getGame()) {
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
-            for (const rules::ScriptAbility &r : source.lines) {
+            for (int lineIndex = 0; lineIndex < source.lines.size(); ++lineIndex) {
+                const rules::ScriptAbility &r = source.lines[lineIndex];
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                // "That player gains no life instead" over the players the Effect remembered (Flames of the Blood
+                // Hand): it stops exactly their gain, and says nothing about anyone else's.
+                if (lineIndex < source.needsRememberedPlayer.size() && source.needsRememberedPlayer[lineIndex] &&
+                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine && spec.lifeGain.prevent) {
+                    if (gainer && source.rememberedPlayers.contains(gainer->getPlayerId())) {
+                        prevented = true;
+                    }
+                    continue;
+                }
                 if ((spec.events & rules::ReplacementSpec::LifeGainEvent) &&
                     spec.kind != rules::ReplacementSpec::Inert && couldNameGainer(r, source.controller)) {
                     unknown = unknown ? unknown : source.card; // an Effect's line is never applied

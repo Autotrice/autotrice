@@ -283,8 +283,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
-    } else if (v == QLatin1String("OriginalHost")) {
+    } else if (v == QLatin1String("OriginalHost") || v.startsWith(QLatin1String("OriginalHost."))) {
+        // The card the ability was printed on; a trailing filter (`OriginalHost.inZoneBattlefield`) keeps it only
+        // when it matches.
         spec.kind = OriginalHost;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("Sacrificed") || v == QLatin1String("SacrificedCards")) {
         spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {

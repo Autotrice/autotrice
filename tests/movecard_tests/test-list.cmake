@@ -541,6 +541,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_test
   prevent_damage_token_test
   counter_writers_replacement_test
+  prompt_same_card_id_test
   proliferate_replacement_test
   proliferate_test
   protection_choices_test
@@ -699,6 +700,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_060_effect_options_small_single_effect_pieces_4_test
   t8_075_card_valued_references_damagesource_test
   t8_078_copies_and_tokens_small_single_effect_pieces_test
+  t8_108_must_be_blocked_by_test
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_155_key_damagedby_selector_across_3_effects_test
   t8_165_other_predicates_2_small_server_branch_pieces_test
@@ -757,6 +759,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_337_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
   t8_237_selector_terms_x_binding_combat_groups_shares_p4_test
+  t8_239_spellcast_share_refs_gameplay_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
@@ -784,9 +787,11 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_257_amount_and_count_reader_count_forms_part_p1_test
   train_t8_275_card_valued_references_smaller_keys_part_1_p2_test
+  t8_375_effect_memory_remembered_and_imprinted_rememb_p3_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   t8_378_amount_and_count_reader_announce_p2_test
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
+  train_t8_390_effect_memory_remembered_and_imprinted_imprin_p1_test
   t8_328_cast_and_cost_statics_remaining_forms_mayplay_p2_test
   train_t8_443_trigger_flags_test
   t8_467_moved_cards_that_enter_with_a_lasting_test
