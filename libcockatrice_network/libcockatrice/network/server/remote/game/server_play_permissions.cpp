@@ -895,6 +895,89 @@ bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell)
     return false;
 }
 
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || !spell || !spell->getZone()) {
+        return false;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    const auto *owner = qobject_cast<const Server_Player *>(spell->getZone()->getPlayer());
+    if (!owner) {
+        return false;
+    }
+    const QString spellZone = spell->getZone()->getName();
+    // A price-only line (`MayPlayDontGrantZonePermissions$`) lists no permission, so the flash it names is read here,
+    // from the lines of the battlefield and of the spell itself. Nothing is stored: it ends with the host.
+    auto grants = [&](Server_Player *host, const Server_Card *source, const QString &hostZoneName) {
+        if (source->getFaceDown()) {
+            return false;
+        }
+        const rules::CardFace *face = faceOf(library, source);
+        if (!face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay")) ||
+                !ability.has(QStringLiteral("MayPlayWithFlash"))) {
+                continue;
+            }
+            rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+            if (!spec.present || !spec.reasons.isEmpty() || !spec.costOnly || !spec.withFlash ||
+                // A line on the spell itself with no EffectZone$ is read from wherever the card is cast from.
+                (!(source == spell && !ability.has(QStringLiteral("EffectZone"))) &&
+                 !hostZoneMatches(spec.effectZone, hostZoneName)) ||
+                permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
+                continue;
+            }
+            // The zone the spell is cast from (the stack means the cast already moved it: any listed zone will do).
+            if (!spec.zone.isEmpty() && spellZone != ZoneNames::STACK) {
+                bool covered = false;
+                for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    const QString trimmed = word.trimmed();
+                    const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
+                                         : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                               : zoneNameFor(trimmed);
+                    covered = covered || name == spellZone;
+                }
+                if (!covered) {
+                    continue;
+                }
+            }
+            if (spec.affected.usesX()) {
+                continue; // not worked out here: no flash is granted on a number this reader does not have
+            }
+            const std::shared_ptr<const rules::BoardView> board =
+                buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
+            if (spec.condition.conditional &&
+                spec.condition.evaluate(spec.condition.measure(*board, face->svars)) == rules::Match::No) {
+                continue;
+            }
+            rules::CardFacts facts = factsOf(library, spell, owner == host, spell == source, false, source);
+            facts.ownerKnown = true;
+            facts.youOwn = owner == host;
+            facts.offBattlefield = spellZone != ZoneNames::TABLE;
+            if (spec.affected.matches(facts) == rules::Match::Yes) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (Server_Player *host : players) {
+        for (const Server_Card *source : permanentsOf(host)) {
+            if (grants(host, source, ZoneNames::TABLE)) {
+                return true;
+            }
+        }
+    }
+    if (spellZone != ZoneNames::TABLE && spellZone != ZoneNames::STACK) {
+        return grants(const_cast<Server_Player *>(owner), spell, spellZone);
+    }
+    return false;
+}
+
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
 {
     if (!game->getAutomateCardEffects() || !spell) {

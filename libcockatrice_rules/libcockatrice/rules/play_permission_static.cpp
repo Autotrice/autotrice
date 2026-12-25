@@ -279,7 +279,10 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             }
         }
     }
-    if (result.withFlash && (result.costOnly || zoneWords == QStringList{QStringLiteral("Hand")})) {
+    // A flash grant on a price-only line has no listed permission to carry it. The server reads it straight from the
+    // line instead (castFlashThroughPriceOnlyStatic, beside the CastWithFlash providers). Only a hand-only line over
+    // cards that may be another player's still has nothing to carry it.
+    if (result.withFlash && !result.costOnly && zoneWords == QStringList{QStringLiteral("Hand")}) {
         result.reasons.append(QStringLiteral("mayplay:flash-cost-only"));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
