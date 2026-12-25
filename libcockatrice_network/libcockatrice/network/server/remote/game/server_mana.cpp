@@ -1627,7 +1627,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
                 facts.typesKnown = false;
                 facts.types.clear();
             }
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts);
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts, sacCard);
         }
     }
     effectsupport::leaveBattlefield(ges, player, owner, allSacrificed, leftZone, 0);
@@ -5549,11 +5549,9 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             game->noteSacrificed(card, player->getPlayerId());
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts, card);
         }
         effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
-        if (sacrifice) {
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
-        }
         if ((sacrifice || exileFromTable) && paidObjects) {
             // The card as it is now: RememberObjects$ Sacrificed (DR2j), or Forge's `Defined$ Exiled` for a card
             // exiled from the battlefield to pay a cost.

@@ -1784,7 +1784,9 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 /// TokenToughness$ counts the target (`Count$Valid Creature.TargetedPlayerCtrl`).
 bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString, QString> *svars)
 {
-    const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
+    // The parsed owner, not the raw TokenOwner$: a players-only ValidTgts with no TokenOwner (or the bare `Opponent`)
+    // names the target as the owner (Rootcast Apprenticeship, Questing Phelddagrif).
+    const rules::PlayerSpec::Kind kind = rules::TokenEffect::parse(link, svars).owner.kind;
     if (kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou ||
         // `NonTargeted` is every player but this link's target.
         kind == rules::PlayerSpec::Kind::NotTargetedPlayer) {
@@ -2822,7 +2824,15 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
-        if (rules::isOptionalRepeat(step)) {
+        bool asksInPass = false; // a stop-checked Repeat whose pass asks: planned and run like an optional one
+        if (step.api == QLatin1String("Repeat")) {
+            for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+                const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+                asksInPass = asksInPass || rules::asksRememberedExileMove(inPass);
+                key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+            }
+        }
+        if (rules::isOptionalRepeat(step) || asksInPass) {
             // #2900: its own targets, one pass as written, then the marker that asks for the next pass
             if (step.has(QStringLiteral("ValidTgts")) && links.at(i++).api != QLatin1String("TargetOnly")) {
                 return false;
@@ -2830,7 +2840,7 @@ bool pausableChain(const rules::CardFace &face,
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
-                    !rules::plainInOptionalPass(inPass.api)) {
+                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksRememberedExileMove(inPass))) {
                     return false;
                 }
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
@@ -2979,7 +2989,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                     sacFacts.typesKnown = false;
                     sacFacts.types.clear();
                 }
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
             }
             if (forget && forget(battlefield->getPlayerId(), permanent->getId())) {
                 continue;
@@ -6094,7 +6104,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
               // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
               (link.has(QStringLiteral("Controller")) &&
                link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-            rules::movesRememberedFromLibraryIf(link) ||
+            rules::movesRememberedFromLibraryIf(link) || rules::asksRememberedExileMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
             rules::scryAsksEachPlayer(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
@@ -7233,11 +7243,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // A SpellCast offer keeps the cast spell as its event spell, not as the event card.
                 triggeredCard = card->getOfferedEventSpell();
             }
+            const std::optional<DepartedEventCard> departedCard = card->getOfferedEvent().departedCard;
+            const DepartedEventCard *departed = departedCard ? &*departedCard : nullptr;
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
                 const rules::Match gate =
                     serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
                                                     qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                                                    card->getOfferedTriggerSource(), triggeredCard);
+                                                    card->getOfferedTriggerSource(), triggeredCard, nullptr, departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -7251,8 +7263,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 attacked.attackedPlayerIds = card->getOfferedEvent().eventTargetPlayers;
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource(), triggeredCard,
-                    attacked.attackedPlayersKnown ? &attacked : nullptr);
+                    card->getOfferedTriggerSource(), triggeredCard, attacked.attackedPlayersKnown ? &attacked : nullptr,
+                    departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -10159,7 +10171,8 @@ QString runResolveSegment(SegmentContext &seg,
         seg.linkGates.removeAt(marker);
         seg.skippedTargetedBefore.removeAt(marker);
         for (int i = 0; i < spliced.size(); ++i) {
-            seg.supportedLinks.insert(marker + i, spliced.at(i));
+            // As the planned chain holds it: the gate is read from linkGates.
+            seg.supportedLinks.insert(marker + i, rules::LinkGate::without(spliced.at(i)));
             seg.linkGates.insert(marker + i, spliced.at(i));
             seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
         }
@@ -10952,6 +10965,13 @@ QString runResolveSegment(SegmentContext &seg,
                       leaving.contains(each)));
             }
         }
+        // Asked at plan time, the question would name a card no step has shown yet.
+        if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksRememberedExileMove(link)) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
+                              QStringLiteral("repeat:ask-no-pause"), QStringLiteral("resolve"));
+            return QStringLiteral("you may only choose this once the card is shown, and the server can't stop here to "
+                                  "ask; resolve it by hand");
+        }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
             const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
@@ -11003,6 +11023,7 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
+            shouldPause = shouldPause || rules::asksRememberedExileMove(link); // ask once the card is shown
             if (api == QLatin1String("WinsGame") && hasGate) {
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
                 // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.
@@ -18836,7 +18857,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         if (what == EndStepDuty::What::Sacrifice) {
             game->noteSacrificed(token, controller->getPlayerId());
             game->noteSacrificed(controller->getPlayerId(), controller->getPlayerId(),
-                                 serverrules::factsOf(*library, token, true, false));
+                                 serverrules::factsOf(*library, token, true, false), token);
         }
         const int controllerId = controller->getPlayerId();
         const int oldId = token->getId();

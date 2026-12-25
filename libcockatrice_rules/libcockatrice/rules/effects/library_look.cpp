@@ -174,6 +174,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "LibraryPosition2",
                                           "Reveal",
                                           "RememberChanged",
+                                          "ForgetOtherRemembered",
                                           "RestRandomOrder",
                                           "SkipReorder",
                                           "Defined",
@@ -360,8 +361,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             }
         }
     }
-    for (const QString &key : {QStringLiteral("Reveal"), QStringLiteral("RememberChanged"),
-                               QStringLiteral("RestRandomOrder"), QStringLiteral("SkipReorder")}) {
+    for (const QString &key :
+         {QStringLiteral("Reveal"), QStringLiteral("RememberChanged"), QStringLiteral("ForgetOtherRemembered"),
+          QStringLiteral("RestRandomOrder"), QStringLiteral("SkipReorder")}) {
         const QString value = ability.param(key).trimmed();
         if (ability.has(key) && value != QLatin1String("True") &&
             !(key == QLatin1String("Reveal") && value == QLatin1String("False"))) {

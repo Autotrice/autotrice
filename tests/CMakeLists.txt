@@ -963,6 +963,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  keyword_status_test
+  SOURCES
+  keyword_status_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_card_support_batch_test
   SOURCES
   server_card_support_batch_test.cpp

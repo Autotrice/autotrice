@@ -3188,7 +3188,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistorySacrificed:
             if (board.turnHistory) {
-                value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+                value =
+                    board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope, board.sourceKey);
             }
             break;
         case Node::HistorySacrificedTypes:

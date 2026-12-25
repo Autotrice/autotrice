@@ -385,6 +385,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.retiresEffect.append(read.retiresEffect);
                 source.gainsLife.append(read.gainsLife);
                 source.needsRememberedPlayer.append(read.playerRemembered);
+                source.needsSourceForm.append({read.sourceNotRemembered, read.sourceControllerRemembered});
             }
         }
         for (const RememberedObject &object : entry.remembered) {
@@ -457,6 +458,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                         source.needsImprinted.append({false, false});
                         source.retiresEffect.append(false);
                         source.gainsLife.append(false);
+                        source.needsSourceForm.append({false, false});
                     }
                     sources.append(source);
                 }

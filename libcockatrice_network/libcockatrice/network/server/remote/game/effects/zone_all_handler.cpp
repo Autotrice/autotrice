@@ -222,7 +222,7 @@ private:
                     sacFacts.typesKnown = false;
                     sacFacts.types.clear();
                 }
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
                 // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
                 game->noteSacrificed(permanent, battlefield->getPlayerId());
             }
