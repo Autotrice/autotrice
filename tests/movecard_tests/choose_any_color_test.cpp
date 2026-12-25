@@ -347,11 +347,12 @@ TEST_F(ChooseAnyColorTest, SupportCheckAcceptsOnlyAnAnimateReader)
     const ScriptAbility random = ScriptAbility::parse("DB$ ChooseColor | Random$ True | SubAbility$ DBAnim");
     EXPECT_TRUE(rules::checkAbilityLink(any, false, &animate).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(random, false, &animate).isEmpty());
-    // Without the SVars, or with no link after it, nothing can be said about who reads the colours.
+    // Without the SVars, or with no link after it, nothing can be said about who reads several colours.
     EXPECT_FALSE(rules::checkAbilityLink(any).isEmpty());
-    EXPECT_FALSE(rules::checkAbilityLink(random).isEmpty());
-    EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // the enters-the-battlefield choice reads no SVars
-    EXPECT_FALSE(rules::checkChooseLink(random).isEmpty());
+    EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // reads no SVars
+    // A random pick is one colour, stored like a chosen one, so any reader may follow it.
+    EXPECT_TRUE(rules::checkAbilityLink(random).isEmpty());
+    EXPECT_TRUE(rules::checkChooseLink(random).isEmpty());
     const QMap<QString, QString> none;
     EXPECT_FALSE(
         rules::checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | OrColors$ True"), false, &none).isEmpty());
