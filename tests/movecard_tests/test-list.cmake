@@ -933,6 +933,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  t8_713_trig_modes_test
   train_t8_734a_rem_memory_server_test
   train_t8_751_exchange_control_forms_test
   t8_753_game_end_test
