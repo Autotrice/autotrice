@@ -3814,8 +3814,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
-        if (source && card->getZone() && source->getZone() == card->getZone() &&
-            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+        // A source that is not in this graveyard (left it, e.g. exiled with its trigger on the stack) has nothing above
+        // it: the facts are known and negative, so an intervening-if recheck lapses instead of reading Unknown.
+        if (source && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
             const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
             int selfIndex = -1;
             int sourceIndex = -1;
@@ -3827,9 +3828,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     sourceIndex = i;
                 }
             }
-            if (selfIndex >= 0 && sourceIndex >= 0) {
+            if (selfIndex >= 0) {
                 facts.aboveSourceKnown = true;
-                facts.aboveSource = selfIndex < sourceIndex;
+                facts.aboveSource = sourceIndex >= 0 && selfIndex < sourceIndex;
+                facts.directlyAboveSource = sourceIndex >= 0 && selfIndex == sourceIndex - 1;
             }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
