@@ -12,6 +12,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -461,6 +462,41 @@ bool canBecomeMonarch(const Server_Player *player)
     return !stopped;
 }
 
+namespace
+{
+
+/// True when the activated or triggered line the offer token @p card stands for says `CantCopy$ True`, read from its
+/// live source's printed face (the ability on the stack stays as printed even if the source lost its abilities).
+bool offeredLineCantCopy(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card->isOfferedTrigger()) {
+        return false;
+    }
+    const Server_Card *source = card->getOfferedTriggerSource();
+    const rules::CardFace *sourceFace = source ? printedFaceOf(library, source) : nullptr;
+    if (!sourceFace) {
+        return false;
+    }
+    rules::ScriptAbility line;
+    bool found = false;
+    if (card->isOfferedAbility()) {
+        found = rules::AttachSpec::activatedAbility(*sourceFace, card->getOfferedAbility(), line);
+    } else if (card->getOfferedTrigger() >= 0 && card->getOfferedTrigger() < sourceFace->triggers.size()) {
+        line = sourceFace->triggers[card->getOfferedTrigger()];
+        found = true;
+    }
+    return found && line.param(QStringLiteral("CantCopy")).trimmed() == QLatin1String("True");
+}
+
+} // namespace
+
+void latchOfferedCantCopy(const rules::CardScriptLibrary &library, Server_Card *token)
+{
+    if (token && offeredLineCantCopy(library, token)) {
+        token->setOfferedCantCopy(true);
+    }
+}
+
 bool canBeCopied(const Server_Card *card)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
@@ -471,6 +507,12 @@ bool canBeCopied(const Server_Card *card)
         return true;
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    // CantCopy$ True on the activated or triggered line this stack object stands for: "this ability can't be copied".
+    // The stack token has no face of its own, so this is read before the face check; the source's printed face is used
+    // because the ability on the stack stays as it was even if the source has since lost its abilities (CR 113.7a).
+    if (card->isOfferedTrigger() && (card->getOfferedCantCopy() || (library && offeredLineCantCopy(*library, card)))) {
+        return false;
+    }
     const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
     if (!face) {
         return true;

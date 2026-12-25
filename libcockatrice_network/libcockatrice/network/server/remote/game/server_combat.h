@@ -426,6 +426,8 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked);
 /// Ends the combat: forgets it, clears every attacking flag (declared or set by hand) and tells the clients.
 void reset(Server_Game *game, GameEventStorage &ges);
+/// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
+void attackStepBegan(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat

@@ -126,13 +126,13 @@ const CostPartKind kCostPartKinds[] = {
     {"AddCounter", ""},
     {"Return", ""},
     {"ExileFromGrave", ""},
+    {"CollectEvidence", ""},  // a graveyard pick whose mana values total the amount (MinTotalCMC$)
     {"Mana", ""},             // added to the mana cost; a `\\<count>` repeat needs its count at pay time
     {"AddMana", ""},          // t8-318: the cost is adding the mana (Braid of Fire's cumulative upkeep)
     {"Behold", ""},           // t8-318: one matching card from hand or a matching permanent the payer controls
     {"DefinedCost_Self", ""}, // t8-318: the source permanent's own mana cost, priced when the cost is planned
     // Known shapes nothing pays yet. The missing piece is what a later slice of this mechanism adds.
     {"Forage", "the choice of two payments (sacrifice a Food, or exile three cards from the graveyard)"},
-    {"CollectEvidence", "a graveyard pick whose cards' mana values total the amount"},
     {"Exile", "a pick of the remembered card from the battlefield"},
 };
 
@@ -195,6 +195,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     }
     if (part.kind == QLatin1String("Blight")) {
         // `Blight<N>`: the payer puts N -1/-1 counters on one creature they control (the Blight link, Defined$ payer).
+        return part.selector.isEmpty() && part.description.isEmpty();
+    }
+    if (part.kind == QLatin1String("CollectEvidence")) {
+        // `CollectEvidence<N>`: any number of the payer's graveyard cards whose mana values total at least a literal N.
         return part.selector.isEmpty() && part.description.isEmpty();
     }
     if (part.kind == QLatin1String("ExileAnyGrave")) {
@@ -435,9 +439,10 @@ bool amountScalesPerCounter(const CostPart &part)
         (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
         return false;
     }
-    return kind != QLatin1String("ExileAnyGrave") && kind != QLatin1String("RemoveAnyCounter") &&
-           kind != QLatin1String("LifeTotalHalfUp") && kind != QLatin1String("Behold") &&
-           kind != QLatin1String("DefinedCost_Self") && kind != QLatin1String("Mana");
+    return kind != QLatin1String("ExileAnyGrave") && kind != QLatin1String("CollectEvidence") &&
+           kind != QLatin1String("RemoveAnyCounter") && kind != QLatin1String("LifeTotalHalfUp") &&
+           kind != QLatin1String("Behold") && kind != QLatin1String("DefinedCost_Self") &&
+           kind != QLatin1String("Mana");
 }
 } // namespace
 
@@ -799,6 +804,12 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else if (part.kind == QLatin1String("ExileAnyGrave")) {
         // The event card in the graveyard it moved to; the trigger gate keeps this to a card that stayed there.
         text = QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCard | Origin$ Graveyard | Destination$ Exile");
+    } else if (part.kind == QLatin1String("CollectEvidence")) {
+        // The payer exiles graveyard cards of any number whose mana values total at least N (CR 701.59).
+        text =
+            QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | Mandatory$ True | "
+                           "AnyNumber$ True | ChangeType$ Card | MinTotalCMC$ %1 | DefinedPlayer$ %2")
+                .arg(amount, who);
     } else if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         // The payer picks exactly N cards across the opponents' exile (Mandatory$ keeps the pick from being short).
         text =
@@ -1076,6 +1087,9 @@ QString textOf(const CostPart &part)
     }
     if (part.kind == QLatin1String("ExileAnyGrave")) {
         return QStringLiteral("exile it from the graveyard");
+    }
+    if (part.kind == QLatin1String("CollectEvidence")) {
+        return QStringLiteral("collect evidence %1").arg(number);
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         if (part.selector == QLatin1String("Card.ExiledWithSource")) {

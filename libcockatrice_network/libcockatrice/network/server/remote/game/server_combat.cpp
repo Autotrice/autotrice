@@ -265,6 +265,14 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     });
                 }
             }
+            // CantHaveKeyword$: no grant of any age brings the keyword back.
+            if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
+                buff.targetCardId == card->getId()) {
+                for (const QString &barred : buff.cantHaveKeywords) {
+                    keywords.removeIf(
+                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
+                }
+            }
         }
     }
     // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60). Suspect carries no timestamp, so under removal
@@ -446,7 +454,7 @@ bool CombatState::removePlayer(int playerId)
 
 bool CombatState::clear()
 {
-    const bool changed = isActive() || damageStep_ != 0;
+    const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
     blockersConfirmed_ = false;
@@ -794,7 +802,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    const bool active = state.isActive();
+    // A must-attack advisory can stand with no attacker declared; it goes with the combat steps too.
+    const bool active = state.isActive() || !state.getIssues().isEmpty();
     if (active) {
         state.clear();
     }
@@ -899,7 +908,8 @@ QString declareAttacker(Server_Game *game,
             return QStringLiteral("%1 is not a creature").arg(name);
         }
         if (hasKeyword(library, card, QStringLiteral("Defender")) &&
-            !combatIgnoresDefender(game, library, card, playerId)) {
+            !combatIgnoresDefender(game, library, card, playerId,
+                                   cmd.defender_card_id() < 0 ? cmd.defender_player_id() : -1)) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
@@ -944,7 +954,8 @@ QString declareAttacker(Server_Game *game,
     attack.defenderCardId = cmd.defender_card_id();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
+    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+                             attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
@@ -991,7 +1002,9 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
         // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
         // stays playable.
-        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste")) &&
+            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                        attack.defenderCardId)) {
             issues.append({attack.attackerPlayerId, attack.attackerCardId,
                            QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
         }
@@ -1036,11 +1049,24 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             }
         }
     }
-    if (!state.getAttacks().isEmpty()) {
+    if (!state.getAttacks().isEmpty() || game->getActivePhase() == DECLARE_ATTACKERS_PHASE) {
+        // (With no attackers declared in the declare attackers step, a must-attack static can still be unmet.)
         // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
     state.setIssues(issues);
+}
+
+void attackStepBegan(Server_Game *game, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!game->getAutomateCardEffects() || !library) {
+        return;
+    }
+    refreshIssues(game, *library);
+    if (!game->getCombat().getIssues().isEmpty()) {
+        sendChanged(game, ges);
+    }
 }
 
 void offerBlockTriggers(Server_Game *game,
@@ -1193,7 +1219,7 @@ QString declareBlocker(Server_Game *game,
         if (!serverrules::exists(card)) {
             return QStringLiteral("%1 is phased out").arg(name);
         }
-        if (card->getTapped()) {
+        if (card->getTapped() && !combatBlocksAsThoughUntapped(game, library, card, playerId)) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
         QStringList types;
@@ -1216,7 +1242,8 @@ QString declareBlocker(Server_Game *game,
         }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) &&
-            !hasKeyword(library, card, QStringLiteral("Reach"))) {
+            !hasKeyword(library, card, QStringLiteral("Reach")) &&
+            !combatBlocksAsThoughReach(game, library, attacker, attack->attackerPlayerId, card, playerId)) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
         }
         // ILLEGAL-BLOCKS: a static can't block / can't be blocked by, shadow, landwalk: refused only when certain.

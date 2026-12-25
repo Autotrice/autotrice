@@ -156,47 +156,47 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card)
 const QSet<QString> &creatureTypeWords()
 {
     static const QSet<QString> words = {
-        "Advisor",      "Aetherborn", "Alien",       "Ally",         "Angel",     "Antelope",   "Ape",
-        "Archer",       "Archon",     "Armadillo",   "Army",         "Artificer", "Assassin",   "Assembly-Worker",
-        "Atog",         "Aurochs",    "Avatar",      "Badger",       "Balloon",   "Barbarian",  "Bard",
-        "Basilisk",     "Bat",        "Bear",        "Beaver",       "Beeble",    "Beast",      "Berserker",
-        "Bird",         "Blinkmoth",  "Boar",        "Borg",         "Bringer",   "Brushwagg",  "Camarid",
-        "Camel",        "Caribou",    "Cat",         "Centaur",      "Cephalid",  "Chameleon",  "Chimera",
-        "Citizen",      "Cleric",     "Clown",       "Cockatrice",   "Construct", "Coward",     "Crab",
-        "Crocodile",    "Cyclops",    "Dauthi",      "Demon",        "Detective", "Devil",      "Dinosaur",
-        "Djinn",        "Doctor",     "Dog",         "Dragon",       "Drake",     "Drone",      "Druid",
-        "Dryad",        "Dwarf",      "Efreet",      "Elder",        "Eldrazi",   "Elemental",  "Elephant",
-        "Elf",          "Elk",        "Employee",    "Eye",          "Faerie",    "Ferret",     "Fish",
-        "Flagbearer",   "Fox",        "Fractal",     "Frog",         "Fungus",    "Gamma",      "Gargoyle",
-        "Germ",         "Giant",      "Glimmer",     "Gnome",        "Goat",      "Goblin",     "God",
-        "Golem",        "Gorgon",     "Graveborn",   "Gremlin",      "Griffin",   "Guest",      "Hag",
-        "Halfling",     "Hamster",    "Hedgehog",    "Hero",         "Hippo",     "Hippogriff", "Homarid",
-        "Homunculus",   "Horror",     "Horse",       "Hound",        "Human",     "Hydra",      "Hyena",
-        "Illusion",     "Imp",        "Incarnation", "Inkling",      "Insect",    "Jackal",     "Jellyfish",
-        "Juggernaut",   "Kavu",       "Kirin",       "Kithkin",      "Klingon",   "Knight",     "Kobold",
-        "Kor",          "Kraken",     "Kree",        "Lamia",        "Lammasu",   "Leech",      "Lemur",
-        "Leviathan",    "Lhurgoyf",   "Licid",       "Lizard",       "Llama",     "Lobster",    "Manticore",
-        "Masticore",    "Mercenary",  "Merfolk",     "Metathran",    "Minion",    "Minotaur",   "Mite",
-        "Mole",         "Monger",     "Mongoose",    "Monkey",       "Monk",      "Moonfolk",   "Mount",
-        "Mouse",        "Mutant",     "Myr",         "Naga",         "Nautilus",  "Nephilim",   "Nightmare",
-        "Nightstalker", "Ninja",      "Noble",       "Noggle",       "Nomad",     "Nymph",      "Octopus",
-        "Ogre",         "Ooze",       "Orc",         "Orgg",         "Otter",     "Ouphe",      "Ox",
-        "Oyster",       "Pangolin",   "Peasant",     "Pegasus",      "Pentavite", "Performer",  "Pest",
-        "Pheasant",     "Phoenix",    "Phyrexian",   "Pilot",        "Pirate",    "Plant",      "Porcupine",
-        "Possum",       "Praetor",    "Processor",   "Professional", "Rabbit",    "Raccoon",    "Ranger",
-        "Rat",          "Rebel",      "Reflection",  "Rhino",        "Rigger",    "Robot",      "Rogue",
-        "Sable",        "Salamander", "Samurai",     "Sand",         "Saproling", "Satyr",      "Scarecrow",
-        "Scientist",    "Scion",      "Scorpion",    "Scout",        "Sculpture", "Serf",       "Serpent",
-        "Servo",        "Shade",      "Shaman",      "Shapeshifter", "Shark",     "Sheep",      "Siren",
-        "Skeleton",     "Slith",      "Sliver",      "Slug",         "Snail",     "Snake",      "Soldier",
-        "Soltari",      "Spawn",      "Specter",     "Spellshaper",  "Sphinx",    "Spider",     "Spike",
-        "Spirit",       "Splinter",   "Sponge",      "Squid",        "Squirrel",  "Starfish",   "Surrakar",
-        "Survivor",     "Teddy",      "Tentacle",    "Tetravite",    "Thalakos",  "Thopter",    "Thrull",
-        "Tiefling",     "Time Lord",  "Toy",         "Treefolk",     "Troll",     "Turtle",     "Unicorn",
-        "Vampire",      "Vedalken",   "Viashino",    "Villain",      "Volver",    "Wall",       "Warlock",
-        "Warrior",      "Weasel",     "Weird",       "Werewolf",     "Whale",     "Wizard",     "Wolf",
-        "Wolverine",    "Wombat",     "Worm",        "Wraith",       "Wurm",      "Yeti",       "Zombie",
-        "Zubera"};
+        "Advisor",   "Aetherborn",   "Alien",      "Ally",        "Angel",        "Antelope",  "Ape",
+        "Archer",    "Archon",       "Armadillo",  "Army",        "Artificer",    "Assassin",  "Assembly-Worker",
+        "Atog",      "Aurochs",      "Avatar",     "Badger",      "Balloon",      "Barbarian", "Bard",
+        "Basilisk",  "Bat",          "Bear",       "Beaver",      "Beeble",       "Beast",     "Berserker",
+        "Bird",      "Blinkmoth",    "Boar",       "Borg",        "Bringer",      "Brushwagg", "Camarid",
+        "Camel",     "Caribou",      "Cat",        "Centaur",     "Cephalid",     "Chameleon", "Chimera",
+        "Citizen",   "Cleric",       "Clown",      "Cockatrice",  "Construct",    "Coward",    "Crab",
+        "Crocodile", "Cyclops",      "Dalek",      "Dauthi",      "Demon",        "Detective", "Devil",
+        "Dinosaur",  "Djinn",        "Doctor",     "Dog",         "Dragon",       "Drake",     "Drone",
+        "Druid",     "Dryad",        "Dwarf",      "Efreet",      "Elder",        "Eldrazi",   "Elemental",
+        "Elephant",  "Elf",          "Elk",        "Employee",    "Eye",          "Faerie",    "Ferret",
+        "Fish",      "Flagbearer",   "Fox",        "Fractal",     "Frog",         "Fungus",    "Gamma",
+        "Gargoyle",  "Germ",         "Giant",      "Glimmer",     "Gnome",        "Goat",      "Goblin",
+        "God",       "Golem",        "Gorgon",     "Graveborn",   "Gremlin",      "Griffin",   "Guest",
+        "Hag",       "Halfling",     "Hamster",    "Hedgehog",    "Hero",         "Hippo",     "Hippogriff",
+        "Homarid",   "Homunculus",   "Horror",     "Horse",       "Hound",        "Human",     "Hydra",
+        "Hyena",     "Illusion",     "Imp",        "Incarnation", "Inkling",      "Insect",    "Jackal",
+        "Jellyfish", "Juggernaut",   "Kavu",       "Kirin",       "Kithkin",      "Klingon",   "Knight",
+        "Kobold",    "Kor",          "Kraken",     "Kree",        "Lamia",        "Lammasu",   "Leech",
+        "Lemur",     "Leviathan",    "Lhurgoyf",   "Licid",       "Lizard",       "Llama",     "Lobster",
+        "Manticore", "Masticore",    "Mercenary",  "Merfolk",     "Metathran",    "Minion",    "Minotaur",
+        "Mite",      "Mole",         "Monger",     "Mongoose",    "Monkey",       "Monk",      "Moonfolk",
+        "Mount",     "Mouse",        "Mutant",     "Myr",         "Naga",         "Nautilus",  "Nephilim",
+        "Nightmare", "Nightstalker", "Ninja",      "Noble",       "Noggle",       "Nomad",     "Nymph",
+        "Octopus",   "Ogre",         "Ooze",       "Orc",         "Orgg",         "Otter",     "Ouphe",
+        "Ox",        "Oyster",       "Pangolin",   "Peasant",     "Pegasus",      "Pentavite", "Performer",
+        "Pest",      "Pheasant",     "Phoenix",    "Phyrexian",   "Pilot",        "Pirate",    "Plant",
+        "Porcupine", "Possum",       "Praetor",    "Processor",   "Professional", "Rabbit",    "Raccoon",
+        "Ranger",    "Rat",          "Rebel",      "Reflection",  "Rhino",        "Rigger",    "Robot",
+        "Rogue",     "Sable",        "Salamander", "Samurai",     "Sand",         "Saproling", "Satyr",
+        "Scarecrow", "Scientist",    "Scion",      "Scorpion",    "Scout",        "Sculpture", "Serf",
+        "Serpent",   "Servo",        "Shade",      "Shaman",      "Shapeshifter", "Shark",     "Sheep",
+        "Siren",     "Skeleton",     "Slith",      "Sliver",      "Slug",         "Snail",     "Snake",
+        "Soldier",   "Soltari",      "Spawn",      "Specter",     "Spellshaper",  "Sphinx",    "Spider",
+        "Spike",     "Spirit",       "Splinter",   "Sponge",      "Squid",        "Squirrel",  "Starfish",
+        "Surrakar",  "Survivor",     "Teddy",      "Tentacle",    "Tetravite",    "Thalakos",  "Thopter",
+        "Thrull",    "Tiefling",     "Time Lord",  "Toy",         "Treefolk",     "Troll",     "Turtle",
+        "Unicorn",   "Vampire",      "Vedalken",   "Viashino",    "Villain",      "Volver",    "Wall",
+        "Warlock",   "Warrior",      "Weasel",     "Weird",       "Werewolf",     "Whale",     "Wizard",
+        "Wolf",      "Wolverine",    "Wombat",     "Worm",        "Wraith",       "Wurm",      "Yeti",
+        "Zombie",    "Zubera"};
     return words;
 }
 
@@ -1269,6 +1269,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         return refs;
     }();
     const QSet<QString> &typeRefs = sharedShareRefs();
+    // A plain selector as the name reference (`doesNotShareNameWith Aura.YouCtrl`) is the nested-selector reference
+    // `Valid Aura.YouCtrl`: the board cards it matches, filled by the server like any `Valid <selector>`.
+    if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
+        const QString named = prop.mid(21).trimmed();
+        if (named.contains(QLatin1Char('.')) && !named.contains(QLatin1Char(' ')) && !nameRefs.contains(named)) {
+            prop = QStringLiteral("doesNotShareNameWith Valid ") + named;
+        }
+    }
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -2204,7 +2212,9 @@ PlayerSpec controllerSpec(const QString &text)
     const QString who = text.trimmed();
     // The controller of the parent target is the same player `ParentTarget` reads.
     static const QMap<QString, QString> aliases = {
-        {QStringLiteral("ParentTargetedController"), QStringLiteral("ParentTarget")}};
+        {QStringLiteral("ParentTargetedController"), QStringLiteral("ParentTarget")},
+        // A reflexive trigger's carried players are the remembered ones (`RememberObjects$ TriggeredPlayer`).
+        {QStringLiteral("DelayTriggerRemembered"), QStringLiteral("Remembered")}};
     const PlayerSpec spec = PlayerSpec::parse(aliases.value(who, who));
     if (spec.kind != PlayerSpec::Kind::Unsupported) {
         return spec;
@@ -2278,6 +2288,8 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
         case PlayerSpec::Kind::IsCorrupted:
+        case PlayerSpec::Kind::NextOpponentToYourLeft:
+        case PlayerSpec::Kind::ChoosingPlayer:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2331,9 +2343,9 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
     if (hasDroppedQualifier(spec, true)) {
         return false;
     }
-    return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
-           spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer ||
-           spec.kind == PlayerSpec::Kind::EnchantedController;
+    return spec.namesOwner() || spec.kind == PlayerSpec::Kind::TargetedController ||
+           spec.kind == PlayerSpec::Kind::RememberedPlayer || spec.kind == PlayerSpec::Kind::RememberedPlayers ||
+           spec.kind == PlayerSpec::Kind::EnchantedPlayer || spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
 /// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
@@ -2467,6 +2479,10 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return known(facts.triggeredAttackerKnown, facts.controlledByTriggeredAttacker);
         case PlayerSpec::Kind::RememberedController:
             return known(facts.rememberedControllerKnown, facts.controlledByRememberedController);
+        case PlayerSpec::Kind::NextOpponentToYourLeft:
+            return byId(facts.nextOpponentLeftId);
+        case PlayerSpec::Kind::ChoosingPlayer:
+            return byId(facts.choosingPlayerId);
         case PlayerSpec::Kind::TriggeredCardController:
             return byId(facts.triggeredCardControllerId);
         case PlayerSpec::Kind::TriggeredTargetController:

@@ -29,6 +29,7 @@ struct TriggerContext
     bool turnPlayerIsMonarch = false;         ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
+    bool turnPlayerIsChosen = false;          ///< Phase events: the turn player is the one the watcher chose
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
     /// a card a delayed trigger carries.
@@ -156,6 +157,9 @@ struct TriggerContext
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
     bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player is one the card that granted the trigger remembered
+    /// (`Player.OriginalHostRemembered`).
+    bool damageTargetIsOriginalHostRemembered = false;
     /// DamageDone events: the damaged player controls more lands than the watcher's controller
     /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
     bool damageTargetMoreLandsThanYou = false;

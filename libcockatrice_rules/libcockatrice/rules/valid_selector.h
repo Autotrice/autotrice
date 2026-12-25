@@ -94,6 +94,7 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
         int spawnerTarget = -1;
@@ -102,6 +103,10 @@ struct CardFacts
         bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
+    /// `ControlledBy NextOpponentToYourLeft`: the seat after the caster's in turn order; -1 where not read.
+    int nextOpponentLeftId = -1;
+    /// `ControlledBy ChoosingPlayer`: the player who made the charm / choice being resolved; -1 where not read.
+    int choosingPlayerId = -1;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
     /// the caller did not read the game's active player.
     int activePlayerId = -1;
@@ -123,6 +128,10 @@ struct CardFacts
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
     QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// `Player.NotedFor<name>`: the players noted under each name, set only where the server read the game's notes
+    /// (notedPlayersKnown). A name absent from the map is the empty set; without the read the answer is Unknown.
+    bool notedPlayersKnown = false;
+    QHash<QString, QList<int>> notedPlayers;
     /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
     /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
     /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).

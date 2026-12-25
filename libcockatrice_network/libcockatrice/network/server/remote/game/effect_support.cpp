@@ -174,7 +174,73 @@ void applyRememberedDefenderFacts(rules::CardFacts &facts,
     facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
+int nextOpponentLeftId(const EffectPlanContext &ctx)
+{
+    return nextOpponentLeftOf(ctx.game, ctx.players, ctx.caster);
+}
+
+/// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
+/// `ControlledBy NextOpponentToYourLeft`. `ControlledBy ChoosingPlayer` is left unanswerable (-1): the chooser can be
+/// an opponent (Chooser$ Opponent) and the server doesn't record who chose, so assuming the caster would be wrong.
+void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Player *targetedController)
+{
+    facts.ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
+    facts.nextOpponentLeftId = nextOpponentLeftId(ctx);
+    facts.choosingPlayerId = -1;
+}
+
 } // namespace
+
+int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
+{
+    if (!caster) {
+        return -1;
+    }
+    // Seat order (shuffled or reseated games), then any live player without a seat by id, as nextTurn() does.
+    QList<int> seats = game ? game->getSeatOrder() : QList<int>();
+    QList<int> live;
+    for (const Server_Player *p : players) {
+        if (p && !p->getConceded()) {
+            live.append(p->getPlayerId());
+        }
+    }
+    std::sort(live.begin(), live.end());
+    for (int id : live) {
+        if (!seats.contains(id)) {
+            seats.append(id);
+        }
+    }
+    seats.removeIf([&live, caster](int id) { return !live.contains(id) && id != caster->getPlayerId(); });
+    const qsizetype at = seats.indexOf(caster->getPlayerId());
+    if (at < 0) {
+        return -1;
+    }
+    for (qsizetype i = 1; i < seats.size(); ++i) {
+        const int id = seats[(at + i) % seats.size()];
+        if (live.contains(id)) {
+            return id;
+        }
+    }
+    return -1;
+}
+
+void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const Server_Game *game,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *caster,
+                               const Server_Card *offer,
+                               const Server_Player *controller)
+{
+    if (facts.controllerId < 0 && controller) {
+        facts.controllerId = controller->getPlayerId();
+    }
+    facts.nextOpponentLeftId = nextOpponentLeftOf(game, players, caster);
+    facts.choosingPlayerId = -1;
+    if (offer && offer->isRememberedKnown() && controller) {
+        facts.rememberedPlayerKnown = true;
+        facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());
+    }
+}
 
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
@@ -204,7 +270,9 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
                                    bool tapped,
-                                   const QString &pt)
+                                   const QString &pt,
+                                   const QString &chosenType,
+                                   const QString &chosenColor)
 {
     rules::CardFacts facts;
     facts.tapped = tapped;
@@ -221,6 +289,13 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
     const rules::CardFace &face = token->faces.first();
     facts.typesKnown = true;
     facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.colorsKnown = rules::faceColors(face.colors, face.manaCost, facts.colors);
+    // The chosen creature type joins the script's type line ("Creature" -> "Creature Elf"), as createTokenCard gets it.
+    serverrules::applyTokenChosenFacts(chosenType.isEmpty()
+                                           ? QString()
+                                           : (face.types.isEmpty() ? QStringLiteral("Creature") : face.types) +
+                                                 QLatin1Char(' ') + chosenType,
+                                       chosenColor, facts);
     facts.keywordsKnown = true;
     facts.keywords = face.keywords;
     if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
@@ -262,8 +337,14 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
+    plan.atEotCondition = effect.endStepCondition;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
+    if ((effect.chosenType || effect.chosenColor) && !countersHandled) {
+        return QStringLiteral("Token of the chosen type or colour is not resolved by this action yet");
+    }
+    plan.chosenType = effect.chosenType;
+    plan.chosenColor = effect.chosenColor;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
@@ -649,6 +730,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             // RememberedPlayerOwn reads that player's cards.
             applyRememberedFacts(facts, ctx.remembered, card, player);
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+            applyPlayerRefFacts(facts, ctx, controlledByTargeted);
             if (ctx.game) {
                 serverrules::fillCombatRelations(
                     facts, card, source,
@@ -669,6 +751,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -694,6 +777,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -743,6 +827,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
@@ -898,6 +983,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
                ctx.sourcePermanent->getXPaid() >= 0) {
         board.xPaid = ctx.sourcePermanent->getXPaid();
+    }
+    if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
+        board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
@@ -1099,6 +1187,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
+        board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
+    }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }
@@ -1114,7 +1205,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 key = rules::TriggerSpec::resolvedAbilityKey(ability);
             }
         } else if (isPrintedTriggerOffer(trigger)) {
-            key = rules::TriggerSpec::resolvedKey(trigger);
+            const rules::CardFace *sourceFace =
+                ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell->getOfferedTriggerSource()) : nullptr;
+            key = rules::TriggerSpec::resolvedKey(
+                sourceFace ? rules::TriggerSpec::resolvedCountIndex(sourceFace->triggers, trigger) : trigger);
         }
         if (key >= 0) {
             board.resolvedThisTurn =
@@ -1159,6 +1253,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.triggeredSpellManaSpent = total;
             board.triggeredSpellManaColors = colors;
+            // CostPayer ran for this cast (it recorded the mana), so the kick count is an answer too.
+            if (cast->getTimesKicked() >= 0) {
+                board.triggeredSpellKicked = cast->getTimesKicked();
+            }
         }
         // REPLICATE: the times the cast spell's replicate cost was paid (CostPayer recorded it); unknown for a manual
         // cast.
@@ -1460,6 +1558,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
         QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
         for (const Server_Card *card : ctx.remembered->imprinted) {
+            // The source permanent already keeps a card an earlier link imprinted: it is read once, not twice.
+            if (ctx.sourcePermanent &&
+                ctx.sourcePermanent->getImprintedCards().contains(const_cast<Server_Card *>(card))) {
+                continue;
+            }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             list.append(serverrules::factsOf(library, card, mine));
         }
@@ -1785,6 +1888,29 @@ namespace
 thread_local int serverMoveDepth = 0; // moveCards calls running on this thread
 }
 
+QString cardOptionKey(const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return QStringLiteral("p%1c%2")
+        .arg(zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1)
+        .arg(card ? card->getId() : -1);
+}
+
+Server_Card *cardOfOptionKey(Server_Game *game, const QString &key, const QString &zoneName)
+{
+    const int split = key.indexOf(QLatin1Char('c'));
+    if (!key.startsWith(QLatin1Char('p')) || split < 0) {
+        return nullptr;
+    }
+    bool playerOk = false;
+    bool cardOk = false;
+    const int playerId = key.mid(1, split - 1).toInt(&playerOk);
+    const int cardId = key.mid(split + 1).toInt(&cardOk);
+    Server_Player *holder = playerOk && cardOk ? findLivePlayer(game, playerId) : nullptr;
+    Server_CardZone *zone = holder ? holder->getZones().value(zoneName) : nullptr;
+    return zone ? zone->getCard(cardId) : nullptr;
+}
+
 bool serverIsMovingCards()
 {
     return serverMoveDepth > 0;
@@ -1847,6 +1973,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.spawnerEvent = card->getSpawnerEvent();
         snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
+        snap.offeredCantCopy = card->getOfferedCantCopy();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
             if (source->getZone() && source->getZone()->getPlayer()) {
@@ -2068,6 +2195,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
             c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
+                c->setOfferedCantCopy(snap.offeredCantCopy);
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);
@@ -2547,7 +2675,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
                 // replacedDamageAmount, which the callers that set appliesDamageAmount run; a "put counters instead"
                 // line is skipped there, so it still blocks.
+                // A life-gain prevention over the Effect's remembered players is applied by replacedLifeGain.
+                const int lineIndex = int(&r - source.lines.constData());
+                const bool rememberedGainPrevention = spec.kind == rules::ReplacementSpec::LifeGainAmountLine &&
+                                                      spec.lifeGain.prevent && lineIndex >= 0 &&
+                                                      lineIndex < source.needsRememberedPlayer.size() &&
+                                                      source.needsRememberedPlayer[lineIndex];
                 const bool effectApplied =
+                    rememberedGainPrevention ||
                     (appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                      spec.damageAmount.mode != rules::ReplacementSpec::DamageAmount::ToCounters) ||
                     ((spec.prevention.redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
@@ -5034,6 +5169,9 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     // reads it from the offer's record (the attack events fill the same field).
     event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
+    if (combat && game) {
+        event.turnPlayerId = game->getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
+    }
     if (victimCard) {
         event.damagedCard = victimCard;
         event.damagedZoneChanges = victimCard->getZoneChanges();

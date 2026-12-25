@@ -177,6 +177,14 @@ rules::CardFacts copyFactsOf(const EffectPlanContext &ctx, Server_Card *card, bo
 {
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, youControl, card == source);
     effectsupport::applySpellChosenType(facts, ctx.remembered);
+    // `SaddledThisTurn` on a creature read from a Mount's ability means "tapped to saddle that Mount this turn".
+    const Server_Game *game = ctx.caster ? ctx.caster->getGame() : nullptr;
+    // A Mount source keeps this reading after it left the battlefield or was unsaddled: nobody then saddled it.
+    if (game && source &&
+        serverrules::factsOf(*ctx.library, source, true, true).types.contains(QStringLiteral("Mount"))) {
+        facts.saddledThisTurnKnown = true;
+        facts.saddledThisTurn = card->hasSaddledMount(game->getTurnEpoch(), source->getId());
+    }
     return facts;
 }
 
@@ -400,11 +408,22 @@ public:
     }
 
     /// ATEOT: the next end step's action on the new tokens. The CreateTokens undo step takes the duties back.
-    void armEndStep(Server_Game *_game, rules::TokenEffect::EndStep _action, const QString &_source)
+    void armEndStep(Server_Game *_game,
+                    rules::TokenEffect::EndStep _action,
+                    const QString &_source,
+                    rules::TokenEffect::EndStepCondition _condition = rules::TokenEffect::EndStepCondition::None,
+                    const Server_Card *_conditionSource = nullptr)
     {
         game = _game;
         endStep = _action;
         endStepSource = _source;
+        endStepCondition = _condition;
+        if (_conditionSource && _conditionSource->getZone() &&
+            _conditionSource->getZone()->getName() == ZoneNames::TABLE) {
+            conditionSourcePlayerId = _conditionSource->getZone()->getPlayer()->getPlayerId();
+            conditionSourceCardId = _conditionSource->getId();
+            conditionSourceZoneChanges = _conditionSource->getZoneChanges();
+        }
     }
 
     /// `PumpKeywords$ Haste` + `PumpDuration$ EOT|UntilYourNextTurn`: each new token gets a non-permanent Haste
@@ -529,6 +548,10 @@ public:
                 duty.card = token;
                 duty.action = static_cast<int>(endStep);
                 duty.source = endStepSource;
+                duty.condition = static_cast<int>(endStepCondition);
+                duty.conditionSourcePlayerId = conditionSourcePlayerId;
+                duty.conditionSourceCardId = conditionSourceCardId;
+                duty.conditionSourceZoneChanges = conditionSourceZoneChanges;
                 game->addEndStepDuty(duty);
             }
         }
@@ -579,6 +602,10 @@ private:
     int blockAttackerCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
+    rules::TokenEffect::EndStepCondition endStepCondition = rules::TokenEffect::EndStepCondition::None;
+    int conditionSourcePlayerId = -1;
+    int conditionSourceCardId = -1;
+    int conditionSourceZoneChanges = 0;
     QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn
     bool hasteUntilNextTurn = false; ///< that Haste lasts until the caster's next turn, not just this turn
     const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
@@ -899,7 +926,7 @@ void appendTokens(const rules::CopySpec &spec,
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
-    effect->armEndStep(ctx.game, spec.atEot, source);
+    effect->armEndStep(ctx.game, spec.atEot, source, spec.atEotCondition, ctx.sourcePermanent);
     if (!spec.removeKeywords.isEmpty()) {
         effect->armKeywordRemoval(ctx.game, spec.removeKeywords);
     }
@@ -953,7 +980,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         prompt.text = QStringLiteral("Populate: choose a creature token you control to copy");
         for (const Server_Card *card : candidates) {
             PromptOption o;
-            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.key = effectsupport::cardOptionKey(card);
             o.label = card->getName();
             o.playerId = ctx.caster->getPlayerId();
             o.zoneName = ZoneNames::TABLE;
@@ -966,7 +993,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         }
         copied = nullptr;
         for (Server_Card *card : candidates) {
-            if (!keys.isEmpty() && keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+            if (!keys.isEmpty() && keys.first() == effectsupport::cardOptionKey(card)) {
                 copied = card;
             }
         }
@@ -1388,7 +1415,7 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     prompt.text = QStringLiteral("Choose a permanent to copy");
     for (const Server_Card *card : candidates) {
         PromptOption o;
-        o.key = QStringLiteral("c%1").arg(card->getId());
+        o.key = effectsupport::cardOptionKey(card);
         o.label = card->getName();
         o.playerId = card->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1404,12 +1431,98 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     Server_Card *copied = nullptr;
     for (Server_Card *card : candidates) {
-        if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
             copied = card;
         }
     }
     if (!copied) {
         return QStringLiteral("the chosen permanent can no longer be copied; copy it by hand");
+    }
+    return planCopiesOfCards(spec, ctx, out, {copied}, false);
+}
+
+/// `Defined$ TriggeredSpellAbilityTargets | Choices$ <selector>` (CopyPermanent): the caster picks one of the
+/// triggering spell's targets that the selector matches (and the server can copy); one token copy of it is made.
+/// A single match is taken without asking unless the pick is optional.
+QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<EffectTarget> named;
+    if (const QString reason =
+            definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, ZoneNames::TABLE, named);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    const auto refuse = [&](const QString &why) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? nameOf(ctx.spell) : QString(), {},
+                          QStringLiteral("CopyPermanent"), why, QStringLiteral("resolve"));
+        return why;
+    };
+    QList<Server_Card *> candidates;
+    for (const EffectTarget &each : named) {
+        Server_Card *card = each.card;
+        if (!card) {
+            return refuse(QStringLiteral("a target of the triggering spell can't be found; copy it by hand"));
+        }
+        if (candidates.contains(card)) {
+            continue;
+        }
+        if (!card->getZone() || !card->getZone()->getPlayer()) {
+            return refuse(copyBlock(*ctx.library, card)); // not on a battlefield: nothing to read facts from
+        }
+        const bool mine = card->getZone()->getPlayer() == ctx.caster;
+        const rules::CardFacts facts = copyFactsOf(ctx, card, mine, ctx.sourcePermanent);
+        const rules::Match match = spec.choicesSelector.matches(facts);
+        if (match == rules::Match::Unknown) {
+            return refuse(QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card)));
+        }
+        if (match != rules::Match::Yes) {
+            continue; // the selector rejects it, so whether it could be copied does not matter
+        }
+        // A matching target that left the battlefield (or is a token, a copy, face-down...) is not copied from here:
+        // refuse instead of silently narrowing the choice.
+        if (const QString block = copyBlock(*ctx.library, card); !block.isEmpty()) {
+            return refuse(block);
+        }
+        candidates.append(card);
+    }
+    if (candidates.isEmpty()) {
+        return {}; // nothing to choose from: no copy
+    }
+    Server_Card *copied = candidates.first();
+    if (candidates.size() > 1 || spec.optional) {
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.min = spec.optional ? 0 : 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a permanent to copy");
+        for (const Server_Card *card : candidates) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.label = card->getName();
+            o.playerId = card->getZone()->getPlayer()->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        if (keys.isEmpty()) {
+            if (spec.optional) {
+                return {}; // "you may": declined
+            }
+            return refuse(QStringLiteral("no permanent was chosen to copy; copy it by hand"));
+        }
+        copied = nullptr;
+        for (Server_Card *card : candidates) {
+            if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                copied = card;
+            }
+        }
+        if (!copied) {
+            return QStringLiteral("the chosen permanent can no longer be copied; copy it by hand");
+        }
     }
     return planCopiesOfCards(spec, ctx, out, {copied}, false);
 }
@@ -1516,7 +1629,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(becomer));
     for (const Server_Card *card : candidates) {
         PromptOption o;
-        o.key = QStringLiteral("c%1").arg(card->getId());
+        o.key = effectsupport::cardOptionKey(card);
         o.label = card->getName();
         o.playerId = card->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1536,7 +1649,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
         return QStringLiteral("no permanent was chosen for %1 to copy; copy by hand").arg(nameOf(becomer));
     }
     for (Server_Card *card : candidates) {
-        if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
             copied = card;
         }
     }
@@ -1939,6 +2052,10 @@ public:
             spec.defined.isEmpty()) {
             return planChoicesCopy(spec, ctx, out);
         }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.choices.isEmpty() && spec.validTgts.isEmpty() &&
+            rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::TriggeredSpellAbilityTargets) {
+            return planChoicesAmongDefinedCopy(spec, ctx, out);
+        }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("TriggeredCards")) {
             return planTriggeredCardsCopy(spec, ctx, out);
         }
@@ -2157,7 +2274,7 @@ public:
             prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
             for (const Server_Card *card : candidates) {
                 PromptOption o;
-                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.key = effectsupport::cardOptionKey(card);
                 o.label = card->getName();
                 o.playerId = card->getZone()->getPlayer()->getPlayerId();
                 o.zoneName = ZoneNames::TABLE;
@@ -2172,7 +2289,7 @@ public:
                 return {}; // "you may": declined
             }
             for (Server_Card *card : candidates) {
-                if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                if (keys.first() == effectsupport::cardOptionKey(card)) {
                     copied = card;
                 }
             }

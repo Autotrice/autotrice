@@ -639,6 +639,24 @@ const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
 
 } // namespace
 
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts)
+{
+    const QStringList types = tokenTypes.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (!types.isEmpty()) {
+        facts.typesKnown = true;
+        facts.types = types;
+    }
+    static const QMap<QString, QString> names = {{QStringLiteral("w"), QStringLiteral("White")},
+                                                 {QStringLiteral("u"), QStringLiteral("Blue")},
+                                                 {QStringLiteral("b"), QStringLiteral("Black")},
+                                                 {QStringLiteral("r"), QStringLiteral("Red")},
+                                                 {QStringLiteral("g"), QStringLiteral("Green")}};
+    if (const QString name = names.value(color.trimmed().toLower()); !name.isEmpty()) {
+        facts.colorsKnown = true;
+        facts.colors = {name};
+    }
+}
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
@@ -1292,7 +1310,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
+                (!onTable && color.cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
@@ -1630,7 +1649,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
             continue;
         }
         if (color.condition.conditional) {
@@ -3356,6 +3375,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
+            }
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
             if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
                 const rules::CardFace *effective = faceOf(library, card);
@@ -3430,6 +3452,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), {}, facts); // the chosen creature type (colour is above)
+            }
             // `Card.Adventure` on a spell: the face showing is the Adventure half.
             facts.adventureSpellKnown = true;
             facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));

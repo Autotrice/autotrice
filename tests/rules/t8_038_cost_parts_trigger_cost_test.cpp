@@ -116,26 +116,38 @@ TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
 
 TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
 {
-    expectManual(kEnters, "CollectEvidence<3>");
-    expectManual(kEnters, "CollectEvidence<4>");
+    // CollectEvidence<N> with a literal N is paid since t8-712 (a MinTotalCMC$ graveyard pick); an X is not.
     expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "ExiledMoveToGrave<1/Card.YouOwn/card>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
-    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
+    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>",
+                 "SVar:X:Count$Valid Artifact.YouCtrl\n");
 }
 
-TEST(T8CostPartsTriggerCost, CounterAndCombatSelectorShapesStayManual)
+TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)
 {
     expectManual(kAttacks, "RemoveAnyCounter<3/QUEST/Permanent/permanents>");
-    expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/permanent other than the triggered "
-                           "attacker or CARDNAME>");
+    // Saw, read since #3456; attached_by_trigger_test pays it. An unknown word beside it still refuses the cost.
+    EXPECT_TRUE(triggerSupported(kAttacks, "AB$ Draw | Cost$ Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/"
+                                           "permanent other than the triggered attacker or CARDNAME>"));
+    expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedParentTarget/another permanent>");
 }
 
-TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersStaysManual)
+TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersNeedsADamageTrigger)
 {
-    // `SVar:X:TriggeredPlayersTargets$Amount` has no CountExpr form yet.
-    expectManual(kEnters, "Draw<X/You>", "SVar:X:TriggeredPlayersTargets$Amount\n");
+    // Read since #3475 (Hordewing Skaab): the players the trigger's damage batch hit.
+    const char *count = "SVar:X:TriggeredPlayersTargets$Amount\n";
+    const char *execute = "AB$ Discard | Cost$ Draw<X/You> | Defined$ You | Mode$ TgtChoose | NumCards$ X";
+    const char *damage = "T:Mode$ DamageAll | ValidSource$ Creature.Zombie+YouCtrl | ValidTarget$ Opponent | "
+                         "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigX | OptionalDecider$ You | "
+                         "TriggerDescription$ x\n";
+    const UnlessSpec spec = specOf("Draw<X/You>", count);
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_TRUE(triggerSupported(damage, execute, count))
+        << reasonsOf(damage, execute, count).join(QLatin1Char(',')).toStdString();
+    // An enters trigger records no damaged players, so the same cost stays manual there.
+    EXPECT_FALSE(triggerSupported(kEnters, execute, count));
 }
 
 TEST(T8CostPartsTriggerCost, TheFormsAlreadyPaidStillAre)

@@ -15,6 +15,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -163,7 +164,7 @@ public:
                 PromptOption o;
                 o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
                 if (hit[i].card) {
-                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.key = effectsupport::cardOptionKey(hit[i].card);
                     o.label = hit[i].card->getName();
                     o.playerId = hit[i].controller->getPlayerId();
                     o.zoneName = ZoneNames::TABLE;
@@ -208,7 +209,29 @@ public:
         }
         // One shield per subject: a permanent (with the player whose zone it is in) or a player (card id -1).
         QList<EffectTarget> shields;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True") &&
+            link.has(QStringLiteral("CardChoices")) && link.has(QStringLiteral("PlayerChoices"))) {
+            // Random$ True: one recipient at random among the battlefield permanents CardChoices$ names and every
+            // player (PlayerChoices$ Player).
+            if (!rng) {
+                return QStringLiteral("the random recipient can't be picked; prevent the damage by hand");
+            }
+            QList<EffectTarget> candidates;
+            const rules::DefinedSpec cards = rules::DefinedSpec::parse(
+                QStringLiteral("Valid ") + link.param(QStringLiteral("CardChoices")).trimmed());
+            if (const QString why =
+                    definedresolver::resolveCards(cards, ctx, QString::fromLatin1(ZoneNames::TABLE), candidates);
+                !why.isEmpty()) {
+                return why;
+            }
+            for (Server_Player *p : ctx.players) {
+                candidates.append({p, nullptr, p});
+            }
+            if (candidates.isEmpty()) {
+                return {};
+            }
+            shields.append(candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1))));
+        } else if (link.has(QStringLiteral("ValidTgts"))) {
             if (ctx.targeted && ctx.targets.size() > 1) {
                 // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.
                 for (const EffectTarget &each : ctx.targets) {
