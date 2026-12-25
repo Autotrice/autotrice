@@ -4137,6 +4137,13 @@ private:
             !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
             });
+        // SHARES-OWNER: `sharesOwnerWith TriggeredCard` names the trigger card's owner, who may be an opponent
+        // (Reincarnation on their creature): the pick reads every graveyard, and the owner filter narrows it.
+        const bool sharesOwnerPick = !fromHand && (ctx.triggeredCard || (ctx.spell && ctx.spell->isOfferedTrigger())) &&
+                                     origin == QLatin1String(ZoneNames::GRAVE) &&
+                                     std::any_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+                                         return each.contains(QLatin1String("sharesOwnerWith TriggeredCard"));
+                                     });
         const bool rememberedPick =
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
@@ -4181,7 +4188,7 @@ private:
                     owners.append(p);
                 }
             }
-        } else if (anyGrave || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
+        } else if (anyGrave || sharesOwnerPick || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -4294,6 +4301,13 @@ private:
             facts.youOwn = ctx.targetPlayer && ctx.caster && holderOf(card) == ctx.targetPlayer
                                ? holderOf(card) == ctx.caster
                                : yours;
+            if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().owner >= 0) {
+                facts.triggeredCardOwnerId = ctx.spell->getOfferedEvent().owner; // recorded when the card moved
+            } else if (ctx.triggeredCard && ctx.triggeredCard->getZone() && ctx.triggeredCard->getZone()->getPlayer()) {
+                facts.triggeredCardOwnerId = ctx.triggeredCard->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                                                 ? ctx.triggeredCard->getOwnerPlayerId()
+                                                 : ctx.triggeredCard->getZone()->getPlayer()->getPlayerId();
+            }
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);

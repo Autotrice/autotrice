@@ -43,6 +43,9 @@ namespace rules
 class CardScriptLibrary;
 }
 
+struct ControlEffect;
+struct EffectStatic;
+
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
 {
@@ -98,6 +101,8 @@ struct ResolveSnapshotCard
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
+    /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
+    std::shared_ptr<const QList<ControlEffect>> controlEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -536,6 +541,9 @@ struct ResolveRecord
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).
     QList<RegenFollowUp> regenFollowUps;
+    /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
+    /// the returned card.
+    std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.

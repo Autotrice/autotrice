@@ -493,6 +493,23 @@ bool mergeCardInto(Server_Game *game,
 namespace
 {
 
+/// SHARES-OWNER: the owner of @p card for `sharesOwnerWith TriggeredCard`: its zone's player when it sits in an owner's
+/// zone (graveyard, hand, library, exile), the recorded owner on the battlefield; -1 when neither is read.
+int ownerIdOfCard(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return -1;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+        return card->getOwnerPlayerId();
+    }
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return -1;
+    }
+    return zone->getPlayer()->getPlayerId();
+}
+
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
 /// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
 /// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
@@ -3288,8 +3305,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
-            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense in
-            // face->loyalty, which reads as 0 here.
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense
+            // in face->loyalty, which reads as 0 here.
             if (bool loyaltyOk = false; true) {
                 const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
                 const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
@@ -3836,6 +3853,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                 : QList<Server_Card *>{},
                                 facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
                 triggeredCardFilled = true;
+                facts.triggeredCardOwnerId = ownerIdOfCard(refs->triggered);
             }
             // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
             // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
@@ -3966,6 +3984,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 buildSetRef(triggerCards, mutableObjects.triggeredCardsRefCache);
             }
             if (!triggeredCardFilled) {
+                facts.triggeredCardOwnerId = ownerIdOfCard(objects->triggeredCard);
                 facts.triggeredCardNames = mutableObjects.triggeredCardRefCache.names;
                 facts.triggeredCardTypeRef = mutableObjects.triggeredCardRefCache.types;
                 facts.triggeredCardColorRef = mutableObjects.triggeredCardColorRefCache;

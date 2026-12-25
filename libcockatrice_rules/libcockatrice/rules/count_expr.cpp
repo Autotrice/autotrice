@@ -2346,6 +2346,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     value = listProp(QList<CardFacts>{*board.targetedCard}, node);
                 } else if (board.chainTargetsKnown) {
                     value = listProp(QList<CardFacts>{}, node); // the chain's target was a spell: no permanent
+                } else if (board.targetPlayerId && node.listProp == QLatin1String("Valid")) {
+                    value = listProp(QList<CardFacts>{}, node); // the target is a player: no card matches
                 }
             }
             break;
