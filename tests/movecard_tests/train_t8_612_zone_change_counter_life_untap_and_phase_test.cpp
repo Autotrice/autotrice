@@ -1,5 +1,6 @@
 /** @file train_t8_612_zone_change_counter_life_untap_and_phase_test.cpp
- *  @brief Stun-counter protection (Event$ RemoveCounter) at the untap step. Uses made-up scripts only.
+ *  @brief Stun-counter protection (Event$ RemoveCounter) at the untap step, and an Effect-held "goes to the bottom
+ *  of its library instead" spell redirect. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -91,12 +92,37 @@ const char *kScripts[][2] = {
     {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
                "R:Event$ RemoveCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.OppCtrl | "
                "ValidCounterType$ STUN | Layer$ CantHappen | Description$ Stun counters can't be removed.\n"},
+    {"gain", "Name:Test Gain\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"sink", "Name:Test Sink\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ StaticReplace | "
+             "RememberObjects$ Targeted\n"
+             "SVar:StaticReplace:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | "
+             "Destination$ Graveyard | ReplaceWith$ MoveLibrary\n"
+             "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+             "LibraryPosition$ -1 | SubAbility$ ExileSelf\n"
+             "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"sinktop", "Name:Test Sinktop\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ StaticReplace | "
+                "RememberObjects$ Targeted\n"
+                "SVar:StaticReplace:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | "
+                "Destination$ Graveyard | ReplaceWith$ MoveLibrary\n"
+                "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+                "LibraryPosition$ 0 | SubAbility$ ExileSelf\n"
+                "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    {"sinktwo", "Name:Test Sinktwo\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ StaticReplace | "
+                "RememberObjects$ Targeted\n"
+                "SVar:StaticReplace:Event$ Moved | ValidLKI$ Card.IsRemembered | Origin$ Stack | "
+                "Destination$ Graveyard | ReplaceWith$ MoveLibrary\n"
+                "SVar:MoveLibrary:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | "
+                "LibraryPosition$ -1 | SubAbility$ ExileSelf\n"
+                "SVar:ExileSelf:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Warden"}) {
+    for (const char *name : {"Test Warden", "Test Gain", "Test Gain", "Test Sink", "Test Sinktop", "Test Sinktwo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -205,6 +231,20 @@ public:
         return nullptr;
     }
 
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -308,3 +348,75 @@ TEST_F(T8_612StunTest, AutomatedCounterRemovalRefusesWhileAWardenIsOnTheBattlefi
 }
 
 } // namespace
+
+namespace
+{
+QList<int> deckIds(Server_Player *p)
+{
+    QList<int> ids;
+    for (const Server_Card *c : p->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(c->getId());
+    }
+    return ids;
+}
+} // namespace
+
+class T8_612SinkUndoTest : public T8_612StunTest
+{
+public:
+    void sinkAndUndo(const char *sinkName, bool top)
+    {
+        startGame();
+        Server_Card *gain = put(players[1], "Test Gain", ZoneNames::STACK);
+        Server_Card *sink = put(players[0], sinkName, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], sink, gain), Response::RespOk);
+        GameEventStorage sinkResolve;
+        ASSERT_EQ(resolve(players[0], sink, sinkResolve), Response::RespOk) << noticeText(sinkResolve).toStdString();
+
+        const int life = players[1]->getLifeTotal();
+        const QList<int> before = deckIds(players[1]);
+        const int graveSize = static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size());
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[1], gain, ges), Response::RespOk) << noticeText(ges).toStdString();
+        EXPECT_EQ(players[1]->getLifeTotal(), life + 3);
+        EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 0);
+        EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
+        const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
+        ASSERT_EQ(deck.size(), before.size() + 1);
+        EXPECT_EQ((top ? deck.first() : deck.last())->getName(), "Test Gain");
+
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[1], undo), Response::RespOk);
+        EXPECT_EQ(players[1]->getLifeTotal(), life);
+        EXPECT_EQ(deckIds(players[1]), before);
+        ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+        EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().first()->getName(), "Test Gain");
+        EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
+    }
+};
+
+TEST_F(T8_612SinkUndoTest, ASinkedSpellGoesToTheBottomOfItsOwnersLibraryAndUndoRestoresTheOrder)
+{
+    sinkAndUndo("Test Sink", false);
+}
+
+TEST_F(T8_612SinkUndoTest, ASinkedSpellGoesToTheTopOfItsOwnersLibraryAndUndoRestoresTheOrder)
+{
+    sinkAndUndo("Test Sinktop", true);
+}
+
+TEST_F(T8_612StunTest, AnEffectRememberingTwoSpellsSinksNoneOfThem)
+{
+    startGame();
+    Server_Card *gain = put(players[1], "Test Gain", ZoneNames::STACK);
+    Server_Card *gain2 = put(players[1], "Test Gain", ZoneNames::STACK);
+    Server_Card *sink = put(players[0], "Test Sinktwo", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], sink, gain), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], sink, gain2), Response::RespOk);
+    GameEventStorage sinkResolve;
+    (void)resolve(players[0], sink, sinkResolve);
+    const QList<int> before = deckIds(players[1]);
+    GameEventStorage ges;
+    (void)resolve(players[1], gain, ges);
+    EXPECT_EQ(deckIds(players[1]), before);
+}

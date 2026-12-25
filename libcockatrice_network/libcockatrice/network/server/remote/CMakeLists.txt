@@ -16,6 +16,7 @@ set(HEADERS
     game/undo_entries.h
     game/rewind_vote.h
     game/server_card_effects.h
+    game/left_effects.h
     game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h

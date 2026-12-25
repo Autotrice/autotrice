@@ -322,6 +322,10 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
+    /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
+    /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.
+    bool exileChoice = false;
     /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
     [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 

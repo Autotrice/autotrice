@@ -1,6 +1,6 @@
 /** @file t8_734_rem_no_producer_test.cpp
- *  @brief A permanent whose ETBReplacement the server does not run keeps no memory: the graveyard card its
- *         `K:ETBReplacement` SVar would exile stays where it is, so nothing later reads a producer that never ran.
+ *  @brief "As this enters, exile a card from your graveyard" (`K:ETBReplacement:Copy` on a ChangeZone SVar, Living
+ *         Lore) is run by the server and is what the permanent remembers; Sin Prodder's reveal-and-ask chain.
  *  @ingroup Tests
  */
 
@@ -23,8 +23,12 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -101,16 +105,23 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
-    // Living Lore's shape: the ETB replacement exiles an instant from the graveyard and remembers it. The server runs
-    // no such replacement, so the permanent enters with nothing exiled and nothing remembered.
+    // Living Lore as Forge ships it (cardsfolder/l/living_lore.txt), under a test name.
     {"lore",
-     "Name:Test Lore\nManaCost:3 U\nTypes:Creature Avatar\nPT:1/1\nK:ETBReplacement:Copy:ChooseSpell\n"
-     "SVar:ChooseSpell:DB$ ChangeZone | ChangeType$ Instant.YouOwn | ChangeNum$ 1 | Hidden$ True | "
-     "Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | Mandatory$ True\n"
+     "Name:Test Lore\nManaCost:3 U\nTypes:Creature Avatar\nPT:*/*\nK:ETBReplacement:Copy:ChooseSpell\n"
+     "SVar:ChooseSpell:DB$ ChangeZone | ChangeType$ Instant.YouOwn,Sorcery.YouOwn | ChangeNum$ 1 | Hidden$ True | "
+     "Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | Mandatory$ True | SpellDescription$ As "
+     "CARDNAME enters, exile an instant or sorcery card from your graveyard.\n"
+     "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X | Description$ CARDNAME's "
+     "power and toughness are each equal to the exiled card's mana value.\nSVar:X:Remembered$CardManaCost\n"
      "T:Mode$ DamageDealtOnce | CombatDamage$ True | ValidSource$ Card.Self | Execute$ TrigSacLore | "
      "TriggerZones$ Battlefield\n"
      "SVar:TrigSacLore:AB$ Play | Cost$ Sac<1/CARDNAME> | Defined$ Remembered | Amount$ All | Controller$ You | "
-     "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | ForgetRemembered$ True\n"},
+     "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | ForgetRemembered$ True\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | Static$ True | ValidCard$ Card.Self | "
+     "Execute$ DBCleanup\n"
+     "T:Mode$ ChangesZone | Origin$ Exile | Destination$ Any | Static$ True | ValidCard$ Card.IsRemembered | "
+     "Execute$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 5\n"},
     // The card as Forge ships it (cardsfolder/s/sin_prodder.txt).
     {"sin_prodder",
      "Name:Sin Prodder\nManaCost:2 R\nTypes:Creature Devil\nPT:3/2\nK:Menace\n"
@@ -137,7 +148,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lore", "Test Bolt", "Sin Prodder"}) {
+    for (const char *name : {"Test Lore", "Test Bolt", "Sin Prodder", "Test Ogre"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -298,6 +309,35 @@ protected:
         return nullptr;
     }
 
+    /// Plays the first card called @p name from player 0's library as the move command does, so it enters with its
+    /// replacements applied.
+    Server_Card *playFromLibrary(const QString &name)
+    {
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            Server_Card *card = cards[i];
+            GameCommand command;
+            auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+            cmd->set_start_player_id(players[0]->getPlayerId());
+            cmd->set_start_zone(ZoneNames::DECK);
+            cmd->set_target_player_id(players[0]->getPlayerId());
+            cmd->set_target_zone(ZoneNames::TABLE);
+            cmd->set_x(0);
+            cmd->set_y(0);
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(i);
+            GameEventStorage ges;
+            ResponseContainer rc(0);
+            EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+            return card;
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     /// Puts a bear on top of @p player's library, so the card Sin Prodder reveals is known and has a mana value.
     static Server_Card *bearOnTop(Server_Player *player)
     {
@@ -373,16 +413,147 @@ static int inZone(Server_Player *p, const char *z, const QString &name)
     return n;
 }
 
-TEST_F(RemNoProducerTest, TheUnrunEtbReplacementExilesNothingFromTheGraveyard)
+static Response::ResponseCode undoResolve(Server_Game *game, Server_Player *player)
+{
+    Command_UndoResolve cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const Response::ResponseCode response = player->cmdUndoResolve(cmd, rc, ges);
+    ges.sendToGame(game);
+    return response;
+}
+
+TEST_F(RemNoProducerTest, LivingLoreExilesTheOnlyInstantAsItEntersAndIsItsSize)
 {
     startGame();
-    PUT(bolt, "Test Bolt", players[0], ZoneNames::GRAVE);
-    (void)bolt;
-    PUT(lore, "Test Lore", players[0], ZoneNames::TABLE);
-    (void)lore;
-    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bolt"), 1) << "no ETB replacement ran";
-    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Bolt"), 0);
-    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1) << "the permanent still entered";
+    Server_Card *bolt = fromLibrary(players[0], "Test Bolt", ZoneNames::GRAVE);
+    ASSERT_NE(bolt, nullptr);
+    Server_Card *lore = playFromLibrary("Test Lore");
+    ASSERT_NE(lore, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one candidate: nothing to ask";
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bolt"), 0);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Bolt"), 1);
+    ASSERT_EQ(lore->getRememberedCards().size(), 1);
+    EXPECT_EQ(lore->getRememberedCards().first()->getName(), "Test Bolt");
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1);
+    EXPECT_EQ(lore->getPT(), "1/1") << "the exiled card's mana value";
+}
+
+TEST_F(RemNoProducerTest, LivingLoreAsksWhichInstantOrSorceryAndUndoPutsItBack)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Test Bolt", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(fromLibrary(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    Server_Card *ogre = fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE);
+    ASSERT_NE(ogre, nullptr);
+    Server_Card *lore = playFromLibrary("Test Lore");
+    ASSERT_NE(lore, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "the creature card is no choice";
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1) << "a 0/0 waits for its choice";
+    int pick = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label == QLatin1String("Test Ogre")) {
+            pick = i;
+        }
+    }
+    ASSERT_GE(pick, 0);
+    GameEventStorage answered;
+    answerOpen(players[0], unsigned(pick), answered);
+    answered.sendToGame(game);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bolt"), 1);
+    EXPECT_EQ(lore->getPT(), "5/5");
+    ASSERT_EQ(lore->getRememberedCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(game, players[0]), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Ogre"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 0);
+    EXPECT_TRUE(lore->getRememberedCards().isEmpty());
+}
+
+TEST_F(RemNoProducerTest, LivingLoreCastAndResolvedExilesBeforeItEntersAndUndoPutsItBack)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Test Bolt", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE), nullptr);
+    Server_Card *spell = fromLibrary(players[0], "Test Lore", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage asked;
+    resolve(players[0], spell, asked);
+    asked.sendToGame(game);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 0) << "the choice comes before it enters";
+    const int pick = game->getPendingResolve()->spec.options[0].label == QLatin1String("Test Ogre") ? 0 : 1;
+    GameEventStorage answered;
+    answerOpen(players[0], unsigned(pick), answered);
+    answered.sendToGame(game);
+    ASSERT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 1);
+    Server_Card *lore = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(lore->getPT(), "5/5");
+    ASSERT_EQ(lore->getRememberedCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(game, players[0]), Response::RespOk);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Ogre"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 0);
+    EXPECT_EQ(inZone(players[0], ZoneNames::STACK, "Test Lore"), 1);
+}
+
+TEST_F(RemNoProducerTest, LivingLoreWithNothingToExileRemembersNothing)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    Server_Card *lore = playFromLibrary("Test Lore");
+    ASSERT_NE(lore, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(RemNoProducerTest, LivingLoreSacrificesItselfToCastTheExiledCard)
+{
+    startGame();
+    ASSERT_NE(fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE), nullptr);
+    Server_Card *lore = playFromLibrary("Test Lore");
+    ASSERT_NE(lore, nullptr);
+    game->setActivePlayer(0);
+    game->setActivePhase(5); // declare attackers
+    ResponseContainer rc(0);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(lore->getId());
+        cmd.set_defender_player_id(players[1]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat attackers;
+        attackers.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+        Command_ConfirmCombat blockers;
+        blockers.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);
+        Command_DealCombatDamage deal;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], stack->getCards().last(), resolved), Response::RespOk);
+    resolved.sendToGame(game);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "\"you may sacrifice it\"";
+    for (int asked = 0; asked < 3 && game->getPendingResolve(); ++asked) {
+        GameEventStorage g;
+        answerOpen(players[0], 0, g);
+        g.sendToGame(game);
+    }
+    EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 0) << "sacrificed as the cost";
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Lore"), 1);
+    EXPECT_EQ(inZone(players[0], ZoneNames::STACK, "Test Ogre"), 1) << "the exiled card is cast";
+    EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Ogre"), 0);
 }
 
 /// The cards the tests read the mana value of: Sin Prodder deals damage equal to the revealed card's.

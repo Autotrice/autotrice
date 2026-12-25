@@ -8727,7 +8727,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (alt.kind != AltCastSpec::None) {
             entry.recognised = true;
             prefixed(alt.reasons);
-        } else if (line.startsWith(QLatin1String("ETBReplacement:Copy:"))) {
+        } else if (line.startsWith(QLatin1String("ETBReplacement:Copy:")) &&
+                   !EtbChooseSpec::parseLine(line, face).exileChoice) {
             // "Enters as a copy": judged by the same whole-face parse the server runs (server_enter_copy.cpp), so a
             // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
             entry.recognised = true;

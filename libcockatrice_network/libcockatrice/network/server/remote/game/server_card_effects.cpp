@@ -3755,7 +3755,8 @@ void moveSpellOffStack(Server_Game *game,
         }
     } else if (spellVerdict.redirector) {
         const QString name = nameOf(card);
-        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone), 0);
+        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone),
+                  spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.libraryPosition : 0);
         record.spellMovedCardId = card->getId();
         record.spellZone = spellVerdict.zone;
         QList<ResolveSnapshotCard> named{record.spellSnapshot};
@@ -14548,9 +14549,9 @@ QString runResolveSegment(SegmentContext &seg,
         spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                                    effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
-        // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
+        // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
-                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
                                               ? spellVerdict.redirector
                                               : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
@@ -16134,7 +16135,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 exileCounters.withCountersAmount = 1;
             }
         }
-        if (spellVerdict.blocker || (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && !omenToLibrary)) {
+        if (spellVerdict.blocker ||
+            (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary)) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
             spellFollowUp.clear();
@@ -18584,32 +18586,32 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
     };
-    // The temporary effects that ended with these permanents.
-    for (int i = int(step.buffsEnded.size()) - 1; i >= 0; --i) {
-        EndOfTurnBuff buff = step.buffsEnded.at(i).second;
-        if (Server_Card *back = restoredCard(buff.targetPlayerId, buff.targetCardId)) {
-            buff.targetCardId = back->getId();
-            if (buff.duration.kind == serverrules::Duration::Kind::Perpetual) {
-                buff.duration.card = back; // a token is a new object
-            }
-            game->insertEotBuffAt(step.buffsEnded.at(i).first, buff);
+    game->nameTokensAgain(step);
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        if (Server_Card *card = restoredCard(snap.playerId, snap.cardId)) {
+            game->noteReturned(snap, card);
         }
     }
-    if (!step.buffsEnded.isEmpty()) {
-        serverrules::invalidateActiveEvalCache(game);
+    // The temporary effects and duties that went with these permanents.
+    QList<QPair<const ResolveSnapshotCard *, Server_Card *>> back;
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        if (Server_Card *card = snap.leftEffects ? restoredCard(snap.playerId, snap.cardId) : nullptr) {
+            back.append({&snap, card});
+        }
     }
-    // D4: a permanent an end-step duty moved, or that had one when it left, gets the duty back.
+    game->restoreLeftEffects(back);
+    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again.
     for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
         const QVariantMap data = entry.toMap();
         const int controllerId = data.value(QStringLiteral("player")).toInt();
-        Server_Card *back = restoredCard(controllerId, data.value(QStringLiteral("card")).toInt());
-        if (!back) {
+        Server_Card *card = restoredCard(controllerId, data.value(QStringLiteral("card")).toInt());
+        if (!card) {
             continue;
         }
         EndStepDuty duty;
         duty.playerId = controllerId;
-        duty.cardId = back->getId();
-        duty.card = back;
+        duty.cardId = card->getId();
+        duty.card = card;
         duty.action = data.value(QStringLiteral("action")).toInt();
         duty.condition = data.value(QStringLiteral("condition")).toInt();
         duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
@@ -18618,8 +18620,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         duty.source = data.value(QStringLiteral("source")).toString();
         duty.creatorId = data.value(QStringLiteral("creator")).toInt();
         duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
-        duty.zoneChanges = back->getZoneChanges();
-        duty.object = back;
+        duty.zoneChanges = card->getZoneChanges();
+        duty.object = card;
         game->reinstateEndStepDuty(duty);
     }
     return restoredIds;
