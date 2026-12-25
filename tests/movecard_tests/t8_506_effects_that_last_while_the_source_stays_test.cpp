@@ -423,6 +423,54 @@ TEST_F(T8506Test, UntilHostLeavesPlayEndsWhenTheSourceLeavesTheBattlefield)
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
+TEST_F(T8506Test, ATokenHostCanBecomeTheCopy)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *rebel = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    rebel->setTokenScript("w_2_2_rebel");
+    blade->setParentCard(rebel);
+    QList<ResolveUndoStep> steps;
+    copyWhileAttached(*this, blade, rebel, giant, steps);
+    EXPECT_EQ(rebel->getCopyOf(), QString("Test Giant"));
+}
+
+TEST_F(T8506Test, AnEquipmentNoLongerOnTheHostWhenTheTriggerResolvesDoesNothing)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    Server_Card *other = put(players[0], "Test Giant");
+    blade->setParentCard(other); // moved before the trigger resolved
+    EffectPlan plan;
+    EXPECT_EQ(planLine(*this, kBladeLine, blade, giant, {}, plan, nullptr, bear).toStdString(), std::string());
+    EXPECT_TRUE(plan.effects.isEmpty());
+    blade->setParentCard(nullptr);
+    EffectPlan plan2;
+    EXPECT_EQ(planLine(*this, kBladeLine, blade, giant, {}, plan2, nullptr, bear).toStdString(), std::string());
+    EXPECT_TRUE(plan2.effects.isEmpty());
+}
+
+TEST_F(T8506Test, ASourceThatLeftBeforeResolutionDoesNothing)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    blade->setParentCard(bear);
+    CardToMove move;
+    move.set_card_id(blade->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EffectPlan plan;
+    EXPECT_EQ(planLine(*this, kBladeLine, blade, giant, {}, plan, nullptr, bear).toStdString(), std::string());
+    EXPECT_TRUE(plan.effects.isEmpty());
+}
+
 } // namespace
 
 QStringList reasonsOf(const char *text)

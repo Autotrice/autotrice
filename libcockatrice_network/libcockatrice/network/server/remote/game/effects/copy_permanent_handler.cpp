@@ -655,6 +655,10 @@ public:
         return spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay;
     }
+    bool untilUnattached() const
+    {
+        return spec.duration == rules::CopySpec::Duration::UntilUnattached;
+    }
     Server_Card *becomer() const
     {
         return card;
@@ -870,8 +874,8 @@ QString becomeCopyBlock(const Server_Card *card)
         return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
     }
     // A copy that kept the ability that made it (GainThisAbility$) may become a copy again.
-    if (card->getFaceDown() || (!card->getCopyOf().isEmpty() && card->getCopyMods().grantedAbility.isEmpty()) ||
-        !card->getTokenScript().isEmpty()) {
+    // A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
+    if (card->getFaceDown() || (!card->getCopyOf().isEmpty() && card->getCopyMods().grantedAbility.isEmpty())) {
         return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
     }
     return {};
@@ -1779,7 +1783,10 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.cloneTarget), ctx,
                                                                  ZoneNames::TABLE, named);
             !reason.isEmpty()) {
-            return reason;
+            // CR 611.2b: a copy that lasts while the source stays does nothing when the event's permanent already left.
+            const bool whileSource = spec.duration == rules::CopySpec::Duration::UntilUnattached ||
+                                     spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay;
+            return whileSource ? QString() : reason;
         }
         for (const EffectTarget &one : named) {
             if (one.card == copied) {
@@ -1975,23 +1982,30 @@ public:
     /// the battlefield (nothing to stay).
     static QString tieSourceCopies(const EffectPlanContext &ctx, EffectPlan &out, qsizetype from)
     {
-        for (qsizetype i = from; i < out.effects.size(); ++i) {
+        for (qsizetype i = from; i < out.effects.size();) {
             auto *clone = dynamic_cast<CloneEffect *>(out.effects[i].get());
             if (!clone || !clone->lastsWhileSource()) {
+                ++i;
                 continue;
             }
             const Server_Card *source = ctx.sourcePermanent;
-            QString reason;
-            if (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE) {
-                reason = QStringLiteral("the source of this copy is not on the battlefield; copy by hand");
-            } else if (clone->becomer()->isTempCopy()) {
-                reason = QStringLiteral("%1 is already a temporary copy; copy by hand").arg(nameOf(clone->becomer()));
-            }
-            if (!reason.isEmpty()) {
+            if (!source) {
                 out.effects.resize(from);
-                return reason;
+                return QStringLiteral("the source of this copy is not known; copy by hand");
+            }
+            const bool onTable = source->getZone() && source->getZone()->getName() == ZoneNames::TABLE;
+            // CR 611.2b: a duration that is already over when the effect resolves makes it do nothing: the source has
+            // left the battlefield, or (UntilUnattached) is no longer attached to the permanent that would copy.
+            if (!onTable || (clone->untilUnattached() && source->getParentCard() != clone->becomer())) {
+                out.effects.erase(out.effects.begin() + i);
+                continue;
+            }
+            if (clone->becomer()->isTempCopy()) {
+                out.effects.resize(from);
+                return QStringLiteral("%1 is already a temporary copy; copy by hand").arg(nameOf(clone->becomer()));
             }
             clone->tieTo(ctx.sourcePermanent);
+            ++i;
         }
         return {};
     }
