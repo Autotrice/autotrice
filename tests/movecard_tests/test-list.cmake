@@ -716,6 +716,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
+  t8_701_set_constraint_part_1_test
   t8_112_replacement_bodies_createtoken_test
   t8_125_extra_turn_with_a_delayed_trigger_at_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
@@ -742,12 +743,14 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   t8_735_trig_mana_test
+  t8_738_trigger_static_chain_runs_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -950,6 +953,8 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  t8_654_dig_face_down_characteristics_test
+  t8_780_dig_exiler_force_reveal_test
   t8_681_voting_test
   train_t8_648_untap_replacements_that_remove_counters_test
   train_t8_660_zone_move_and_copy_selection_options_test
@@ -992,6 +997,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
   t8_739_trigger_validcause_test
+  t8_742_sel_compare_x_chosen_test
   train_t8_740_dig_family_keys_test
   t8_756_copyspell_flags_test
   train_t8_736_must_target_test
@@ -1015,6 +1021,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_776_changezone_foretold_test
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
+  train_t8_808_draw_ability_mana_restriction_test
   t8_799_zone_origin_lists_and_command_test
   train_t8_795_player_keyword_grants_test
   twisted_fates_test
@@ -1133,6 +1140,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   t8_094_copies_and_tokens_small_single_effect_pieces_test
   t8_089_condition_gates_conditiondefined_test
+  t8_675_forgetting_and_clearing_remembered_objects_test
   t8_040_replacement_bodies_smaller_keys_part_2_of_test
   train_t8_106_effect_that_carries_its_own_activated_abilitie_test
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test

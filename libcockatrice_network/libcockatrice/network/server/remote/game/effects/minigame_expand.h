@@ -798,6 +798,10 @@ bool expand(const rules::ScriptAbility &link,
     rules::ScriptAbility sub;
     if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {
         spliceLink(sub);
+    } else if (!won && face.svars.value(link.param(QStringLiteral("WinSubAbility")).trimmed())
+                           .contains(QLatin1String("Remember"))) {
+        // T8-675: the branch that would have remembered did not run, so later links read a known empty set.
+        chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | EmptyRemembered$ True")));
     }
     return true;
 }

@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -4950,7 +4951,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
             stats.life = life->getCount();
         }
         for (const Server_Counter *counter : player->getCounters()) {
-            stats.counters.insert(counter->getName().toLower(), counter->getCount());
+            stats.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.playerStats.append(stats);
     }

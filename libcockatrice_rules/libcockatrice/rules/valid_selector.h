@@ -899,6 +899,10 @@ struct CardFacts
     /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
     /// board was read.
     BoardSummary boardSummary;
+    /// MostProminentCreatureTypeInLibrary: the creature subtypes tied for the most creature cards in the library being
+    /// searched, filled by the effect that searches it. Unknown (known false) anywhere else.
+    bool libraryCreatureTypesKnown = false;
+    QStringList libraryProminentCreatureTypes;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;

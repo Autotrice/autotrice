@@ -67,22 +67,19 @@ TEST(T5EffectStaticContinuous, PlayerKeywordStaticsAreSupported)
 {
     // server_cant_target.cpp playerKeywordRefusal reads these from an Effect's statics.
     for (const char *keyword : {"Hexproof", "Shroud", "Protection:Card.Black:black", "Protection:Creature:creatures",
-                                "Protection:Player.Opponent:opponents",
-                                "Protection from everything"}) {
+                                "Protection:Player.Opponent:opponents", "Protection from everything"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
         EXPECT_TRUE(spec.supported()) << keyword << ' ' << joined(spec).toStdString();
     }
 }
 
-TEST(T5EffectStaticContinuous, ProtectionFormsThePlayerReaderCannotTakeStayManual)
+TEST(T5EffectStaticContinuous, AProtectionThePlayerReaderCannotTakeStaysManual)
 {
-    for (const char *keyword : {"Protection:Card.ChosenColor:chosen color"}) {
-        const EffectStaticSpec spec =
-            parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
-        EXPECT_FALSE(spec.supported()) << keyword;
-        EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
-    }
+    const EffectStaticSpec spec = parseOne(
+        QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ Protection:Card.ChosenColor:chosen color"));
+    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
 }
 
 TEST(T5EffectStaticContinuous, KeywordsWithNoEffectReaderStayManual)

@@ -372,6 +372,15 @@ inline QString playerCounterName(const QString &forgeType)
     return {};
 }
 
+/// The one key a player counter called @p name is counted under, whether a script or the counter list names it:
+/// playerCounterName for the kinds the server knows (`RAD` and "Radiation" are both "radiation"), the lower-case name
+/// for any other counter. The boards the server fills and the counts that read them both use it.
+inline QString playerCounterKey(const QString &name)
+{
+    const QString known = playerCounterName(name);
+    return known.isEmpty() ? name.trimmed().toLower() : known;
+}
+
 /// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.
 inline int topNOfLibraryCount(const QString &word)
 {
