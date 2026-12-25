@@ -247,6 +247,12 @@ public:
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
+            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty()) {
+                const rules::CardFacts facts = serverrules::factsOf(*library, card, false);
+                if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
+                    entry.rememberedNames.append(facts.name);
+                }
+            }
         }
         for (const Server_Card *card : imprinted) {
             if (const Server_CardZone *zone = card->getZone()) {

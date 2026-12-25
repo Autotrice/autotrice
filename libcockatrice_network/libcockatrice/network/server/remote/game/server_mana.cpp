@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -5190,6 +5191,33 @@ CostPayResult refusedPayment(CostPayResult result, const QString &reason)
 CostPayer::CostPayer(Server_Game *_game, Server_Player *_player, const rules::CardScriptLibrary *_library)
     : game(_game), player(_player), library(_library)
 {
+}
+
+void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const
+{
+    if (!game || !player || !library || !spell || spell->getFaceDown()) {
+        return;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*library, spell);
+    if (!choice) {
+        return;
+    }
+    const CostChanges changes = costChanges(game, *library, spell, player, choice.script->faces[choice.face]);
+    const int owed = rules::mostGenericOwed(
+        rules::planPayment(rules::Cost::parse(QStringLiteral("0")), rules::ManaPool(), 0, changes.modifiers)
+            .effectiveCost);
+    if (owed <= 0) {
+        return;
+    }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+    notice.set_card_id(spell->getId());
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_value(0);
+    notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
+                          .arg(owed)
+                          .toStdString());
+    ges.enqueueGameEvent(notice, player->getPlayerId());
 }
 
 rules::ManaPool CostPayer::countersOf(Server_Player *player)

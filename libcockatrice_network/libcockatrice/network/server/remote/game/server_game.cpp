@@ -78,6 +78,7 @@
 #include "server_game_rules_state.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
+#include "server_mana.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
 #include "server_play_permissions.h"
@@ -2162,7 +2163,7 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     noteTriggerEvent(event);
 }
 
-void Server_Game::noteSpellCostPaid(Server_Card *spell)
+void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCast)
 {
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
@@ -2177,6 +2178,9 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell)
         return;
     }
     serverrules::BoardEvalScope evalScope(this, *library);
+    if (freeCast) {
+        CostPayer(this, caster, library).noticeFreeCast(spell, *freeCast);
+    }
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::SpellCast;
     event.spellPaidEvent = true;

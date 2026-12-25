@@ -56,6 +56,9 @@ struct EffectStatic
         return duration.kind == serverrules::Duration::Kind::Permanent;
     }
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
+    /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
+    /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
+    QStringList rememberedNames;
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
@@ -226,6 +229,7 @@ struct EffectStaticSource
     QString sourceName;                    ///< captured name, valid even when @ref card is null
     bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
+    QStringList rememberedNames = {};           ///< from EffectStatic::rememberedNames
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
