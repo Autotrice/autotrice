@@ -642,7 +642,8 @@ int grantedActivationLimit(int lineLimit, int grantLimit)
 
 bool grantedCostPayable(const QString &costText)
 {
-    Cost cost = Cost::parse(costText);
+    // GRANTED-COST: `Q` and `SubCounter<N/TYPE>` are paid on the receiver by the activation.
+    Cost cost = Cost::parse(costText).withoutGrantPaid();
     // An `X` in the cost is announced by the activator and charged through Cost::withX, so it is payable
     // whatever it stands for; the rest of the cost decides.
     const auto payable = [](const Cost &c) { return c.isSupported() || c.withX(0).isSupported(); };
