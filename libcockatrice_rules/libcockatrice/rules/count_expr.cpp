@@ -4065,9 +4065,13 @@ bool parsePlayerCountTest(const QString &test,
                           Node &node,
                           QStringList &reasons)
 {
-    static const QStringList plain = {
-        "LostLifeThisTurn", "hasFewerCreaturesInPlayThanYou", "IsRememberedOrController", "Defending", "isMonarch", "Opponent",
-        "hasInitiative"};
+    static const QStringList plain = {"LostLifeThisTurn",
+                                      "hasFewerCreaturesInPlayThanYou",
+                                      "IsRememberedOrController",
+                                      "Defending",
+                                      "isMonarch",
+                                      "Opponent",
+                                      "hasInitiative"};
     if (plain.contains(test)) {
         node.listProp = test;
         return true;

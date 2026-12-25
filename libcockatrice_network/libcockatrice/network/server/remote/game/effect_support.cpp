@@ -1683,9 +1683,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                         continue;
                     }
                     if (const auto *card = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
-                        targets.append(serverrules::factsOf(
-                            library, card,
-                            ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                        targets.append(serverrules::factsOf(library, card,
+                                                            ctx.caster && card->getZone() &&
+                                                                card->getZone()->getPlayer() == ctx.caster));
                     }
                 }
                 board.targetedByTargetCards = targets;
