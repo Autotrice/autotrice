@@ -50,6 +50,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         out.kind = CastWithFlash;
     } else if (ability.api == QLatin1String("NumLoyaltyAct")) {
         out.kind = NumLoyaltyAct;
+    } else if (ability.api == QLatin1String("ActivateAbilityAsIfHaste")) {
+        out.kind = ActivateAsIfHaste;
     } else {
         return out;
     }

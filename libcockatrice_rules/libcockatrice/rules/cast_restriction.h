@@ -31,6 +31,10 @@ struct CastRestrictionStatic
         CantBeActivated,
         CastWithFlash,
         NumLoyaltyAct, ///< W23-1: `Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ N`
+        /// `Mode$ ActivateAbilityAsIfHaste | ValidCard$ <sel>`: the matching creatures' abilities may be activated as
+        /// though they had haste (CR 302.6). The server enforces summoning sickness only on a mana ability's own
+        /// `{T}` (server_mana.cpp, left refusing: the player taps by hand); every other activation is already free.
+        ActivateAsIfHaste,
     };
     enum class SaKind
     {
