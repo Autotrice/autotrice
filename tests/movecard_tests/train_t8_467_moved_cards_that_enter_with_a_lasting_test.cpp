@@ -17,9 +17,9 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -111,11 +111,10 @@ const char *kScripts[][2] = {
      "A:SP$ Dig | DigNum$ 1 | Reveal$ True | Optional$ True | ChangeValid$ Land | "
      "DestinationZone$ Battlefield | LibraryPosition2$ 0 | WithCounters$ MANIFESTATION | StaticEffect$ Enchantment\n"
      "SVar:Enchantment:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
-    {"arbiterhand",
-     "Name:Test Arbiter Hand\nManaCost:1 U\nTypes:Sorcery\n"
-     "A:SP$ Dig | DigNum$ 1 | Optional$ True | ChangeValid$ Creature | DestinationZone$ Hand | "
-     "StaticEffect$ Enchantment\n"
-     "SVar:Enchantment:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
+    {"arbiterhand", "Name:Test Arbiter Hand\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ Dig | DigNum$ 1 | Optional$ True | ChangeValid$ Creature | DestinationZone$ Hand | "
+                    "StaticEffect$ Enchantment\n"
+                    "SVar:Enchantment:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
 };
@@ -293,7 +292,6 @@ protected:
     }
 };
 
-
 /// Moves the first card called @p name from @p from to @p to and returns it.
 Server_Card *moveNamed(Server_Player *player, const QString &name, const char *from, const char *to)
 {
@@ -357,7 +355,8 @@ TEST_F(EnterLastingTest, SupportCheck)
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_FALSE(support.abilities.first().supported);
     EXPECT_TRUE(support.abilities.first().reasons.contains(QStringLiteral("param:Dig.StaticEffect")));
-    for (const QString &file : {QStringLiteral("s/supper_for_spiders.txt"), QStringLiteral("a/arbiter_of_the_ideal.txt")}) {
+    for (const QString &file :
+         {QStringLiteral("s/supper_for_spiders.txt"), QStringLiteral("a/arbiter_of_the_ideal.txt")}) {
         const QString text = realScript(file);
         if (text.isEmpty()) {
             continue;

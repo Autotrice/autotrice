@@ -1321,8 +1321,8 @@ public:
                 // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
                 // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
                 // is not on the battlefield when it runs.
-                if (isDig && link.has(QStringLiteral("StaticEffect")) && pickedZone == QLatin1String(ZoneNames::TABLE) &&
-                    !chosen.isEmpty()) {
+                if (isDig && link.has(QStringLiteral("StaticEffect")) &&
+                    pickedZone == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
                     rules::ZoneMoveSpec staticSpec;
                     staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
                     staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;

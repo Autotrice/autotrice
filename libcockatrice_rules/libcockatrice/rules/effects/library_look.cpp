@@ -406,7 +406,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                                       staticReasons);
         }
         if (destination != QLatin1String("Battlefield") || !staticReasons.isEmpty() ||
-            ability.has(QStringLiteral("StaticEffectCheckSVar")) || ability.has(QStringLiteral("StaticEffectSVarCompare"))) {
+            ability.has(QStringLiteral("StaticEffectCheckSVar")) ||
+            ability.has(QStringLiteral("StaticEffectSVarCompare"))) {
             reasons.append(QStringLiteral("param:Dig.StaticEffect"));
         }
     }
