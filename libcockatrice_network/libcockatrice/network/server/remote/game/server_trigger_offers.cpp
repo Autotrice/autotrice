@@ -3108,7 +3108,13 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(recordFor(game, c, event));
+        TriggerEventRecord record = recordFor(game, c, event);
+        // A leaver watches from the event list; its own event is the one that took it off the battlefield.
+        const bool leftTheBattlefield = event.kind == rules::TriggerSpec::Event::Dies ||
+                                        event.originZone == QLatin1String(ZoneNames::TABLE);
+        record.cardIsSource =
+            !watcher.card && watcher.leaverEvent == c.event && watcher.leaverCard < 0 && leftTheBattlefield;
+        offer->setOfferedEvent(record);
         if (fromEffect) {
             // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's
             // `Spawner>` subjects read the original event instead of this offer's own.

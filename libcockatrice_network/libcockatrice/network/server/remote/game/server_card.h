@@ -108,6 +108,9 @@ struct TriggerEventRecord
     /// resolve or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card
     /// snapshot).
     std::optional<rules::CardFacts> cardLki;
+    /// The event card is the offering permanent itself, which left the battlefield (its own dies or leaves trigger):
+    /// cardLki then also answers the source's `Count$CardPower` and kin. Z: n/a; R: no; U: yes (whole record).
+    bool cardIsSource = false;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
     /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for

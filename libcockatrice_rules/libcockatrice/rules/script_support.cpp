@@ -6384,6 +6384,18 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(unless.unsupported);
         return reasons;
     }
+    if (unless.present && svars) {
+        // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
+        // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
+        static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+        auto names = word.globalMatch(withUnless.param(QStringLiteral("UnlessCost")));
+        while (names.hasNext()) {
+            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+                reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
+                return reasons;
+            }
+        }
+    }
     if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
         reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
         return reasons;

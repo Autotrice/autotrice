@@ -796,6 +796,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
+        // CR 603.10a / 608.2h: a source that left the battlefield is read as it was there (`Count$CardPower` in a
+        // dies trigger), not as the card now in the graveyard or exile.
+        if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
+            if (lki->powerKnown) {
+                board.sourcePower = lki->power;
+                board.sourceToughness = lki->toughness;
+            }
+            if (lki->countersKnown) {
+                board.sourceCounters = lki->counters;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
