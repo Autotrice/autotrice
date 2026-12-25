@@ -168,6 +168,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
     duration_order_test
     durations_pump_test
@@ -380,6 +381,7 @@ set(MOVECARD_GROUPED_TESTS
     train_t8_758_animate_keys_test
     t8_776_changezone_foretold_test
     train_t8_783_bid_life_test
+    train_t8_795_player_keyword_grants_test
     twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test

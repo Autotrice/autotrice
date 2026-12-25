@@ -236,7 +236,11 @@ int main(int argc, char *argv[])
 
     rng = new RNG_SFMT(CryptoUtil::randomUInt64());
 
-    std::cerr << "Autotrice (Servatrice fork) " << VERSION_STRING << " starting." << std::endl;
+    std::cerr << "Autotrice (Servatrice fork) " << VERSION_STRING;
+    if (*VERSION_CODENAME) {
+        std::cerr << " \"" << VERSION_CODENAME << "\"";
+    }
+    std::cerr << " starting." << std::endl;
     std::cerr << "-------------------------" << std::endl;
 
     if (testRandom) {

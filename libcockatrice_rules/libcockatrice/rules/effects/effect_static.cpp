@@ -1674,7 +1674,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const DefinedSpec remembered = DefinedSpec::parse(part.form);
-            if (!part.supported || remembered.kind == DefinedSpec::ValidGraveyard ||
+            // `TargetedSource` with a card target on this link was read as `Targeted` above; one left here has no
+            // target to take the source of.
+            if (!part.supported || remembered.targetedSource || remembered.kind == DefinedSpec::ValidGraveyard ||
                 remembered.kind == DefinedSpec::DiscardedCards) {
                 spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
             } else {
@@ -2814,8 +2816,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
                 grantReasons.removeAll(QStringLiteral("valid:You"));
                 grantReasons.removeAll(QStringLiteral("valid:Player"));
-                grantReasons.removeIf(
-                    [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
+                grantReasons.removeIf([](const QString &why) {
+                    return why.startsWith(QLatin1String("keyword:Protection:")) ||
+                           why == QLatin1String("keyword:Protection from everything");
+                });
             }
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));

@@ -935,8 +935,9 @@ private:
         const bool remember = ctx.remembered && link.has(QStringLiteral("RememberDrawn"));
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QHash<const Server_Player *, int> taken;                // cards each library has given up, as planned
-        QSet<const Server_Player *> touched;                    // libraries a planned body may have changed
-        bool touchedAll = false;
+        QSet<const Server_Player *> ownTouched;
+        // Libraries a planned body may have changed, including by an earlier link.
+        QSet<const Server_Player *> &touched = ctx.libraryTouched ? *ctx.libraryTouched : ownTouched;
         const auto cantFollow = [&]() {
             const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
                                                   "can't follow here; draw by hand");
@@ -947,18 +948,19 @@ private:
         };
         const auto rememberDrawn = [&](const Server_Player *who, int count) {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
-            const int start = taken.value(who);
+            const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0;
+            const int start = earlier + taken.value(who);
             const int size = deck ? int(deck->getCards().size()) : 0;
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
             }
-            taken[who] = start + qMax(0, qMin(count, size - start));
+            taken[who] += qMax(0, qMin(count, size - start));
         };
         for (int idx = 0; idx < drawers.size(); ++idx) {
             Server_Player *p = drawers.at(idx);
             const effectsupport::DrawReplacementPlan &drawPlan = drawPlans.at(idx);
             if (drawPlan.outcomes.isEmpty()) {
-                if (remember && drawPlan.draws > 0 && (touchedAll || touched.contains(p))) {
+                if (remember && drawPlan.draws > 0 && touched.contains(p)) {
                     return cantFollow();
                 }
                 if (remember) {
@@ -986,14 +988,24 @@ private:
                 if (outcome.body) {
                     touched.insert(p);
                     touched.insert(outcome.bodyController);
+                    if (ctx.libraryBodyRan) {
+                        ctx.libraryBodyRan->insert(p);
+                    }
                     const rules::CardFace *bodyFace =
                         ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
                     static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
                     for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
-                        touchedAll = touchedAll || svar.contains(otherPlayers);
+                        if (!svar.contains(otherPlayers)) {
+                            continue;
+                        }
+                        for (auto *participant : ctx.game->getPlayers()) {
+                            if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                                touched.insert(any);
+                            }
+                        }
                     }
                 } else if (remember && outcome.draws > 0) {
-                    if (touchedAll || touched.contains(drawnFor)) {
+                    if (touched.contains(drawnFor)) {
                         return cantFollow();
                     }
                     rememberDrawn(drawnFor, outcome.draws);
@@ -1077,8 +1089,14 @@ private:
         }
         const QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
         for (Server_Player *p : drawersNow) {
+            // Earlier links' cards are still in the library here, but count as drawn for this one.
+            effectsupport::DrawCheckContext check;
+            const int drawnEarlier = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            check.handSizeDelta = drawnEarlier;
+            check.drawnThisTurnDelta = drawnEarlier;
+            check.librarySizeDelta = ctx.libraryTaken ? -ctx.libraryTaken->value(p) : 0;
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-                ctx.game, *ctx.library, p, amount, {}, effectsupport::DrawBodies::Allow);
+                ctx.game, *ctx.library, p, amount, check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -1093,12 +1111,25 @@ private:
             return planReplacedDraws(link, ctx, out, drawersNow, drawPlans);
         }
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
+            bool topUnknown = false;
+            for (int idx = 0; idx < drawersNow.size() && ctx.libraryTouched; ++idx) {
+                topUnknown = topUnknown || (drawCounts.at(idx) > 0 && ctx.libraryTouched->contains(drawersNow.at(idx)));
+            }
+            if (topUnknown) {
+                const QString why = QStringLiteral("a draw replacement changed a library earlier in this effect; "
+                                                   "draw by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
             ctx.remembered->produced = true;
             for (int idx = 0; idx < drawersNow.size(); ++idx) {
                 const Server_Player *p = drawersNow.at(idx);
                 const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int taken = deck ? qBound(0, drawCounts.at(idx), int(deck->getCards().size())) : 0;
-                for (int i = 0; i < taken; ++i) {
+                // Earlier links of this plan take their cards off the top first.
+                const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(p) : 0;
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                for (int i = earlier; i < qMin(size, earlier + drawCounts.at(idx)); ++i) {
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
             }
