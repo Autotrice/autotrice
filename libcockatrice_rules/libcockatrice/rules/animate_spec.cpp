@@ -1010,15 +1010,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (name.isEmpty()) {
                     continue;
                 }
-                // The Aura's enchant restriction is not one of the walk's keywords: the attach checks (attach_handler,
-                // the unattached-Aura check) drop it from the Aura's restrictions while the buff lasts.
+                // ANIM-SPEC-KEYS: the Aura's enchant restriction is not one of the walk's keywords; the server has no
+                // way to take one away yet, so name the keyword that stays manual.
                 AttachSpec::Enchant enchant;
                 if (AttachSpec::parseEnchant(name, enchant)) {
-                    if (!enchant.isSupported() || enchant.playerTarget) {
-                        refuse(spec, QStringLiteral("keyword:") + name);
-                    } else {
-                        spec.removeKeywords.append(name);
-                    }
+                    refuse(spec, QStringLiteral("keyword:") + name);
                     continue;
                 }
                 // Any keyword the walk carries can be taken away: the removal lists match it by name, and a bare

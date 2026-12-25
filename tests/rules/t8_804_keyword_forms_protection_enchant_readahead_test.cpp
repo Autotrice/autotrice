@@ -1,5 +1,5 @@
-// t8-804: Enchant:Creature.inZoneGraveyard (Animate Dead), a granted Read ahead (Barbara Wright) and a granted
-// Protection from NotCommanderColorID (Commander's Plate). Scripts are made-up cards with the same shapes.
+// t8-804: Animate Dead (stays manual), a granted Read ahead (Barbara Wright) and a
+// granted Protection from NotCommanderColorID (Commander's Plate). Scripts are made-up cards with the same shapes.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -56,33 +56,35 @@ TEST(T8804, ProtectionFromNotCommanderColorIDGrantIsSupported)
         "AddKeyword$ Protection from NotCommanderColorID | Description$ x\nK:Equip:5\n")));
 }
 
-TEST(T8804, EnchantCreatureCardInAGraveyardIsSupported)
+TEST(T8804, AnimateDeadShapeStaysManual)
 {
-    EXPECT_TRUE(fullySupported(QStringLiteral(
-        "Name:Test Reanimate\nManaCost:1 B\nTypes:Enchantment Aura\n"
-        "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"
-        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ -1 | Description$ x\n")));
-}
-
-TEST(T8804, AnimateDeadShapeIsSupported)
-{
-    EXPECT_TRUE(fullySupported(QStringLiteral(
-        "Name:Test Animate\nManaCost:1 B\nTypes:Enchantment Aura\n"
-        "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ "
-        "Card.StrictlySelf | Execute$ TrigReanimate | TriggerDescription$ x\n"
-        "SVar:TrigReanimate:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Enchanted | "
-        "RememberChanged$ True | GainControl$ True | SubAbility$ DBAnimate\n"
-        "SVar:DBAnimate:DB$ Animate | Defined$ Self | Keywords$ Enchant:Creature.IsRemembered:creature put onto the "
-        "battlefield with CARDNAME | RemoveKeywords$ Enchant:Creature.inZoneGraveyard:creature card in a graveyard | "
-        "Duration$ Permanent | SubAbility$ DBAttach\n"
-        "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBDelay\n"
-        "SVar:DBDelay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Execute$ "
-        "TrigSacrifice | RememberObjects$ RememberedLKI | TriggerDescription$ x\n"
-        "SVar:TrigSacrifice:DB$ SacrificeAll | Defined$ DelayTriggerRememberedLKI\n"
-        "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ DBCleanup | "
-        "Static$ True\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ -1 | Description$ x\n")));
+    // The server can't yet resolve an Aura that targets a graveyard card, nor re-attach it through the swapped
+    // `Enchant:Creature.IsRemembered`, so the Animate that swaps the restriction stays refused.
+    EXPECT_FALSE(
+        refusals(QStringLiteral(
+                     "Name:Test Animate\nManaCost:1 B\nTypes:Enchantment Aura\n"
+                     "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"
+                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ "
+                     "Card.StrictlySelf | Execute$ TrigReanimate | TriggerDescription$ x\n"
+                     "SVar:TrigReanimate:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ "
+                     "Enchanted | "
+                     "RememberChanged$ True | GainControl$ True | SubAbility$ DBAnimate\n"
+                     "SVar:DBAnimate:DB$ Animate | Defined$ Self | Keywords$ Enchant:Creature.IsRemembered:creature "
+                     "put onto the "
+                     "battlefield with CARDNAME | RemoveKeywords$ Enchant:Creature.inZoneGraveyard:creature card in a "
+                     "graveyard | "
+                     "Duration$ Permanent | SubAbility$ DBAttach\n"
+                     "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBDelay\n"
+                     "SVar:DBDelay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield "
+                     "| Execute$ "
+                     "TrigSacrifice | RememberObjects$ RememberedLKI | TriggerDescription$ x\n"
+                     "SVar:TrigSacrifice:DB$ SacrificeAll | Defined$ DelayTriggerRememberedLKI\n"
+                     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ "
+                     "DBCleanup | "
+                     "Static$ True\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                     "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ -1 | "
+                     "Description$ x\n"))
+            .isEmpty());
 }
 
 TEST(T8804, NotCommanderColorIDProtectionReadsTheHolderCommanderIdentity)
