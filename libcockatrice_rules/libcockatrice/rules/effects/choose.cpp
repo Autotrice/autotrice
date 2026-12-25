@@ -1427,6 +1427,8 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
     bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
+    // A random pick nothing reads back is the same roll as a later link's `Count$Random.A.B`.
+    const bool randomPick = ability.param(QStringLiteral("Random")).trimmed() == QLatin1String("True");
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");
@@ -1434,6 +1436,7 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
         read = false;
         for (const QString &text : *svars) {
             read = read || text.contains(QLatin1String("Count$ChosenNumber")) ||
+                   (randomPick && text.contains(QLatin1String("Count$Random."))) ||
                    (remembers && text.contains(QLatin1String("Count$RememberedNumber")));
         }
     }
