@@ -96,10 +96,13 @@ TEST(ImprintEffectSpecTest, EachKindOfStaticStillNeedsItsOwnSet)
     EXPECT_TRUE(
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Imprinted | StaticAbilities$ OnlyImp", kSvars)
             .reasons.contains("param:Effect.ImprintCards.remembers"));
-    // Other ImprintCards forms stay manual with a remembered set too.
+    // The card the source is attached to is read beside a remembered set; a form no reader knows stays manual.
+    const auto enchanted =
+        parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Enchanted | StaticAbilities$ OnlyRem", kSvars);
+    EXPECT_TRUE(enchanted.supported()) << enchanted.reasons.join(",").toStdString();
     EXPECT_TRUE(
-        parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Enchanted | StaticAbilities$ OnlyRem", kSvars)
-            .reasons.contains("param:Effect.ImprintCards.Enchanted"));
+        parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ NoSuchForm | StaticAbilities$ OnlyRem", kSvars)
+            .reasons.contains("param:Effect.ImprintCards.NoSuchForm"));
 }
 
 TEST(ImprintEffectSpecTest, ATriggerMayReadBothSetsAtOnce)
