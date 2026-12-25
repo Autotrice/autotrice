@@ -3857,9 +3857,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.modifiedKnown                                      ? Match::Unknown
                 : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes
                                                                          : Match::No;
-        } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("OppProtect") ||
-                   prop == QLatin1String("YouDontCtrl")) {
+        } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
             m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("OppProtect")) {
+            // A Siege battle is controlled by the opponent of its protector (CR 310.8a, 310.11a), so a battle an
+            // opponent protects is one you control.
+            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("YouDontOwn")) {
@@ -4336,6 +4339,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         // The card has one of the creature subtypes tied for the most creature cards in the library searched.
         if (!card.libraryCreatureTypesKnown || !card.typesKnown) {
             return Match::Unknown;
+        }
+        if (card.changeling) {
+            // Every creature type (CR 702.73a): it has a prominent type whenever the library has one.
+            return card.libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
         }
         for (const QString &word : card.types) {
             if (card.libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {

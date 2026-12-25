@@ -101,7 +101,23 @@ TEST(T8728SelPlayerSuperlativesTest, OppProtectReadsAsTheBattlesProtector)
     facts.types = {QStringLiteral("Battle")};
     facts.youControlKnown = true;
     facts.youControl = false;
-    EXPECT_EQ(opp.matches(facts), Match::Yes);
-    facts.youControl = true;
+    // Siege: the opponent of the protector controls it (CR 310.8a), so an opponent-protected battle is yours.
     EXPECT_EQ(opp.matches(facts), Match::No);
+    facts.youControl = true;
+    EXPECT_EQ(opp.matches(facts), Match::Yes);
+}
+
+// Faceless Agent: a Changeling candidate has every creature type (CR 702.73a).
+TEST(T8728SelPlayerSuperlativesTest, ChangelingCandidateMatchesAnyProminentType)
+{
+    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Card.Creature+MostProminentCreatureTypeInLibrary"));
+    CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = {QStringLiteral("Creature"), QStringLiteral("Shapeshifter")};
+    facts.changeling = true;
+    facts.libraryCreatureTypesKnown = true;
+    facts.libraryProminentCreatureTypes = {QStringLiteral("Goblin")};
+    EXPECT_EQ(sel.matches(facts), Match::Yes);
+    facts.libraryProminentCreatureTypes = {};
+    EXPECT_EQ(sel.matches(facts), Match::No);
 }

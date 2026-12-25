@@ -201,6 +201,7 @@ public:
             QStringList libraryProminent;
             if (text.contains(QLatin1String("MostProminentCreatureTypeInLibrary"))) {
                 QHash<QString, int> typeCounts;
+                int changelings = 0; // a Changeling creature counts for every creature type (CR 702.73a)
                 bool allRead = true;
                 for (Server_Card *card : deck->getCards()) {
                     const rules::CardFacts read = serverrules::factsOf(*ctx.library, card, true, false);
@@ -209,8 +210,12 @@ public:
                         break;
                     }
                     if (read.types.contains(QStringLiteral("Creature"))) {
+                        if (read.changeling) {
+                            ++changelings;
+                        }
                         for (const QString &word : read.types) {
-                            if (rules::isCreatureTypeWord(word)) {
+                            // A changeling's printed types are covered by the all-types bump below.
+                            if (!read.changeling && rules::isCreatureTypeWord(word)) {
                                 ++typeCounts[word];
                             }
                         }
@@ -218,6 +223,11 @@ public:
                 }
                 if (allRead) {
                     libraryTypesKnown = true;
+                    if (changelings > 0) {
+                        for (auto it = typeCounts.begin(); it != typeCounts.end(); ++it) {
+                            it.value() += changelings;
+                        }
+                    }
                     int most = 0;
                     for (auto it = typeCounts.cbegin(); it != typeCounts.cend(); ++it) {
                         most = qMax(most, it.value());
