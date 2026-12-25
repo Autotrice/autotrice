@@ -142,6 +142,8 @@ struct Parser
                                                 "WithCountersType",
                                                 "WithCountersAmount",
                                                 "AtEOTTrig",
+                                                "DoesntHaveThisAbility",
+                                                "SetLoyalty",
                                                 "AtEOTCondition",
                                                 "MustAttackPlayer"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
@@ -388,6 +390,39 @@ struct Parser
             encoded.append(QStringLiteral("SVar:%1:%2").arg(selfSvar, svars.value(selfSvar)));
         }
         spec.grantedAbility = encoded.join(QLatin1Char('\n'));
+    }
+
+    /// CopyPermanent `DoesntHaveThisAbility$ True`: the copy lacks the ability that made it. Read only for a line some
+    /// SVar holds (a trigger's `Execute$` or an ability's `SubAbility$` runs it): that SVar is what the server removes
+    /// from the copy's face. Any other value, API or line stays manual; so does a copy that also keeps lines granted
+    /// by GainThisAbility$ / AddTriggers$ / AddAbilities$ (the two edits would share one granted-lines record).
+    void doesntHaveThisAbility(const ScriptAbility &line, const QMap<QString, QString> &svars)
+    {
+        if (!line.has(QStringLiteral("DoesntHaveThisAbility"))) {
+            return;
+        }
+        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        QString selfSvar;
+        for (auto it = svars.cbegin(); it != svars.cend() && selfSvar.isEmpty(); ++it) {
+            if (name.match(it.key()).hasMatch() && lineText(ScriptAbility::parse(it.value())) == lineText(line)) {
+                selfSvar = it.key();
+            }
+        }
+        // Another SVar that runs this one through SubAbility$ is an indirect link the server does not unpick.
+        bool indirect = false;
+        for (auto it = svars.cbegin(); it != svars.cend() && !selfSvar.isEmpty(); ++it) {
+            indirect = indirect ||
+                       (it.key() != selfSvar &&
+                        ScriptAbility::parse(it.value()).param(QStringLiteral("SubAbility")).trimmed() == selfSvar);
+        }
+        if (spec.api != CopySpec::Api::CopyPermanent || indirect ||
+            line.param(QStringLiteral("DoesntHaveThisAbility")).trimmed() != kTrue || selfSvar.isEmpty() ||
+            !spec.grantedAbility.isEmpty() || line.has(QStringLiteral("AddTriggers")) ||
+            line.has(QStringLiteral("AddAbilities")) || line.has(QStringLiteral("AddSVars"))) {
+            refuse(QStringLiteral("param:%1.DoesntHaveThisAbility").arg(api));
+            return;
+        }
+        spec.withoutSelfSvar = selfSvar;
     }
 
     /// Copy `AddTriggers$ A,B`, `AddAbilities$ A` and `AddSVars$ A,B`: the copy keeps those lines of the host face.
@@ -949,6 +984,12 @@ struct Parser
             power(key, value, spec.setsPower, spec.setPower);
         } else if (key == QLatin1String("SetToughness")) {
             power(key, value, spec.setsToughness, spec.setToughness);
+        } else if (key == QLatin1String("SetLoyalty")) {
+            // A fixed number of at least one: the copy's planeswalker face enters with that many loyalty counters.
+            spec.setsLoyalty = parseInt(value, spec.setLoyalty) && spec.setLoyalty >= 1;
+            if (!spec.setsLoyalty) {
+                refuse(QStringLiteral("expr:%1.SetLoyalty").arg(api));
+            }
         } else if (key == QLatin1String("Duration") || key == QLatin1String("PumpDuration")) {
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
@@ -1121,7 +1162,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
-        if (key == QLatin1String("GainThisAbility") ||
+        if (key == QLatin1String("GainThisAbility") || key == QLatin1String("DoesntHaveThisAbility") ||
             ((key == QLatin1String("AddSVars") || key == QLatin1String("AddTriggers") ||
               key == QLatin1String("AddAbilities") || key == QLatin1String("AddStaticAbilities")) &&
              out.api != Api::CopySpellAbility)) {
@@ -1141,6 +1182,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     p.gainThisAbility(line, svars);
     p.grantedModifiers(line, svars);
+    p.doesntHaveThisAbility(line, svars);
     p.atEotTrig();
     p.targets();
     p.controller();

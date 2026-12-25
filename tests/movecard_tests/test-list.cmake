@@ -999,6 +999,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_734a_rem_memory_server_test
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  t8_744_copy_permanent_modifiers_test
   t8_739_trigger_validcause_test
   t8_742_sel_compare_x_chosen_test
   train_t8_740_dig_family_keys_test

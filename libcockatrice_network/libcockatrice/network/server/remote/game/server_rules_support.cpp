@@ -562,9 +562,17 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     int abilityCount = 0;
     int triggerCount = 0;
+    // `Without:<svar>` (DoesntHaveThisAbility$): the copy lacks the triggers that run <svar> and the abilities that
+    // chain into it. `Loyalty:<n>` (SetLoyalty$): the copy's starting loyalty.
+    QStringList without;
+    QString loyalty;
     int staticCount = 0;
     for (const QString &item : items) {
-        if (item.startsWith(QLatin1String("T:"))) {
+        if (item.startsWith(QLatin1String("Without:"))) {
+            without.append(item.mid(8).trimmed());
+        } else if (item.startsWith(QLatin1String("Loyalty:"))) {
+            loyalty = item.mid(8).trimmed();
+        } else if (item.startsWith(QLatin1String("T:"))) {
             ++triggerCount;
         } else if (item.startsWith(QLatin1String("S:"))) {
             ++staticCount;
@@ -572,16 +580,39 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
             ++abilityCount;
         }
     }
+    const auto runsRemoved = [&without](const rules::ScriptAbility &ability, const char *key) {
+        return without.contains(ability.param(QLatin1String(key)).trimmed());
+    };
+    int removedTriggers = 0;
+    int removedAbilities = 0;
+    for (const rules::ScriptAbility &trigger : copied->triggers) {
+        removedTriggers += runsRemoved(trigger, "Execute") ? 1 : 0;
+    }
+    for (const rules::ScriptAbility &ability : copied->abilities) {
+        removedAbilities += runsRemoved(ability, "SubAbility") ? 1 : 0;
+    }
     const auto key = std::make_pair(copied, line);
     const auto it = cache.find(key);
     if (it != cache.end() && it->second.name == copied->name &&
-        it->second.abilities.size() == copied->abilities.size() + abilityCount &&
-        it->second.triggers.size() == copied->triggers.size() + triggerCount &&
+        it->second.abilities.size() == copied->abilities.size() - removedAbilities + abilityCount &&
+        it->second.triggers.size() == copied->triggers.size() - removedTriggers + triggerCount &&
         it->second.statics.size() == copied->statics.size() + staticCount &&
-        it->second.svars.size() >= copied->svars.size()) {
+        it->second.svars.size() >= copied->svars.size() && (loyalty.isEmpty() || it->second.loyalty == loyalty)) {
         return &it->second;
     }
     rules::CardFace merged = *copied;
+    if (!without.isEmpty()) {
+        merged.triggers.erase(std::remove_if(merged.triggers.begin(), merged.triggers.end(),
+                                             [&](const rules::ScriptAbility &t) { return runsRemoved(t, "Execute"); }),
+                              merged.triggers.end());
+        merged.abilities.erase(
+            std::remove_if(merged.abilities.begin(), merged.abilities.end(),
+                           [&](const rules::ScriptAbility &a) { return runsRemoved(a, "SubAbility"); }),
+            merged.abilities.end());
+    }
+    if (!loyalty.isEmpty()) {
+        merged.loyalty = loyalty;
+    }
     // A granted SVar whose name the copied card already uses (`X`) must not overwrite the card's own: it is renamed,
     // with every word-bounded use in the granted lines, so each side reads its own value.
     QMap<QString, QString> renamed;
@@ -603,6 +634,9 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
         return text;
     };
     for (QString item : items) {
+        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:"))) {
+            continue;
+        }
         if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
             // `Cost$ X` is the cost parser's own X (paid), not an SVar reference: leave Cost$ parameters alone.
             QStringList parts = item.split(QLatin1Char('|'));
