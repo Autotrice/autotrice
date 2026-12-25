@@ -9093,6 +9093,9 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::AmountReader late;
         QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
+    // REFLEX-BOUND: the verdict of the latest guarded link that writes the remembered set; a reflexive trigger gated on
+    // that memory (guardedeffect::reflexiveRememberedGate) runs only when that step ran.
+    guardedeffect::VerdictCell rememberBound;
     const auto flushGuard = [&]() {
         if (pendingGuard.from >= 0) {
             // The link's redirected cards leave with the link, under its condition; those of other links stay last.
@@ -10362,7 +10365,7 @@ QString runResolveSegment(SegmentContext &seg,
                    gate == linkgate::skip()) {
             ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
             continue;
-        } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true) &&
+        } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true, true) &&
                    guardedeffect::laterLinksAgree(linkGates, linkIndex, &face.svars,
                                                   true)) { // H8: the gates as written; H6: Remembered ones too
             // F1-3: the gate reads what an earlier link changes. It must be readable at all; it is measured when the
@@ -10611,6 +10614,9 @@ QString runResolveSegment(SegmentContext &seg,
             // Read once, at the link's first step: that step can change what the condition counts. An unreadable
             // condition is reported by that step only.
             const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            if (guardedeffect::remembersCards(link)) {
+                rememberBound = measured; // REFLEX-BOUND: the link's steps run exactly when this reads Run
+            }
             pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
                 if (*measured) {
                     return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
@@ -10690,13 +10696,18 @@ QString runResolveSegment(SegmentContext &seg,
                 // "do it by hand" and never skipped silently.
                 plan = EffectPlan();
                 plan.counts = true;
-                plan.effects = {std::make_shared<GuardedEffect>(
+                guardedeffect::Reader emptyGuard =
                     [reader = armGuard ? armGuard
                                        : guardedeffect::checkSvarReader(link, handlerContext)](GameEventStorage &ges) {
                         return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
                                                                            : guardedeffect::Verdict::Unreadable;
-                    },
-                    QList<std::shared_ptr<PlannedEffect>>(), caster->getPlayerId(), nameOf(card),
+                    };
+                if (guardedeffect::remembersCards(link)) {
+                    rememberBound = std::make_shared<std::optional<guardedeffect::Verdict>>();
+                    emptyGuard = guardedeffect::noting(std::move(emptyGuard), rememberBound);
+                }
+                plan.effects = {std::make_shared<GuardedEffect>(
+                    std::move(emptyGuard), QList<std::shared_ptr<PlannedEffect>>(), caster->getPlayerId(), nameOf(card),
                     QStringLiteral("the %1 step").arg(api), game)};
                 for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
                     Step step{Step::Handler, {}, 0};
@@ -10741,15 +10752,36 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
+                // REFLEX-BOUND: a remembering step notes whether it ran, for the reflexive trigger bound to it.
+                guardedeffect::VerdictCell cell;
+                if (guardedeffect::remembersCards(link)) {
+                    cell = std::make_shared<std::optional<guardedeffect::Verdict>>();
+                    plan.effects.append(std::make_shared<guardedeffect::RanMarker>(cell));
+                    rememberBound = cell;
+                }
+                const auto noted = [&cell](guardedeffect::Reader reader) {
+                    return cell ? guardedeffect::noting(std::move(reader), cell) : reader;
+                };
                 if (guardCheckSvar) {
                     plan.effects = {std::make_shared<GuardedEffect>(
-                        armGuard ? armGuard : guardedeffect::checkSvarReader(link, handlerContext), plan.effects,
+                        noted(armGuard ? armGuard : guardedeffect::checkSvarReader(link, handlerContext)), plan.effects,
                         caster->getPlayerId(), nameOf(card), what, game)};
                 }
                 if (guardGate) {
-                    plan.effects = {
-                        std::make_shared<GuardedEffect>(guardedeffect::gateReader(linkGates, linkIndex, handlerContext),
-                                                        plan.effects, caster->getPlayerId(), nameOf(card), what, game)};
+                    plan.effects = {std::make_shared<GuardedEffect>(
+                        noted(guardedeffect::gateReader(linkGates, linkIndex, handlerContext)), plan.effects,
+                        caster->getPlayerId(), nameOf(card), what, game)};
+                }
+            } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link)) {
+                // REFLEX-BOUND: planned as if the guarded step ran (its memory is the planned one), put on the stack
+                // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
+                if (!remembered.produced) {
+                    return linkgate::dependsOnEarlier();
+                }
+                if (!plan.effects.isEmpty()) {
+                    plan.effects = {std::make_shared<GuardedEffect>(guardedeffect::boundReader(rememberBound),
+                                                                    plan.effects, caster->getPlayerId(), nameOf(card),
+                                                                    QStringLiteral("the %1 step").arg(api), game)};
                 }
             }
             for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {

@@ -616,4 +616,57 @@ TEST_F(GuardedEffectTest, ARememberedGateThatFailsAfterTheMoveSkipsOnlyTheGatedS
     EXPECT_NE(dead->getZone(), table);
 }
 
+rules::ScriptAbility linkOf(const QString &api, const QList<QPair<QString, QString>> &params)
+{
+    rules::ScriptAbility link;
+    link.api = api;
+    link.params = params;
+    return link;
+}
+
+const QList<QPair<QString, QString>> kSacSelfRemembering = {{"SacValid", "Self"},
+                                                            {"ConditionPresent", "Card.Self+counters_GE3_DOOM"},
+                                                            {"RememberSacrificed", "True"},
+                                                            {"SubAbility", "DBTrigger"}};
+const QList<QPair<QString, QString>> kReflexive = {{"ConditionDefined", "Remembered"},
+                                                   {"ConditionPresent", "Card"},
+                                                   {"Execute", "TrigDamage"}};
+
+/// REFLEX-BOUND: a guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
+/// only on the memory having a card: the trigger is bound to the step's verdict, so it fires exactly when the step ran.
+TEST(GuardedReflexiveTrigger, AReflexiveTriggerAfterAGuardedRememberingSacrificeIsBound)
+{
+    const QList<rules::ScriptAbility> links = {linkOf("Sacrifice", kSacSelfRemembering),
+                                               linkOf("ImmediateTrigger", kReflexive),
+                                               linkOf("Cleanup", {{"ClearRemembered", "True"}})};
+    EXPECT_TRUE(guardedeffect::canGuard(links.at(0), nullptr, true, true));
+    EXPECT_TRUE(guardedeffect::reflexiveRememberedGate(links.at(1)));
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 0, nullptr, true));
+}
+
+/// The bound forms stay narrow: a remembering sacrifice is not guardable outside that path, and any other reader of
+/// the memory (a Draw gated on it, or a trigger on the memory being empty) still refuses.
+TEST(GuardedReflexiveTrigger, OtherReadersOfAGuardedStepsMemoryStillRefuse)
+{
+    EXPECT_FALSE(guardedeffect::canGuardBuiltIn(linkOf("Sacrifice", kSacSelfRemembering), nullptr, true, false));
+
+    const QList<rules::ScriptAbility> draw = {
+        linkOf("Sacrifice", kSacSelfRemembering),
+        linkOf("Draw", {{"NumCards", "1"}, {"ConditionDefined", "Remembered"}, {"ConditionPresent", "Card"}})};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(draw, 0, nullptr, true));
+
+    QList<QPair<QString, QString>> empty = kReflexive;
+    empty.append(qMakePair(QStringLiteral("ConditionCompare"), QStringLiteral("EQ0")));
+    EXPECT_FALSE(guardedeffect::reflexiveRememberedGate(linkOf("ImmediateTrigger", empty)));
+    const QList<rules::ScriptAbility> eq0 = {linkOf("Sacrifice", kSacSelfRemembering),
+                                             linkOf("ImmediateTrigger", empty)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(eq0, 0, nullptr, true));
+
+    // A second writer of the memory before the step: a skipped step would not leave the memory empty.
+    const QList<rules::ScriptAbility> twoWriters = {
+        linkOf("Destroy", {{"Defined", "Targeted"}, {"RememberDestroyed", "True"}}),
+        linkOf("Sacrifice", kSacSelfRemembering), linkOf("ImmediateTrigger", kReflexive)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(twoWriters, 1, nullptr, true));
+}
+
 } // namespace
