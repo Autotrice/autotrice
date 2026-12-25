@@ -222,7 +222,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -2865,6 +2865,14 @@ void checkParams(const ScriptAbility &ability,
                 if (!rememberedZone && !targetedZone) {
                     reasons.append(QStringLiteral("param:TwoPiles.Zone"));
                 }
+            } else if (key == QLatin1String("DefinedPiles")) {
+                // t8-762: the two piles an earlier pair of links made: the first Dig's remembered cards and the
+                // second's imprinted ones. Any other list stays manual (checkChain also needs both producers).
+                if (v != QLatin1String("Remembered,Imprinted") ||
+                    !ability.param(QStringLiteral("DefinedCards")).isEmpty() ||
+                    ability.has(QStringLiteral("ValidCards"))) {
+                    reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
+                }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             } else if (key == QLatin1String("FaceDown")) {
@@ -5064,6 +5072,10 @@ void checkChain(const CardFace &face,
         // A TwoPiles without DefinedCards$ separates the cards an earlier link remembered (the handler's default), and
         // one without Separator$ is separated by the activator (the handler's default).
         const bool clash = ability.api == QLatin1String("Clash");
+        // t8-762: DefinedPiles$ Remembered,Imprinted reads what earlier links remembered and imprinted.
+        if (!clash && ability.has(QStringLiteral("DefinedPiles")) && (!flow.remembers || !flow.imprints)) {
+            reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
+        }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
@@ -8336,9 +8348,9 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
         const int amount = rest.toInt(&ok);
         return (ok && amount >= 1) || keywordXAmountReadable(keyword, svars);
     }
-    // #2459: a granted Cumulative upkeep is not read. Only a printed `K:` line is expanded into its upkeep trigger
-    // (CardScript::parse), so a granted copy would never add age counters or ask for the upkeep; it stays manual by
-    // name (`keyword:Cumulative upkeep:<cost>`).
+    // #2459: a granted Cumulative upkeep keyword is not read here. CardScript::parse turns a readable grant into an
+    // AddTrigger$ grant of the upkeep trigger and drops it from AddKeyword$; one it could not turn (a `$` in the
+    // cost) stays manual by name (`keyword:Cumulative upkeep:<cost>`).
     if (family == QLatin1String("Outlast") || family == QLatin1String("Ward")) {
         // The first field is the cost; whatever follows is Forge's own description text.
         return keywordCostReadable(Cost::parse(rest), svars);

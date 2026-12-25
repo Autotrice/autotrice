@@ -913,6 +913,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.sourcePermanent->getXPaid() >= 0) {
         board.xPaid = ctx.sourcePermanent->getXPaid();
     }
+    if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
+        board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
+    }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
     } else if (ctx.spell && ctx.spell->getZone() &&

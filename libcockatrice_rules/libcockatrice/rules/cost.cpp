@@ -272,6 +272,14 @@ bool CostPart::isLoyaltyX() const
     return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
 }
 
+bool CostPart::isCountersAll() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && amountText.trimmed() == QLatin1String("All") && own &&
+           !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
+}
+
 bool Cost::hasLoyaltyCost() const
 {
     for (const CostPart &p : parts) {
@@ -414,6 +422,8 @@ QStringList Cost::unsupportedReasons() const
             continue; // v1
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+        } else if (p.isCountersAll()) {
+            continue; // CostPayer removes every counter of the type from the source and records how many
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

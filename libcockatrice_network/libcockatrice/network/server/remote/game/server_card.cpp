@@ -244,6 +244,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
+        costCountersRemoved = -1;
         castInOwnMainPhase = -1;
         manaSpent.clear();
         spentFrom = {};
@@ -293,6 +294,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castInOwnMainPhase = -1;
     }
     if (!toTable && !toStack) {
+        costCountersRemoved = -1;
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
         spentFrom = {};
@@ -873,6 +875,9 @@ void Server_Card::setZone(Server_CardZone *_zone)
     zone = _zone;
     if (!zone) {
         return;
+    }
+    if (zone->getName() == ZoneNames::STACK && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.stackStamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
     if (zone->getName() == ZoneNames::TABLE) {
         const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
