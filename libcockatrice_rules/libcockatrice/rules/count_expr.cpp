@@ -5305,9 +5305,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::OptionalCostPaid;
         return node;
     }
-    if (keyword.startsWith(QLatin1String("Bargained.")) && arg.isEmpty()) {
-        // KW-BARGAIN: Count$Bargained.<if bargained>.<if not>
-        if (!parseResults(keyword.mid(10).split(QLatin1Char('.')), "Bargained", svars, depth, reasons, *node)) {
+    if ((keyword.startsWith(QLatin1String("Bargained.")) || keyword.startsWith(QLatin1String("Bargain."))) &&
+        arg.isEmpty()) {
+        // KW-BARGAIN: Count$Bargained.<if bargained>.<if not>, also spelled Count$Bargain.
+        if (!parseResults(keyword.section(QLatin1Char('.'), 1).split(QLatin1Char('.')), "Bargained", svars, depth,
+                          reasons, *node)) {
             return nullptr;
         }
         node->kind = Node::Bargained;
@@ -6081,6 +6083,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!svars.contains(m.captured(1))) {
             reasons.append(QStringLiteral("svar-missing:") + m.captured(1));
             return nullptr;
+        }
+        // `Z:Collected$Amount`: only "was evidence collected for this spell" is known (the answer to its own
+        // OptionalCost prompt), so the one test read is `GE1`. The number of cards exiled stays unsupported.
+        if (svars.value(m.captured(1)).trimmed() == QLatin1String("Collected$Amount") &&
+            m.captured(2) == QLatin1String("GE") && m.captured(3) == QLatin1String("1")) {
+            if (!parseResults({m.captured(4), m.captured(5)}, "Compare", svars, depth, reasons, *node)) {
+                return nullptr;
+            }
+            node->kind = Node::OptionalCostPaid;
+            return node;
         }
         node->ref = parseNode(svars.value(m.captured(1)), svars, depth + 1, reasons);
         if (!node->ref) {
