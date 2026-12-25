@@ -170,12 +170,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Awaken",         "Test Awaken",    "Test Bless",       "Test Forever",    "Test Rally",
-          "Test Rally Forever",  "Test Hostly",    "Test Stay",        "Test Forest",     "Test Terra",
-          "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
-          "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim", "Test Licid",
-          "Test Mirror",         "Test Hand Rally",  "Test Hatchery"}) {
+         {"Test Awaken",         "Test Awaken",     "Test Bless",       "Test Forever",    "Test Rally",
+          "Test Rally Forever",  "Test Hostly",     "Test Stay",        "Test Forest",     "Test Terra",
+          "Test Terra",          "Test Prism",      "Test Prism",       "Test Mimic",      "Azorius Keyrune",
+          "Amoeboid Changeling", "Test Schemer",    "Test Shrine",      "Test Color Pair", "Test Color Bleach",
+          "Test Color Chosen",   "Test Color CDA",  "Test Color Gated", "Test Color Anim", "Test Licid",
+          "Test Mirror",         "Test Hand Rally", "Test Hatchery"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -201,7 +201,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        server.library.addTokenScript("chosen_test", "Name:ChosenType Token\nManaCost:no cost\nTypes:Creature\nPT:2/2\n");
+        server.library.addTokenScript("chosen_test",
+                                      "Name:ChosenType Token\nManaCost:no cost\nTypes:Creature\nPT:2/2\n");
         for (const auto &[file, name] : kRealScripts) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
