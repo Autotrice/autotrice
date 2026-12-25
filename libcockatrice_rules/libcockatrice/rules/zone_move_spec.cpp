@@ -213,6 +213,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("Mandatory"),
         QStringLiteral("AnyNumber"), // judged by the support check; the pick handler reads it
         QStringLiteral("ChangeTypeDesc"),
+        QStringLiteral(
+            "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated
         QStringLiteral("SelectPrompt"),
@@ -367,6 +369,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
+        } else if (key == QLatin1String("Foretold") || key == QLatin1String("ForetoldCost")) {
+            // The card exiled becomes foretold. Only the hand pick to face-down exile reads it (zone_handler removes
+            // this reason there); every other move keeps it unsupported.
+            isTrue(key, value, key == QLatin1String("Foretold") ? spec.foretold : spec.foretoldCost);
+            if (value == QLatin1String("True")) {
+                refuse(QStringLiteral("zone-param:") + key);
+            }
         } else if (key == QLatin1String("StaticEffect")) {
             spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
