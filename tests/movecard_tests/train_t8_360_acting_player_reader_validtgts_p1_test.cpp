@@ -84,3 +84,29 @@ TEST(ActingPlayerReaderValidTgtsP1, TargetNothingReadsStaysManual)
                     "SVar:S:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
     EXPECT_TRUE(raisesValidTgts(reasons)) << reasons.join(", ").toStdString();
 }
+
+// Dulcet Sirens: `MustAttack$ Remembered` reads the remembered player of a `ParentTarget & Targeted` set.
+TEST(ActingPlayerReaderValidTgtsP1, MustAttackRememberedIsRead)
+{
+    const QStringList reasons = faceReasons(
+        "A:AB$ TargetOnly | Cost$ U T | ValidTgts$ Creature | SubAbility$ DBEffect\n"
+        "SVar:DBEffect:DB$ Effect | ValidTgts$ Opponent | RememberObjects$ ParentTarget & Targeted | "
+        "StaticAbilities$ MustAttack\n"
+        "SVar:MustAttack:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered | MustAttack$ Remembered | "
+        "Description$ x\n");
+    EXPECT_FALSE(raisesValidTgts(reasons)) << reasons.join(", ").toStdString();
+}
+
+// Martha Jones / Lockjaw: with "up to one" and none chosen, the Self part must still be acted on, so the link
+// has to be one the resolver treats as naming itself beside its targets (no skip on an empty target list).
+TEST(ActingPlayerReaderValidTgtsP1, SelfAndTargetedWithTargetMinZeroIsSupported)
+{
+    const QStringList reasons =
+        faceReasons("A:AB$ Effect | Cost$ T | ValidTgts$ Creature.Other | TargetMin$ 0 | TargetMax$ 1 | "
+                    "RememberObjects$ Self & Targeted | StaticAbilities$ Unblockable | SubAbility$ DBImm\n"
+                    "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigDraw | ConditionDefined$ Self | "
+                    "ConditionPresent$ Card | ConditionCompare$ GE1\n"
+                    "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                    "SVar:Unblockable:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
+    EXPECT_FALSE(raisesValidTgts(reasons)) << reasons.join(", ").toStdString();
+}
