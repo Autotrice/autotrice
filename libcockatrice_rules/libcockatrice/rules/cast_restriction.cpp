@@ -72,10 +72,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                 continue; // the CantPlayLand part's player
             }
             if (hosted && key == QLatin1String("IgnoreEffectCost")) {
-                // The optional payment to ignore the static is not offered; only its shape is judged.
-                if (!ignoreEffectCostReadable(value)) {
-                    out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
-                }
+                // The payment to ignore the static is not offered, so the lock is left to the players.
+                out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
                 continue;
             }
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));

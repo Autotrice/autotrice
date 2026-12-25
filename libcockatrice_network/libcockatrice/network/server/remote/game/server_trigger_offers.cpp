@@ -1947,7 +1947,8 @@ void offerTriggers(Server_Game *game,
                         context.declaredAttacked.append(rules::attackedFactsOf(target));
                         // PlayerCountDefinedTriggeredAttackedTargetAndYou: the attacked players, once each (a
                         // declaration can put several attackers on one player).
-                        if (other.defenderPlayerId >= 0 &&
+                        // An attacked planeswalker or battle is not its controller being attacked.
+                        if (other.defenderPlayerId >= 0 && other.defenderCardId < 0 &&
                             !context.attackedPlayerIds.contains(other.defenderPlayerId)) {
                             context.attackedPlayerIds.append(other.defenderPlayerId);
                         }

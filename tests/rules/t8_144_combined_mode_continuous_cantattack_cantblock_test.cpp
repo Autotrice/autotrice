@@ -1,8 +1,8 @@
 // t8-144: a combined mode line led by Continuous (`Mode$ Continuous,CantAttack,CantBlock,CantBeActivated`) is one
 // Continuous static plus one static per extra mode, all sharing the parameters. The server reads each part on its
 // own path (combat, cast/activation, land play), so the line stands only when every part is read. The optional
-// `IgnoreEffectCost$` payment ("may pay to ignore this effect until end of turn") is read but not offered by the
-// server. Scripts are made-up cards; no card names are branched on.
+// `IgnoreEffectCost$` payment ("may pay to ignore this effect until end of turn") is not offered by the server, so a
+// line with one stays manual. Scripts are made-up cards; no card names are branched on.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -28,24 +28,23 @@ QStringList reasonsOf(const char *body)
 }
 } // namespace
 
-// Lost in Thought: the enchanted creature can't attack, block, or activate its abilities. The whole line is read;
-// the ignore-cost payment is the players' option.
+// Lost in Thought: the enchanted creature can't attack, block, or activate its abilities. The whole line is read.
 TEST(T8144CombinedModeContinuous, EnchantedCreatureCantAttackBlockOrActivate)
 {
     const QStringList reasons = reasonsOf(
         "S:Mode$ Continuous,CantAttack,CantBlock,CantBeActivated | AffectedDefined$ Enchanted | Affected$ Creature | "
-        "ValidCard$ Card.EnchantedBy | IgnoreEffectCost$ ExileFromGrave<3/Card> | Description$ Enchanted creature "
+        "ValidCard$ Card.EnchantedBy | Description$ Enchanted creature "
         "can't attack or block, and its activated abilities can't be activated.\n");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
-// Volrath's Curse: the same line with a sacrifice ignore-cost; the cost shape does not change the reading.
-TEST(T8144CombinedModeContinuous, SacrificeIgnoreCostIsRead)
+// Volrath's Curse: the same line with a sacrifice that ignores it. Nothing offers that payment, so the line is manual.
+TEST(T8144CombinedModeContinuous, SacrificeIgnoreCostStaysManual)
 {
     const QStringList reasons = reasonsOf(
         "S:Mode$ Continuous,CantAttack,CantBlock,CantBeActivated | AffectedDefined$ Enchanted | Affected$ Creature | "
         "ValidCard$ Card.EnchantedBy | IgnoreEffectCost$ Sac<1/Permanent> | Description$ x\n");
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
+    EXPECT_FALSE(reasons.isEmpty());
 }
 
 // Without the ignore-cost rider the modes alone are read.
@@ -96,7 +95,7 @@ TEST(T8144CombinedModeContinuous, EnchantedAuraCardIsNotVetoed)
         "Name:Test Curiosity\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
         "A:SP$ Attach | Cost$ 1 U | ValidTgts$ Creature | AILogic$ Curse\n"
         "S:Mode$ Continuous,CantAttack,CantBlock,CantBeActivated | AffectedDefined$ Enchanted | Affected$ Creature | "
-        "ValidCard$ Card.EnchantedBy | IgnoreEffectCost$ ExileFromGrave<3/Card> | Description$ x\n");
+        "ValidCard$ Card.EnchantedBy | Description$ x\n");
     ASSERT_EQ(script.faces.size(), 1);
     const FaceSupport support = checkSupport(script.faces[0]);
     EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(", ").toStdString();
