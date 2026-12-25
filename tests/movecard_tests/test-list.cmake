@@ -735,6 +735,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_705_static_modifiers_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -930,6 +931,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   twisted_fates_test
   tap_untap_defined_test
