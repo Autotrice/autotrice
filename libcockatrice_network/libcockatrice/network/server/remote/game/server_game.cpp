@@ -3764,9 +3764,12 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     };
     const QList<QPair<int, int>> offersBefore = offersOnStacks();
     const int resolvesBefore = rules->resolvesRecorded;
+    const std::shared_ptr<const rules::TurnHistory> historyBefore = getTurnHistory();
     recomputeStatics(ges);
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
+        // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
+        rules->resolveHistory.last().turnHistoryBefore = historyBefore;
         // The triggers these deaths offered are withdrawn when the deaths are undone.
         QList<QPair<int, int>> offered = offersOnStacks();
         offered.removeIf([&](const QPair<int, int> &offer) {
@@ -3780,9 +3783,9 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     const int size = int(rules->resolveHistory.size());
     if (rules->resolvesRecorded == resolvesBefore + 1 && size >= 2) {
         const ResolveRecord deaths = rules->resolveHistory.at(size - 1);
-        const ResolveRecord &deal = rules->resolveHistory.at(size - 2);
-        if (combatadvance::canJoin(deal, deaths)) {
-            const std::shared_ptr<CombatAdvance> advance = deal.advance;
+        const ResolveRecord &before = rules->resolveHistory.at(size - 2);
+        if (combatadvance::canJoin(before, deaths)) {
+            const std::shared_ptr<CombatAdvance> advance = before.advance;
             rules->resolveHistory.removeLast();
             --rules->resolveDepth;
             joinToLastResolve(deaths);

@@ -39,6 +39,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -109,6 +110,14 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                "Execute$ TrigGain | TriggerDescription$ When CARDNAME dies, you gain 1 life.\n"
                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"scout", "Name:Test Scout\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+              "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+              "Execute$ TrigGain | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, you gain 1 "
+              "life.\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"bell", "Name:Test Bell\nManaCost:2\nTypes:Artifact\n"
+             "T:Mode$ Phase | Phase$ Main2 | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain | "
+             "TriggerDescription$ At the beginning of your postcombat main phase, you gain 1 life.\n"
+             "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
                "Duration$ UntilEndOfCombat\n"},
@@ -514,6 +523,82 @@ TEST_F(CombatUndoAttackBonusTest, TriggerOfACreatureThatDiesAsTheBonusEndsIsWith
     const Server_Card *martyr = onTableCalled(players[0], "Test Martyr");
     ASSERT_NE(martyr, nullptr);
     EXPECT_ATTACKING_AGAIN(martyr, "3/3");
+}
+
+// A trigger of the damage holds the step change, so the creature dies in the command that resolves it. One undo takes
+// back the resolve, the step change and the death; the next one the damage.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAfterTheLastCombatTriggerResolvesComesBackWithIt)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *scout = put(players[0], "Test Scout");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(scout), Response::RespOk);
+    ASSERT_EQ(attack(attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kCombatDamage) << "held by the trigger";
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+        ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        EXPECT_EQ(life(players[0]), 41);
+        EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(game->getActivePhase(), kCombatDamage);
+        EXPECT_EQ(life(players[0]), 40);
+        EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the trigger waits again";
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_EQ(bear->getDamage(), 2);
+        EXPECT_EQ(bear->getPT(), "3/3");
+        EXPECT_TRUE(bear->getAttacking());
+        EXPECT_TRUE(scout->getAttacking());
+        ASSERT_EQ(game->getCombat().getAttacks().size(), 2);
+        EXPECT_EQ(game->getCombat().getAttacks().at(0).attackerCardId, scout->getId());
+        EXPECT_EQ(game->getCombat().getAttacks().at(1).attackerCardId, bear->getId());
+    }
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "the damage";
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    EXPECT_ATTACKING_AGAIN(scout, "2/2");
+    ASSERT_NE(onTableCalled(players[1], "Test Bear"), nullptr);
+}
+
+// The step change offered a trigger, so the damage can't be undone and the death is a step of its own. Undoing it
+// keeps what the damage added to this turn's history.
+TEST_F(CombatUndoAttackBonusTest, UndoingOnlyTheDeathKeepsTheDamageInTheTurnHistory)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    put(players[0], "Test Bell");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(squirrel), Response::RespOk);
+    ASSERT_EQ(attack(attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the bell's trigger";
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getDamage(), 2);
+    EXPECT_EQ(life(players[1]), 38) << "the damage stays";
+    EXPECT_EQ(game->getTurnHistory()->combatDamageTaken.value(players[1]->getPlayerId()), 2);
+    EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
 }
 
 // What a player does afterwards is taken back first, then the damage and the death together.

@@ -1028,8 +1028,8 @@ public:
     /// nothing unless the game automates card effects. @p afterUndo is true for the command that undid a resolve.
     void applyAdvisorySbas(GameEventStorage &ges, bool afterUndo = false);
     /// #3229: applyAdvisorySbas once more after the server changed the step by itself, so a creature whose bonus ended
-    /// with the step dies now, not with the next command. What dies because the combat ended joins the combat damage
-    /// record when that can still be undone, so one undo takes back both.
+    /// with the step dies now, not with the next command. What dies because the combat ended joins the record of the
+    /// combat damage or resolve before it when that can still be undone, so one undo takes back both.
     void applySbasAfterStepChange(GameEventStorage &ges);
     SbaState &getSbaState();
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
