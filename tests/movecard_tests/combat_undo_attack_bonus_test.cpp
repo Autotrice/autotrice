@@ -907,6 +907,28 @@ TEST_F(CombatUndoAttackBonusTest, NumbersTheServerCantWorkOutInCombatRefuse)
     EXPECT_EQ(game->getActivePhase(), kMainTwo);
 }
 
+// A pump until end of turn goes with a creature that dies and comes back with it. It is the same pump: undoing the
+// spell that made it takes it away again.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesWithAPumpOfTheTurnUndoesTogetherWithTheDamage)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(attacker->getPT(), "6/6");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 5/5 with 5 damage";
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "the death and the damage";
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "6/6");
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "the pump";
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
 // A pump that ends with combat and the attack bonus end in the same step change.
 TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatComesBackToo)
 {
