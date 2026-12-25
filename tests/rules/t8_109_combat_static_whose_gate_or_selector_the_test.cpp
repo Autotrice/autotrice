@@ -49,11 +49,11 @@ TEST(T8109Combat, OtherPlayerPropertiesStayManualWithTheirOwnReason)
 
 TEST(T8109Combat, UnreadableCombatStaticsNameTheirReasonNotTheBareMode)
 {
-    EXPECT_TRUE(hasReason("S:Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn",
-                          QStringLiteral("static:CantAttack:condition:ExtraTurn")));
+    EXPECT_TRUE(hasReason("S:Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn",
+                          QStringLiteral("static:CantAttack:condition:SolidTurn")));
     EXPECT_TRUE(hasReason("S:Mode$ MustAttack | ValidCreature$ Card.Self | MustAttack$ Opponent.lifeEQX",
                           QStringLiteral("static:MustAttack:defender:Opponent.lifeEQX")));
-    EXPECT_FALSE(hasReason("S:Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn",
+    EXPECT_FALSE(hasReason("S:Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn",
                            QStringLiteral("static:CantAttack")));
 }
 

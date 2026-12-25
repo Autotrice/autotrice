@@ -122,6 +122,8 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
+    QList<std::shared_ptr<Server_Card>> keptSpellCopies;
     /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
     QStringList sentEffectLines;
     QList<ControlEffect> controlEffects;
@@ -175,11 +177,13 @@ struct Server_Game::RulesState
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
+    bool currentTurnIsExtra = false; ///< the turn in progress was added by an extra-turn effect
     bool startingExtraTurnSkipUntap = false;
     std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;
+    bool mainTwoEndedThisTurn = false; ///< the postcombat main phase has been left this turn (reset on turn change)
     std::function<void()> startingExtraPhase;
     QList<PhaseSkipEntry> phaseSkips;
     int nextPhaseSkipId = 1;

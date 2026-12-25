@@ -1,0 +1,15 @@
+{
+  "name": "setup-damage",
+  "origin": "harness: a battlefield entry may carry marked damage",
+  "cards": ["Grizzly Bears"],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {"battlefield": [{"name": "Grizzly Bears", "damage": 1, "ready": true}]},
+    "B": {}
+  },
+  "steps": [
+    {"by": "A", "do": "snapshot", "name": "start",
+     "expect": {"cards": [{"name": "Grizzly Bears", "zone": "battlefield", "damage": 1, "pt": "2/2"}]}}
+  ]
+}

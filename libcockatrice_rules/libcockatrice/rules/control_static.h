@@ -14,7 +14,7 @@ namespace rules
 inline bool controlStaticRuns(const ControlSpec &spec)
 {
     return spec.api == ControlSpec::Api::Static && spec.reasons.isEmpty() &&
-           spec.newController == QLatin1String("You") &&
+           (spec.newController == QLatin1String("You") || spec.newController == QLatin1String("Player.isMonarch")) &&
            (spec.affectedDefined == QLatin1String("Enchanted") || spec.affectedDefined == QLatin1String("Equipped"));
 }
 

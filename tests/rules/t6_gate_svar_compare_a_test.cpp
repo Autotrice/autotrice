@@ -155,14 +155,17 @@ TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
     }
 }
 
-TEST(T6GateSvarCompareA, ModuloCompareStaysManual)
+TEST(T6GateSvarCompareA, ModuloCompareIsReadWhenTheRemainderIsPossible)
 {
-    // Chaos Moon: `ConditionSVarCompare$ M21` (a modulo comparison) is not a form ConditionCompare parses.
+    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count (#3551).
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Permanent")}};
-    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
-                                                     "ConditionSVarCompare$ M21"),
-                                      svars),
-                          QStringLiteral("param:Effect.ConditionSVarCompare")));
+    const QString line = QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
+                                        "ConditionSVarCompare$ %1");
+    const QString reason = QStringLiteral("param:Effect.ConditionSVarCompare");
+    const QStringList odd = linkReasons(line.arg(QStringLiteral("M21")), svars);
+    EXPECT_FALSE(hasReason(odd, reason)) << odd.join(' ').toStdString();
+    // No number leaves remainder 2 when divided by 2, so that compare stays manual.
+    EXPECT_TRUE(hasReason(linkReasons(line.arg(QStringLiteral("M22")), svars), reason));
 }
 
 TEST(T6GateSvarCompareA, EveryRegisteredFamilyKeepsTheGateToTheResolver)

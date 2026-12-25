@@ -160,7 +160,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
         // form has no target, no Defined$ and no other controller (the tokens go to the caster). `TokenAttacking$`
         // joins the combat in the handler's copy step, the same one the single-source copy uses.
-        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted || !spec.defined.isEmpty() ||
+        // `Defined$ TriggeredSpellAbilityTargets` narrows the pick to the triggering spell's targets (Vesuvan
+        // Duplimancy); the handler reads that set and filters it by the selector. Other `Defined$` sets stay manual.
+        const bool choicesAmongSpellTargets =
+            DefinedSpec::parse(spec.defined).kind == DefinedSpec::TriggeredSpellAbilityTargets;
+        if (!spec.choices.isEmpty() && (!spec.choicesSelector.isSupported() || targeted ||
+                                        (!spec.defined.isEmpty() && !choicesAmongSpellTargets) ||
                                         (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("valid:CopyPermanent.Choices"));
         }
@@ -177,6 +182,13 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             ((spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
              spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
+        }
+        // `TokenBlocking$ <card>`: the tokens enter blocking that card. The handler reads the pass's imprinted card
+        // (Mirror Match) and adds the tokens to its attack's blockers, so only the form where the blocked card is
+        // the copied imprinted set is planned; every other reference stays manual.
+        if (spec.blocking && (spec.blockingDefined != QLatin1String("Imprinted") ||
+                              spec.defined != QLatin1String("Imprinted") || spec.populate)) {
+            reasons.append(QStringLiteral("param:CopyPermanent.TokenBlocking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
         // included) is left manual too.

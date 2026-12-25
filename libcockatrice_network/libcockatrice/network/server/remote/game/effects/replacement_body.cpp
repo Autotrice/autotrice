@@ -738,11 +738,30 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                                     request.replacedSourceControllerId, card, send, request.combat, keywordDamage)));
         return {};
     };
+    // t8-627: "the next N damage" sent on by an Effect uses the Effect up: the redirect retires it once N was sent.
+    const auto retireWhenUsedUp = [&]() {
+        if (request.retireEffectId >= 0 && request.spec.damageBody.split > 0 &&
+            amount >= request.spec.damageBody.split) {
+            out.append(std::make_shared<BodyEffect>(
+                request.outer.game,
+                std::make_shared<RetireEffectBodyEffect>(request.outer.game, request.retireEffectId)));
+        }
+    };
     switch (request.spec.damageBody.redirectTo) {
-        case Body::Holder:
-            return planForCard(request.source);
-        case Body::Controller:
-            return planFor(request.controller);
+        case Body::Holder: {
+            const QString reason = planForCard(request.source);
+            if (reason.isEmpty()) {
+                retireWhenUsedUp();
+            }
+            return reason;
+        }
+        case Body::Controller: {
+            const QString reason = planFor(request.controller);
+            if (reason.isEmpty()) {
+                retireWhenUsedUp();
+            }
+            return reason;
+        }
         case Body::SourceController: {
             Server_Player *who = nullptr;
             for (Server_Player *p : request.outer.players) {
@@ -1661,6 +1680,8 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
                 // controller when that source is the set the Effect remembers (Mirror Strike, Reverberation).
                 const bool sourceRemembered = entry.needsRemembered[i].first;
                 if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
+                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Controller ||
                     (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::SourceController &&
                      sourceRemembered)) {
                     effectRedirect = true;
@@ -1725,7 +1746,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const Server_Card *victimCard,
                                               int amount,
                                               bool combat,
-                                              const Server_Card *damageSource)
+                                              const Server_Card *damageSource,
+                                              const QList<int> &spent)
 {
     DamageRedirectBodyPlan out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
@@ -1737,7 +1759,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     // The existing scan matches the filters, the remembered/imprinted sets and the other effects that would change
     // this damage; it refuses a second line, which is what non-combat damage does today.
     const effectsupport::DamageBodyHit hit = effectsupport::damageBody(
-        game, library, matchingSource, sourceControllerId, victim, victimCard, amount, combat);
+        game, library, matchingSource, sourceControllerId, victim, victimCard, amount, combat, spent);
     if (!hit.refusal.isEmpty()) {
         out.refusal = hit.refusal;
         return out;
@@ -1825,6 +1847,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     }
     out.applied = true;
     out.updated = hit.body.updated;
+    out.retireEffectId = hit.retiresEffect ? hit.effectId : -1;
     out.redirected = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount
                      : spec->damageBody.split > 0 ? qMin(spec->damageBody.split, amount)
                                                   : amount;

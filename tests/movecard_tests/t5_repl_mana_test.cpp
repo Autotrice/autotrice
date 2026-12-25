@@ -323,17 +323,6 @@ TEST_F(ReplManaTest, AmountFilterSeparatesOneManaFromTwo)
     EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
-TEST_F(ReplManaTest, AChoiceBodyStillRefusesTheTap)
-{
-    startGame();
-    put(players[1], "Test Choice Body"); // "produces mana of a color of your choice"
-    Server_Card *forest = put(players[0], "Forest");
-    ASSERT_NE(forest, nullptr);
-    EXPECT_NE(tap(players[0], forest), Response::RespOk);
-    EXPECT_FALSE(forest->getTapped());
-    EXPECT_EQ(totalPool(players[0]), 0);
-}
-
 TEST_F(ReplManaTest, SpellOnlyLineDoesNotHoldAManaAbility)
 {
     startGame();

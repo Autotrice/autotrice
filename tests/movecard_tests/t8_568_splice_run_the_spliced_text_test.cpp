@@ -139,6 +139,13 @@ const char *kScripts[][2] = {
                    "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDiscard | SpellDescription$ Draw a card, then discard a "
                    "card.\nSVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
                    "SVar:X:Number$1\n"},
+    // Minamo's Meddling.
+    {"meddling", "Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | SubAbility$ DBDisCard | "
+                 "RememberSplicedOntoCounteredSpell$ True\n"
+                 "SVar:DBDisCard:DB$ Discard | Defined$ TargetedController | "
+                 "DiscardValid$ Card.sharesNameWith Remembered | Mode$ RevealDiscardAll | SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -146,7 +153,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Pump Host", "Test Might", "Test Draw Host", "Test Draw Splice", "Test X Host", "Test X One",
-          "Test X Three", "Test Target Splice", "Test Plain Arcane", "Test Pause Host", "Test Bear"}) {
+          "Test X Three", "Test Target Splice", "Test Plain Arcane", "Test Pause Host", "Test Meddling", "Test Bear"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -422,6 +429,42 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static int countIn(Server_Player *player, const char *where, const QString &name)
+    {
+        int found = 0;
+        for (const Server_Card *card : zone(player, where)->getCards()) {
+            found += card->getName() == name ? 1 : 0;
+        }
+        return found;
+    }
+
+    /// Player 0 casts Test Plain Arcane and splices Test Might onto it (or declines), then player 1 aims Test Meddling
+    /// at it.
+    void castAndMeddle(bool splice, Server_Card *&spell, Server_Card *&meddling)
+    {
+        ASSERT_NE(put(players[0], "Test Might", ZoneNames::HAND), nullptr);
+        GameEventStorage castGes;
+        spell = castFromHand(players[0], "Test Plain Arcane", castGes);
+        ASSERT_NE(spell, nullptr);
+        const Event_PromptRequest offer = requestOf(castGes);
+        ASSERT_GT(offer.prompt().options_size(), 0);
+        int might = -1;
+        for (int i = 0; i < offer.prompt().options_size(); ++i) {
+            if (offer.prompt().options(i).card().name() == "Test Might") {
+                might = i;
+            }
+        }
+        ASSERT_GE(might, 0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(answer(players[0], offer.prompt().prompt_id(),
+                         splice ? QList<unsigned>{unsigned(might)} : QList<unsigned>{}, ansGes),
+                  Response::RespOk);
+        ASSERT_EQ(spell->getSplicedCardIds().size(), splice ? 1 : 0);
+        meddling = put(players[1], "Test Meddling", ZoneNames::STACK);
+        ASSERT_NE(meddling, nullptr);
+        arrowToCard(players[1], meddling, spell);
+    }
+
     static int deckSize(Server_Player *player)
     {
         return int(zone(player, ZoneNames::DECK)->getCards().size());
@@ -450,6 +493,57 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 };
+
+// Minamo's Meddling: the spell's controller discards each card with the same name as a card spliced onto it.
+TEST_F(SpliceTest, MeddlingDiscardsEveryCardNamedLikeASplicedOne)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = nullptr;
+    Server_Card *meddling = nullptr;
+    castAndMeddle(true, spell, meddling);
+    ASSERT_NE(meddling, nullptr);
+    const int mights = countIn(p, ZoneNames::HAND, "Test Might");
+    const int others = int(zone(p, ZoneNames::HAND)->getCards().size()) - mights;
+    ASSERT_GE(mights, 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], meddling, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countIn(p, ZoneNames::STACK, "Test Plain Arcane"), 0) << "countered";
+    EXPECT_EQ(countIn(p, ZoneNames::HAND, "Test Might"), 0);
+    EXPECT_EQ(countIn(p, ZoneNames::GRAVE, "Test Might"), mights);
+    EXPECT_EQ(int(zone(p, ZoneNames::HAND)->getCards().size()), others) << "no other card is discarded";
+}
+
+TEST_F(SpliceTest, MeddlingDiscardsNothingWithoutASplice)
+{
+    startGame();
+    Server_Card *spell = nullptr;
+    Server_Card *meddling = nullptr;
+    castAndMeddle(false, spell, meddling);
+    ASSERT_NE(meddling, nullptr);
+    const auto hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], meddling, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Plain Arcane"), 0) << "countered";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(SpliceTest, MeddlingIsLeftToThePlayersWhenASplicedCardHasLeftTheHand)
+{
+    startGame();
+    Server_Card *spell = nullptr;
+    Server_Card *meddling = nullptr;
+    castAndMeddle(true, spell, meddling);
+    ASSERT_NE(meddling, nullptr);
+    Server_Card *spliced = zone(players[0], ZoneNames::HAND)->getCard(spell->getSplicedCardIds().first());
+    ASSERT_NE(spliced, nullptr);
+    ASSERT_NE(moveTo(players[0], spliced, ZoneNames::GRAVE), nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[1], meddling, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("has left the hand")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Plain Arcane"), 1) << "nothing changed";
+}
 
 TEST_F(SpliceTest, KodamasMightSplicedPumpsTheTargetAfterTheHostsOwnEffect)
 {

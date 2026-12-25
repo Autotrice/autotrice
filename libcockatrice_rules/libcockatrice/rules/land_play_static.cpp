@@ -43,7 +43,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Player", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key)) {
+            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         if (key == QLatin1String("ValidCard")) {
@@ -62,13 +62,27 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
                 if (card.matches(land) != Match::Yes) {
-                    result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    // PLAYED-LAND-FILTER: a selector over the played land's own facts (and the board's names) is
+                    // judged against that land; one that reads the host (a chosen name, Self, ...) stays manual.
+                    static const QStringList hostWords = {"Named",     "Self",     "Chosen", "Remembered", "Imprinted",
+                                                          "Enchanted", "Equipped", "Exiled", "Targeted"};
+                    const bool readsHost = std::any_of(hostWords.cbegin(), hostWords.cend(),
+                                                       [&value](const QString &w) { return value.contains(w); });
+                    if (!readsHost && !value.contains(QLatin1Char(',')) && card.matches(land) != Match::No) {
+                        result.filtered = true;
+                        result.playedFilter = card;
+                    } else {
+                        result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    }
                 }
             }
             continue;
         }
-        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster") ||
-                       key == QLatin1String("IgnoreEffectCost"))) {
+        if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+            result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+            continue;
+        }
+        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster"))) {
             continue; // the Continuous part's Affected$, or the CastRestriction part's keys
         }
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
@@ -161,7 +175,7 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
-            StaticCondition::isGateKey(key)) {
+            StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         result.reasons.append(QStringLiteral("static-param:Continuous.") + key);

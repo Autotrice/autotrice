@@ -73,7 +73,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Player *payer,
                                  const Server_Player *caster,
                                  const Server_Card *sourcePermanent,
-                                 const TriggerEventRecord *triggerEvent = nullptr)
+                                 const TriggerEventRecord *triggerEvent = nullptr,
+                                 const Server_Card *alsoExiled = nullptr)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -129,7 +130,40 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // judge (it refuses with its own reason); the rules side only offers this for an event that leaves it there.
         return true;
     }
+    if (part.kind == QLatin1String("CollectEvidence")) {
+        // t8-712 / CR 701.59b: any number of the payer's graveyard cards whose mana values total at least N.
+        // @p alsoExiled is a card another part of the same cost exiles first, so it can't count. A card whose mana
+        // value can't be read counts as enough: the pick link then refuses with its own reason.
+        const Server_CardZone *grave = payer->getZones().value(ZoneNames::GRAVE, nullptr);
+        if (!grave) {
+            return false;
+        }
+        int total = 0;
+        for (const Server_Card *card : grave->getCards()) {
+            if (card == alsoExiled) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+            if (!facts.cmcKnown) {
+                return true;
+            }
+            total += facts.cmc;
+        }
+        return total >= part.amount;
+    }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
+        // t8-764: the cards the source exiled that are still in exile (a face-down one is left to the link's refusal).
+        if (part.selector == QLatin1String("Card.ExiledWithSource")) {
+            if (!sourcePermanent || !payer->getGame()) {
+                return true; // the source is gone from view: the ChangeZone link judges and refuses with its reason
+            }
+            int recorded = 0;
+            for (const Server_Card *card : serverrules::exiledWithHost(payer->getGame(), sourcePermanent)) {
+                const Server_CardZone *zone = card->getZone();
+                recorded += zone && zone->getName() == QLatin1String(ZoneNames::EXILE) ? 1 : 0;
+            }
+            return recorded >= part.amount;
+        }
         // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
         const Server_Game *game = payer->getGame();
         int cards = 0;
@@ -409,8 +443,17 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Card *sourcePermanent,
                               const TriggerEventRecord *triggerEvent = nullptr)
 {
+    // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
+    // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
+    const Server_Card *alsoExiled = nullptr;
     for (const rules::CostPart &each : unless.allParts()) {
-        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent)) {
+        if (each.kind == QLatin1String("ExileAnyGrave") && triggerEvent) {
+            alsoExiled = triggerEvent->newCardPtr();
+        }
+    }
+    for (const rules::CostPart &each : unless.allParts()) {
+        if (each.amount >= 1 &&
+            !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled)) {
             return false;
         }
     }

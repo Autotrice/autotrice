@@ -534,8 +534,72 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = IgnoreDefender;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+        if (ability.has(QStringLiteral("ValidAttacked"))) {
+            allowed.insert(QStringLiteral("ValidAttacked"));
+            if (ability.param(QStringLiteral("ValidAttacked")).trimmed() ==
+                QLatin1String("Player.attackedYouTheirLastTurn")) {
+                result.defenderAttackedYouLastTurn = true;
+            } else {
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidAttacked")));
+            }
+        }
+    } else if (mode == QLatin1String("CanAttackIfHaste")) {
+        result.kind = HasteAttack;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed |= {"ValidCard", "ValidTarget"};
+        if (ability.has(QStringLiteral("ValidTarget"))) {
+            // Only the shape that means "whatever the controller's opponents own"; any other target filter is unread.
+            const QStringList parts =
+                ability.param(QStringLiteral("ValidTarget")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            QStringList trimmed;
+            for (const QString &part : parts) {
+                trimmed.append(part.trimmed());
+            }
+            trimmed.sort();
+            if (trimmed == QStringList{QStringLiteral("Opponent"), QStringLiteral("Planeswalker.OppCtrl")}) {
+                result.hasteOpponentsOnly = true;
+            } else {
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTarget")));
+            }
+        }
+    } else if (mode == QLatin1String("BlockTapped")) {
+        result.kind = BlockTapped;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("CanBlockIfReach")) {
+        result.kind = ReachBlock;
+        attackerKey = QStringLiteral("ValidAttacker");
+        blockerKey = QStringLiteral("ValidBlocker");
+        allowed |= {"ValidAttacker", "ValidBlocker"};
+    } else if (mode == QLatin1String("PlayerMustAttack")) {
+        result.kind = PlayerMustAttack;
+        allowed.insert(QStringLiteral("ValidPlayer"));
+        if (ability.has(QStringLiteral("MustAttack"))) {
+            // "attack you or a planeswalker you control": the creature must go at the controller or their walkers.
+            const QString target = ability.param(QStringLiteral("MustAttack")).trimmed();
+            QStringList parts;
+            for (const QString &part : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                parts.append(part.trimmed());
+            }
+            parts.sort();
+            if (parts == QStringList{QStringLiteral("Planeswalker.YouCtrl"), QStringLiteral("You")}) {
+                result.defenderMask = ControllerPlayer;
+                result.defender = target;
+                allowed.insert(QStringLiteral("MustAttack"));
+            } else {
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:MustAttack")));
+            }
+        }
+        const QString players = ability.param(QStringLiteral("ValidPlayer")).trimmed();
+        if (players != QLatin1String("Opponent")) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidPlayer")));
+        }
     } else if (mode == QLatin1String("CombatDamageToughness")) {
         result.kind = ToughnessDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("CombatDamageNegatePower")) {
+        result.kind = NegativePowerDamage;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
     } else if (mode == QLatin1String("AssignNoCombatDamage")) {
@@ -570,7 +634,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             }
         }
     }
-    if (result.kind == ToughnessDamage) {
+    if (result.kind == ToughnessDamage || result.kind == NegativePowerDamage) {
         extractCardTests(rest, result.cardTests);
     }
     if (result.kind == CantAttack || result.kind == CantBlock) {
@@ -594,13 +658,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         allowed.insert(QStringLiteral("UnlessDefender"));
     }
     if (hosted) {
-        // The Continuous part's affected set must be one the server can name; the optional ignore-cost is read as a
-        // rider (its payment is not offered) but an unnameable cost is a reason.
+        // The Continuous part's affected set must be one the server can name. The payment to ignore the static is not
+        // offered, so a line with one is left to the players.
         if (rest.has(QStringLiteral("Affected")) || rest.has(QStringLiteral("AffectedDefined"))) {
             continuousAffectedSelector(rest, result.reasons);
         }
-        if (rest.has(QStringLiteral("IgnoreEffectCost")) &&
-            !ignoreEffectCostReadable(rest.param(QStringLiteral("IgnoreEffectCost")))) {
+        if (rest.has(QStringLiteral("IgnoreEffectCost"))) {
             result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
         }
     }
@@ -690,6 +753,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             }
             if (part == QLatin1String("Player.attackedBySourceThisTurn")) {
                 result.targetAttackedBySourceThisTurn = true;
+                continue;
+            }
+            // "can't attack its owner": the owner only, so the owner's planeswalkers stay attackable.
+            if (part == QLatin1String("Player.CardOwner") && result.kind == CantAttack) {
+                result.defenderMask |= CardOwner;
                 continue;
             }
             // A player the Effect stored: remembered (`RememberObjects$`) or chosen (`ChoosePlayer`). The server

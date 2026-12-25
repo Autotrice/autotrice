@@ -18,6 +18,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -32,6 +33,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -275,6 +277,23 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
     if (action == rules::TokenEffect::EndStep::None) {
         return QStringLiteral("EndOfTurn has an AtEOT$ the server does not run; resolve it by hand");
     }
+    if (link.has(QStringLiteral("ConditionActivationLimit"))) {
+        // This turn's activations of the ability that reached the link, this one included (counted at activation).
+        rules::ConditionCompare compare;
+        const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        Server_Card *activated = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
+        if (!rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionActivationLimit")).trimmed(),
+                                            compare) ||
+            !compare.operandSVar.isEmpty() || compare.op == rules::ConditionCompare::Mod || index < 0 || !activated) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
+            return QStringLiteral("EndOfTurn counts activations of an ability that was not activated here; resolve it "
+                                  "by hand");
+        }
+        if (!compare.test(activated->getActivationCount(index, ctx.game->getTurnEpoch()), compare.value)) {
+            return {}; // the condition failed: the link does nothing
+        }
+    }
     QList<EffectTarget> subjects;
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
     if (const QString reason = definedresolver::resolveCards(
@@ -414,7 +433,12 @@ QString planMass(const EffectPlanContext &ctx, const QString &selectorText, QLis
     }
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
-            const rules::Match match = selector.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            // `Other` leaves out the resolving source; `IsRemembered` reads what earlier links remembered.
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                          ctx.sourcePermanent && card == ctx.sourcePermanent);
+            facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+            facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            const rules::Match match = selector.matches(facts);
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
                     .arg(nameOf(card), selectorText);

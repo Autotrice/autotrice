@@ -76,7 +76,7 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                            {{QStringLiteral("X"), QStringLiteral("Count$NotImplementedExpr")}})
                     .vetoedByStatic);
 
-    // Trailing exceptions, player/noted/dynamic protection, non-basic landwalk selectors, non-mana Sac ward,
+    // Trailing exceptions, noted/dynamic protection, non-basic landwalk selectors, non-mana Sac ward,
     // invalid Toxic, and unimplemented trigger keywords stay refused.
     for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID",
                           "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
@@ -103,10 +103,16 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         const FaceSupport s =
             supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                            .arg(QString::fromLatin1(k)));
-        // Continuous AddKeyword reads these forms since J2a (#1523).
-        const bool readNow = QStringList{"Protection:Card.Black:black:Card.CardUID_HostCardUID",
+        // Continuous AddKeyword reads these forms since J2a (#1523), protection from opponents since #3063, protection
+        // from the holder's own colours and from the colours you control since #3523.
+        const bool readNow = QStringList{"Protection:Player.Opponent:opponents",
+                                         "Protection from cardColors",
+                                         "Protection from colorsYouCtrl",
+                                         "Protection:Card.Black:black:Card.CardUID_HostCardUID",
                                          "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
                                          "Protection:Card.IsRingbearer:Ring-bearers",
+                                         "Protection from cardColors",
+                                         "Protection from colorsYouCtrl",
                                          "Afterlife:1",
                                          "Annihilator:2",
                                          "Flanking",
@@ -118,8 +124,9 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         EXPECT_EQ(s.vetoedByStatic, !readNow) << k;
     }
 
-    // Player-targeted protection static (e.g. Affected$ You,Creature.YouCtrl) stays refused.
-    EXPECT_TRUE(supportFor(QStringLiteral(
-                               "Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ Protection:ChosenType"))
-                    .vetoedByStatic);
+    // Serra's Emissary: the player half reads the chosen type. It can't read a chosen colour, so that stays refused.
+    const QString mixed = QStringLiteral("Mode$ Continuous | Affected$ You,Creature.YouCtrl | AddKeyword$ %1");
+    const FaceSupport chosenType = supportFor(mixed.arg(QStringLiteral("Protection:ChosenType")));
+    EXPECT_FALSE(chosenType.vetoedByStatic) << chosenType.vetoReasons.join(",").toStdString();
+    EXPECT_TRUE(supportFor(mixed.arg(QStringLiteral("Protection:Card.ChosenColor:chosenColor"))).vetoedByStatic);
 }

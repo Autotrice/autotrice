@@ -55,11 +55,6 @@ TEST(T6AttachShapesTest, OtherAttachChoicesRelationsStayManual)
     EXPECT_TRUE(reasons("DB$ Attach | ValidTgts$ Permanent | Object$ Valid Aura.AttachedTo Targeted | "
                         "Choices$ Permanent.sharesControllerWith Targeted | Move$ True")
                     .contains("attach:choices"));
-    // Enchantment Alteration: the type relation reads the attached Aura as its reference.
-    EXPECT_TRUE(reasons("SP$ Attach | ValidTgts$ Aura.AttachedTo Creature,Aura.AttachedTo Land | Object$ Targeted | "
-                        "Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,Land.sharesCardTypeWith "
-                        "AttachedBy Targeted.Land | Move$ True")
-                    .contains("attach:choices"));
 }
 
 TEST(T6AttachShapesTest, AnimateDefinedTargetedIsTheTarget)

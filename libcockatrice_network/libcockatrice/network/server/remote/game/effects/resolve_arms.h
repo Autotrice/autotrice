@@ -62,6 +62,9 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Damage, Life: who the DamageDone event names when a link's DamageSource$ isn't the resolve's own (null: it is)
+    Server_Card *dealtBy = nullptr;
+    int dealtByController = -1;
     /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
     Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
@@ -97,6 +100,8 @@ struct Step
     /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
     /// rules::TokenEffect::EndStep value, 0 for nothing).
     int endStepAction = 0;
+    /// CreateTokens: AtEOTCondition$ (a rules::TokenEffect::EndStepCondition value, 0 for none) of that duty.
+    int endStepCondition = 0;
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
     /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
@@ -116,6 +121,9 @@ struct Step
     /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
+    /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
+    QString tokenChosenType;
+    QString tokenChosenColor;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
@@ -136,6 +144,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// Life: a loss a replacement effect makes (a draw replacement that costs life), not the resolving spell or
+    /// ability, so it has no ValidCause$ controller.
+    bool noLossCause = false;
     /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
     /// counter count can differ from it through the counter replacement lines).
     int damageAmount = 0;
@@ -146,6 +157,10 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Life: the amount is the damage the resolving spell has dealt so far (a later link's
+    /// `Count$TotalDamageDoneByThisTurn`; the damage tally is only written after the whole resolve). 1 gains that
+    /// much, -1 loses it, 0 when the step reads something else.
+    int amountIsDamageDealt = 0;
     /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
     bool reveal = false;
 };

@@ -19,18 +19,18 @@ QStringList refused(const char *line, const QMap<QString, QString> &svars = {})
 
 TEST(StaticGateMatrix, EveryGateReadsOnTheLayersTheServerRuns)
 {
-    const char *gates[] = {"Condition$ Threshold", "CheckSVar$ Count$Valid Creature.YouCtrl | SVarCompare$ GE3",
-                           "IsPresent$ Creature.Other+YouCtrl | PresentCompare$ GE2",
-                           "IsPresent$ Creature.OppCtrl | PresentZone$ Battlefield | PresentCompare$ EQ0",
-                           "IsPresent$ Card.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE4",
-                           "IsPresent$ Card | PresentZone$ Hand | PresentPlayer$ You | PresentCompare$ LE1",
-                           "IsPresent$ Creature | PresentPlayer$ Opponent | PresentCompare$ GE1",
-                           "CheckSVar$ X | SVarCompare$ GE1",
-                           "CheckSVar$ X | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE5",
-                           "IsPresent$ Creature | PresentPlayer$ Opponent | IsPresent2$ Land.YouCtrl | "
-                           "PresentCompare2$ GE2",
-                           // Storied: provable from the board (3+ artifacts/legendaries/Sagas); else Unknown.
-                           "Condition$ EnduringStory"};
+    const char *gates[] = {
+        "Condition$ Threshold", "CheckSVar$ Count$Valid Creature.YouCtrl | SVarCompare$ GE3",
+        "IsPresent$ Creature.Other+YouCtrl | PresentCompare$ GE2",
+        "IsPresent$ Creature.OppCtrl | PresentZone$ Battlefield | PresentCompare$ EQ0",
+        "IsPresent$ Card.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE4",
+        "IsPresent$ Card | PresentZone$ Hand | PresentPlayer$ You | PresentCompare$ LE1",
+        "IsPresent$ Creature | PresentPlayer$ Opponent | PresentCompare$ GE1", "CheckSVar$ X | SVarCompare$ GE1",
+        "CheckSVar$ X | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE5",
+        "IsPresent$ Creature | PresentPlayer$ Opponent | IsPresent2$ Land.YouCtrl | "
+        "PresentCompare2$ GE2",
+        // Storied: provable from the board (3+ artifacts/legendaries/Sagas), else the game latch, else Unknown.
+        "Condition$ EnduringStory"};
     const char *layers[] = {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 2",
                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample",
                             "Mode$ Continuous | AffectedDefined$ Self | SetPower$ 5 | SetToughness$ 5",

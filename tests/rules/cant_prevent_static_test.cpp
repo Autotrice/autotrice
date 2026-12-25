@@ -53,10 +53,9 @@ TEST(CantPreventStaticTest, ReadsTheFourForms)
 
 TEST(CantPreventStaticTest, AnythingElseIsManual)
 {
-    for (const char *params :
-         {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl", " | ValidSource$ Creature.OppCtrl | IsCombat$ True",
-          " | ValidSource$ Spell.Self", " | ValidSource$ Spell.Self | EffectZone$ Graveyard",
-          " | Affected$ Creature.IsRemembered"}) {
+    for (const char *params : {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl",
+                               " | ValidSource$ Creature.OppCtrl | IsCombat$ True", " | ValidSource$ Spell.Self",
+                               " | ValidSource$ Spell.Self | EffectZone$ Graveyard", " | Affected$ Creature.OppCtrl"}) {
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
@@ -73,17 +72,47 @@ TEST(CantPreventStaticTest, EffectForm)
     EXPECT_EQ(effect("DB$ Effect | StaticAbilities$ ST"), QStringList{});
     EXPECT_EQ(effect("SP$ Effect | StaticAbilities$ ST", {{"ST", "Mode$ CantPreventDamage | ValidSource$ Card.Self"}}),
               QStringList{"static:CantPreventDamage:source:Card.Self"});
-    EXPECT_FALSE(effect("SP$ Effect | StaticAbilities$ ST | RememberObjects$ Remembered",
-                        {{"ST", "Mode$ CantPreventDamage | Affected$ Creature.IsRemembered"}})
-                     .isEmpty());
+    EXPECT_EQ(effect("SP$ Effect | StaticAbilities$ ST | RememberObjects$ Remembered",
+                     {{"ST", "Mode$ CantPreventDamage | Affected$ Creature.IsRemembered"}}),
+              QStringList{});
+}
+
+TEST(CantPreventStaticTest, AffectedRemembered)
+{
+    const auto remembered = parse(" | Affected$ Creature.IsRemembered");
+    EXPECT_TRUE(remembered.supported());
+    EXPECT_TRUE(remembered.affectedRemembered);
+    const QMap<QString, QString> svars{{"ST", "Mode$ CantPreventDamage | Affected$ Creature.IsRemembered"}};
+    EXPECT_EQ(effect("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST", svars), QStringList{});
+    // With nothing remembered the line names nothing.
+    EXPECT_FALSE(effect("DB$ Effect | StaticAbilities$ ST", svars).isEmpty());
+    EXPECT_TRUE(rules::effectStopsAllPrevention(ScriptAbility::parse("DB$ Effect | StaticAbilities$ ST"),
+                                                {{"ST", "Mode$ CantPreventDamage"}}));
+    EXPECT_FALSE(rules::effectStopsAllPrevention(
+        ScriptAbility::parse("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST"), svars));
+}
+
+TEST(CantPreventStaticTest, AffectedRememberedWithSpellDamageStaysManual)
+{
+    const QMap<QString, QString> svars{{"ST", "Mode$ CantPreventDamage | Affected$ Creature.IsRemembered"},
+                                       {"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"}};
+    EXPECT_EQ(effect("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST | SubAbility$ Dmg", svars),
+              kSameResolve);
+    EXPECT_EQ(effect("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ ST | SubAbility$ Dmg", svars),
+              kSameResolve);
 }
 
 TEST(CantPreventStaticTest, DamageInTheSameSpell)
 {
     const QMap<QString, QString> damage{{"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"}};
     EXPECT_EQ(effect("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg", damage), QStringList{});
+    // A mode (or any non-spell link) is read the same way: the spell's own damage after the Effect in the same resolve.
+    EXPECT_EQ(effect("DB$ Effect | StaticAbilities$ ST | SubAbility$ Dmg", damage), QStringList{});
+    // Damage elsewhere on the face may resolve with the link: that stays manual.
+    EXPECT_EQ(effect("DB$ Effect | StaticAbilities$ ST", damage), kSameResolve);
+    EXPECT_TRUE(effect("DB$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | ConditionPresent$ Creature", damage)
+                    .contains(kSameResolve.first()));
     // What the server can't tell before the spell resolves stays manual.
-    EXPECT_EQ(effect("DB$ Effect | StaticAbilities$ ST | SubAbility$ Dmg", damage), kSameResolve);
     EXPECT_TRUE(effect("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | Condition$ Kicked", damage)
                     .contains(kSameResolve.first()));
     EXPECT_EQ(effect("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg",
@@ -117,6 +146,25 @@ TEST(CantPreventStaticTest, PreventionStopper)
     EXPECT_EQ(rules::preventionStopper(face), nullptr);
     face.abilities = {ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3")};
     EXPECT_EQ(rules::preventionStopper(face), nullptr);
+}
+
+TEST(CantPreventStaticTest, CharmModeStopsPrevention)
+{
+    rules::CardFace face;
+    face.svars = {{"ST", "Mode$ CantPreventDamage"},
+                  {"Stop", "DB$ Effect | StaticAbilities$ ST | SubAbility$ Dmg"},
+                  {"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"},
+                  {"Other", "DB$ GainLife | LifeAmount$ 2"}};
+    face.abilities = {ScriptAbility::parse("SP$ Charm | Choices$ Stop,Other")};
+    EXPECT_TRUE(rules::charmModeStopsPrevention(face));
+    const QStringList stop{"Stop"};
+    const QStringList dmg{"Other"};
+    EXPECT_TRUE(rules::charmModeStopsPrevention(face, &stop));
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face, &dmg));
+    face.svars["ST"] = "Mode$ CantPreventDamage | IsCombat$ True";
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face));
+    face.abilities = {ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3")};
+    EXPECT_FALSE(rules::charmModeStopsPrevention(face));
 }
 
 // The real scripts, when the cardsfolder is set: none may keep the plain static as a reason, and what else keeps a card

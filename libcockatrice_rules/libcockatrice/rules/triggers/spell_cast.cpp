@@ -5,8 +5,10 @@
 #include "../gap_report.h"
 #include "../trigger_mode.h"
 #include "../trigger_spellcast.h"
+#include "event_params.h"
 
 #include <QHash>
+#include <memory>
 
 namespace rules
 {
@@ -78,12 +80,16 @@ bool eachCastCountMatches(const TriggerSpec &spec, const TriggerContext &context
 /// and any `ActivatorThisTurnCast$` count against the activator's matching spells cast this turn.
 bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    using Filter = TriggerSpec::PlayerFilter;
     if (!spec.saNamesSpell) {
         return false; // SpellAbilityCast whose ValidSA$ named abilities only
     }
-    if ((spec.activator == Filter::You && !context.casterIsController) ||
-        (spec.activator == Filter::Opponent && context.casterIsController)) {
+    eventparams::PlayerFacts caster;
+    caster.isController = context.casterIsController;
+    caster.isTurnPlayer = context.casterIsTurnPlayer;
+    caster.isEnchantedPlayer = context.casterIsEnchantedPlayer;
+    caster.isRemembered = context.casterIsRemembered;
+    if ((spec.activator != TriggerSpec::PlayerFilter::Any || spec.activatorNotRemembered) &&
+        !eventparams::playerAccepts(spec.activator, 0, caster, spec.activatorNotRemembered)) {
         return false;
     }
     // `.!Active`: the caster is not the turn player; with no known turn player nothing is offered.
@@ -107,7 +113,16 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.needsCostFacts != context.spellPaidEvent) {
         return false;
     }
-    if (spec.spellFilter.matches(context.spell) != Match::Yes) {
+    const bool filterTargets =
+        spec.spellFilter.usesTargeting() || (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.usesTargeting());
+    const auto filterMatches = [&](const SpellFilter &filter, const SpellFacts &spell) {
+        if (filter.usesTargeting()) {
+            return context.spellTargetEvent ? filter.matchesTargeting(spell) == Match::Yes
+                                            : filter.matchesNonTargeting(spell) == Match::Yes;
+        }
+        return filter.matches(spell) == Match::Yes;
+    };
+    if (!filterMatches(spec.spellFilter, context.spell)) {
         return false;
     }
     if (spec.requiresXCost && !(context.spell.xKnown && context.spell.hasXInCost)) {
@@ -120,13 +135,16 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.snowSpentForCardsColor && snowOfSpellColors(context.spell) != Match::Yes) {
         return false;
     }
-    if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.matches(context.spell) != Match::Yes) {
+    if (spec.hasSpellAbilityFilter && !filterMatches(spec.spellAbilityFilter, context.spell)) {
         return false;
     }
     // TargetsValid$ / IsSingleTarget$ triggers wait for a target (a spell with none never matches); the rest judge
-    // the cast itself.
+    // the cast itself, except a `ValidSA$ ...IsTargeting` alternative which is judged on the target event.
     const bool wantsTarget = spec.hasTargetsValid || spec.singleTarget;
-    if (wantsTarget != context.spellTargetEvent) {
+    if (wantsTarget && !context.spellTargetEvent) {
+        return false;
+    }
+    if (!wantsTarget && !filterTargets && context.spellTargetEvent) {
         return false;
     }
     if (wantsTarget) {
@@ -142,6 +160,40 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         // means the trigger was already offered (or stays manual).
         for (const SpellTargetFacts &prior : context.priorTargets) {
             if (!spec.hasTargetsValid || spec.targetsValid.matches(prior) != Match::No) {
+                return false;
+            }
+        }
+    } else if (filterTargets && context.spellTargetEvent) {
+        // A plain alternative that matched the cast already offered this trigger for this spell.
+        const bool alreadyAtCast =
+            (spec.spellFilter.usesTargeting() ? spec.spellFilter.matchesNonTargeting(context.spell) == Match::Yes
+                                              : spec.spellFilter.matches(context.spell) == Match::Yes) &&
+            (!spec.hasSpellAbilityFilter ||
+             (spec.spellAbilityFilter.usesTargeting()
+                  ? spec.spellAbilityFilter.matchesNonTargeting(context.spell) == Match::Yes
+                  : spec.spellAbilityFilter.matches(context.spell) == Match::Yes));
+        if (alreadyAtCast) {
+            return false;
+        }
+        // Once per spell: a prior target the targeting alternative matched already offered the trigger.
+        for (const SpellTargetFacts &prior : context.priorTargets) {
+            SpellFacts priorSpell = context.spell;
+            priorSpell.card.targetCardFacts.clear();
+            priorSpell.card.targetPlayerIds.clear();
+            if (prior.isPlayer) {
+                priorSpell.card.stackCasterId = 0;
+                priorSpell.card.targetPlayerIds.append(prior.playerIsYou ? 0 : 1);
+            } else {
+                priorSpell.card.targetCardFacts.append(std::make_shared<CardFacts>(prior.card));
+            }
+            const bool matched =
+                (spec.spellFilter.usesTargeting() ? spec.spellFilter.matchesTargeting(priorSpell) == Match::Yes
+                                                  : spec.spellFilter.matches(priorSpell) == Match::Yes) &&
+                (!spec.hasSpellAbilityFilter ||
+                 (spec.spellAbilityFilter.usesTargeting()
+                      ? spec.spellAbilityFilter.matchesTargeting(priorSpell) == Match::Yes
+                      : spec.spellAbilityFilter.matches(priorSpell) == Match::Yes));
+            if (matched) {
                 return false;
             }
         }

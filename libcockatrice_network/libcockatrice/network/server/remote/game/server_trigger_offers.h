@@ -66,9 +66,14 @@ struct TriggerEvent
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
     int rollSides = 0;      ///< RolledDie events: sides of the die
+    /// Vote events: who voted (player ids, in voting order) and what each voted for (a key, parallel to voteVoters).
+    QList<int> voteVoters;
+    QStringList voteChoices;
+    int rollHighest = -1;   ///< die events: the highest result of the whole roll (TriggerCountMax$Result); -1 unknown
     int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
+    int scryBottom = -1; ///< Scry events: cards put on the bottom of the library (`ToBottom$`, TriggerCount$ScryBottom)
     int firstCardInDrawStep =
         -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
@@ -130,6 +135,8 @@ struct TriggerEvent
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
     bool tappedAsAttacker = false; ///< Taps events: the tap came from declaring the permanent an attacker
+    bool tappedForTeamwork =
+        false;                     ///< Taps events: the tap paid a teamwork additional cost (always false: not offered)
     rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // Attached events: the subject is the card that became attached, `facts` its facts then and controllerId its
     // controller. attachedTo is the permanent (or player) it attached to.

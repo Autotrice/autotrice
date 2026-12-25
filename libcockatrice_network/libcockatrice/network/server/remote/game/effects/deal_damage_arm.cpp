@@ -47,6 +47,17 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     if (who.isEmpty()) {
         return {};
     }
+    // ReplaceDyingCondition$ Kicked: the exile rider only applies when the spell was kicked (Scorching Lava).
+    if (link.param(QStringLiteral("ReplaceDyingCondition")).trimmed() == QLatin1String("Kicked")) {
+        const auto *spell = arm.handlerContext.spell;
+        if (!spell || spell->getTimesKicked() < 0) {
+            return QStringLiteral("ReplaceDyingCondition$ Kicked: whether the spell was kicked is unknown; resolve it "
+                                  "by hand");
+        }
+        if (spell->getTimesKicked() == 0) {
+            return {};
+        }
+    }
     // A `.Creature` suffix names the creatures among the targets: mark only those.
     const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
     const bool creaturesOnly = who.section(QLatin1Char('.'), 1).trimmed() == QLatin1String("Creature");

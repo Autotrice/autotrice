@@ -13,11 +13,10 @@ using namespace rules;
 
 namespace
 {
-// Damping Engine's static line, with a made-up card name.
-const char *kDampingLine =
-    "Mode$ Continuous,CantPlayLand,CantBeCast | Affected$ Player.withMostPermanentInPlay | "
-    "ValidCard$ Artifact,Creature,Enchantment,Land | Caster$ Player.withMostPermanentInPlay | "
-    "Player$ Player.withMostPermanentInPlay | IgnoreEffectCost$ Sac<1/Permanent> | Description$ x";
+// Damping Engine's static line, with a made-up card name and without its payment to ignore it.
+const char *kDampingLine = "Mode$ Continuous,CantPlayLand,CantBeCast | Affected$ Player.withMostPermanentInPlay | "
+                           "ValidCard$ Artifact,Creature,Enchantment,Land | Caster$ Player.withMostPermanentInPlay | "
+                           "Player$ Player.withMostPermanentInPlay | Description$ x";
 
 LandPlayStatic landOf(const char *line)
 {
@@ -65,6 +64,13 @@ TEST(T8519FourOneCardLoopAndChoicePiecesTest, DampingEngineCombinedStaticIsSuppo
 
     const FaceSupport support = faceOf(QStringLiteral("S:") + QString::fromLatin1(kDampingLine));
     EXPECT_FALSE(support.vetoedByStatic) << support.vetoReasons.join(",").toStdString();
+}
+
+TEST(T8519FourOneCardLoopAndChoicePiecesTest, APaymentToIgnoreTheLockKeepsItManual)
+{
+    const QByteArray line = QByteArray(kDampingLine) + " | IgnoreEffectCost$ Sac<1/Permanent>";
+    EXPECT_FALSE(landOf(line.constData()).isSupported());
+    EXPECT_FALSE(castOf(line.constData()).isSupported());
 }
 
 TEST(T8519FourOneCardLoopAndChoicePiecesTest, DampingEngineMostPermanentsNarrowsBothParts)

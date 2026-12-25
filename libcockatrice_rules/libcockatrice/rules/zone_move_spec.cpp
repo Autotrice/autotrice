@@ -211,9 +211,18 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TargetMax"),
         QStringLiteral("TargetsForEachPlayer"),
         QStringLiteral("Mandatory"),
+        QStringLiteral("AnyNumber"),   // judged by the support check; the pick handler reads it
+        QStringLiteral("MinTotalCMC"), // CollectEvidence: the graveyard pick handler reads the least total
+        // Set constraints on the graveyard pick, read by that handler (checkChangeZoneFromGraveyard admits them).
+        QStringLiteral("DifferentCMC"),
+        QStringLiteral("WithTotalPower"),
+        QStringLiteral("WithTotalCardTypes"),
         QStringLiteral("ChangeTypeDesc"),
+        QStringLiteral(
+            "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
         QStringLiteral("IsCurse"),
-        QStringLiteral("ActivationZone"), // checked where the ability is activated
+        QStringLiteral("ActivationZone"),           // checked where the ability is activated
+        QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command
         QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
         QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
@@ -303,6 +312,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("SameNameAsEach") && !spec.all) {
+            spec.sameNameAsEach = value;
+        } else if (key == QLatin1String("ShareLandType") && !spec.all) {
+            isTrue(key, value, spec.shareLandType);
+        } else if (key == QLatin1String("DifferentPower") && !spec.all) {
+            isTrue(key, value, spec.differentPowers);
         } else if (key == QLatin1String("NoShuffle")) {
             // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
@@ -366,6 +381,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
+        } else if (key == QLatin1String("Foretold") || key == QLatin1String("ForetoldCost")) {
+            // The card exiled becomes foretold. Only the hand pick to face-down exile reads it (zone_handler removes
+            // this reason there); every other move keeps it unsupported.
+            isTrue(key, value, key == QLatin1String("Foretold") ? spec.foretold : spec.foretoldCost);
+            if (value == QLatin1String("True")) {
+                refuse(QStringLiteral("zone-param:") + key);
+            }
         } else if (key == QLatin1String("StaticEffect")) {
             spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -377,6 +399,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("Imprint")) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+        } else if (key == QLatin1String("Unimprint") && !spec.all) {
+            // The cards imprinted before this move are dropped from the source (Duplicant, Distant Memories).
+            isTrue(key, value, spec.unimprint);
         } else if (key == QLatin1String("ImprintLast") && !spec.all) {
             isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
@@ -514,6 +539,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }
+    for (const auto &[key, set] : {std::pair{QStringLiteral("SameNameAsEach"), !spec.sameNameAsEach.isEmpty()},
+                                   std::pair{QStringLiteral("ShareLandType"), spec.shareLandType},
+                                   std::pair{QStringLiteral("DifferentPower"), spec.differentPowers}}) {
+        if (set && !fromLibrary) {
+            refuse(QStringLiteral("zone-param:") + key);
+        }
+    }
     if (spec.sourceMovesToo) {
         // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs
         // the link for the source alone when no target was chosen (namesItselfBesideTargets in
@@ -593,6 +625,8 @@ static bool namesOnePlayer(const PlayerSpec &spec)
         case K::NonTriggeredCardController:
         case K::NonTriggeredCardOwner:
         case K::TriggeredTargets:
+        case K::TriggeredOpponentVotedSame:
+        case K::TriggeredOpponentVotedDiff:
         case K::OppNonTriggeredTarget:
         case K::IsRemembered:
         case K::IsCorrupted:
@@ -636,7 +670,9 @@ gainControlReasons(const ScriptAbility &ability, const QString &destination, con
             break;
         case GainControlForms::NamedTaker:
             ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
-                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player) ||
+                        // t8-684: the player a delayed trigger carries beside the card it returns (Plague Reaver).
+                        who == QLatin1String("DelayTriggerRemembered"));
             break;
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};
