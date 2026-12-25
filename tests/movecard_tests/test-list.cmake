@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_383_static_abilities_small_single_effect_pieces_3_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
+  t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
