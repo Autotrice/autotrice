@@ -1040,10 +1040,9 @@ public:
         if (targetedPlayerOnly) {
             playerForms.append(QStringLiteral("Targeted"));
         } else {
-            const bool ownTargetsArePlayers =
-                link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
-                std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
-                            [](const EffectTarget &t) { return t.player && !t.card; });
+            const bool ownTargetsArePlayers = link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
+                                              std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
+                                                          [](const EffectTarget &t) { return t.player && !t.card; });
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
                 // `ParentTarget & Targeted` with a player target: that part names the targeted player.
                 if (part.form == QLatin1String("Targeted") && ownTargetsArePlayers) {

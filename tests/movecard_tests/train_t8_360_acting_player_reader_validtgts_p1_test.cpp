@@ -56,10 +56,10 @@ TEST(ActingPlayerReaderValidTgtsP1, ParentTargetAndTargetedPlayerIsRead)
 // Martha Jones: the source and up to one other target creature.
 TEST(ActingPlayerReaderValidTgtsP1, SelfAndTargetedCreatureIsRead)
 {
-    const QStringList reasons = faceReasons(
-        "A:AB$ Effect | Cost$ T | ValidTgts$ Creature.Other+YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
-        "RememberObjects$ Self & Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Unblockable\n"
-        "SVar:Unblockable:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
+    const QStringList reasons =
+        faceReasons("A:AB$ Effect | Cost$ T | ValidTgts$ Creature.Other+YouCtrl | TargetMin$ 0 | TargetMax$ 1 | "
+                    "RememberObjects$ Self & Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Unblockable\n"
+                    "SVar:Unblockable:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
     EXPECT_FALSE(raisesValidTgts(reasons)) << reasons.join(", ").toStdString();
 }
 
@@ -79,8 +79,8 @@ TEST(ActingPlayerReaderValidTgtsP1, TargetedAndTriggeredTargetIsRead)
 // A target nothing reads still stays manual: no Targeted part in the set.
 TEST(ActingPlayerReaderValidTgtsP1, TargetNothingReadsStaysManual)
 {
-    const QStringList reasons = faceReasons(
-        "A:AB$ Effect | Cost$ T | ValidTgts$ Creature | RememberObjects$ Self | StaticAbilities$ S\n"
-        "SVar:S:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
+    const QStringList reasons =
+        faceReasons("A:AB$ Effect | Cost$ T | ValidTgts$ Creature | RememberObjects$ Self | StaticAbilities$ S\n"
+                    "SVar:S:Mode$ CantBlockBy | ValidAttacker$ Creature.IsRemembered | Description$ x\n");
     EXPECT_TRUE(raisesValidTgts(reasons)) << reasons.join(", ").toStdString();
 }
