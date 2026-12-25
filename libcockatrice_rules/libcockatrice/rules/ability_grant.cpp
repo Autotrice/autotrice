@@ -115,6 +115,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "AddReplacementEffects", "AddSVar", "AddKeyword", "AddPower", "AddToughness", "AddType", "AffectedZone",
         "EffectZone", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition", "Station",
         "SetPower", "SetToughness", "SetColor", "TopCardOfLibraryIs",
+        // PHASES-GATE: `Phases$` on a Continuous line is read by StaticCondition (measured against the current phase).
+        "Phases",
         // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
@@ -215,8 +217,13 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
+        // CantSacrifice: the sacrifice check reads a granted line for the receiver alone (as an Animate's buff line),
+        // so only a `ValidCard$ Card.Self` line is taken: one naming other permanents would protect nothing.
+        const bool grantedCantSacrifice =
+            line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("CantSacrifice") &&
+            line.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
         result.combatStatics = result.combatStatics && line.isValid() && line.kind == QLatin1String("Mode") &&
-                               isGrantedCombatMode(line.api);
+                               (isGrantedCombatMode(line.api) || grantedCantSacrifice);
         const bool playLine = line.isValid() && line.kind == QLatin1String("Mode") &&
                               line.api == QLatin1String("Continuous") && line.has(QStringLiteral("MayPlay")) &&
                               PlayPermissionStatic::parse(line).isSupported();
@@ -385,10 +392,16 @@ bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line, const Ca
 
 bool GainedAbilities::ownsKey(const QString &key)
 {
-    static const QSet<QString> owned = {"Affected",          "AffectedDefined",         "EffectZone",
-                                        "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsTriggerAbsOf", "GainsValidAbilities",     "TopCardOfLibraryIs",
-                                            "GainsAbilitiesLimitPerTurn"};
+    static const QSet<QString> owned = {"Affected",
+                                        "AffectedDefined",
+                                        "EffectZone",
+                                        "GainsAbilitiesOf",
+                                        "GainsAbilitiesOfDefined",
+                                        "GainsAbilitiesOfZones",
+                                        "GainsTriggerAbsOf",
+                                        "GainsValidAbilities",
+                                        "TopCardOfLibraryIs",
+                                        "GainsAbilitiesLimitPerTurn"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -411,10 +424,16 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
     };
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected",          "AffectedDefined",         "EffectZone",
-                                          "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsTriggerAbsOf", "GainsValidAbilities",     "TopCardOfLibraryIs",
-                                              "GainsAbilitiesLimitPerTurn"};
+    static const QSet<QString> allowed = {"Affected",
+                                          "AffectedDefined",
+                                          "EffectZone",
+                                          "GainsAbilitiesOf",
+                                          "GainsAbilitiesOfDefined",
+                                          "GainsAbilitiesOfZones",
+                                          "GainsTriggerAbsOf",
+                                          "GainsValidAbilities",
+                                          "TopCardOfLibraryIs",
+                                          "GainsAbilitiesLimitPerTurn"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
@@ -513,10 +532,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     } else if (hasFrom) {
         const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
         result.from = ValidSelector::parse(from);
-        libraryTop =
-            ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield")).trimmed() ==
-                QLatin1String("Library") &&
-            from.contains(QLatin1String("TopLibrary"));
+        libraryTop = ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield")).trimmed() ==
+                         QLatin1String("Library") &&
+                     from.contains(QLatin1String("TopLibrary"));
         QStringList why;
         for (const QString &part : result.from.unsupported) {
             why.append(QStringLiteral("valid:") + part);
