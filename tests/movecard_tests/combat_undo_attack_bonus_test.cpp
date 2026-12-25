@@ -1898,8 +1898,11 @@ TEST_F(CombatUndoAttackBonusTest, WhatAnUndoneCombatGaveBackToATokenStaysWhenThe
     token = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(token, nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "3/1");
-    ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    EXPECT_EQ(game->endStepDutyCard(game->getEndStepDuties().first()), token);
+    // The duty of the token that died stays in the list until its end step, but no longer finds a card.
+    const QList<EndStepDuty> &duties = game->getEndStepDuties();
+    EXPECT_EQ(std::count_if(duties.cbegin(), duties.cend(),
+                            [&](const EndStepDuty &duty) { return game->endStepDutyCard(duty) == token; }),
+              1);
 }
 
 // A creature sacrificed for mana between the two stays gone when the turn goes back. Its duty comes back with it, once.
