@@ -98,3 +98,21 @@ TEST(T8260CountFormsP4, RememberedControllerOpponentsCountOnlyOpponents)
     board.rememberedControllerIds = QList<int>{1};
     EXPECT_EQ(expr.evaluate(board), 0);
 }
+
+TEST(T8260CountFormsP4, TargetedByTargetSkipsTargetsOffTheBattlefield)
+{
+    const CountExpr expr =
+        CountExpr::parseAmount("X", {{"X", "TargetedByTarget$Valid Card.IsCommander+YouCtrl+inZoneBattlefield"}});
+    ASSERT_TRUE(expr.isSupported());
+    CardFacts commander;
+    commander.youControl = true;
+    commander.commanderKnown = true;
+    commander.isCommander = true;
+    BoardView board;
+    board.targetedByTargetCards = QList<CardFacts>{commander};
+    EXPECT_EQ(expr.evaluate(board), 1);
+    // A commander in a graveyard, exile or hand (Reanimate's target) is not on the battlefield.
+    commander.offBattlefield = true;
+    board.targetedByTargetCards = QList<CardFacts>{commander};
+    EXPECT_EQ(expr.evaluate(board), 0);
+}

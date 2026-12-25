@@ -494,6 +494,32 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     return out;
 }
 
+std::optional<QList<rules::CardFacts>>
+spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster)
+{
+    if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return std::nullopt;
+    }
+    auto *spellCaster = qobject_cast<Server_Player *>(spell->getZone()->getPlayer());
+    if (!spellCaster) {
+        return std::nullopt;
+    }
+    QList<rules::CardFacts> targets;
+    for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+        if (arrow->getStartCard() != spell) {
+            continue;
+        }
+        if (const auto *card = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+            const bool mine = caster && card->getZone() && card->getZone()->getPlayer() == caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            // A target in a graveyard, exile or hand is not on the battlefield (`inZoneBattlefield`).
+            facts.offBattlefield = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+            targets.append(facts);
+        }
+    }
+    return targets;
+}
+
 /// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
 /// @p unsure (when given) is set when an earlier link of the resolve sends a card off the battlefield that the
 /// board can't place faithfully in its new zone (a copy, a merged or face-down permanent, a back face, or any card
@@ -1676,25 +1702,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.spellTargetedCard = chain;
             // TargetedByTarget$: what that spell targets, from the arrows it has on the stack.
-            if (auto *spellCaster = qobject_cast<Server_Player *>(chainCard->getZone()->getPlayer())) {
-                QList<rules::CardFacts> targets;
-                for (const Server_Arrow *arrow : spellCaster->getArrows()) {
-                    if (arrow->getStartCard() != chainCard) {
-                        continue;
-                    }
-                    if (const auto *card = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
-                        targets.append(serverrules::factsOf(library, card,
-                                                            ctx.caster && card->getZone() &&
-                                                                card->getZone()->getPlayer() == ctx.caster));
-                    }
-                }
-                board.targetedByTargetCards = targets;
+            if (auto targets = spellTargetFacts(library, chainCard, ctx.caster)) {
+                board.targetedByTargetCards = std::move(*targets);
             }
             board.targetedCard.reset();
             board.chainTargetsKnown = true;
         } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
             board.targetedCard = chain;
             board.chainTargetsKnown = true;
+        }
+        // The spell has left the stack (an earlier Counter moved it): a guarded step reads what it targeted as planned.
+        if (zoneName != QLatin1String(ZoneNames::STACK) && ctx.targetedByTargetLastKnown) {
+            board.targetedByTargetCards = ctx.targetedByTargetLastKnown;
         }
     }
     if (ctx.parentTargetCard) {
