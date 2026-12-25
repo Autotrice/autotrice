@@ -3278,7 +3278,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
 
-    const std::shared_ptr<EffectsBeforeDeaths> effectsAtStart = game->effectsBeforeDeaths();
+    // #3563: an effect that ends with a creature this damage kills or moves comes back with it.
+    const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
     // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
     QList<TriggerEvent> damageEvents; // Mode$ DamageDone triggers: facts are captured before anything dies
     auto noteDamage = [&](const Server_Card *source, Server_Player *controller, Server_Player *victim,
@@ -3853,9 +3854,6 @@ QString CombatResolver::deal(Server_Player *dealer,
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters
     }
-    // #3563: what ends with the creatures that die here comes back with them.
-    const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
-    const int firstDeath = int(record.steps.size());
     // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
     const QList<QPair<int, int>> died =
         creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
@@ -3878,22 +3876,11 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
-    if (int(record.steps.size()) > firstDeath) {
-        ResolveRecord deaths;
-        deaths.steps = record.steps.mid(firstDeath);
-        game->keepEffectsEndedWith(deaths.steps, *effectsBefore);
-        record.undoBlockedBy = game->endedForGoodWith(deaths, effectsBefore->buffs, {});
-        record.steps = record.steps.mid(0, firstDeath) + deaths.steps;
-    }
-    // What a replacement of the damage moved is not a death: the undo refuses when an effect ended with it.
-    QList<ResolveUndoStep> moved = record.steps.mid(0, firstDeath);
-    moved.removeIf([](const ResolveUndoStep &step) { return step.kind != ResolveUndoStep::LeaveBattlefield; });
-    game->keepEffectsEndedWith(moved, *effectsAtStart);
-    if (std::any_of(moved.cbegin(), moved.cend(), [](const ResolveUndoStep &step) {
-            return !step.buffsEnded.isEmpty() || step.data.contains(QStringLiteral("duties"));
-        })) {
-        record.undoBlockedBy =
-            QStringLiteral("an effect that ended with a creature the damage moved can't be put back exactly");
+    const bool someLeft = std::any_of(record.steps.cbegin(), record.steps.cend(), [](const ResolveUndoStep &step) {
+        return step.kind == ResolveUndoStep::LeaveBattlefield;
+    });
+    if (someLeft) {
+        record.undoBlockedBy = game->endedForGoodWith(record, effectsBefore->buffs, {});
     }
 
     QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
@@ -3908,7 +3895,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     state.setDamageStep(info.step);
     combat::sendChanged(game, ges);
     game->pushResolveRecord(record);
-    if (int(record.steps.size()) > firstDeath) {
+    if (someLeft) {
         game->watchEffectsOfDeal(effectsBefore);
     }
     if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
@@ -4273,14 +4260,7 @@ void noteExpired(Server_Game *game,
             }
         }
     }
-    QList<EndOfTurnBuff> work = game->getEotBuffs();
-    for (const EndOfTurnBuff &buff : buffs) {
-        const int index = work.indexOf(buff);
-        if (index >= 0) {
-            advance.buffs.append({index, buff});
-            work.removeAt(index);
-        }
-    }
+    advance.buffs.append(buffs);
 }
 
 bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
@@ -4384,8 +4364,8 @@ void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ge
     for (int i = advance.statics.size() - 1; i >= 0; --i) {
         game->insertEffectStaticAt(advance.statics.at(i).index, advance.statics.at(i).entry);
     }
-    for (int i = advance.buffs.size() - 1; i >= 0; --i) {
-        game->insertEotBuffAt(advance.buffs.at(i).index, advance.buffs.at(i).buff);
+    for (const EndOfTurnBuff &buff : advance.buffs) {
+        game->putEotBuffBack(buff);
     }
 }
 

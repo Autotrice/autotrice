@@ -84,8 +84,10 @@ struct EffectStatic;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
+struct LeftEffects;
 struct PendingResolve;
 struct ResolveRecord;
+struct ResolveSnapshotCard;
 struct ResolveUndoStep;
 struct SbaState;
 namespace gaplog
@@ -1152,10 +1154,13 @@ public:
     void clearDepartedTriggerBuffs();
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
-    /// #3563: what an undo of deaths may have to put back, as it is now.
+    /// #3563: what runs on @p card, or names it or lasts only while it stays, on @p playerId's battlefield now. Null
+    /// when nothing does.
+    std::shared_ptr<const LeftEffects> effectsLeavingWith(const Server_Card *card, int playerId) const;
+    /// The undo of that: each snapshot with the card that is back.
+    void restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards);
+    /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
-    /// Keeps the buffs and duties of @p before that ended with the permanents @p steps moved in those steps.
-    void keepEffectsEndedWith(QList<ResolveUndoStep> &steps, const EffectsBeforeDeaths &before);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
     /// actions after the command; settleEffectsOfDeal then keeps them in its record, or makes its undo refuse.
     void watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before);
@@ -1340,7 +1345,8 @@ public:
     /// back.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
-    void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
+    /// Undo: a buff that ended runs again, in the order the buffs were made.
+    void putEotBuffBack(const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
     bool heldHopReady() const;

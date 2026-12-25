@@ -10,7 +10,6 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <memory>
 
@@ -292,14 +291,13 @@ struct PhaseSkipState
     bool used = false;
 };
 
-/// The temporary effects and end-step duties as they are before creatures die, for an undo that brings those back
-/// (Server_Game::effectsBeforeDeaths).
+/// The lasting effects as they are before creatures die, to tell whether an undo that brings those back brings the
+/// effects back too (Server_Game::effectsBeforeDeaths).
 struct EffectsBeforeDeaths
 {
     QList<EndOfTurnBuff> buffs;
     QList<EffectStatic> effects;
-    QList<QVariantMap> duties; ///< as the "duties" of a LeaveBattlefield step
-    int recordId = -1;         ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
+    int recordId = -1; ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
@@ -323,11 +321,6 @@ struct CombatAdvance
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
         EffectStatic entry;
     };
-    struct ExpiredBuff
-    {
-        int index = 0;
-        EndOfTurnBuff buff;
-    };
     int phaseBefore = -1;
     int phaseAfter = -1;
     int activePlayer = -1;
@@ -341,7 +334,7 @@ struct CombatAdvance
     QList<Flag> attackingDied;  ///< those of them that died as the combat ended: their flag comes back with the card
     QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
-    QList<ExpiredBuff> buffs;
+    QList<EndOfTurnBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change

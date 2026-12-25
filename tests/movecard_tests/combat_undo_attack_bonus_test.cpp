@@ -134,6 +134,14 @@ const char *kScripts[][2] = {
     {"riddle", "Name:Test Riddle\nManaCost:2\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ X | "
                "Description$ Attacking creatures you control get +X/+0.\nSVar:X:Count$TestNothingTheServerReads\n"},
+    {"blast", "Name:Test Blast\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
+    {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    // Shuffles a creature it would damage into its owner's library.
+    {"angel", "Name:Test Angel\nManaCost:1 U\nTypes:Creature Angel\nPT:2/9\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.Self | ValidTarget$ Creature.Other | "
+              "ReplaceWith$ ShuffleCreature | AlwaysReplace$ True | PreventionEffect$ True\n"
+              "SVar:ShuffleCreature:DB$ ChangeZone | Defined$ ReplacedTarget | Origin$ Battlefield | "
+              "Destination$ Library | Shuffle$ True\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
                "Description$ Attacking creatures you control get +1/+1.\n"},
@@ -426,6 +434,17 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// @p blocker has to block @p attacker this turn if able.
+    void requireBlock(const Server_Card *blocker, const Server_Card *attacker)
+    {
+        EndOfTurnBuff mustBlock;
+        mustBlock.targetPlayerId = players[1]->getPlayerId();
+        mustBlock.targetCardId = blocker->getId();
+        mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
+        mustBlock.mustBlockAttackerCardId = attacker->getId();
+        game->addEotBuffs({mustBlock});
     }
 
     static int life(Server_Player *player)
@@ -805,26 +824,22 @@ TEST_F(CombatUndoAttackBonusTest, ResolveBeforeTheDeathOfATokenRefuses)
     EXPECT_EQ(game->getActivePhase(), kMainTwo);
 }
 
-// An effect on another creature named the one that died. It can't be made whole again, so the undo refuses.
-TEST_F(CombatUndoAttackBonusTest, DeathThatEndedAnotherCreaturesEffectRefuses)
+// Another creature has to block the one that died as the bonus ended: it still does once that one is back.
+TEST_F(CombatUndoAttackBonusTest, MustBlockOfACreatureThatDiesAsTheBonusEndsComesBack)
 {
     startGame();
     put(players[0], "Test Banner");
     Server_Card *attacker = put(players[0], "Test Bear");
-    const Server_Card *squirrel = put(players[1], "Test Squirrel");
-    EndOfTurnBuff mustBlock;
-    mustBlock.targetPlayerId = players[1]->getPlayerId();
-    mustBlock.targetCardId = squirrel->getId();
-    mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
-    mustBlock.mustBlockAttackerCardId = attacker->getId();
-    game->addEotBuffs({mustBlock});
+    requireBlock(put(players[1], "Test Squirrel"), attacker);
     attackAndBlock(attacker, put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    const QString reason = refusedUndo(players[0]);
-    EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
-    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
 
 // The pump ended with the creature, so undoing the damage that killed it has to put the pump back too.
@@ -904,25 +919,152 @@ TEST_F(CombatUndoAttackBonusTest, EffectAndDutyOfACreatureTheDamageKilledComeBac
     EXPECT_FALSE(effectRuns(effectId));
 }
 
-// Another creature's effect names the one the damage killed. It can't be made whole again, so the undo refuses.
-TEST_F(CombatUndoAttackBonusTest, DamageThatEndedAnotherCreaturesEffectRefuses)
+// Another creature has to block the one the damage killed: it still does once that one is back.
+TEST_F(CombatUndoAttackBonusTest, MustBlockOfACreatureTheDamageKilledComesBack)
 {
     startGame();
     Server_Card *attacker = put(players[0], "Test Bear");
-    const Server_Card *squirrel = put(players[1], "Test Squirrel");
-    EndOfTurnBuff mustBlock;
-    mustBlock.targetPlayerId = players[1]->getPlayerId();
-    mustBlock.targetCardId = squirrel->getId();
-    mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
-    mustBlock.mustBlockAttackerCardId = attacker->getId();
-    game->addEotBuffs({mustBlock});
+    requireBlock(put(players[1], "Test Squirrel"), attacker);
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
+}
+
+// A token comes back under a new id, and the effect names that one.
+TEST_F(CombatUndoAttackBonusTest, MustBlockOfATokenTheDamageKilledNamesTheNewToken)
+{
+    startGame();
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    const int oldId = token->getId();
+    requireBlock(put(players[1], "Test Squirrel"), token);
+    attackAndBlock(token, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    EXPECT_NE(bear->getId(), oldId);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
+}
+
+// A pump that lasts only while the creature that gave it stays runs again once that one is back.
+TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    const Server_Card *squirrel = put(players[0], "Test Squirrel");
+    EndOfTurnBuff pump;
+    pump.targetPlayerId = players[0]->getPlayerId();
+    pump.targetCardId = squirrel->getId();
+    pump.addPower = 2;
+    pump.addToughness = 2;
+    pump.duration.kind = serverrules::Duration::Kind::WhileSource;
+    pump.duration.sourceKey = reinterpret_cast<quintptr>(attacker);
+    pump.duration.sourceZoneChanges = attacker->getZoneChanges();
+    game->addEotBuffs({pump});
+    attackAndBlock(attacker, put(players[1], "Test Ogre"));
+    ASSERT_EQ(squirrel->getPT(), "3/3");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(squirrel->getPT(), "1/1");
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    EXPECT_EQ(squirrel->getPT(), "3/3");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+// The damage is replaced: the creature is shuffled away instead. Its pump comes back with it as well.
+TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureTheDamageMovedComesBack)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attackAndBlock(attacker, put(players[1], "Test Angel"));
+    ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(attacker->getPT(), "5/5");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+}
+
+// A shield against one source doesn't know a token that comes back as a new object, so the undo refuses.
+TEST_F(CombatUndoAttackBonusTest, DamageThatKilledATokenAShieldNamesRefuses)
+{
+    startGame();
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[1]->getPlayerId();
+    shield.preventAmount = EndOfTurnBuff::kPreventAll;
+    shield.preventSourcePlayerId = players[0]->getPlayerId();
+    shield.preventSourceCardId = token->getId();
+    shield.preventSourceZoneChanges = token->getZoneChanges();
+    game->addEotBuffs({shield});
+    attackAndBlock(token, put(players[1], "Test Ogre"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// The same outside combat: damage of a spell or a destroy effect. The pump is the one its own spell made, so undoing
+// that spell takes it away.
+TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureASpellKilledComesBack)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(creature->getPT(), "5/5");
+    for (const char *spell : {"Test Blast", "Test Doom"}) {
+        ASSERT_EQ(resolve(players[0], castOn(creature, spell)), Response::RespOk) << spell;
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << spell;
+        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << spell;
+        ASSERT_EQ(undo(players[0]), Response::RespOk) << spell;
+        creature = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(creature, nullptr) << spell;
+        EXPECT_EQ(creature->getPT(), "5/5") << spell;
+        EXPECT_EQ(creature->getDamage(), 0) << spell;
+        EXPECT_EQ(game->getEotBuffs().size(), 1) << spell;
+    }
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(creature->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// A token a spell killed is a new object once it is back, with the pump and only one of it.
+TEST_F(CombatUndoAttackBonusTest, PumpOfATokenASpellKilledComesBack)
+{
+    startGame();
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(resolve(players[0], castOn(token, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(token, "Test Blast")), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getPT(), "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 // An effect names a token that dies as the attack bonus ends. The token would come back as a new object the effect

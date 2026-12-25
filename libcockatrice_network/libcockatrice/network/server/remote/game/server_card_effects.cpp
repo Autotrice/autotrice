@@ -18247,32 +18247,26 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
     };
-    // The temporary effects that ended with these permanents.
-    for (int i = int(step.buffsEnded.size()) - 1; i >= 0; --i) {
-        EndOfTurnBuff buff = step.buffsEnded.at(i).second;
-        if (Server_Card *back = restoredCard(buff.targetPlayerId, buff.targetCardId)) {
-            buff.targetCardId = back->getId();
-            if (buff.duration.kind == serverrules::Duration::Kind::Perpetual) {
-                buff.duration.card = back; // a token is a new object
-            }
-            game->insertEotBuffAt(step.buffsEnded.at(i).first, buff);
+    // The temporary effects and duties that went with these permanents.
+    QList<QPair<const ResolveSnapshotCard *, Server_Card *>> back;
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        if (Server_Card *card = snap.leftEffects ? restoredCard(snap.playerId, snap.cardId) : nullptr) {
+            back.append({&snap, card});
         }
     }
-    if (!step.buffsEnded.isEmpty()) {
-        serverrules::invalidateActiveEvalCache(game);
-    }
-    // D4: a permanent an end-step duty moved, or that had one when it left, gets the duty back.
+    game->restoreLeftEffects(back);
+    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again.
     for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
         const QVariantMap data = entry.toMap();
         const int controllerId = data.value(QStringLiteral("player")).toInt();
-        Server_Card *back = restoredCard(controllerId, data.value(QStringLiteral("card")).toInt());
-        if (!back) {
+        Server_Card *card = restoredCard(controllerId, data.value(QStringLiteral("card")).toInt());
+        if (!card) {
             continue;
         }
         EndStepDuty duty;
         duty.playerId = controllerId;
-        duty.cardId = back->getId();
-        duty.card = back;
+        duty.cardId = card->getId();
+        duty.card = card;
         duty.action = data.value(QStringLiteral("action")).toInt();
         duty.condition = data.value(QStringLiteral("condition")).toInt();
         duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
@@ -18281,8 +18275,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         duty.source = data.value(QStringLiteral("source")).toString();
         duty.creatorId = data.value(QStringLiteral("creator")).toInt();
         duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
-        duty.zoneChanges = back->getZoneChanges();
-        duty.object = back;
+        duty.zoneChanges = card->getZoneChanges();
+        duty.object = card;
         game->reinstateEndStepDuty(duty);
     }
     return restoredIds;
