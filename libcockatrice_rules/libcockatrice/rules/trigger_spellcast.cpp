@@ -301,6 +301,15 @@ bool SpellFilter::usesX() const
     return false;
 }
 
+QList<ValidSelector> SpellFilter::selectors() const
+{
+    QList<ValidSelector> out;
+    for (const Alternative &alt : alternatives) {
+        out.append(alt.selector);
+    }
+    return out;
+}
+
 QString SpellFilter::xVar() const
 {
     QString name;

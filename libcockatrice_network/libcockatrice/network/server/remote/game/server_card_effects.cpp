@@ -1677,6 +1677,15 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
 /// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
+    if (link.api == QLatin1String("Effect")) {
+        // `RememberObjects$ Self & Targeted` with "up to one" target: the effect still remembers its own permanent.
+        QStringList parts = link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'));
+        for (QString &part : parts) {
+            part = part.trimmed();
+        }
+        return parts.contains(QStringLiteral("Self")) && parts.contains(QStringLiteral("Targeted")) &&
+               link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+    }
     if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
         const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
         return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");
@@ -6681,7 +6690,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberControlled")).trimmed() == QLatin1String("True") ||
                     link.param(QStringLiteral("RememberExchanged")).trimmed() == QLatin1String("True") ||
-                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True")) {
+                    link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
+                    link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
                     optionalRememberCards = true;
                 }
                 if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
@@ -7727,7 +7737,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             for (const Target &each : candidates) {
                                 PromptOption option;
                                 if (each.card) {
-                                    option.key = QStringLiteral("c%1").arg(each.card->getId());
+                                    option.key = effectsupport::cardOptionKey(each.card);
                                     option.label = nameOf(each.card);
                                     option.playerId = each.controller ? each.controller->getPlayerId() : -1;
                                     option.zoneName = each.zone;
@@ -7744,7 +7754,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 return prompts.refusal; // empty when cursor->needed holds the question to ask
                             }
                             for (const Target &each : candidates) {
-                                const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
+                                const QString key = each.card ? effectsupport::cardOptionKey(each.card)
                                                               : QStringLiteral("p%1").arg(each.player->getPlayerId());
                                 if (keys.contains(key)) {
                                     picked.append(each);
@@ -9030,7 +9040,7 @@ QString runResolveSegment(SegmentContext &seg,
                 PromptOption o;
                 o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
                 if (hit[i].card) {
-                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.key = effectsupport::cardOptionKey(hit[i].card);
                     o.label = hit[i].card->getName();
                     o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
                     o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;

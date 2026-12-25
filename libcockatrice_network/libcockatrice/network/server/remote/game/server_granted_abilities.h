@@ -165,6 +165,10 @@ struct GrantedTriggerSet
         /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card.
         bool gained = false;
         const Server_Card *printedOn = nullptr; ///< the card the gained trigger is printed on
+        /// The players the card that made the grant remembered (an Effect's, or the grantor card's own): what
+        /// `Player.OriginalHostRemembered` names in the granted trigger. Unread unless @c hostPlayersKnown.
+        QList<int> hostPlayers;
+        bool hostPlayersKnown = false;
     };
     QList<Line> lines;
 };

@@ -2039,7 +2039,7 @@ bool isOwnSpellMove(const ScriptAbility &ability)
     return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("DB")) &&
            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("ChangeType")) &&
            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
-           (defined == QLatin1String("Parent") || defined.isEmpty());
+           (defined == QLatin1String("Parent") || defined == QLatin1String("Self") || defined.isEmpty());
 }
 
 QStringList
@@ -2160,6 +2160,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             "WithCountersType", "WithCountersAmount", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.Self")); // the spell itself (Serene Remembrance)
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
         const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
         // Q2d: a spell exiled with counters on it (Arc Blade).
@@ -2172,7 +2173,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             (ability.has(QStringLiteral("LibraryPosition")) || ability.has(QStringLiteral("Shuffle")))) {
             reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
         }
-        if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("True")) {
+        if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("True") &&
+            shuffle != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
         }
         bool numeric = true;

@@ -756,6 +756,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     QMap<QString, QString> leftReasons;      // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
+    int unbestowController = -1; // a stale bestowed mark ended on this player's permanent
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
     if (cancelController >= 0) {
         serverrules::invalidateActiveEvalCache(game);
@@ -860,6 +861,24 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     needFinalFindings = true;
                     continue;
                 }
+                // A bestowed mark left on a permanent with nothing attached ends the same way (CR 702.103f); undo
+                // puts the mark back (no host to re-attach to).
+                if (card && card->isBestowed() && !card->getParentCard()) {
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::Handler;
+                    step.handler = QStringLiteral("Attach");
+                    step.playerId = finding.playerId;
+                    step.cardId = card->getId();
+                    step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                    step.data.insert(QStringLiteral("bestowed"), true);
+                    card->setBestowed(false);
+                    unbestowController = finding.playerId;
+                    serverrules::invalidateActiveEvalCache(game);
+                    record.steps.append(step);
+                    movedAny = true;
+                    needFinalFindings = true;
+                    continue;
+                }
                 if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;
@@ -942,6 +961,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                 : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
                                 : !movedAuras.isEmpty()   ? movedAuras.first().controllerId
                                 : lethalController >= 0   ? lethalController
+                                : unbestowController >= 0 ? unbestowController
                                                           : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left

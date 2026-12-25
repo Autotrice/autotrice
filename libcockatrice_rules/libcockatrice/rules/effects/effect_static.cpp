@@ -80,6 +80,10 @@ bool effectRememberPlayerForm(const QString &form)
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
         // The player a DamageDone trigger's damage went to (Stigma Lasher): the resolver reads it from the offer.
         case PlayerSpec::Kind::TriggeredTarget:
+        // The targeted card's owner (Reflector Mage) and "the target or its controller" (Flames of the Blood Hand): the
+        // resolver names both from the chain's target (definedresolver::resolvePlayers).
+        case PlayerSpec::Kind::TargetedOwner:
+        case PlayerSpec::Kind::TargetedOrController:
             return true;
         default:
             return false;
@@ -580,6 +584,17 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             }
             out.retiresEffect = true; // "the next time": the script has no self-exile tail that says so
         }
+    }
+    // "That player gains no life instead" held by an Effect (Flames of the Blood Hand): the line reads the remembered
+    // players, so the filter is dropped here and the flag tells the server to check the gaining player against them.
+    if (out.line.api == QLatin1String("GainLife") &&
+        out.line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("Player.IsRemembered") &&
+        out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
+        !out.line.has(QStringLiteral("ReplaceWith"))) {
+        out.line.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidPlayer"); });
+        out.line.params.append({QStringLiteral("ActiveZones"), QStringLiteral("Battlefield")}); // the reader's shape
+        out.playerRemembered = true;
     }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
@@ -1551,7 +1566,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (link.has(QStringLiteral("ImprintCards"))) {
         static const QSet<QString> imprintForms = {"Targeted", "Self", "Imprinted"};
-        if (!imprintForms.contains(spec.imprintObjects)) {
+        // The card forms the shared Defined reader names from the effect's own context (the host the source is
+        // attached to, the card a granted ability was printed on, the host of a sacrificed Aura): the server gathers
+        // them with the same resolver `RememberObjects$` uses.
+        const DefinedSpec imprintDefined = DefinedSpec::parse(spec.imprintObjects);
+        const bool imprintContextForm =
+            imprintDefined.isSupported() && !spec.imprintObjects.contains(QLatin1Char('&')) &&
+            (imprintDefined.kind == DefinedSpec::Enchanted || imprintDefined.kind == DefinedSpec::OriginalHost ||
+             imprintDefined.kind == DefinedSpec::AttachedBy);
+        if (!imprintForms.contains(spec.imprintObjects) && !imprintContextForm) {
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
         } else if (link.has(QStringLiteral("RememberObjects")) && spec.imprintObjects == QLatin1String("Imprinted")) {
             // CE5: both links together keep two sets; an imprint read from an earlier link is only judged alone.
@@ -1593,6 +1616,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             staticsReadPlayer =
                 staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
         }
+        // A `Targeted` card beside the target's owner/controller (Reflector Mage): the target has already moved (or
+        // ceased to exist, for a token) when the Effect snapshots it, and the cast restriction reads only live
+        // remembered cards, so the pair stays manual.
+        bool targetedCardPart = false;
+        bool targetedOwnerPart = false;
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            targetedCardPart = targetedCardPart || (!part.player && part.form == QLatin1String("Targeted"));
+            targetedOwnerPart = targetedOwnerPart || part.form == QLatin1String("TargetedOwner") ||
+                                part.form == QLatin1String("TargetedOrController");
+        }
+        if (targetedCardPart && targetedOwnerPart) {
+            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+        }
         for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
             if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {
                 part.player = true;
@@ -1626,7 +1662,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
         }
     }
-    if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
+    // A `&` set with a `Targeted` part (`ParentTarget & Targeted`, `Self & Targeted`, `Targeted & TriggeredTarget`):
+    // the link's own target joins the one remembered set beside the other parts, each read by its own reader.
+    bool compoundTargeted = false;
+    if (link.has(QStringLiteral("ValidTgts")) && spec.rememberObjects.contains(QLatin1Char('&'))) {
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            compoundTargeted = compoundTargeted || part.form == QLatin1String("Targeted");
+        }
+    }
+    const bool compoundTargetsPlayer = compoundTargeted && rememberedTarget.players != TargetSpec::None &&
+                                       !rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty();
+    if (compoundTargetsPlayer) {
+        spec.remembersPlayer = true;
+    }
+    if (compoundTargeted) {
+        // A target that is a card or a player alone is read; `Any` (either, per target) stays refused in a set.
+        if (rememberedTarget.hasCards && rememberedTarget.players != TargetSpec::None) {
+            spec.reasons.append(QStringLiteral("valid:Player"));
+        }
+    } else if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (rememberedTarget.players != TargetSpec::None && !remembersTargetedPlayer) {
@@ -2186,6 +2240,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (otherImprinted || (readsImprinted && spec.imprintObjects.isEmpty())) {
                 spec.reasons.append(QStringLiteral("replacement:imprinted"));
             }
+            // A life-gain prevention over the remembered players: the server checks the gaining player against the
+            // players the Effect remembered, so the link has to remember some.
+            const bool rememberedGainPrevention = read.playerRemembered &&
+                                                  preParsed.kind == ReplacementSpec::LifeGainAmountLine &&
+                                                  preParsed.lifeGain.prevent && spec.remembersPlayer;
             // S5b: a remembered player is a held set too (`RememberObjects$ Targeted` on a player target).
             const bool hasCards = link.has(QStringLiteral("RememberObjects"));
             // A set the link keeps may serve its trigger, static, lifetime (`ExileOnMoved` / `ForgetOnMoved`) or an
@@ -2248,8 +2307,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::GameWinShieldLine &&
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
-                        parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect &&
-                        !sourceControllerRedirect && !ownerRedirect) ||
+                        parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedGainPrevention &&
+                        !rememberedRedirect && !sourceControllerRedirect && !ownerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
@@ -2406,8 +2465,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:MayPlay:") +
                                     reason); // price, limit and condition variants stay manual
             }
-            if (permission.costOnly) {
-                spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only")); // no stored grant to make
+            // A price-only line grants no right to play, so there is nothing to store or list: the price is paid by
+            // hand, as for the same line on a card. One that names remembered cards, or adds flash (no listed
+            // permission carries it here), has no such reading.
+            if (permission.costOnly &&
+                (permission.withFlash ||
+                 ability.param(QStringLiteral("Affected")).contains(QLatin1String("IsRemembered")) ||
+                 ability.param(QStringLiteral("Affected")).contains(QLatin1String("ExiledWithSource")))) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only"));
             }
             // The gate is judged each time the permissions are listed, from the table alone: one that reads the
             // source of the effect, the remembered cards or the target can't be, so it stays manual.

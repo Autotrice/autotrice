@@ -30,6 +30,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -228,8 +229,13 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     const bool choices = ability.has(QStringLiteral("Choices"));
     if (choices) {
         // Defined$ ChosenCard is the set the pick chose (Haphazard Bombardment), not a second subject.
-        if (targeted || (ability.has(QStringLiteral("Defined")) &&
-                         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard"))) {
+        // A chosen-player Defined$ only names who places the counters (script_support.cpp judges that an earlier link
+        // chose the player), so it is not a second subject either.
+        const bool namesChosenPlayer =
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+        if (targeted ||
+            (ability.has(QStringLiteral("Defined")) &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
         }
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
