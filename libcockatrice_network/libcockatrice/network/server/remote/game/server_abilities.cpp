@@ -83,7 +83,9 @@ bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zo
     if (here.isEmpty()) {
         return false;
     }
-    for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from.
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
+    for (const QString &part : (value + QLatin1Char(',') + extra).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
