@@ -81,3 +81,21 @@ TEST(CostRaiseP4, TargetCountNeedsRelative)
     EXPECT_FALSE(
         mod("Mode$ RaiseCost | Type$ Spell | Amount$ X", {{"X", "TargetedObjectsDistinct$Amount"}}).isSupported());
 }
+
+// Officious Interrogation: {W}{U} more for each target beyond the first, not generic mana.
+TEST(CostRaiseP4, CostManaScalesWithAmount)
+{
+    const CostModifier m = mod("Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Cost$ W U | "
+                               "Amount$ IncreaseCost | Relative$ True | EffectZone$ All",
+                               {{"IncreaseCost", "TargetedObjects$Amount/Minus.1"}});
+    ASSERT_TRUE(m.isSupported());
+    EXPECT_TRUE(m.scaleAddMana);
+    CostModifier two = m;
+    two.amount = 2; // the server fills in the target tally
+    const Cost base = Cost::parse(QStringLiteral("2 B"));
+    const Cost priced = applyCostModifiers(base, {two});
+    EXPECT_EQ(priced.mana.manaValue(), base.mana.manaValue() + 4);
+    EXPECT_EQ(applyCostModifiers(base, {m}).mana.manaValue(), base.mana.manaValue()); // amount 0: unchanged
+    CostModifier flat = mod("Mode$ RaiseCost | Type$ Spell | Cost$ W U");
+    EXPECT_FALSE(flat.scaleAddMana);
+}

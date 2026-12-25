@@ -424,6 +424,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         if (!ability.has(key("Amount"))) {
             mod.amount = 0;
+        } else if (!extra.mana.isEmpty() && mod.colors.isEmpty()) {
+            mod.scaleAddMana = true;
         }
     }
     if (mod.amount == 0 && !mod.counted && mod.tally == Tally::None && mod.colors.isEmpty() && mod.addMana.isEmpty() &&
@@ -706,13 +708,19 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
             continue;
         }
         changed = true;
-        if (mod.colors.isEmpty()) {
+        if (mod.colors.isEmpty() && !mod.scaleAddMana) {
             addGeneric(result.mana, mod.amount);
         }
         for (int times = 0; times < mod.amount && !mod.colors.isEmpty(); ++times) {
             addShards(result.mana, mod.colors);
         }
-        addShards(result.mana, mod.addMana);
+        if (mod.scaleAddMana) {
+            for (int times = 0; times < mod.amount; ++times) {
+                addShards(result.mana, mod.addMana);
+            }
+        } else {
+            addShards(result.mana, mod.addMana);
+        }
         for (const CostPart &part : mod.extraParts) {
             result.parts.append(part);
         }

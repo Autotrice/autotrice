@@ -107,6 +107,9 @@ struct CostModifier
     ManaCost colors;
     /// Raise: the mana shards of `Cost$` (`B`), added once.
     ManaCost addMana;
+    /// Raise with both `Cost$` mana and `Amount$`: the amount counts how many times `addMana` is added, and it adds no
+    /// generic mana of its own (Officious Interrogation: {W}{U} more for each target beyond the first).
+    bool scaleAddMana = false;
     /// Raise: the non-mana parts of `Cost$` (`PayLife<3>`) added as written.
     QList<CostPart> extraParts;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
