@@ -2835,6 +2835,24 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     return {};
 }
 
+namespace
+{
+/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
+/// precedes the deal is re-checked).
+struct CombatStepGuard
+{
+    Server_Game *g;
+    explicit CombatStepGuard(Server_Game *_g) : g(_g)
+    {
+        g->setCombatDamageStep(true);
+    }
+    ~CombatStepGuard()
+    {
+        g->setCombatDamageStep(false);
+    }
+};
+} // namespace
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2846,19 +2864,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         return QStringLiteral("the combat damage waits for %1's choice")
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
-    // A `CombatDamage$ True` prevention shield counts only while combat damage is dealt.
-    struct CombatStepGuard
-    {
-        Server_Game *g;
-        explicit CombatStepGuard(Server_Game *_g) : g(_g)
-        {
-            g->setCombatDamageStep(true);
-        }
-        ~CombatStepGuard()
-        {
-            g->setCombatDamageStep(false);
-        }
-    } combatStepGuard(game);
+    CombatStepGuard combatStepGuard(game);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
@@ -3847,6 +3853,7 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     if (!library || !dealer || pending.paused->record.casterPlayerId != game->getActivePlayer()) {
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
+        CombatStepGuard combatStepGuard(game);
         Plan plan;
         CombatResolver resolver(game, *library);
         resolver.plan(*cmd, plan);
