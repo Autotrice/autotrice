@@ -1819,7 +1819,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
                      pair.first == QLatin1String("ChoiceOwner") || pair.first == QLatin1String("TokenOwner") ||
                      pair.first == QLatin1String("DefinedPlayer") || pair.first == QLatin1String("Chooser") ||
-                     pair.first == QLatin1String("UnlessPayer") || namesIterationPlayer(pair.first)) &&
+                     pair.first == QLatin1String("UnlessPayer") || pair.first == QLatin1String("Separator") ||
+                     namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

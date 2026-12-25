@@ -727,6 +727,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
+  t8_666_piles_over_valid_cards_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

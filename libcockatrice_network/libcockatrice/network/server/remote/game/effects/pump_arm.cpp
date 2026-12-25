@@ -566,6 +566,11 @@ QString planPumpArm(PlanArmContext &arm,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
+                    // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).
+                    if (arm.remembered.produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = arm.remembered.cards.contains(each);
+                    }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,
