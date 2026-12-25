@@ -15,6 +15,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
+#include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -652,6 +653,8 @@ public:
             amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
+        // CANT-ACTION: "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
+        originals.removeIf([](const Server_Card *c) { return c && !serverrules::canBeCopied(c); });
         for (Server_Card *original : originals) {
             if (!original) {
                 return QStringLiteral("the spell to copy can't be found; move this away");
