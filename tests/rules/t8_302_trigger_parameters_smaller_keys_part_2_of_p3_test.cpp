@@ -42,8 +42,8 @@ TEST(T8302LifeLostAll, ValidAmountEachLiteralCompareIsRead)
 
 TEST(T8302LifeLostAll, ValidAmountEachIsStoredAsTheLifeAmountCompare)
 {
-    const CardScript script = CardScript::parse(
-        QStringLiteral("Name:T\nManaCost:1\nTypes:Enchantment\n") + lostAll(QStringLiteral("ValidAmountEach$ GE3")));
+    const CardScript script = CardScript::parse(QStringLiteral("Name:T\nManaCost:1\nTypes:Enchantment\n") +
+                                                lostAll(QStringLiteral("ValidAmountEach$ GE3")));
     const TriggerSpec spec = TriggerSpec::parse(script.faces[0].triggers.first());
     EXPECT_TRUE(spec.hasLifeAmount);
     EXPECT_TRUE(spec.lifeAmount.test(3, spec.lifeAmount.value));
@@ -61,9 +61,10 @@ TEST(T8302LifeLostAll, SVarOperandAndPlainLifeLostStayRefused)
 
 TEST(T8302StillManual, UnbackedKeysStayRefused)
 {
-    EXPECT_FALSE(faceReasons(QStringLiteral("T:Mode$ Sacrificed | ValidCard$ Card.Self | WhileKeyword$ Spell.withEmerge | "
-                                            "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        faceReasons(QStringLiteral("T:Mode$ Sacrificed | ValidCard$ Card.Self | WhileKeyword$ Spell.withEmerge | "
+                                   "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"))
+            .isEmpty());
     EXPECT_FALSE(faceReasons(QStringLiteral("T:Mode$ LifeGained | ValidPlayer$ You | Spell$ True | "
                                             "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"))
                      .isEmpty());

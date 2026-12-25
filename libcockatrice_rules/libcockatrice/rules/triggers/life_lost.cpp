@@ -36,14 +36,14 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
-    const QString amountKey =
-        trigger.has(QStringLiteral("ValidAmountEach")) ? QStringLiteral("ValidAmountEach") : QStringLiteral("LifeAmount");
+    const QString amountKey = trigger.has(QStringLiteral("ValidAmountEach")) ? QStringLiteral("ValidAmountEach")
+                                                                             : QStringLiteral("LifeAmount");
     if (trigger.has(amountKey)) {
-        // LifeAmount$ (LifeLostAll: ValidAmountEach$, each player's loss is its own event) <compare>: how much life was lost, the amount the event carries. An SVar operand is not a
-        // number the event can settle, so it keeps the reason.
+        // LifeAmount$ (LifeLostAll: ValidAmountEach$, each player's loss is its own event) <compare>: how much life was
+        // lost, the amount the event carries. An SVar operand is not a number the event can settle, so it keeps the
+        // reason.
         ConditionCompare compare;
-        if (ConditionCompare::parse(trigger.param(amountKey).trimmed(), compare) &&
-            compare.operandSVar.isEmpty()) {
+        if (ConditionCompare::parse(trigger.param(amountKey).trimmed(), compare) && compare.operandSVar.isEmpty()) {
             spec.hasLifeAmount = true;
             spec.lifeAmount = compare;
         } else {
