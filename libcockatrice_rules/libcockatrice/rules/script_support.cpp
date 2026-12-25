@@ -6632,6 +6632,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                 registeredReasons.append(QStringLiteral("newController:") + who);
             }
         }
+        // T8-632: `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
+        // so it is refused where this trigger's event does not name a player (a spell or activated ability).
+        if (ability.api == QLatin1String("AddOrRemoveCounter") &&
+            ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            !definedPlayerSupported(QStringLiteral("TriggeredPlayer"), triggerScope)) {
+            registeredReasons.append(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"));
+        }
         // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
         // definedChoosers when the trigger's event, the link's own player target or an earlier targeted link supplies
         // the named player(s).

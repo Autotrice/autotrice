@@ -6190,6 +6190,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else {
                         spec.responderId = responder->getPlayerId();
                     }
+                } else if (link.api == QLatin1String("AddOrRemoveCounter") &&
+                           link.has(QStringLiteral("DefinedPlayer"))) {
+                    // T8-632: the DefinedPlayer$ (the triggered player) decides, so the "may" goes to them too.
+                    const QList<Server_Player *> deciders =
+                        definedPlayers(link.param(QStringLiteral("DefinedPlayer")).trimmed());
+                    if (deciders.isEmpty()) {
+                        // The named player has left the game: nobody is left to choose, so the optional counter step is
+                        // skipped and the rest of the chain (the sacrifice, the damage) still resolves.
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else if (deciders.size() != 1 || !deciders.first()) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("can't tell who chooses the counters; do it by hand");
+                        return;
+                    } else {
+                        spec.responderId = deciders.first()->getPlayerId();
+                    }
                 }
                 // A declined optional link never becomes its Remember producer: Forge adds nothing, so the memory
                 // stays as the earlier links left it. Note it here so the segment starts with that state known
@@ -6212,6 +6229,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const QString what =
                             link.param(QStringLiteral("ChangeTypeDesc"), QStringLiteral("a card")).trimmed();
                         desc = QStringLiteral("search your library for %1").arg(what);
+                    }
+                    if (desc.isEmpty() && link.api == QLatin1String("AddOrRemoveCounter")) {
+                        // Name the counter (and the card, for Defined$ Self) instead of the bare API word.
+                        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+                        const QString counter = kind.isEmpty() || kind == QLatin1String("Any")
+                                                    ? QStringLiteral("a counter")
+                                                    : QStringLiteral("%1 %2 counter")
+                                                          .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower())
+                                                                   ? QStringLiteral("an")
+                                                                   : QStringLiteral("a"),
+                                                               kind.toLower());
+                        desc = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self")
+                                   ? QStringLiteral("put %1 on %2 or remove one from it").arg(counter, card->getName())
+                                   : QStringLiteral("put or remove %1").arg(counter);
                     }
                     spec.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? link.api : desc);
                     spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
