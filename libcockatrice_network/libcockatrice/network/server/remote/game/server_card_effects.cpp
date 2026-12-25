@@ -3896,7 +3896,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue, event.produced, event.producedKnown);
+                                 xValue, event.produced, event.producedKnown, event.attackerZoneChanges >= 0);
     }
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
@@ -15817,7 +15817,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
         triggeredObjects.emplace(event.cardPtr(), event.attackerPtr(), event.newCardPtr(), event.damagedCardPtr(),
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
-                                 xValue, event.produced, event.producedKnown);
+                                 xValue, event.produced, event.producedKnown, event.attackerZoneChanges >= 0);
     }
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);

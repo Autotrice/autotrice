@@ -2051,9 +2051,9 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
         facts.triggeredCardObject.known = true;
         facts.triggeredCardObject.isObject = objects->triggeredCard == card;
     }
-    if (objects->triggeredAttacker) {
+    if (objects->triggeredAttackerKnown) {
         facts.triggeredAttackerObject.known = true;
-        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker && objects->triggeredAttacker == card;
     }
     if (objects->triggeredNewCard) {
         facts.triggeredNewCardObject.known = true;
@@ -4217,8 +4217,10 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredCardsKnown,
                                              std::optional<int> xValue,
                                              const QString &producedMana,
-                                             bool producedKnown)
-    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+                                             bool producedKnown,
+                                             bool triggeredAttackerKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker),
+      triggeredAttackerKnown(triggeredAttackerKnown || triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
       triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
       producedKnown(producedKnown), previous(activeTriggeredObjects)
