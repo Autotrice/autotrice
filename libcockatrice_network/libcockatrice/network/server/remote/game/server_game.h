@@ -900,6 +900,31 @@ public:
     /// ValidCause$ of a LifeLost event: the controller of the LoseLife spell or ability now resolving, -1 when none.
     /// Set only for the span of that effect (see LifeLossCauseScope).
     int lifeLossCauseController = -1;
+    /// Names @p causeId as the controller of the spell or ability whose life loss runs in this scope (-1: none), and
+    /// puts the earlier value back on exit, so nothing stays set after the effect.
+    class LifeLossCauseScope
+    {
+    public:
+        LifeLossCauseScope(Server_Game *_game, int causeId) : game(_game)
+        {
+            if (game) {
+                saved = game->lifeLossCauseController;
+                game->lifeLossCauseController = causeId;
+            }
+        }
+        ~LifeLossCauseScope()
+        {
+            if (game) {
+                game->lifeLossCauseController = saved;
+            }
+        }
+        LifeLossCauseScope(const LifeLossCauseScope &) = delete;
+        LifeLossCauseScope &operator=(const LifeLossCauseScope &) = delete;
+
+    private:
+        Server_Game *game;
+        int saved = -1;
+    };
     /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
     /// for a player. Nothing when automation is off or @p amount is not positive.
     void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);

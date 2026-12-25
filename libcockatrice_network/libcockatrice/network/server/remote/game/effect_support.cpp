@@ -1117,7 +1117,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 key = rules::TriggerSpec::resolvedAbilityKey(ability);
             }
         } else if (isPrintedTriggerOffer(trigger)) {
-            key = rules::TriggerSpec::resolvedKey(trigger);
+            const rules::CardFace *sourceFace = ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell->getOfferedTriggerSource()) : nullptr;
+            key = rules::TriggerSpec::resolvedKey(
+                sourceFace ? rules::TriggerSpec::resolvedCountIndex(sourceFace->triggers, trigger) : trigger);
         }
         if (key >= 0) {
             board.resolvedThisTurn =
