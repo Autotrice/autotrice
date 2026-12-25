@@ -1464,6 +1464,11 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     if (origin == QLatin1String("All")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin == QLatin1String("Graveyard") &&
+               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("DelayTriggerRemembered")) {
+        // t8-684: a delayed trigger that carries the card and a player (Plague Reaver) returns it under that player.
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     } else if (origin != QLatin1String("Hand")) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
