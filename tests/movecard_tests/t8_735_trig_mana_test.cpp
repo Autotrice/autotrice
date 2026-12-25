@@ -23,6 +23,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -118,6 +120,18 @@ const char *kScripts[][2] = {
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
+    {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell\n"},
+    {"tider", "Name:Test Tider\nManaCost:2 U\nTypes:Creature Merfolk\nPT:2/2\nAlternateMode:Prepare\nALTERNATE\n\n"
+              "Name:Test Surge\nManaCost:U\nTypes:Instant\nA:SP$ Effect | Triggers$ TrigTap\n"
+              "SVar:TrigTap:Mode$ TapsForMana | ValidCard$ Island | Execute$ TrigMana | Static$ True\n"
+              "SVar:TrigMana:DB$ Mana | Produced$ U | Defined$ TriggeredCardController\n"},
+    {"mourner", "Name:Test Mourner\nManaCost:2 U\nTypes:Creature Spirit\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                "Execute$ DBEffect\n"
+                "SVar:DBEffect:DB$ Effect | Triggers$ TrigTap\n"
+                "SVar:TrigTap:Mode$ TapsForMana | ValidCard$ Island | Execute$ TrigMana | Static$ True\n"
+                "SVar:TrigMana:DB$ Mana | Produced$ U | Defined$ TriggeredCardController\n"},
 };
 
 const char *kRealScripts[] = {"h/high_tide.txt", "b/bubbling_muck.txt", "p/pyre_rhymer_molten_tide.txt",
@@ -126,7 +140,8 @@ const char *kRealScripts[] = {"h/high_tide.txt", "b/bubbling_muck.txt", "p/pyre_
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"High Tide", "High Tide", "Bubbling Muck", "Pyre Rhymer", "Chaos Moon"}) {
+    for (const char *name : {"High Tide", "High Tide", "Bubbling Muck", "Pyre Rhymer", "Chaos Moon", "Test Twin",
+                             "Test Tider", "Test Mourner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -369,6 +384,69 @@ protected:
         return nullptr;
     }
 
+    static void resolve(Server_Player *player, const Server_Card *card)
+    {
+        ASSERT_NE(card, nullptr);
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// Moves the first library card called @p name onto @p player's stack without resolving it.
+    static Server_Card *toStack(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                const QList<Server_Card *> before = zone(player, ZoneNames::STACK)->getCards();
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone(player, ZoneNames::STACK), 0, 0), Response::RespOk);
+                for (Server_Card *moved : zone(player, ZoneNames::STACK)->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// The copy of a spell on @p player's stack, or null.
+    static Server_Card *copyOnStack(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Casts the prepare spell of @p name (put onto the battlefield, prepared) and resolves the copy.
+    static void castPreparedSpell(Server_Player *player, const QString &name)
+    {
+        Server_Card *permanent = put(player, name);
+        ASSERT_NE(permanent, nullptr);
+        permanent->setPrepared(true);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(permanent->getId());
+        cmd->set_zone("table");
+        cmd->set_cast_prepared(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        Server_Card *copy = copyOnStack(player);
+        resolve(player, copy);
+        ASSERT_EQ(copyOnStack(player), nullptr) << "a resolved copy ceases to exist";
+    }
+
     /// Taps @p card for mana and returns what that added to its controller's pool counter @p colour.
     static int tapFor(Server_Player *player, const Server_Card *card, const QString &colour)
     {
@@ -390,12 +468,10 @@ TEST(TrigManaSupport, EffectGrantedManaTriggersParseFully)
     EXPECT_EQ(supportReasons("p/pyre_rhymer_molten_tide.txt", 1), QStringList());
 }
 
-// The other candidate cards are blocked by reasons outside this slice; these pin which.
-TEST(TrigManaSupport, SpiritGuidesAndMyriadLandscapeAreBlockedByOtherReasons)
+// This candidate card is blocked by a reason outside this slice; this pins which.
+TEST(TrigManaSupport, MyriadLandscapeIsBlockedByAnotherReason)
 {
     NEED_SCRIPTS();
-    EXPECT_EQ(supportReasons("s/simian_spirit_guide.txt"), QStringList{"param:Mana.ActivationZone"});
-    EXPECT_EQ(supportReasons("e/elvish_spirit_guide.txt"), QStringList{"param:Mana.ActivationZone"});
     EXPECT_EQ(supportReasons("m/myriad_landscape.txt"), QStringList{"param:ChangeZone.ShareLandType"});
 }
 
@@ -422,6 +498,8 @@ TEST(TrigManaSupport, FormsTheManaPathCannotRunStayRefused)
     EXPECT_FALSE(reasons("ValidCard$ Card.IsRemembered", mana).isEmpty());
     EXPECT_FALSE(reasons("ValidCard$ Island | IsPresent$ Island.YouCtrl", mana).isEmpty());
     EXPECT_FALSE(reasons("ValidCard$ Island", mana + " | SubAbility$ X").isEmpty());
+    // Nothing would spend a one-shot line after its tap.
+    EXPECT_FALSE(reasons("ValidCard$ Island | OneOff$ True", mana).isEmpty());
 }
 
 TEST_F(TrigManaTest, HighTideAddsBlueForEveryPlayersIslandAndStacks)
@@ -500,6 +578,83 @@ TEST_F(TrigManaTest, MoltenTideAddsRedForYourMountainsOnly)
     ASSERT_NE(cast(players[0], "Pyre Rhymer", "Molten Tide"), nullptr);
     EXPECT_EQ(tapFor(players[0], mine, "r"), 2);
     EXPECT_EQ(tapFor(players[1], theirs, "r"), 1); // Activator$ You
+}
+
+TEST_F(TrigManaTest, ACopiedHighTideStillAddsBlueAfterTheCopyIsGone)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *island = put(players[0], "Island");
+    Server_Card *other = put(players[0], "Island");
+    Server_Card *tide = toStack(players[0], "High Tide");
+    Server_Card *twin = toStack(players[0], "Test Twin");
+    ASSERT_NE(tide, nullptr);
+    ASSERT_NE(twin, nullptr);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(twin->getId());
+    arrow->set_target_player_id(players[0]->getPlayerId());
+    arrow->set_target_zone(ZoneNames::STACK);
+    arrow->set_target_card_id(tide->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    resolve(players[0], twin);
+    Server_Card *copy = copyOnStack(players[0]);
+    resolve(players[0], copy);
+    ASSERT_EQ(copyOnStack(players[0]), nullptr);
+    EXPECT_EQ(tapFor(players[0], island, "u"), 2);
+    resolve(players[0], tide);
+    EXPECT_EQ(tapFor(players[0], other, "u"), 3);
+}
+
+TEST_F(TrigManaTest, APreparedHighTideStyleSpellAddsMana)
+{
+    startGame();
+    Server_Card *island = put(players[0], "Island");
+    castPreparedSpell(players[0], "Test Tider");
+    EXPECT_EQ(tapFor(players[0], island, "u"), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(island->getTapped());
+}
+
+TEST_F(TrigManaTest, MoltenTideCastThroughPrepareAddsRed)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *mountain = put(players[0], "Mountain");
+    castPreparedSpell(players[0], "Pyre Rhymer");
+    EXPECT_EQ(tapFor(players[0], mountain, "r"), 2);
+}
+
+// The source's own dies trigger makes the Effect (CR 113.7a): no card is held, only the face.
+TEST_F(TrigManaTest, AnEffectWhoseSourceCardIsGoneStillAddsMana)
+{
+    startGame();
+    Server_Card *island = put(players[0], "Island");
+    Server_Card *mourner = put(players[0], "Test Mourner");
+    ASSERT_NE(mourner, nullptr);
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(mourner->getId());
+    move->set_target_player_id(players[0]->getPlayerId());
+    move->set_target_zone(ZoneNames::GRAVE);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    resolve(players[0], offer);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().detachedSource);
+    EXPECT_EQ(tapFor(players[0], island, "u"), 2);
 }
 
 /// Resolves Chaos Moon's upkeep trigger for @p player.

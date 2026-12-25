@@ -6690,11 +6690,11 @@ void checkTrigger(const CardFace &face,
         }
         // A printed line, or one an Effect's `Triggers$` holds (@p face then carries only the SVars). Any other
         // hosted line, and a delayed one, has no mana path.
-        const qsizetype index = &trigger - face.triggers.constData();
         std::optional<ManaBonus> bonus;
         if (effectHosted && !delayed) {
             bonus = effectManaBonusOf(face, trigger);
-        } else if (index >= 0 && index < face.triggers.size()) {
+        } else if (const qsizetype index = &trigger - face.triggers.constData();
+                   index >= 0 && index < face.triggers.size()) {
             bonus = manaBonusOf(face, trigger);
         }
         if (!bonus) {

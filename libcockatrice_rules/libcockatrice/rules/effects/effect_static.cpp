@@ -826,6 +826,8 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
         }
         return trigger;
     }
+    // Nothing spends a one-shot mana trigger after its tap, so it keeps OneOff$ and the mana path refuses the line.
+    oneOffOk = oneOffOk && line.api != QLatin1String("TapsForMana");
     for (int i = line.params.size() - 1; i >= 0; --i) {
         if ((line.params[i].first == QLatin1String("TriggerZones") &&
              line.params[i].second.trimmed() == QLatin1String("Command")) ||

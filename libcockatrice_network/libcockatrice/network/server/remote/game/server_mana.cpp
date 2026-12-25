@@ -798,9 +798,10 @@ QString bonusLetters(Server_Game *game,
     struct HeldBonus
     {
         Server_Player *player;
-        const Server_Card *source;
+        const Server_Card *source; ///< null for an Effect whose source card is gone
         const rules::CardFace *face;
         rules::ManaBonus bonus;
+        QString name; ///< what a refusal calls the source
     };
     QList<HeldBonus> held;
     for (const BonusHolder &entry : holders) {
@@ -810,7 +811,7 @@ QString bonusLetters(Server_Game *game,
         }
         for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
             if (bonus.commandZone == entry.commandZone) {
-                held.append({entry.player, entry.card, face, bonus});
+                held.append({entry.player, entry.card, face, bonus, entry.card->getName()});
             }
         }
     }
@@ -829,11 +830,9 @@ QString bonusLetters(Server_Game *game,
             if (!bonus) {
                 continue;
             }
-            if (!effect.card) {
-                unreadable = effect.sourceName; // nothing left to judge the line from
-                continue;
-            }
-            held.append({effect.controller, effect.card, effect.face, *bonus});
+            // A source card that is gone (CR 113.7a) still leaves the face: run the line from that.
+            held.append({effect.controller, effect.card, effect.face, *bonus,
+                         effect.card ? effect.card->getName() : effect.sourceName});
         }
     }
     for (const HeldBonus &entry : held) {
@@ -845,12 +844,12 @@ QString bonusLetters(Server_Game *game,
             continue;
         }
         const rules::Match match = bonus.valid.matches(serverrules::factsOf(
-            library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
+            library, tapped, holder == player, source == tapped, source && source->getParentCard() == tapped, source));
         if (match == rules::Match::No) {
             continue;
         }
         if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
-            unreadable = source->getName();
+            unreadable = entry.name;
             continue;
         }
         // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
@@ -861,7 +860,7 @@ QString bonusLetters(Server_Game *game,
                 continue;
             }
             if (gate == rules::Match::Unknown) {
-                unreadable = source->getName();
+                unreadable = entry.name;
                 continue;
             }
         }
@@ -869,7 +868,7 @@ QString bonusLetters(Server_Game *game,
             // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
             rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
             if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
-                unreadable = source->getName();
+                unreadable = entry.name;
                 continue;
             }
             const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
@@ -882,10 +881,10 @@ QString bonusLetters(Server_Game *game,
         }
         if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
             if (!baseExact) {
-                unreadable = source->getName(); // which colour the tap makes is still a choice to be made
+                unreadable = entry.name; // which colour the tap makes is still a choice to be made
                 continue;
             }
-            const QChar chosen = colorLetter(source->getChosenColor());
+            const QChar chosen = source ? colorLetter(source->getChosenColor()) : QChar();
             bool adds = true;
             if (bonus.producedChosen) {
                 adds = !chosen.isNull() && baseProduced.contains(chosen);
