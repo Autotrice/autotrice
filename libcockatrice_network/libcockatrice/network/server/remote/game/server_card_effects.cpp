@@ -1784,7 +1784,9 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 /// TokenToughness$ counts the target (`Count$Valid Creature.TargetedPlayerCtrl`).
 bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString, QString> *svars)
 {
-    const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
+    // The parsed owner, not the raw TokenOwner$: a players-only ValidTgts with no TokenOwner (or the bare `Opponent`)
+    // names the target as the owner (Rootcast Apprenticeship, Questing Phelddagrif).
+    const rules::PlayerSpec::Kind kind = rules::TokenEffect::parse(link, svars).owner.kind;
     if (kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou ||
         // `NonTargeted` is every player but this link's target.
         kind == rules::PlayerSpec::Kind::NotTargetedPlayer) {
