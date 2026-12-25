@@ -3898,7 +3898,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
 
 QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
                                       const QList<EndOfTurnBuff> &buffs,
-                                      const QList<EffectStatic> &effects) const
+                                      const QList<EffectStatic> &effects)
 {
     const QString reason = QStringLiteral("an effect that ended with these deaths can't be put back exactly");
     const auto left = [&deaths](int playerId, int cardId) -> const ResolveSnapshotCard * {
