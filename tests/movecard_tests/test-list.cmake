@@ -1036,6 +1036,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_776_changezone_foretold_test
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
+  train_t8_796a_unless_late_marker_test
   train_t8_807_exchange_control_one_target_test
   train_t8_808_draw_ability_mana_restriction_test
   t8_806_single_card_and_player_reader_words_test

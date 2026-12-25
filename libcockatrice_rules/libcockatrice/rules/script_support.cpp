@@ -68,7 +68,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QMap<QString, QString> *faceSvars,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
-                                           bool loneParentTarget);
+                                           bool loneParentTarget,
+                                           const QString &numberChooser = {});
 
 namespace
 {
@@ -4272,6 +4273,10 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
+    /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the script
+    /// names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan reaches
+    /// its link, and only that chooser, paying, is read.
+    QString numberChooser;
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
     bool votedPlayers = false;     ///< an earlier vote over players kept each player's vote count
@@ -4622,6 +4627,19 @@ bool mayTargetPlayer(const ScriptAbility &ability)
     return TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None;
 }
 
+/// t8-796a: notes who picked the number of a single-chooser ChooseNumber link, for a later late unless.
+void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (ability.api != QLatin1String("ChooseNumber")) {
+        return;
+    }
+    const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
+    if (number.reasons.isEmpty() && !number.group && !number.random && !number.chooserRemembered &&
+        number.chooserId < 0) {
+        flow.numberChooser = number.chooserDefined.isEmpty() ? QStringLiteral("You") : number.chooserDefined;
+    }
+}
+
 /// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
 /// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
 ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
@@ -4715,7 +4733,7 @@ void checkChain(const CardFace &face,
         chainSvars.insert(it.key(), it.value());
     }
     QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                                      flow.parentTargets && flow.parentLoneTarget);
+                                                      flow.parentTargets && flow.parentLoneTarget, flow.numberChooser);
     if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
         const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
         if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
@@ -6114,6 +6132,7 @@ void checkChain(const CardFace &face,
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
+    noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
@@ -7121,7 +7140,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QMap<QString, QString> *faceSvars,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
-                                           bool loneParentTarget)
+                                           bool loneParentTarget,
+                                           const QString &numberChooser)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -7215,10 +7235,21 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (unless.present && svars) {
         // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
-        static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
-        auto names = word.globalMatch(withUnless.param(QStringLiteral("UnlessCost")));
-        while (names.hasNext()) {
-            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+        // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
+        // link (a late unless), which the shapes below can run; every other form stays manual.
+        if (unless.readsChosenNumber) {
+            bool conditioned = false;
+            for (const auto &pair : withUnless.params) {
+                conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
+                              pair.first == QLatin1String("Optional") || pair.first == QLatin1String("OptionalDecider") ||
+                              pair.first == QLatin1String("Announce");
+            }
+            const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
+                              (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                              unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
+                              !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
+                              !withUnless.has(QStringLiteral("UnlessTriggerCost"));
+            if (!late) {
                 reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
             }
@@ -7819,6 +7850,14 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope,
                              bool hasTarget)
 {
+    if (ability.has(QStringLiteral("__UnlessLate"))) {
+        // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
+        // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
+        ScriptAbility plain = ability;
+        plain.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
+                                       UnlessSpec::parse(plain, svars).payerText);
+    }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
 }
