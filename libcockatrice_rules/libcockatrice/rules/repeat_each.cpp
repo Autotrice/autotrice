@@ -1631,12 +1631,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         // reader can work it out while the pass runs (the pass frame supplies the remembered player
                         // or card): RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A
                         // plain Remembered$Amount stays with the remembered-set machinery above.
-                        // T8-491: a loop over cards may leave its pump's power too ("+1/+0 for each creature that player
-                        // controls"): the count reads the pass's card and its attack. A pump amount is never baked.
-                        const bool cardPump = plan.over == Over::Cards && sub.api == QLatin1String("Pump") &&
-                                              key == QLatin1String("NumAtt");
-                        const bool deferred = (takesCountAmount(sub.api, key) || cardPump) &&
-                                              !rememberedAmountText(amountText) &&
+                        const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
                                               CountExpr::parseAmount(value, svars).isSupported();
                         if (!deferred) {
                             r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
