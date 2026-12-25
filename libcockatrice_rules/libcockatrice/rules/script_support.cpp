@@ -1526,7 +1526,8 @@ static bool guardedWhenReached(const CardFace &face,
                                bool targetStays = false,
                                bool rememberedGate = false,
                                bool imprintedGate = false,
-                               bool memoryReadable = false)
+                               bool memoryReadable = false,
+                               bool rememberedBefore = false)
 {
     // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
     // so no guard exists for them.
@@ -1544,6 +1545,10 @@ static bool guardedWhenReached(const CardFace &face,
     }
     const QString condition = conditionTextOf(ability);
     ScriptAbility current = ability;
+    bool rememberedElsewhere = rememberedBefore; // another link remembers cards too
+    // Damage dealt by this resolve is tallied only after its steps (mirrors guardedeffect::rememberedTailOf).
+    const bool damageCount = face.svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed())
+                                 .contains(QLatin1String("DamageDone"));
     for (int depth = 0; depth < 16; ++depth) {
         const QString sub = current.param(QStringLiteral("SubAbility")).trimmed();
         if (sub.isEmpty()) {
@@ -1553,9 +1558,13 @@ static bool guardedWhenReached(const CardFace &face,
         if (!current.isValid()) {
             return false;
         }
-        if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current)) {
+        const bool tailRemembers = linkfacts::Writes::remembersCards(current);
+        if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current) ||
+            (!damageCount && linkfacts::Writes::rememberedTail(ability, current, rememberedElsewhere))) {
+            rememberedElsewhere = rememberedElsewhere || tailRemembers;
             continue;
         }
+        rememberedElsewhere = rememberedElsewhere || tailRemembers;
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
         bool standsAlone = !conditionTextOf(current).isEmpty();
         for (const char *key : {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "ScryNum",
@@ -4527,7 +4536,7 @@ void checkChain(const CardFace &face,
                 ownTargetLink || ((!flow.targetMoved || targetMoveStable || targetRecorded) &&
                                   flow.writes.targetLinks <= 1 && !ability.has(QStringLiteral("ValidTgts"))),
                 rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
-                (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
+                (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending, flow.remembers);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
                   pausesConditionHere)) {
@@ -4564,7 +4573,8 @@ void checkChain(const CardFace &face,
         const QString count = chainSvars.value(name).trimmed();
         // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
         // cards as planned).
-        const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
+        const bool reread = guardedWhenReached(face, ability, false, false, false, false, flow.remembers) &&
+                            !count.contains(QLatin1String("Remembered"));
         // F1: a remembered list's size is fixed once its producer planned it, and no later link changes a list's
         // size (the same rule the registered gate below reads).
         const bool rememberedSizeReadable =
@@ -4619,7 +4629,8 @@ void checkChain(const CardFace &face,
         // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
         // A Remembered read is handed the planned (or stored) cards, so it is readable by the guard too.
         const bool reread = guardedWhenReached(face, ability, false, false, false,
-                                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory);
+                                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory,
+                                               flow.remembers);
         // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not

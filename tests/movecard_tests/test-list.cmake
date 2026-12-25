@@ -910,6 +910,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
+  train_t8_667_conditions_read_after_an_earlier_effect_test
   t8_662_mana_production_variants_test
   train_t8_661_draft_mechanic_test
   train_t8_663_alternative_costs_test
