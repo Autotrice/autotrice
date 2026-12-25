@@ -20,6 +20,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/rewind_vote.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
@@ -74,6 +75,7 @@
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -609,6 +611,7 @@ struct Result
     int probesAttack = 0; ///< --probe-card: attacks made to test the card's own attack trigger
     int probesMana = 0;
     int probeUndoRefused = 0; ///< undo refused (and verified to change nothing)
+    int probeRewindVotes = 0; ///< undo opened a rewind vote: the probe approved it as the other seats
     QStringList promptUndoWarnings; ///< prompt-resumed resolves whose undo/redo did not restore the state (soft)
     QStringList xfails;             ///< known server bugs the probe hit (see kXfails), not failures
     // Run
@@ -1141,6 +1144,22 @@ private:
                 ++result.probeUndoRefused;
             }
             return;
+        }
+        if (rewindvote::isPending(game)) {
+            // The range holds another player's entries: the undo only asked them. Approve as every other seat, the way a
+            // cooperative opponent would, and note it: an undo of a player's own command should not need to ask.
+            ++result.probeRewindVotes;
+            for (int p = 0; p < SEATS; ++p) {
+                if (p != seat && players[p] && !players[p]->getConceded() && rewindvote::isPending(game)) {
+                    GameCommand vote;
+                    vote.MutableExtension(Command_RewindVote::ext)->set_vote(Command_RewindVote::APPROVE);
+                    send(p, vote, "probe: approve the rewind of " + subject);
+                }
+            }
+            if (rewindvote::isPending(game)) {
+                reportProbe(combat ? "undo-combat-damage" : "undo-resolve", subject, "the rewind vote stayed open after every seat approved", soft);
+                return;
+            }
         }
         const QString undone = compareDumps(pre, dumpState(), !usedRng);
         newHistoryRecords = 0; // only the undo-to-pre comparison spans the probed command's new records
@@ -2429,6 +2448,10 @@ private:
         } else if (c.HasExtension(Command_UndoResolve::ext) || c.HasExtension(Command_UndoMana::ext)) {
             s["do"] = "undo";
             s["what"] = c.HasExtension(Command_UndoMana::ext) ? "mana" : "resolve";
+        } else if (c.HasExtension(Command_RewindVote::ext)) {
+            const auto v = c.GetExtension(Command_RewindVote::ext).vote();
+            s["do"] = "vote";
+            s["vote"] = v == Command_RewindVote::DENY ? "deny" : v == Command_RewindVote::WITHDRAW ? "withdraw" : "approve";
         } else if (c.HasExtension(Command_TapForMana::ext)) {
             const auto &t = c.GetExtension(Command_TapForMana::ext);
             const QString ref = refOf(seat, ZoneNames::TABLE, t.card_id());
@@ -3966,6 +3989,7 @@ QJsonObject telemetryOf(const Options &opt, const Result &r, const QString &tier
     probe["attack"] = r.probesAttack;
     probe["mana"] = r.probesMana;
     probe["undo_refused"] = r.probeUndoRefused;
+    probe["rewind_votes"] = r.probeRewindVotes;
     probe["prompt_undo_warnings"] = QJsonArray::fromStringList(r.promptUndoWarnings);
     probe["xfails"] = QJsonArray::fromStringList(r.xfails);
     o["probe"] = probe;

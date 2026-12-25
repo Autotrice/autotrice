@@ -49,6 +49,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -963,6 +964,13 @@ private:
             } else {
                 command.MutableExtension(Command_UndoResolve::ext);
             }
+        } else if (verb == "vote") {
+            // {"do": "vote", "by": "B", "vote": "approve" | "deny" | "withdraw"}: answer a pending rewind request.
+            const QString v = s["vote"].toString("approve");
+            command.MutableExtension(Command_RewindVote::ext)
+                ->set_vote(v == "deny"       ? Command_RewindVote::DENY
+                           : v == "withdraw" ? Command_RewindVote::WITHDRAW
+                                             : Command_RewindVote::APPROVE);
         } else if (verb == "assert_reconnect_parity") {
             const QString err = reconnectParity();
             log << QString("step %1: assert_reconnect_parity -> %2").arg(number).arg(err.isEmpty() ? "ok" : err);

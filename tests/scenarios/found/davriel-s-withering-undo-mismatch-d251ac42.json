@@ -56,8 +56,7 @@
             "battlefield": [
                 "Grizzly Bears"
             ],
-            "hand": [
-            ],
+            "hand": [],
             "library_top": [
                 "Island",
                 "Plains",
@@ -137,11 +136,16 @@
         },
         {
             "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve",
             "expect": {
                 "matches_snapshot": "before-2"
-            },
-            "what": "resolve"
+            }
         }
     ],
-    "xfail": "d251ac42"
+    "xfail": "d251ac42",
+    "note": "#2863: the resolve and the state-based actions after it are two undo entries. The SBA entry is credited to B (whose creature died), so A's first undo only asks B to approve and the second is refused. Expected to pass once the SBA entry belongs to the player whose command caused it."
 }
