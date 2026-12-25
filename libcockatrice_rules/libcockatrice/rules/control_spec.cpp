@@ -520,7 +520,8 @@ ControlSpec parseStatic(const ScriptAbility &line)
         addReason(s, attributedParamReason(line.api, QStringLiteral("param:EffectZone")));
     }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
-    if (!isPlayerRef(s.newController)) {
+    // `GainControl$ Player.isMonarch`: the monarch holds the permanent while the static applies (Fealty to the Realm).
+    if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Player.isMonarch")) {
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     s.affected = line.param(QStringLiteral("Affected")).trimmed();

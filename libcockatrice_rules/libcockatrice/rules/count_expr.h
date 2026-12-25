@@ -149,6 +149,9 @@ struct BoardView
     /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
     std::optional<int> triggeredSpellReplicated;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).

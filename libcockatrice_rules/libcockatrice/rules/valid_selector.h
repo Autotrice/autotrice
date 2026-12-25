@@ -128,6 +128,10 @@ struct CardFacts
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
     QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// `Player.NotedFor<name>`: the players noted under each name, set only where the server read the game's notes
+    /// (notedPlayersKnown). A name absent from the map is the empty set; without the read the answer is Unknown.
+    bool notedPlayersKnown = false;
+    QHash<QString, QList<int>> notedPlayers;
     /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
     /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
     /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).

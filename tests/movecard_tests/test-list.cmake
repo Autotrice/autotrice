@@ -730,6 +730,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_479_gate_counted_for_the_card_that_entered_test
   t8_470_graveyard_cards_that_gain_escape_or_unearth_test
   t8_480_pause_after_a_library_shuffle_test
+  t8_466_moving_cards_face_down_between_zones_test
   t8_474_several_targets_for_face_down_and_reveal_test
   t8_482_damage_to_a_creature_replaced_by_other_test
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
@@ -774,6 +775,8 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_200_statics_counts_cast_bans_command_zone_test
   t8_419_zone_filters_on_mass_effects_test
   t8_296_urza_lands_server_test
+  train_t8_358_continuous_static_keys_keys_part_3_of_p3_test
+  train_t8_360_acting_player_reader_validtgts_p1_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_372_acting_player_reader_smaller_keys_p3_rest_test
@@ -787,7 +790,10 @@ set(MOVECARD_STANDARD_TESTS
   t8_401_acting_player_reader_controlledby_ownedby_p2_test
   t8_401_spawner_defending_player_runtime_test
   t8_401_target_player_refs_test
+  t8_328_cast_and_cost_statics_remaining_forms_mayplay_p2_test
   train_t8_443_trigger_flags_test
+  t8_467_moved_cards_that_enter_with_a_lasting_test
+  train_t8_467_moved_cards_that_enter_with_a_lasting_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -821,6 +827,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_511_choices_while_turning_face_up_test
   t8_526_myriad_test
   t8_527_enlist_test
+  t8_509_effects_other_players_use_or_that_start_test
   train_t8_510_chosen_player_or_number_kept_on_the_test
   train_t8_517_three_small_value_readers_test
   t8_507_abilities_granted_to_a_card_kept_in_test
@@ -846,6 +853,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  train_t8_578_bestow_unattached_becomes_a_creature_test
   train_t8_591_sub_abilities_that_run_only_if_the_test
   train_t8_508_new_names_from_effects_plus_the_copy_test
   t8_531_counters_that_run_out_vanishing_and_fading_test
@@ -943,11 +951,14 @@ set(MOVECARD_STANDARD_TESTS
   t8_713_trig_modes_test
   t8_720_repl_damage_test
   t8_719_death_clauses_test
+  t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
+  train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  train_t8_740_dig_family_keys_test
   t8_756_copyspell_flags_test
   train_t8_736_must_target_test
   train_t8_737_cumul_upkeep_test
@@ -955,6 +966,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
+  train_t8_718_combat_statics_test
   t8_775_drainmana_activateability_test
   train_t8_760_putcounter_divide_and_random_test
   train_t8_766_token_chosen_type_color_test
