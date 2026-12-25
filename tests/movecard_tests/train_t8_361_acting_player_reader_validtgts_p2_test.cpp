@@ -175,13 +175,21 @@ const char *kScripts[][2] = {
     {"sphinx", "Name:Test Sphinx\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ NameCard | Cost$ 0 | ValidTgts$ Player | SubAbility$ DBClear\n"
                "SVar:DBClear:DB$ Cleanup | ClearNamedCard$ True\n"},
+    {"arcanix", "Name:Test Arcanix\nManaCost:4\nTypes:Artifact\n"
+                "A:AB$ NameCard | Cost$ 0 | ValidTgts$ Player | SubAbility$ DBDig\n"
+                "SVar:DBDig:DB$ Dig | DigNum$ 1 | Defined$ Targeted | ChangeNum$ All | ChangeValid$ Card.NamedCard | "
+                "DestinationZone2$ Graveyard | Reveal$ True | RememberChanged$ True | SubAbility$ DBDamage\n"
+                "SVar:DBDamage:DB$ DealDamage | NumDmg$ 2 | Defined$ Targeted | ConditionDefined$ Remembered | "
+                "ConditionPresent$ Card.NamedCard | ConditionCompare$ EQ0 | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearNamedCard$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 24 ? "Test Bear" : (i < 27 ? "Test Namer" : "Test Sphinx"), "main");
+        deck.addCard(i < 24 ? "Test Bear" : (i < 26 ? "Test Namer" : (i < 28 ? "Test Sphinx" : "Test Arcanix")),
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -393,6 +401,30 @@ TEST_F(T8361ServerTest, ClearNamedCardForgetsTheNameAndItsAnnotation)
         EXPECT_TRUE(sphinx->getChosenName().isEmpty());
         EXPECT_FALSE(sphinx->getAnnotation().contains(QStringLiteral("Chosen:")))
             << sphinx->getAnnotation().toStdString();
+    }
+}
+
+// Vexing Arcanix: the 2 damage is dealt only when the revealed card is not the one named.
+TEST_F(T8361ServerTest, ArcanixDamagesOnlyWhenTheNameMissed)
+{
+    startGame();
+    Server_Card *arcanix = put(players[0], "Test Arcanix");
+    ASSERT_NE(arcanix, nullptr);
+    for (const bool hit : {true, false}) {
+        const QList<Server_Card *> library = zone(players[1], ZoneNames::DECK)->getCards();
+        ASSERT_FALSE(library.isEmpty());
+        const QString top = library.first()->getName();
+        const QString named =
+            hit ? top
+                : (top == QStringLiteral("Test Bear") ? QStringLiteral("Test Namer") : QStringLiteral("Test Bear"));
+        const int before = players[1]->getLifeTotal();
+        Server_Card *token = activate(arcanix);
+        ASSERT_NE(token, nullptr);
+        aim(token, nullptr, players[1]);
+        ASSERT_EQ(resolve(token), Response::RespOk);
+        ASSERT_NE(pendingId(), 0u);
+        ASSERT_EQ(answerText(named.toStdString(), 1), Response::RespOk);
+        EXPECT_EQ(players[1]->getLifeTotal(), hit ? before : before - 2) << top.toStdString();
     }
 }
 
