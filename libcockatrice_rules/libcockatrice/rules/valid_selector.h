@@ -474,6 +474,9 @@ struct CardFacts
     /// damage events. Known is false where the history is truncated or no resolving player is named.
     bool dealtDamageToYouKnown = false;
     bool dealtDamageToYou = false;
+    /// `dealtDamageToOppThisTurn`: the same record narrowed to damage dealt to a player other than the resolving one.
+    bool dealtDamageToOppKnown = false;
+    bool dealtDamageToOpp = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
@@ -665,6 +668,10 @@ struct CardFacts
     /// permanent; false while the Tribute was left to the player).
     bool tributeDeclinedKnown = false;
     bool tributeDeclined = false;
+    /// `HasDevoured`: the permanent devoured a creature as it entered (the server keeps the devoured list; unset for a
+    /// refused or manual devour, which stays unknown).
+    bool hasDevouredKnown = false;
+    bool hasDevoured = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
