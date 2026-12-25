@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -17,9 +18,12 @@ FaceSupport supportOf(const char *script)
 
 QStringList allReasons(const FaceSupport &s)
 {
-    QStringList out;
+    QStringList out = s.vetoReasons;
     for (const AbilitySupport &a : s.abilities) {
         out.append(a.reasons);
+    }
+    for (const KeywordSupport &k : s.keywordLines) {
+        out.append(k.reasons);
     }
     return out;
 }
@@ -72,21 +76,25 @@ const char *kSycorax =
     "SVar:Y:Count$ValidHand Card.OwnedBy Player.IsRemembered\n";
 } // namespace
 
-TEST(Train734bRemProducerCardsSpecTest, LivingLoreSupported)
+// The server runs no ETBReplacement that exiles and remembers a card, so Living Lore's stored memory has no producer.
+TEST(Train734bRemProducerCardsSpecTest, LivingLoreEtbReplacementIsNotAProducer)
 {
-    const FaceSupport s = supportOf(kLivingLore);
-    EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
+    const CardFace face = CardScript::parse(QString::fromUtf8(kLivingLore)).faces[0];
+    EXPECT_FALSE(readsStoredMemory(face));
+    EXPECT_NE(allReasons(checkSupport(face)).join(QLatin1Char(',')).toStdString(), std::string());
 }
 
 TEST(Train734bRemProducerCardsSpecTest, SinProdderSupported)
 {
     const FaceSupport s = supportOf(kSinProdder);
+    EXPECT_FALSE(s.vetoed);
     EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
 }
 
 TEST(Train734bRemProducerCardsSpecTest, SycoraxCommanderSupported)
 {
     const FaceSupport s = supportOf(kSycorax);
+    EXPECT_FALSE(s.vetoed);
     EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
 }
 
@@ -104,4 +112,19 @@ TEST(Train734bRemProducerCardsSpecTest, PlayRememberedWithoutEtbProducerStaysMan
                                     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ P | TriggerZones$ "
                                     "Battlefield\nSVar:P:DB$ Play | Defined$ Remembered | Amount$ All\n");
     EXPECT_FALSE(allReasons(s).isEmpty());
+}
+
+// An ETBReplacement whose keyword line the support check does not read (here: not a Copy of a Clone, an Other counter
+// or a choice) is no producer, however the SVar parses.
+TEST(Train734bRemProducerCardsSpecTest, UnreadETBReplacementShapeIsNoProducer)
+{
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:T\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                                         "K:ETBReplacement:Bogus:Exile:Extra\n"
+                                         "SVar:Exile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+                                         "ChangeType$ Card.YouOwn | Hidden$ True | RememberChanged$ True\n"
+                                         "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ P | "
+                                         "TriggerZones$ Battlefield\nSVar:P:DB$ Play | Defined$ Remembered\n"))
+            .faces[0];
+    EXPECT_FALSE(readsStoredMemory(face));
 }
