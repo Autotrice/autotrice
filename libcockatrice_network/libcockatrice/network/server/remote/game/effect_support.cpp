@@ -5656,6 +5656,11 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
         if (line.firstExtra == 2) {
             return Applicability::Unknown;
         }
+        // The draw step's own card is still to come: only a later sub-draw of that same draw (another line split it) is
+        // the first extra draw of the turn.
+        if (line.firstExtra == 3 && state.drawnInDrawStep < 1) {
+            return Applicability::No;
+        }
         if (line.hellbent && state.handSize > 0) {
             return Applicability::No;
         }
@@ -5685,7 +5690,8 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
             if (sub.draws > 0) {
                 // A card is drawn now, so a later sub-draw is no longer the first extra draw of the turn.
                 for (const DrawLine &other : lines) {
-                    if (other.firstExtra) {
+                    // A pending-own-card line (3) is spent only once a draw beyond the step's own card was made.
+                    if (other.firstExtra && (other.firstExtra != 3 || next.drawnInDrawStep >= 2)) {
                         subMask &= ~(quint64(1) << other.index);
                     }
                 }
@@ -5877,14 +5883,20 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         // In the draw step the history may not tell which card is the step's own (a nested draw).
                         // After the draw step, one earlier draw may be the step's card or an earlier cantrip (the step
                         // may have drawn nothing: first turn on the play, a skipped draw); the history cannot say.
-                        const bool afterStepAmbiguous = ownTurn && phase > 2 && drawn == 1;
+                        // In the draw step itself one earlier draw may equally be an upkeep draw (the history does not
+                        // record the phase), so the step's own card cannot be told apart either.
+                        const bool afterStepAmbiguous = ownTurn && phase >= 2 && drawn == 1;
                         const bool uncertain = (inOwnDrawStep && ctx.assumeUnknownDrawStep) || afterStepAmbiguous;
                         const bool extraNow = drawn <= spared && !ownCardPending && !afterStepAmbiguous;
                         // Cards after the first of a multi-card draw (or after the draw step's own card) are extra
                         // draws too: the plan cannot tell which one is replaced, so it is left to the player.
                         const bool laterCardsExtra = count > 1 && (extraNow || ownCardPending);
-                        applies = extraNow || uncertain || laterCardsExtra;
-                        firstExtra = !applies ? 0 : (uncertain || laterCardsExtra ? 2 : 1);
+                        // A single card that is the step's own can still be split by another line into sub-draws, the
+                        // later of which is the first extra draw (CR 121.6, 614.5, 616.1): keep the line, judged per
+                        // sub-draw (3).
+                        const bool splitExtra = ownCardPending && count == 1 && !uncertain;
+                        applies = extraNow || uncertain || laterCardsExtra || splitExtra;
+                        firstExtra = !applies ? 0 : (uncertain || laterCardsExtra ? 2 : (splitExtra ? 3 : 1));
                     }
                     if (applies) {
                         lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,

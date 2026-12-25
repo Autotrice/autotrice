@@ -185,6 +185,7 @@ std::string makeDeck()
 class DrawReplaceTest : public ::testing::Test
 {
 protected:
+    static constexpr int kUpkeep = 1;
     static constexpr int kDrawStep = 2;
     static constexpr int kMain1 = 3;
     static constexpr int kEndStep = 10;
@@ -895,6 +896,41 @@ TEST_F(DrawReplaceTest, FirstExtraDrawSparesTheDrawStepCard)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     // The first draw in the draw step is not an extra one.
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawSplitByADoublerInTheDrawStepDrawsFourOnTheSecondSubDraw)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    put(players[0], "Test Reflection");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Two sub-draws: the first is the draw step's own card, the second is the first extra one (CR 121.6): 1 + 4.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 5);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawInTheDrawStepAfterAnEarlierDrawIsNotGuessed)
+{
+    startGame();
+    game->setActivePhase(kUpkeep);
+    Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], early, ges), Response::RespOk);
+    }
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    // The upkeep draw is not the draw step's card and the history cannot tell: never draw four on a guess.
+    const Response::ResponseCode rc = resolve(players[0], spell, ges);
+    if (rc == Response::RespOk) {
+        EXPECT_LE(size(players[0], ZoneNames::HAND), handBefore + 1);
+    }
 }
 
 TEST_F(DrawReplaceTest, BloodScrivenerAppliesOnlyWhenHellbentAndUndoes)
