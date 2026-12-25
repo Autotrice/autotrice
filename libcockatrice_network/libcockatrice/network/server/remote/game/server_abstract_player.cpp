@@ -2738,6 +2738,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
+    if ((mark.abilityIndex >= 0 || mark.triggerIndex >= 0) && mark.sourceZoneChanges != -2) {
+        card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+    }
     // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
     if (!faceDown) {
         card->setColor(color);

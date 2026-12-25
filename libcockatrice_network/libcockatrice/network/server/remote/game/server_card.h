@@ -1007,6 +1007,10 @@ public:
     {
         return rules.offeredSourceZoneChanges;
     }
+    void setOfferedSourceZoneChanges(int n)
+    {
+        rules.offeredSourceZoneChanges = n;
+    }
     quint64 getTimestamp() const
     {
         return rules.timestamp;
