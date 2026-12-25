@@ -66,6 +66,7 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        Convoked,
         XColorPaid, ///< Count$xColorPaid <C>: the mana of colour C (`number`, index in `WUBRGC`) that paid for X
         CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
@@ -3259,6 +3260,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::Convoked:
+            value = board.convoked;
+            break;
         case Node::CostCountersRemoved:
             value = board.costCountersRemoved;
             break;
@@ -4314,6 +4318,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::Number;
+        return node;
+    }
+    if (head == QLatin1String("Convoked$Amount")) {
+        node->kind = Node::Convoked;
         return node;
     }
     if (head == QLatin1String("Targeted$CardPower")) {

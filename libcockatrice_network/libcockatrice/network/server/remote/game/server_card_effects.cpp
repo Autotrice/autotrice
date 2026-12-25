@@ -15198,6 +15198,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (auto *late = dynamic_cast<RememberWithTokensEffect *>(step.effect.get())) {
                     late->bind(&tokenGroupCards);
                 }
+                step.effect->bindTokens(tokenGroupCards);
                 const int markedBefore = int(record.steps.size());
                 step.effect->execute(ges, record.steps);
                 // A handler's damage is marked like a DealDamage hit, so it joins the ledger the lethal move's
