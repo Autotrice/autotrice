@@ -1223,6 +1223,9 @@ TEST_F(AltCostTest, ManaRestrictionRefusesAManualPoolPaymentOfMixedFloatingMana)
     GameEventStorage ges2;
     Paid ok = pay(p, spell, ges2, Pay{.alt = true, .hasPayment = true, .g = 1});
     EXPECT_TRUE(ok.response.paid()) << ok.response.DebugString();
+    // The Treasure's lot was the one spent: the leftover {G} has no Treasure lot left, so it can't pay a second time.
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_TRUE(p->restrictedMana().provenance().isEmpty());
 }
 
 TEST_F(AltCostTest, KickerStillAddsToTheAlternativeCost)

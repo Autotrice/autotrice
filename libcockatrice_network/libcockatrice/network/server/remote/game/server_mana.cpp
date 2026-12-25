@@ -6791,22 +6791,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // Mana with no recorded source (or an unreadable one) never counts.
     rules::ManaPool sourceAllowed = pool;
     bool hasSourceRules = !purpose.sourceRules.isEmpty();
+    // Whether every ManaRestriction of the spell allows a lot's recorded origin (also picks the lots the spend
+    // consumes).
+    auto lotAllowed = [&purpose](const rules::ProvenanceLot &lot) {
+        static const QStringList originWords = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
+        rules::CardFacts lotFacts;
+        lotFacts.typesKnown = true;
+        for (int f = 0; f < originWords.size(); ++f) {
+            if (lot.facts & rules::ManaOrigin::bitOf(f)) {
+                lotFacts.types << originWords.at(f);
+            }
+        }
+        for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
+            if (rule.allows(lotFacts) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        return true;
+    };
     if (hasSourceRules) {
         sourceAllowed = rules::ManaPool();
-        static const QStringList originWords = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
         for (const rules::ProvenanceLot &lot : ledger.provenance()) {
-            rules::CardFacts lotFacts;
-            lotFacts.typesKnown = true;
-            for (int f = 0; f < originWords.size(); ++f) {
-                if (lot.facts & rules::ManaOrigin::bitOf(f)) {
-                    lotFacts.types << originWords.at(f);
-                }
-            }
-            bool allowed = true;
-            for (const rules::SpendSourceRule &rule : purpose.sourceRules) {
-                allowed = allowed && rule.allows(lotFacts) == rules::Match::Yes;
-            }
-            if (allowed && lot.type >= 0 && lot.type < rules::ManaPool::TypeCount) {
+            if (lotAllowed(lot) && lot.type >= 0 && lot.type < rules::ManaPool::TypeCount) {
                 sourceAllowed.at(lot.type) += lot.count;
             }
         }
@@ -7440,8 +7446,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // CS8: which mana the payment spent, by origin (tapped for this payment: exact; floating before: a range).
     rules::SpentProvenance spentFrom;
-    record.provSpent =
-        player->restrictedMana().takeProvenance(result.spend.spend, poolBeforeSpend, record.provAdded, spentFrom);
+    record.provSpent = player->restrictedMana().takeProvenance(
+        result.spend.spend, poolBeforeSpend, record.provAdded, spentFrom,
+        hasSourceRules ? std::function<bool(const rules::ProvenanceLot &)>(lotAllowed)
+                       : std::function<bool(const rules::ProvenanceLot &)>());
     {
         // Compleated: the life beyond the cost's own PayLife parts paid Phyrexian symbols, 2 life each.
         int costLife = 0;
