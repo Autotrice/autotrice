@@ -251,7 +251,8 @@ inline bool canGuard(const rules::ScriptAbility &link,
                      bool rememberedGate = false,
                      bool remembering = false)
 {
-    return hasHandler(link) || canGuardBuiltIn(link, svars, rememberedGate, remembering);
+    return hasHandler(link) ||
+           canGuardBuiltIn(rules::linkfacts::withoutAnsweredMay(link), svars, rememberedGate, remembering);
 }
 
 /// True when @p link writes the resolve's remembered set (`RememberSacrificed$ True`, `RememberDestroyed$ True`, ...).

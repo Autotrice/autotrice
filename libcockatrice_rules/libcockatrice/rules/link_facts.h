@@ -498,6 +498,32 @@ struct Writes
     }
 };
 
+/// #3576: @p link without the "you may" that was answered before its chain was planned, so its `ConditionCheckSVar$`
+/// can be read when the step is reached like that of a link nobody is asked about. A declined link is not in the chain
+/// at all. Unchanged when the link asks later on (a Sacrifice's own pick, a drawer's own "may") or has another gate.
+inline ScriptAbility withoutAnsweredMay(const ScriptAbility &link)
+{
+    if (!link.has(QStringLiteral("ConditionCheckSVar")) ||
+        (link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
+        return link;
+    }
+    const bool targetControllerDecides = dealDamageTargetControllerDecider(link);
+    ScriptAbility out = link;
+    out.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first.startsWith(QLatin1String("Condition")) && pair.first != QLatin1String("ConditionCheckSVar") &&
+            pair.first != QLatin1String("ConditionSVarCompare")) {
+            return link;
+        }
+        if ((pair.first == QLatin1String("Optional") && pair.second.trimmed() == QLatin1String("True")) ||
+            (pair.first == QLatin1String("OptionalDecider") && targetControllerDecides)) {
+            continue;
+        }
+        out.params.append(pair);
+    }
+    return out;
+}
+
 /// Whether the earlier links @p writes disturb what @p reads reads.
 inline bool conflicts(const Reads &reads, const Writes &writes)
 {

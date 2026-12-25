@@ -196,13 +196,25 @@ const char *kScripts[][2] = {
                "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionCheckSVar$ X | "
                "ConditionSVarCompare$ GE41\n"
                "SVar:X:Count$YourLifeTotal\n"},
+    // Not a draw: a counter behind the same life gain.
+    {"medic", "Name:Test Medic\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBGrow\n"
+              "SVar:DBGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | "
+              "ConditionCheckSVar$ X | ConditionSVarCompare$ GE41\n"
+              "SVar:X:Count$YourLifeTotal\n"},
+    // A condition that holds until the ability's own first part ends it.
+    {"martyr", "Name:Test Martyr\nManaCost:1 B\nTypes:Creature Human\nPT:1/1\n"
+               "A:AB$ LoseLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ GE40\n"
+               "SVar:X:Count$YourLifeTotal\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pony", "Test Flamekin", "Test Luxa", "Test Relic", "Test Court", "Test Elder",
-                             "Test Sage", "Test Healer"}) {
+                             "Test Sage", "Test Healer", "Test Medic", "Test Martyr"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -646,18 +658,66 @@ TEST_F(RegisteredConditionTest, APresenceConditionThatFailsAsksNothing)
     EXPECT_EQ(hand(), cards + 1);
 }
 
-TEST_F(RegisteredConditionTest, ACountAnEarlierPartChangesIsStillAskedAbout)
+TEST_F(RegisteredConditionTest, ADrawItsOwnLifeGainAllowsHappens)
 {
     startGame();
     Server_Card *healer = watcher("Test Healer");
     ASSERT_NE(healer, nullptr);
     ASSERT_EQ(life(players[0]), 40); // one short until the ability's own life gain
-    const int cards = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    const auto hand = [&]() { return int(zone(players[0], ZoneNames::HAND)->getCards().size()); };
+    const int cards = hand();
     activate(healer);
     resolveAbility();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
     EXPECT_EQ(life(players[0]), 41);
+    EXPECT_EQ(hand(), cards + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(hand(), cards);
+    // Declined, only the life is gained.
+    resolveAbility();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(false), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(life(players[0]), 41);
+    EXPECT_EQ(hand(), cards);
+}
+
+TEST_F(RegisteredConditionTest, ACounterItsOwnLifeGainAllowsIsPut)
+{
+    startGame();
+    Server_Card *medic = watcher("Test Medic");
+    ASSERT_NE(medic, nullptr);
+    const auto counters = [&]() {
+        int count = 0;
+        for (const int each : medic->getCounters()) {
+            count += each;
+        }
+        return count;
+    };
+    activate(medic);
+    resolveAbility();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(life(players[0]), 41);
+    EXPECT_EQ(counters(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(counters(), 0);
+}
+
+TEST_F(RegisteredConditionTest, ADrawItsOwnLifeLossRulesOutDoesNotHappen)
+{
+    startGame();
+    Server_Card *martyr = watcher("Test Martyr");
+    ASSERT_NE(martyr, nullptr);
+    const int cards = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    activate(martyr);
+    resolveAbility();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(life(players[0]), 39);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), cards);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), cards);
