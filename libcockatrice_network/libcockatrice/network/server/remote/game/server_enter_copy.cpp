@@ -199,6 +199,13 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         if (!numeric || value < spec.number.min || value > spec.number.max) {
             return Response::RespContextError;
         }
+        if (spec.payLife) {
+            const std::optional<int> ceiling =
+                library ? asEntersLifeCeiling(game, *library, controller, card, *face, spec) : std::nullopt;
+            if (!ceiling || value > *ceiling) {
+                return Response::RespContextError;
+            }
+        }
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!table || table->getCard(card->getId()) != card) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
@@ -210,6 +217,11 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters with a choice");
         record.casterPlayerId = controller->getPlayerId();
+        if (spec.payLife && value > 0 && controller->hasLifeCounter()) {
+            ResolveUndoStep lifeStep;
+            mutators::changeLife(controller, ges, -value, &lifeStep);
+            record.steps.append(lifeStep);
+        }
         effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
         game->pushResolveRecord(record);
         game->openDeferredEnterPrompt(ges);
@@ -1033,6 +1045,9 @@ void exileAsEntered(Server_Game *game,
         ->execute(ges, steps);
 }
 
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card);
+
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
                                        Server_Player *controller,
@@ -1041,6 +1056,13 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::EtbCopySpec &spec)
 {
     const rules::CountExpr gate = rules::CountExpr::parse(face.svars.value(spec.checkSvar), face.svars);
+    return gate.evaluate(entryBoard(game, library, controller, card));
+}
+
+/// The board an as-it-enters amount reads, from @p controller's side.
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
+{
     const QList<Server_Player *> all = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
     board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
@@ -1052,7 +1074,27 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
             board.opponentIds.append(other->getPlayerId());
         }
     }
-    return gate.evaluate(board);
+    return board;
+}
+
+std::optional<int> asEntersLifeCeiling(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbChooseSpec &spec)
+{
+    const int life =
+        controller->hasLifeCounter() ? qMax(0, serverrules::payableLife(controller, rules::LifePayment::NotACost)) : 0;
+    if (spec.payLifeMax.isEmpty()) {
+        return life;
+    }
+    const std::optional<int> cap = rules::CountExpr::parseAmount(spec.payLifeMax, face.svars)
+                                       .evaluate(entryBoard(game, library, controller, card));
+    if (!cap) {
+        return std::nullopt;
+    }
+    return qBound(0, *cap, life);
 }
 
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
@@ -1257,9 +1299,30 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
             settled = true;
             return std::nullopt;
         }
+        rules::EtbChooseSpec asked = spec;
+        if (spec.payLife) {
+            const std::optional<int> ceiling = asEntersLifeCeiling(game, library, controller, card, *face, spec);
+            if (!ceiling) {
+                refuse(game, controller, card, QStringLiteral("the life that may be paid can't be read"), ges, what);
+                settled = true;
+                refused = true;
+                return std::nullopt;
+            }
+            asked.number.max = *ceiling;
+            if (*ceiling == 0) { // nothing to pay
+                ResolveRecord record;
+                record.noSpell = true;
+                record.spellName = QStringLiteral("Enters with a choice");
+                record.casterPlayerId = controller->getPlayerId();
+                effecthandlers::applyChosenNumber(card, controller, 0, false, ges, record.steps);
+                game->pushResolveRecord(record);
+                settled = true;
+                return std::nullopt;
+            }
+        }
         PendingResolve pending = questionFor(controller, card);
         pending.enterChoice = true;
-        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
+        pending.spec = effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();
