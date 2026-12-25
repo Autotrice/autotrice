@@ -45,6 +45,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -169,6 +170,11 @@ const char *kScripts[][2] = {
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ 1 | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    // Mundungu's cost, and mana with a sacrifice: the targeted spell's controller pays both or neither.
+    {"snublife", "Name:Test Snublife\nManaCost:1 U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 1 PayLife<1>\n"},
+    {"snubland", "Name:Test Snubland\nManaCost:1 U\nTypes:Instant\n"
+                 "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 1 Sac<1/Land>\n"},
     // Chain Lightning's own lines: the target may pay to copy the spell.
     {"chain", "Name:Test Chain\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SubAbility$ DBCopy\n"
@@ -315,7 +321,8 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     // #2783
-    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless", "Test Chain"}) {
+    for (const char *name : {"Test Tapentering", "Test Taptide", "Test Taprent", "Test Blightunless", "Test Chain",
+                             "Test Snublife", "Test Snubland"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -1792,6 +1799,72 @@ TEST_F(UnlessPaysTest, CounterUnlessPayingWithAnEmptyPoolAsksAgainAndThenTakesTh
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4);
     EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Leak"), 1);
+}
+
+// #3621: mana and life are one cost: short of the mana, the life is not lost either.
+TEST_F(UnlessPaysTest, CounterUnlessManaAndLifeTakesNeitherWhileTheManaIsMissing)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snublife", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    const int life = lifeOf(players[1]);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again";
+    answer(1); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[1]), life) << "no life for a cost that was not paid";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(1));
+    ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[1]), life - 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[1]), life);
+}
+
+// #3621: the mana is read before the sacrifice, so the land that made the mana can still be the one sacrificed.
+TEST_F(UnlessPaysTest, CounterUnlessTheLandTappedForTheManaCanAlsoBeSacrificed)
+{
+    startGame();
+    Server_Card *forest = place(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubland", ZoneNames::STACK);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again";
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Forest"), 1) << "nothing is sacrificed without the mana";
+
+    GameCommand tap;
+    auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+    tapMana->set_card_id(forest->getId());
+    tapMana->set_ability_index(0);
+    ASSERT_EQ(send(players[1], tap), Response::RespOk) << "they may tap mana while the question is open";
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 0) << "the mana is taken";
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Forest"), 1) << "and the same land is sacrificed";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1) << "the tapped mana is back in the pool";
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Forest"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Snubland"), 1);
 }
 
 // Chain Lightning: without {R}{R} the targeted player gets no copy, however often they answer "pay".
