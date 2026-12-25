@@ -47,6 +47,18 @@ struct TokenEffect
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
     static EndStep endStepFromName(const QString &name);
+    /// `AtEOTCondition$ <SVar>`: the end-step action is done only while this holds when the step begins (the card
+    /// text's "unless ..."). Only the two SVar shapes below are read; any other stays manual.
+    enum class EndStepCondition
+    {
+        None,
+        NoCitysBlessing,     ///< `Count$Blessing.0.1`: only if the duty's player lacks the city's blessing
+        SourceNotRingBearer, ///< `Count$Compare X EQ0.1.0` with `X=Count$Valid Card.Self+IsRingbearer`
+        Unsupported
+    } endStepCondition = EndStepCondition::None;
+    /// Reads the condition SVar @p name from @p svars (Unsupported when @p svars is null or the text is not one of
+    /// the shapes above). Shared by every parser that reads the key.
+    static EndStepCondition endStepConditionFromSVar(const QString &name, const QMap<QString, QString> *svars);
     /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
     /// replacement, so the original token is the token made): later links of the chain read the new tokens as
     /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run
