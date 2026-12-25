@@ -3663,6 +3663,9 @@ struct SegmentContext
     /// RepeatEach group -> the players its passes are on, in pass order. While a pass is planned, its player is the
     /// remembered one, so a selector's `RememberedPlayerCtrl` / `IsRemembered` reads it.
     QHash<int, QList<Server_Player *>> repeatPassPlayers;
+    /// RepeatEach group -> its loop link, when the link's gate reads what an earlier link remembers: measured when the
+    /// loop's first pass is reached, and a failed gate skips every pass.
+    QHash<int, rules::ScriptAbility> repeatLoopGates;
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments;
     QStringList skippedWarnings;
@@ -4521,6 +4524,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
     QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
     QSet<int> repeatPassImprinted;                        // RepeatEach groups whose subject is the imprinted one
+    QHash<int, rules::ScriptAbility> repeatLoopGates;     // RepeatEach groups whose own gate waits for the loop
     QSet<int> repeatPassClear;                            // RepeatEach groups that clear the remembered set
     QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
@@ -4795,6 +4799,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return;
             }
         }
+        bool deferLoopGate = false;
         // A loop's ConditionPresent$ / ConditionDefined$ gate is measured here too: the passes don't carry it (#3316).
         if (link.api == QLatin1String("RepeatEach") && rules::LinkGate::parse(link).present) {
             EffectPlanContext gateContext;
@@ -4811,12 +4816,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             QList<rules::ScriptAbility> gates = chain;
             gates.append(link);
+            // A gate on the remembered list an earlier link of this chain fills can't be measured while planning: the
+            // list isn't filled yet. It is measured when the loop is reached.
+            const rules::RepeatEachPlan gatedPlan = rules::RepeatEachPlan::parse(link, expandFace->svars);
+            deferLoopGate =
+                !gatedPlan.deferred && gatedPlan.over != rules::RepeatEachPlan::Over::Types &&
+                link.param(QStringLiteral("ConditionDefined")).trimmed().startsWith(QLatin1String("Remembered")) &&
+                std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+                    return std::any_of(earlier.params.cbegin(), earlier.params.cend(), [](const auto &pair) {
+                        return pair.first.startsWith(QLatin1String("Remember"));
+                    });
+                });
             // The targets aren't read yet, so a gate on them can't be measured.
             const QString gateSubject = link.param(QStringLiteral("ConditionDefined")).trimmed();
             const QString gate = gateSubject.startsWith(QLatin1String("Targeted")) ||
                                          gateSubject.startsWith(QLatin1String("ParentTarget"))
                                      ? QStringLiteral("this effect's condition reads its target; resolve it by hand")
-                                     : linkgate::check(gates, int(gates.size()) - 1, gateContext);
+                                 : deferLoopGate ? QString()
+                                                 : linkgate::check(gates, int(gates.size()) - 1, gateContext);
             if (gate == linkgate::skip()) {
                 rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
                 if (link.has(QStringLiteral("SubAbility"))) {
@@ -4997,6 +5014,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     eachCard = ordered;
                 }
                 const int repeatGroup = repeatGroups++;
+                if (deferLoopGate) {
+                    repeatLoopGates.insert(repeatGroup, link);
+                }
                 if (plan.clearRememberedBeforePasses) {
                     // ClearRemembered$ on a loop that is not over the remembered set: the set is cleared once before
                     // the first pass (the subjects are already taken above), so the chain's own Remember writes
@@ -5117,6 +5137,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
                 const int repeatGroup = repeatGroups++;
+                if (deferLoopGate) {
+                    repeatLoopGates.insert(repeatGroup, link);
+                }
                 int pass = 0;
                 for (Server_Player *p : each) {
                     if (plan.optionalForEachPlayer) {
@@ -8204,6 +8227,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(repeatPassImprinted),
                        std::move(repeatPassClear),
                        std::move(repeatPassPlayers),
+                       std::move(repeatLoopGates),
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
@@ -9513,6 +9537,22 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Server_Player *> savedPlayers;
         bool savedPlayersProduced = false;
         bool playerAdded = false;
+        /// A player loop whose body compares against the remembered cards ("shares a card type with it"): every pass
+        /// compares with the cards remembered before the first one, and what the passes remember comes back after
+        /// the loop.
+        bool isolatePasses = false;
+        QList<Server_Card *> loopBase;
+        QList<Server_Card *> held;
+        void endLoop()
+        {
+            for (Server_Card *card : std::as_const(held)) {
+                if (!remembered.cards.contains(card)) {
+                    remembered.cards.append(card);
+                }
+            }
+            held.clear();
+            isolatePasses = false;
+        }
         ~PassSubjectFrame()
         {
             release();
@@ -9561,6 +9601,14 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (remembered.players == savedPlayers) {
                     remembered.playersProduced = savedPlayersProduced;
+                }
+                if (isolatePasses) {
+                    for (Server_Card *card : std::as_const(remembered.cards)) {
+                        if (!loopBase.contains(card)) {
+                            held.append(card);
+                        }
+                    }
+                    remembered.cards = loopBase;
                 }
                 if (remembered.cards == savedCards) {
                     // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
@@ -9622,6 +9670,7 @@ QString runResolveSegment(SegmentContext &seg,
     } passFrame{remembered};
     int framedGroup = -1;
     int framedPass = -1;
+    int gatedOffGroup = -1;
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
         {
             const auto passNow = repeatPass.constFind(linkIndex);
@@ -9629,6 +9678,33 @@ QString runResolveSegment(SegmentContext &seg,
             const int passNowIndex = passNow == repeatPass.constEnd() ? -1 : passNow->second;
             if (groupNow != framedGroup || passNowIndex != framedPass) {
                 passFrame.release();
+                if (groupNow != framedGroup) {
+                    passFrame.endLoop();
+                    const bool loopStarts =
+                        groupNow >= 0 &&
+                        (linkIndex == 0 || repeatPass.value(linkIndex - 1, {-1, -1}).first != groupNow);
+                    if (loopStarts && seg.repeatLoopGates.contains(groupNow)) {
+                        const QString gate =
+                            linkgate::measureNow({seg.repeatLoopGates.value(groupNow)}, 0, handlerContext);
+                        if (gate == linkgate::skip()) {
+                            gatedOffGroup = groupNow;
+                        } else if (!gate.isEmpty()) {
+                            return gate;
+                        }
+                    }
+                    if (groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty()) {
+                        static const QRegularExpression compares(QStringLiteral("shares\\w*With Remembered"));
+                        for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+                            if (it->first != groupNow) {
+                                continue;
+                            }
+                            for (const auto &pair : supportedLinks.at(it.key()).params) {
+                                passFrame.isolatePasses = passFrame.isolatePasses || pair.second.contains(compares);
+                            }
+                        }
+                        passFrame.loopBase = remembered.cards;
+                    }
+                }
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
                 if (groupNow >= 0) {
@@ -9638,6 +9714,10 @@ QString runResolveSegment(SegmentContext &seg,
                     passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
                 }
             }
+        }
+        if (gatedOffGroup >= 0 && repeatPass.value(linkIndex, {-1, -1}).first == gatedOffGroup) {
+            ++supportedEffects; // CONDITION-GATE: the loop's condition failed, so no pass does anything
+            continue;
         }
         // A move of a whole hand picks its cards while it is planned: a card an earlier step of this plan makes or
         // seeks into the hand isn't there yet and would stay behind.
@@ -9843,18 +9923,30 @@ QString runResolveSegment(SegmentContext &seg,
                 spec.max = int(subjects.size());
                 spec.text =
                     QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+                bool showsDraw = false;
                 for (Server_Card *each : std::as_const(subjects)) {
-                    const int ownerId = each->getZone()->getPlayer()->getPlayerId();
+                    auto *holder = qobject_cast<Server_Player *>(each->getZone()->getPlayer());
+                    const int ownerId = holder->getPlayerId();
                     PromptOption o;
                     o.key = QStringLiteral("c%1_%2").arg(ownerId).arg(each->getId());
                     o.label = nameOf(each);
                     o.playerId = ownerId;
                     o.zoneName = each->getZone()->getName();
                     o.cardId = each->getId();
+                    if (plannedDrawn.value(holder).contains(each)) {
+                        o.zoneName = ZoneNames::HAND; // it will be in the hand when the prompt is answered
+                        showsDraw = true;
+                    } else if (each->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
+                        // the prompt looks cards up in a hidden library by position
+                        o.cardId = each->getZone()->getCards().indexOf(each);
+                    }
                     spec.options.append(o);
                 }
                 QStringList order;
-                if (!ask(spec, order)) {
+                if (!(showsDraw ? handlerContext.askRevealingDraw : handlerContext.ask)(spec, order)) {
+                    if (prompts.truncated) {
+                        break; // the draw was shown and nobody answered: run the steps planned up to here
+                    }
                     return QString();
                 }
                 QList<Server_Card *> ordered;
@@ -9933,6 +10025,14 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!amountsLiteral) {
                     continue;
                 }
+                // The question comes before the link's own Condition is read, so a conditional pass could ask for a
+                // payment that buys nothing: left to the players.
+                if (std::any_of(withUnless.params.cbegin(), withUnless.params.cend(),
+                                [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.unless-condition"),
+                                        QStringLiteral("this asks for a payment in a conditional step; resolve it by "
+                                                       "hand"));
+                }
                 QList<rules::CostPart> parts{unless.part};
                 parts.append(unless.extraParts);
                 int lifeCost = 0;
@@ -9961,10 +10061,18 @@ QString runResolveSegment(SegmentContext &seg,
                             unless.switched
                                 ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
                                 : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                        // Name the pass's card, but only to the player who holds it: it may be in a hidden zone.
+                        const Server_Card *about = passCards.value(passOf.at(at), nullptr);
+                        if (about && about->getZone()->getPlayer() == payer) {
+                            spec.text += QStringLiteral(" (for %1)").arg(nameOf(about));
+                        }
                         spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                         QStringList keys;
-                        if (!ask(spec, keys)) {
+                        if (!(shownDraw ? handlerContext.askRevealingDraw : handlerContext.ask)(spec, keys)) {
+                            if (prompts.truncated) {
+                                break;
+                            }
                             return prompts.refusal; // the question is open: the resolve is planned again with it
                         }
                         paid = keys.value(0) == QLatin1String("pay");
@@ -10006,6 +10114,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (plan.clearRemembered) {
                 seg.repeatPassClear.insert(group);
+            }
+            if (prompts.truncated) {
+                break;
             }
             spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
@@ -10700,8 +10811,9 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (!gate.isEmpty()) {
             return gate;
         }
-        // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a skipped
-        // guard moves nothing, so the tail (planned from the same remembered cards) must not run either (T8-667).
+        // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a
+        // skipped guard moves nothing, so the tail (planned from the same remembered cards) must not run either
+        // (T8-667).
         guardedeffect::Reader sharedGuard;
         guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
         if (guardCheckSvar || guardGate) {
@@ -13869,7 +13981,8 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
-        // #3057: a creature planned to die of damage that was not dealt after all stays (CR 704.5g reads what is marked).
+        // #3057: a creature planned to die of damage that was not dealt after all stays (CR 704.5g reads what is
+        // marked).
         const auto survives = [&](const Server_Card *creature) {
             return undealt.contains(creature) && lethalAt.contains(creature) &&
                    creature->getDamage() < lethalAt.value(creature);
@@ -14896,6 +15009,7 @@ QString resumeSegment(Server_Game *game,
                        QSet<int>{},
                        QSet<int>{},
                        QHash<int, QList<Server_Player *>>{},
+                       QHash<int, rules::ScriptAbility>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},
                        QList<std::pair<Server_Player *, rules::ManaPool>>{},
                        QStringList{}};
@@ -17446,8 +17560,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             // The control the card had before it left is not a battlefield state the snapshot keeps: a permanent
             // dragged under another player's control would fall back to its owner on the next Layer 2 pass. Record
             // the same manual override a drag between battlefields does, so an undo restores who controlled it.
-            game->restoreControlEffects(restored,
-                                        snap.controlEffects ? *snap.controlEffects : QList<ControlEffect>());
+            game->restoreControlEffects(restored, snap.controlEffects ? *snap.controlEffects : QList<ControlEffect>());
             const int restoreControl = step.data.value(QStringLiteral("restoreControl"), -1).toInt();
             if (restoreControl >= 0) {
                 game->noteManualControlOverride(restored, restoreControl);

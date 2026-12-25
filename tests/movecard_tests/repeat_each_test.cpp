@@ -1142,6 +1142,14 @@ TEST_F(RepeatEachTest, SylvanLibraryOrdersTheChosenCardsThenPaysOrPutsBack)
 
     // Order them: the second chosen card first.
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    for (const auto &option : ask.prompt().options()) {
+        // the chosen cards are named where they will be: in the hand
+        EXPECT_EQ(option.zone_name(), ZoneNames::HAND);
+        EXPECT_TRUE(option.card_id() == firstId || option.card_id() == secondId);
+        if (option.has_card()) {
+            EXPECT_EQ(option.card().id(), option.card_id());
+        }
+    }
     GameEventStorage afterOrder;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1, 0}, afterOrder), Response::RespOk);
     ask = requestOf(afterOrder);
@@ -1169,6 +1177,56 @@ TEST_F(RepeatEachTest, SylvanLibraryOrdersTheChosenCardsThenPaysOrPutsBack)
     ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(handSize(p), handBefore);
+}
+
+TEST_F(RepeatEachTest, SylvanLibraryCancelledAfterShowingTheDrawStillDraws)
+{
+    NEED_SCRIPTS();
+    // Cancel at the pick (0 answers after the draw), order (1) and pay (2) questions in turn.
+    for (int answered = 0; answered < 3; ++answered) {
+        SCOPED_TRACE(answered);
+        if (answered > 0) {
+            TearDown();
+            SetUp();
+        }
+        startGame();
+        Server_Player *p = players[0];
+        put(p, "Sylvan Library");
+        // a card drawn earlier this turn, so there is a choice to ask
+        game->setActivePlayer(p->getPlayerId());
+        GameEventStorage earlyDraw;
+        ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
+        game->setActivePhase(2); // draw step
+        const int handBefore = handSize(p);
+        const QList<Server_Card *> top = zone(p, ZoneNames::DECK)->getCards().mid(0, 2);
+        const int topIds[] = {top.at(0)->getId(), top.at(1)->getId()};
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, zone(p, ZoneNames::STACK)->getCards().last(), ges), Response::RespOk);
+        Event_PromptRequest ask = requestOf(ges);
+        GameEventStorage picking;
+        ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, picking), Response::RespOk); // pay the draw
+        ask = requestOf(picking);
+        ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+        GameEventStorage ordering, paying;
+        if (answered > 0) {
+            ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1, 2}, ordering), Response::RespOk);
+            ask = requestOf(ordering);
+            ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+        }
+        if (answered > 1) {
+            ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, paying), Response::RespOk);
+            ask = requestOf(paying);
+            ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+            EXPECT_NE(ask.prompt().text().find("(for "), std::string::npos) << ask.prompt().text();
+        }
+        GameEventStorage cancelled;
+        game->cancelPromptFor(p->getPlayerId(), cancelled);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(handSize(p), handBefore + 2);
+        for (int id : topIds) {
+            EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
+        }
+    }
 }
 
 TEST_F(RepeatEachTest, SylvanLibraryAtLowLifeOffersOnlyThePaymentLeft)

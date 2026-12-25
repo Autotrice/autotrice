@@ -1489,8 +1489,14 @@ public:
                     }
                     prompt.options.append(o);
                 }
+                // A question naming cards an earlier Draw link will draw shows them: closing it unanswered must
+                // still draw them.
+                const bool showsDraw = ctx.plannedDrawn && std::any_of(from.cbegin(), from.cend(), [&](Server_Card *c) {
+                                           auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                                           return ctx.plannedDrawn->value(holder).contains(c);
+                                       });
                 QStringList keys;
-                if (!ctx.ask(prompt, keys)) {
+                if (!(showsDraw ? ctx.askRevealingDraw : ctx.ask)(prompt, keys)) {
                     return false;
                 }
                 QList<Server_Card *> answered;

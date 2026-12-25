@@ -123,6 +123,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
 
 /// The real script of @p file ("b/braids_arisen_nightmare.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -143,6 +144,7 @@ std::string makeDeck()
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Relic", "main");
     }
+    deck.addCard("Test Golem", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -404,6 +406,28 @@ TEST_F(BraidsTest, OpponentSacrificesWhileTheOtherDeclinesAndLosesLifeAndYouDraw
     EXPECT_EQ(handSize(players[0]), hand);
 }
 
+TEST_F(BraidsTest, NotSacrificingRunsNoOpponentPass)
+{
+    Server_Card *braids = put(players[0], "Braids, Arisen Nightmare");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *a = put(players[1], "Test Bear");
+    ASSERT_TRUE(braids && mine && a);
+    const int hand = handSize(players[0]);
+
+    GameEventStorage ges;
+    Open open = resolveTrigger(ges);
+    ASSERT_TRUE(open.found);
+    open = reply(open, {}); // you sacrifice nothing
+    EXPECT_FALSE(open.found);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    EXPECT_TRUE(in(players[0], ZoneNames::TABLE, mine));
+    EXPECT_TRUE(in(players[1], ZoneNames::TABLE, a));
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
 TEST_F(BraidsTest, OpponentWithNothingSharingATypeCannotSacrificeAndLoses)
 {
     put(players[0], "Braids, Arisen Nightmare");
@@ -448,4 +472,62 @@ TEST_F(BraidsTest, SacrificedCardOfAnEarlierOpponentDoesNotCountAgainstTheNext)
     EXPECT_EQ(life(players[2]), 40);
     EXPECT_EQ(handSize(players[0]), hand + 1);
     EXPECT_TRUE(in(players[1], ZoneNames::TABLE, a));
+}
+
+TEST_F(BraidsTest, AnEarlierOpponentsSacrificedTypesAreNotShared)
+{
+    // "Shares a card type with it" is the permanent you sacrificed: A's artifact creature lets B give up no artifact.
+    put(players[0], "Braids, Arisen Nightmare");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *relic = put(players[2], "Test Relic");
+    ASSERT_TRUE(mine && golem && relic);
+    const int hand = handSize(players[0]);
+
+    GameEventStorage ges;
+    Open open = resolveTrigger(ges);
+    ASSERT_TRUE(open.found);
+    open = reply(open, {indexOf(open, mine)});
+    ASSERT_TRUE(open.found);
+    ASSERT_EQ(open.responder, players[1]->getPlayerId());
+    open = reply(open, {indexOf(open, golem)});
+    EXPECT_FALSE(open.found) << "B has no creature, so is not asked";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    EXPECT_TRUE(in(players[2], ZoneNames::TABLE, relic));
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 38);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+
+    GameEventStorage undoEvents;
+    Command_UndoResolve undo;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoEvents), Response::RespOk);
+    EXPECT_TRUE(in(players[0], ZoneNames::TABLE, mine));
+    EXPECT_TRUE(in(players[1], ZoneNames::TABLE, golem));
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(BraidsTest, SacrificingAnOpponentsPermanentDoesNotSpareThatOpponent)
+{
+    put(players[0], "Braids, Arisen Nightmare");
+    Server_Card *stolen = put(players[1], "Test Bear");
+    ASSERT_NE(stolen, nullptr);
+    CardToMove move;
+    move.set_card_id(stolen->getId());
+    GameEventStorage moved;
+    ASSERT_EQ(players[1]->moveCard(moved, zone(players[1], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    stolen = zone(players[0], ZoneNames::TABLE)->getCards().last();
+
+    GameEventStorage ges;
+    Open open = resolveTrigger(ges);
+    ASSERT_TRUE(open.found);
+    open = reply(open, {indexOf(open, stolen)});
+    EXPECT_FALSE(open.found) << "neither opponent has a creature";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(life(players[2]), 38);
 }
