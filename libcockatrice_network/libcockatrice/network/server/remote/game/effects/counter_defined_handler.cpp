@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -397,7 +398,7 @@ public:
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
                link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
-               link.has(QStringLiteral("CounterNumPerDefined")) ||
+               link.has(QStringLiteral("RandomType")) || link.has(QStringLiteral("CounterNumPerDefined")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -1135,6 +1136,29 @@ public:
                 }
                 if (kinds.size() == 1) {
                     type = kinds.first();
+                } else if (link.has(QStringLiteral("RandomType"))) {
+                    // RANDOM-UNIQUE-TYPE: a random kind from the list that the permanent does not hold yet.
+                    if (subjects.size() != 1 || !rng) {
+                        return QStringLiteral("one permanent is needed for a random kind of counter; do it by hand");
+                    }
+                    const Server_Card *subject = subjects.first().card;
+                    QStringList left;
+                    for (const QString &kind : kinds) {
+                        const int id = subject->counterIdForType(kind);
+                        if (id < 0) {
+                            return QStringLiteral("%1 can't hold another kind of counter (%2); put the counters on "
+                                                  "by hand")
+                                .arg(nameOf(subject), kind);
+                        }
+                        if (subject->getCounter(id) <= 0) {
+                            left.append(kind);
+                        }
+                    }
+                    if (left.isEmpty()) {
+                        markProduced();
+                        return {}; // it holds every kind already
+                    }
+                    type = left.at(static_cast<int>(rng->rand(0, static_cast<int>(left.size()) - 1)));
                 } else if (subjects.isEmpty()) {
                     markProduced();
                     return {}; // nothing to put them on, so nothing to ask

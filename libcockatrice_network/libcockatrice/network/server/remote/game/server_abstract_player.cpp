@@ -96,6 +96,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/dice_limits.h>
@@ -651,6 +652,39 @@ struct PreMoveLki
     bool abilitiesLossUnknown = false;
 };
 
+/// COUNTERS-REMAIN: the card's own line says its counters stay through a zone change. Read before the card leaves its
+/// zone and before its per-card state is reset: a copy has the copied face's line (CR 707.2), a face-down permanent has
+/// no abilities (CR 708.2a) and a permanent that lost its abilities has none either (CR 613.1f).
+/// Ability loss of a card leaving the battlefield is read from the batch's pre-move snapshot (@p lki), so a permanent
+/// that takes the loss with it (Humility) leaving in the same batch cannot change the answer by moving first.
+static bool countersRemainOnLeaving(Server_Game *game,
+                                    const Server_CardZone *startzone,
+                                    const Server_Card *card,
+                                    const PreMoveLki *lki)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !game->getAutomateCardEffects() || card->getCounters().isEmpty() || card->getFaceDown()) {
+        return false;
+    }
+    if (startzone->getName() == ZoneNames::TABLE) {
+        if (lki && lki->hasAbilityLoss) {
+            if (lki->abilitiesLost || lki->abilitiesLossUnknown) {
+                return false;
+            }
+        } else if (abilityLossOf(game, *library, card).kind != AbilityLossKind::None) {
+            return false;
+        }
+    }
+    const rules::CardFace *printed = serverrules::printedFaceOf(*library, card);
+    for (int i = 0; printed && i < printed->statics.size(); ++i) {
+        if (rules::countersRemainStatic(printed->statics.at(i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static TriggerEvent zoneBatchBefore(Server_Game *game,
                                     const Server_CardZone *startzone,
                                     const Server_CardZone *targetzone,
@@ -1009,8 +1043,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 game->noteTriggerEvent(zcEv);
             }
         }
+        const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card, lki);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
-                               isReversed, undoingDraw);
+                               isReversed, undoingDraw, keepsCounters);
     };
 
     if (isFromBottom) {
@@ -1116,7 +1151,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                                     bool &revealTopStart,
                                                     bool &revealTopTarget,
                                                     bool isReversed,
-                                                    bool undoingDraw)
+                                                    bool undoingDraw,
+                                                    bool keepsCounters)
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
@@ -1159,6 +1195,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                     targetzone->getName() == ZoneNames::STACK &&
                                     startzone->getPlayer() != targetzone->getPlayer();
     const bool keepsArrows = tableControlChange || stackControlChange;
+    QList<int> restoredCounterIds; // COUNTERS-REMAIN: counters the card kept through this move
     QList<PreservedArrow> preservedArrows;
 
     if (startzone != targetzone) {
@@ -1286,7 +1323,21 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (!keepsArrows) {
             // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
             // the board attributes. Only a move between the stack and the battlefield keeps the active face.
+            // COUNTERS-REMAIN: a card whose own line says so keeps its counters to any zone but a hand or library.
+            const QMap<int, int> keptCounters = card->getCounters();
+            const QMap<int, QString> keptTypes = card->getCounterTypes();
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+            if (keepsCounters && !keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
+                targetzone->getName() != QLatin1String(ZoneNames::DECK)) {
+                for (auto it = keptCounters.constBegin(); it != keptCounters.constEnd(); ++it) {
+                    restoredCounterIds.append(it.key());
+                    if (keptTypes.contains(it.key())) {
+                        (void)card->setCounterWithType(it.key(), keptTypes.value(it.key()), it.value());
+                    } else {
+                        (void)card->setCounter(it.key(), it.value());
+                    }
+                }
+            }
             if (startzone->getName() != targetzone->getName()) {
                 game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
             }
@@ -1334,6 +1385,21 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
+
+        // COUNTERS-REMAIN: clients clear a card's counters when it lands in a pile zone, so the counters it kept are
+        // announced on the card's new id and zone once the move event has gone out.
+        for (const int counterId : restoredCounterIds) {
+            Event_SetCardCounter counterEvent;
+            counterEvent.set_zone_name(targetzone->getName().toStdString());
+            counterEvent.set_card_id(card->getId());
+            counterEvent.set_counter_id(counterId);
+            counterEvent.set_counter_value(card->getCounters().value(counterId));
+            const QString counterType = card->getCounterType(counterId);
+            if (!counterType.isEmpty()) {
+                counterEvent.set_counter_type(counterType.toStdString());
+            }
+            ges.enqueueGameEvent(counterEvent, targetzone->getPlayer()->getPlayerId());
+        }
 
         if (keepsArrows) {
             emitPreservedArrows(ges, preservedArrows);

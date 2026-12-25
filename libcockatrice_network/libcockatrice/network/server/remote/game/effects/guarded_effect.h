@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -78,7 +79,8 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false,
-                            bool remembering = false)
+                            bool remembering = false,
+                            bool memoryReadable = false)
 {
     static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
                                        "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
@@ -99,18 +101,18 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
-        // A SubAbility$ is the next link, judged on its own, so a Cleanup that clears the remembered cards does not make
-        // this link read them. A link that records memory itself keeps the text check, except:
-        // REFLEX-BOUND: the link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to
-        // the guard (rememberedReadersBound), so its text is not something this step reads. This relies on every
-        // caller that passes remembering=true also requiring laterLinksAgree for the link.
+        // A SubAbility$ is the next link, judged on its own, so a Cleanup that clears the remembered cards does not
+        // make this link read them. A link that records memory itself keeps the text check, except: REFLEX-BOUND: the
+        // link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to the guard
+        // (rememberedReadersBound), so its text is not something this step reads. This relies on every caller that
+        // passes remembering=true also requiring laterLinksAgree for the link.
         if (pair.first == QLatin1String("SubAbility") && (remembersSacrificed || !recordsMemory)) {
             continue;
         }
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
         const QString value =
             pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
-        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
+        if (asking.contains(pair.first) || (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
             return false;
         }
@@ -184,10 +186,63 @@ inline bool canGuardArmForm(const rules::ScriptAbility &link)
     return false;
 }
 
-/// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
-inline bool canGuardArm(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+/// T8-384: what a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
+/// or remembered, no Imprinted or ChosenCard read, a Remembered read only when the plan hands it over, a player choice
+/// (`Mode$ TgtChoose`) refused, and a move only from the battlefield without a search. Mirrors handlerArmPlain in
+/// script_support.cpp.
+inline bool
+canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString> *svars, bool memoryReadable)
 {
-    return canGuardBuiltIn(link, svars) || canGuardArmForm(link);
+    static const QSet<QString> asking = {"Choices", "Upto", "OptionalDecider", "Chooser", "ChangeNum"};
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("SubAbility")) {
+            continue;
+        }
+        const QString value =
+            pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
+        if (asking.contains(pair.first) ||
+            ((pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint")) ||
+              pair.first.startsWith(QLatin1String("Forget"))) &&
+             pair.second.trimmed() != QLatin1String("False")) ||
+            (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
+            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            return false;
+        }
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+               !link.has(QStringLiteral("Hidden")) &&
+               link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") &&
+               (link.api == QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("ChangeType")));
+    }
+    return true;
+}
+
+/// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
+/// T8-384: a Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
+/// unless it asks or takes a target of its own. @p memoryReadable: the plan hands the guard the cards an earlier link
+/// remembered, so an arm may read them. Mirrors branchGuardable in script_support.cpp.
+inline bool canGuardArm(const rules::ScriptAbility &link,
+                        const QMap<QString, QString> *svars = nullptr,
+                        bool memoryReadable = false)
+{
+    if (link.api == QLatin1String("Cleanup")) {
+        // ClearImprinted$ emits a step, which the arm's deferred clear would run whatever the gate says.
+        return link.param(QStringLiteral("ClearImprinted")).trimmed() != QLatin1String("True");
+    }
+    // a move that picks cards asks while the arm is planned, ahead of the gate
+    if (link.api == QLatin1String("ChangeZone") &&
+        (link.has(QStringLiteral("Chooser")) || link.has(QStringLiteral("ChangeNum")))) {
+        return false;
+    }
+    const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
+                                         link.api == QLatin1String("RemoveCounter") ||
+                                         link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
+    return canGuardBuiltIn(link, svars, false, false, memoryReadable) || canGuardArmForm(link) ||
+           (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
+            !rules::branchArmAsks(link, svars) && canGuardHandlerArm(link, svars, memoryReadable));
 }
 
 /// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
@@ -413,7 +468,8 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (rules::linkfacts::Writes::tailNeutral(next) ||
-            rules::linkfacts::Writes::independentTail(links.at(index), next) || rememberedTailOf(links, index, later, svars)) {
+            rules::linkfacts::Writes::independentTail(links.at(index), next) ||
+            rememberedTailOf(links, index, later, svars)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
@@ -498,9 +554,10 @@ inline Reader boundReader(VerdictCell cell)
 /// the board can never flip the answer for the other (CR 608.2c reads the condition once).
 struct BranchGate
 {
-    QString check;   ///< BranchConditionSVar$
-    QString compare; ///< BranchConditionSVarCompare$ as written (the true arm's)
-    Reader reader;   ///< set when the first linked step is planned
+    QString check;               ///< BranchConditionSVar$
+    QString compare;             ///< BranchConditionSVarCompare$ as written (the true arm's)
+    bool memoryReadable = false; ///< the plan hands the guard the cards an earlier link remembered
+    Reader reader;               ///< set when the first linked step is planned
     std::optional<Verdict> cached;
     bool partialReported = false;
 
@@ -581,10 +638,9 @@ inline std::optional<rules::CardFacts> lastKnownTarget(const EffectPlanContext &
         card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
         return std::nullopt;
     }
-    return serverrules::factsOf(
-        *planning.library, card, planning.targetController == planning.caster,
-        planning.sourcePermanent && card == planning.sourcePermanent,
-        planning.sourcePermanent && planning.sourcePermanent->getParentCard() == card);
+    return serverrules::factsOf(*planning.library, card, planning.targetController == planning.caster,
+                                planning.sourcePermanent && card == planning.sourcePermanent,
+                                planning.sourcePermanent && planning.sourcePermanent->getParentCard() == card);
 }
 
 /// True when @p text reads power or toughness, which static abilities may tie to the board: the guard then brings the
@@ -716,21 +772,27 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(key), *svars);
     const auto lastKnown = lastKnownTarget(planning);
-    return [link, key, fallback, sign, svars, statics, planning, lastKnown](GameEventStorage &ges, int &out) {
-        if (statics && planning.game) {
-            planning.game->recomputeStatics(ges);
-        }
-        EffectPlanContext fresh = freshContext(planning);
-        fresh.targetLastKnown = lastKnown;
-        fresh.svars = svars.get();
-        fresh.players = serverrules::livePlayers(planning.game);
-        int value = 0;
-        if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
-            return false;
-        }
-        out = sign * qMax(0, value);
-        return true;
-    };
+    // The remembered set as planned: a Cleanup later in the chain clears the live set while planning, before this
+    // step runs, so an amount that reads Remembered is measured from this snapshot (as checkSvarReader does).
+    auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
+                                          : std::shared_ptr<RememberedCards>();
+    return
+        [link, key, fallback, sign, svars, statics, planning, lastKnown, remembered](GameEventStorage &ges, int &out) {
+            if (statics && planning.game) {
+                planning.game->recomputeStatics(ges);
+            }
+            EffectPlanContext fresh = freshContext(planning);
+            fresh.remembered = remembered.get();
+            fresh.targetLastKnown = lastKnown;
+            fresh.svars = svars.get();
+            fresh.players = serverrules::livePlayers(planning.game);
+            int value = 0;
+            if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
+                return false;
+            }
+            out = sign * qMax(0, value);
+            return true;
+        };
 }
 
 } // namespace guardedeffect
