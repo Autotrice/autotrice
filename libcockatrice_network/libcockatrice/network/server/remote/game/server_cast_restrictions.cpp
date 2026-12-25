@@ -473,6 +473,7 @@ QString activationRefusal(Server_Game *game,
             facts.isLoyaltyAbility = isLoyalty;
             facts.isTapCost = hasTapCost;
             facts.isPowerUpAbility = isPowerUp;
+            facts.isCyclingAbility = ability && ability->api == QLatin1String("Cycling");
             if (p.spec.saSelector.matches(facts) == rules::Match::No) {
                 return false;
             }

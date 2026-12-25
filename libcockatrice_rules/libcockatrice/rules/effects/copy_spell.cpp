@@ -101,6 +101,12 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:CopySpellAbility.CopyForEachCanTarget"));
         }
     }
+    if (spec.definedTargetSelf &&
+        (targeted || spec.defined != QLatin1String("TriggeredSpellAbility") || !spec.copyForEachCanTarget.isEmpty() ||
+         spec.mayChooseTarget || spec.numCopiesIsExpr || spec.numCopies != 1)) {
+        // The copy is aimed at the source of the trigger: only one plain copy of the triggering spell is read.
+        reasons.append(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
+    }
     reasons.removeDuplicates();
     return reasons;
 }

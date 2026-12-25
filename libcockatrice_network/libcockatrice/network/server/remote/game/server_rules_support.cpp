@@ -228,6 +228,42 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+/// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
+/// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
+/// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
+FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
+{
+    if (!choice || !card->isBestowed()) {
+        return choice;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
+        return choice;
+    }
+    // The source script is kept with its Aura face, so its address can't be reused for another card's.
+    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    static thread_local std::map<std::pair<const void *, int>, Derived> cache;
+    const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return {it->second.second, 0};
+    }
+    rules::CardFace face = choice.script->faces[choice.face];
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    types.removeAll(QStringLiteral("Creature"));
+    // CR 205.3m: with the Creature type go its creature types.
+    types.erase(std::remove_if(types.begin(), types.end(), rules::isCreatureTypeWord), types.end());
+    if (!types.contains(QStringLiteral("Aura"))) {
+        types.append(QStringLiteral("Aura"));
+    }
+    face.types = types.join(QLatin1Char(' '));
+    face.keywords.append(QStringLiteral("Enchant:Creature"));
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    auto script = std::make_shared<rules::CardScript>();
+    script->faces.append(face);
+    return {cache.insert_or_assign(key, Derived{choice.script, std::move(script)}).first->second.second, 0};
+}
+
 FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
 {
     FaceChoice choice;
@@ -292,11 +328,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                     lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
-                return store({lookup.script, index});
+                return store(bestowedFaceOf({lookup.script, index}, card));
             }
         }
     }
-    return store({lookup.script, lookup.face});
+    return store(bestowedFaceOf({lookup.script, lookup.face}, card));
 }
 
 FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason)
@@ -1256,7 +1292,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
+                (!onTable && color.cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
@@ -1594,7 +1631,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
             continue;
         }
         if (color.condition.conditional) {
@@ -3158,6 +3195,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.wasDealtNonCombatDamageKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (!event.combat && event.amount > 0 && event.recipientPlayerId < 0 &&
+                        event.recipient == damageKey) {
+                        facts.wasDealtNonCombatDamage = true;
+                        break;
+                    }
+                }
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
                 // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.

@@ -475,6 +475,9 @@ struct CardRulesState
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
     /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
+    /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
+    /// (-1: none or paid by hand). Z, R, U as xPaid.
+    int costCountersRemoved = -1;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -539,6 +542,10 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
+    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
+    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
+    bool bestowed = false;
     /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
     /// Z, R, U as evoked.
     bool warped = false;
@@ -1303,6 +1310,14 @@ public:
     {
         rules.xPaid = value;
     }
+    int getCostCountersRemoved() const
+    {
+        return rules.costCountersRemoved;
+    }
+    void setCostCountersRemoved(int value)
+    {
+        rules.costCountersRemoved = value;
+    }
     const QList<int> &getManaSpent() const
     {
         return rules.manaSpent;
@@ -1501,6 +1516,14 @@ public:
     bool isDashed() const
     {
         return rules.dashed;
+    }
+    bool isBestowed() const
+    {
+        return rules.bestowed;
+    }
+    void setBestowed(bool value)
+    {
+        rules.bestowed = value;
     }
     void setDashed(bool value)
     {

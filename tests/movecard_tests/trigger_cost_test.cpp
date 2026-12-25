@@ -153,6 +153,13 @@ const char *kScripts[][2] = {
                "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
                "SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it" (#3470).
+    {"times", "Name:Test Times\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
+              "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ Mana<1 R\\NumTimes> | Announce$ NumTimes | "
+              "ConditionCheckSVar$ NumTimes | RememberSVarAmount$ NumTimes | Execute$ TrigPutCounter\n"
+              "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:Count$TriggerRememberAmount\n"},
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -162,11 +169,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile",  "Test Sub",   "Test Ret",
-          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",  "Test Nick",
-          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife", "Test Csac",
-          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Mover", "Test Xrmana"}) {
+    for (const char *name : {"Test Mana",  "Test Sac",    "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
+                             "Test Ret",   "Test Both",   "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
+                             "Test Mand",  "Test Nick",   "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
+                             "Test Xmand", "Test Clife",  "Test Csac",    "Test Mdisc",  "Test Mtwo",  "Test Saga",
+                             "Test Xdraw", "Test Rector", "Test Mover",   "Test Xrmana", "Test Times"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1117,6 +1124,43 @@ TEST_F(TriggerCostTest, PaidXManaIsLimitedToThePoolAndSpentFromIt)
     undoOne();
     EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, AManaCostPaidSeveralTimesReachesTheReflexiveTrigger)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Times"));
+    Server_Counter *red = players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('R')));
+    Server_Counter *colorless = players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('C')));
+    ASSERT_TRUE(red->setCount(2));
+    ASSERT_TRUE(colorless->setCount(5));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(2); // {1}{R} each: the two red mana allow two payments
+    ASSERT_EQ(answerAmount(2), Response::RespOk);
+    finish();
+    EXPECT_EQ(red->getCount(), 0);
+    EXPECT_EQ(colorless->getCount(), 3);
+    const int plus = source->counterIdForType(QStringLiteral("+1/+1"));
+    EXPECT_EQ(source->getCounter(plus), 0) << "the counters wait for the reflexive trigger";
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(source->getCounter(plus), 2);
+}
+
+TEST_F(TriggerCostTest, AManaCostPaidZeroTimesMakesNoReflexiveTrigger)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Times"));
+    giveMana(players[0], QStringLiteral("RC"));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(1);
+    ASSERT_EQ(answerAmount(0), Response::RespOk);
+    finish();
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('R')) + manaOf(players[0], QLatin1Char('C')), 2);
+    EXPECT_TRUE(source->getCounters().isEmpty());
 }
 
 TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)

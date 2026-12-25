@@ -163,6 +163,7 @@ struct ManaRecord
     bool evokeRecorded = false;     ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
     bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
     bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
@@ -215,6 +216,12 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
+    bool counterAllRecorded = false;
+    int counterAllSourceId = -1;
+    QString counterAllType;
+    int counterAllRemoved = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -389,7 +396,11 @@ public:
     static int counterIdFor(const Server_Player *player, QChar letter);
 
     /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
-    static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
+    static QString undo(Server_Game *game,
+                        Server_Player *player,
+                        const ManaRecord &record,
+                        GameEventStorage &ges,
+                        bool checkOnly = false);
 
 private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
@@ -509,6 +520,7 @@ struct CostPayResult
     bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
+    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
     bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
     bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost

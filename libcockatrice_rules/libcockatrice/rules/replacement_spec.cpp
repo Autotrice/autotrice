@@ -1912,15 +1912,27 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
-                                       "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult"};
+    static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",          "ActiveZones",
+                                       "ValidSource", "ValidTarget",  "Description",       "Secondary",
+                                       "PlayerTurn",  "DamageAmount", "Hellbent",          "RetiresEffect",
+                                       "GainsLife",   "RedirectTo",   "ReplacementResult", "RelativeToSource"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
         }
+    }
+    // "if they share a color": the victim card must share a colour with the source (the server compares both).
+    if (r.has(QStringLiteral("RelativeToSource"))) {
+        if (r.param(QStringLiteral("RelativeToSource")).trimmed() == QLatin1String("Creature.SharesColorWith") &&
+            r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Creature")) {
+            out.sharesColorWithSource = true;
+        } else {
+            reasons.append(QStringLiteral("prevent:RelativeToSource"));
+            perm.append(QStringLiteral("prevent:RelativeToSource"));
+        }
+        reasons.append(QStringLiteral("prevent:RelativeToSource")); // an Effect's line has no such check
     }
     // RX1: effectReplacementLine marks an Effect line whose self-exile tail it dropped.
     out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
@@ -2422,8 +2434,14 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
-    static const QSet<QString> lineKeys = {
-        "Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "NotFirstCardInDrawStep", "Hellbent", "Description"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ActiveZones",
+                                           "ValidPlayer",
+                                           "ReplaceWith",
+                                           "NotFirstCardInDrawStep",
+                                           "Hellbent",
+                                           "Description",
+                                           "FirstExtraCardDrawnThisTurn"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
@@ -2440,6 +2458,13 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
             return false;
         }
         out.hellbent = true;
+    }
+    if (r.has(QStringLiteral("FirstExtraCardDrawnThisTurn"))) {
+        if (r.param(QStringLiteral("FirstExtraCardDrawnThisTurn")).trimmed() != QLatin1String("True") ||
+            out.notFirstInDrawStep) {
+            return false;
+        }
+        out.firstExtra = true;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"Defined", "NumCards", "SubAbility"};

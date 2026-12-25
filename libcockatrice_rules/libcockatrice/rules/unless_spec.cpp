@@ -486,6 +486,20 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
                 text = text.left(separator);
                 bool literal = false;
                 repeat = svars && svars->contains(countName) ? svars->value(countName).trimmed().toInt(&literal) : 0;
+                // t8-721: the count the payer announces (`Announce$ NumTimes`, read as the paid X): the unit cost
+                // is kept once and the server multiplies it by the announced count.
+                if (!literal && link.has(QStringLiteral("UnlessTriggerCost")) &&
+                    link.param(QStringLiteral("Announce")).trimmed() == countName && svars &&
+                    svars->value(countName).trimmed() == QLatin1String("Count$xPaid") && !spec.manaTimes) {
+                    bool maxOk = true;
+                    const QString maxText = link.param(QStringLiteral("AnnounceMax")).trimmed();
+                    spec.timesMax = maxText.isEmpty() ? -1 : maxText.toInt(&maxOk);
+                    if (maxOk && spec.timesMax != 0) {
+                        spec.manaTimes = true;
+                        repeat = 1;
+                        literal = true;
+                    }
+                }
                 if (!literal) {
                     kept.append(each); // the count is an SVar the parse can't turn into a number
                     continue;
@@ -601,6 +615,17 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
          !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !manaReasons.isEmpty())) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+    }
+    if (spec.manaTimes && (spec.hasPart || !spec.unsupported.isEmpty() || !partCost.parts.isEmpty())) {
+        // only a lone mana repeat is announced; beside any other part the unit cost would be paid once, so refuse
+        spec.manaTimes = false;
+        spec.xText.clear();
+        if (spec.unsupported.isEmpty()) {
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+        }
+    }
+    if (spec.manaTimes) {
+        spec.xText = QStringLiteral("X"); // the payer announces the count (see isFreeX in the resolver)
     }
     if (xReadable && !spec.hasPart && spec.unsupported.isEmpty()) {
         spec.manaX = true;

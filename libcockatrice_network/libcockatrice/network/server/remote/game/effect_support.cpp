@@ -900,6 +900,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.sourcePermanent->getXPaid() >= 0) {
         board.xPaid = ctx.sourcePermanent->getXPaid();
     }
+    if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
+        board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
+    }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
     } else if (ctx.spell && ctx.spell->getZone() &&
@@ -1099,6 +1102,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
+        board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
@@ -1461,6 +1467,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
         QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
         for (const Server_Card *card : ctx.remembered->imprinted) {
+            // The source permanent already keeps a card an earlier link imprinted: it is read once, not twice.
+            if (ctx.sourcePermanent &&
+                ctx.sourcePermanent->getImprintedCards().contains(const_cast<Server_Card *>(card))) {
+                continue;
+            }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             list.append(serverrules::factsOf(library, card, mine));
         }
@@ -3715,6 +3726,25 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
     }
+    if (p.sharesColorWithSource) {
+        // "by another creature": a creature never shares colors with itself for this purpose.
+        if (!source || !victimCard || source == victimCard) {
+            return false;
+        }
+        const rules::CardFacts sf = serverrules::factsOf(library, source, sourceControllerId == holderId, false, false);
+        const rules::CardFacts vf =
+            serverrules::factsOf(library, victimCard, victim->getPlayerId() == holderId, false, false);
+        if (!sf.colorsKnown || !vf.colorsKnown) {
+            return false;
+        }
+        bool shared = false;
+        for (const QString &c : sf.colors) {
+            shared = shared || vf.colors.contains(c);
+        }
+        if (!shared) {
+            return false;
+        }
+    }
     if (!p.anyTarget) {
         bool hit = false;
         const bool mine = victim->getPlayerId() == holderId;
@@ -5464,6 +5494,9 @@ struct DrawLine
     bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
     bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
+    /// `FirstExtraCardDrawnThisTurn$ True`: 0 not such a line (or it does not apply), 1 applies to the first card of
+    /// the draw, 2 would apply but the plan cannot tell which card of a multi-card draw is the extra one.
+    int firstExtra = 0;
 };
 
 enum class DrawOrderFailure
@@ -5632,6 +5665,14 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
                 return Applicability::No;
             }
         }
+        if (line.firstExtra == 2) {
+            return Applicability::Unknown;
+        }
+        // The draw step's own card is still to come: only a later sub-draw of that same draw (another line split it) is
+        // the first extra draw of the turn.
+        if (line.firstExtra == 3 && state.drawnInDrawStep < 1) {
+            return Applicability::No;
+        }
         if (line.hellbent && state.handSize > 0) {
             return Applicability::No;
         }
@@ -5641,7 +5682,7 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
     const auto apply = [&](const SingleStepState &state, const DrawLine &line) {
         SingleStepState next = state;
         next.loseLife = int(std::min<qint64>(100000, qint64(next.loseLife) + line.loseLife));
-        const quint64 subMask = allowedMask & ~(quint64(1) << line.index);
+        quint64 subMask = allowedMask & ~(quint64(1) << line.index);
         for (int j = 0; j < line.numCards; ++j) {
             const SingleStepState sub =
                 solveSingleDraw(lines, subMask, next.handSize, next.librarySize, next.drawnInDrawStep, inDrawStep,
@@ -5658,6 +5699,15 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
             next.handSize = sub.handSize;
             next.librarySize = sub.librarySize;
             next.drawnInDrawStep = sub.drawnInDrawStep;
+            if (sub.draws > 0) {
+                // A card is drawn now, so a later sub-draw is no longer the first extra draw of the turn.
+                for (const DrawLine &other : lines) {
+                    // A pending-own-card line (3) is spent only once a draw beyond the step's own card was made.
+                    if (other.firstExtra && (other.firstExtra != 3 || next.drawnInDrawStep >= 2)) {
+                        subMask &= ~(quint64(1) << other.index);
+                    }
+                }
+            }
         }
         next.settled = true;
         return next;
@@ -5829,15 +5879,47 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                             deferredPrevent = permanent;
                         }
                     }
+                    // The first draw of the turn beyond the draw step's own card. A draw already planned this turn
+                    // counts (ctx delta). Before or outside the drawer's draw step nothing is spared; in it the first
+                    // card is.
+                    int firstExtra = 0;
+                    if (applies && da.firstExtra) {
+                        const auto history = game->getTurnHistory();
+                        const int drawn =
+                            (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
+                        const bool ownTurn = game->getActivePlayer() == drawer->getPlayerId();
+                        const int phase = game->getActivePhase();
+                        const int spared = ownTurn && phase >= 2 ? 1 : 0; // the draw step's own card, once made
+                        const bool inOwnDrawStep = ownTurn && phase == 2;
+                        const bool ownCardPending = inOwnDrawStep && drawn == 0; // the step's own card is next
+                        // In the draw step the history may not tell which card is the step's own (a nested draw).
+                        // After the draw step, one earlier draw may be the step's card or an earlier cantrip (the step
+                        // may have drawn nothing: first turn on the play, a skipped draw); the history cannot say.
+                        // In the draw step itself one earlier draw may equally be an upkeep draw (the history does not
+                        // record the phase), so the step's own card cannot be told apart either.
+                        const bool afterStepAmbiguous = ownTurn && phase >= 2 && drawn == 1;
+                        const bool uncertain = (inOwnDrawStep && ctx.assumeUnknownDrawStep) || afterStepAmbiguous;
+                        const bool extraNow = drawn <= spared && !ownCardPending && !afterStepAmbiguous;
+                        // Cards after the first of a multi-card draw (or after the draw step's own card) are extra
+                        // draws too: the plan cannot tell which one is replaced, so it is left to the player.
+                        const bool laterCardsExtra = count > 1 && (extraNow || ownCardPending);
+                        // A single card that is the step's own can still be split by another line into sub-draws, the
+                        // later of which is the first extra draw (CR 121.6, 614.5, 616.1): keep the line, judged per
+                        // sub-draw (3).
+                        const bool splitExtra = ownCardPending && count == 1 && !uncertain;
+                        applies = extraNow || uncertain || laterCardsExtra || splitExtra;
+                        firstExtra = !applies ? 0 : (uncertain || laterCardsExtra ? 2 : (splitExtra ? 3 : 1));
+                    }
                     if (applies) {
                         lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,
                                       0,
-                                      QStringLiteral("%1:%2:%3:%4")
+                                      QStringLiteral("%1:%2:%3:%4:%5")
                                           .arg(da.numCards)
                                           .arg(da.loseLife)
                                           .arg(da.notFirstInDrawStep ? 1 : 0)
-                                          .arg(da.hellbent ? 1 : 0),
-                                      permanent, da.prevent, da.optional, holder});
+                                          .arg(da.hellbent ? 1 : 0)
+                                          .arg(da.firstExtra ? 1 : 0),
+                                      permanent, da.prevent, da.optional, holder, firstExtra});
                     }
                 } else {
                     int conditionHolds = 1;

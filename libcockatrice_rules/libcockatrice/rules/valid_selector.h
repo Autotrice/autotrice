@@ -497,6 +497,9 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `wasDealtNonCombatDamageThisTurn`: a noncombat damage event this turn named the card as its recipient.
+    bool wasDealtNonCombatDamageKnown = false;
+    bool wasDealtNonCombatDamage = false;
     /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;

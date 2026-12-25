@@ -309,7 +309,8 @@ public:
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                     battlefield->getPlayerId(), card->getId()});
+                                                     battlefield->getPlayerId(), card->getId(),
+                                                     attached->isBestowed()});
             }
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
@@ -751,6 +752,41 @@ private:
     Server_Player *attachPlayer;   ///< `AttachedToPlayer$`: the player the card enters attached to, or null
 };
 
+/// `ForetoldCost$ True`: the foretell cost of @p card, its mana cost reduced by {2} (only generic mana is reduced,
+/// CR 118.7a), written as mana text; `0` for a {1} or {2} card because an empty string means no cost was given.
+/// Empty when the effect gives no cost or the card's mana cost can't be read.
+QString foretoldCostText(const EffectPlanContext &ctx, const Server_Card *card, const rules::ZoneMoveSpec &spec)
+{
+    if (!spec.foretold || !spec.foretoldCost || !ctx.library) {
+        return {};
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*ctx.library, card);
+    if (!choice) {
+        return {};
+    }
+    rules::ManaCost mana = rules::ManaCost::parse(choice.script->faces[choice.face].manaCost);
+    if (mana.noCost || !mana.valid || mana.shards.isEmpty()) {
+        return {};
+    }
+    int left = 2;
+    for (rules::ManaShard &shard : mana.shards) {
+        if (shard.kind != rules::ManaShard::Generic || left <= 0) {
+            continue;
+        }
+        const int take = qMin(shard.generic, left);
+        shard.generic -= take;
+        shard.text = QString::number(shard.generic);
+        left -= take;
+    }
+    QStringList parts;
+    for (const rules::ManaShard &shard : mana.shards) {
+        if (shard.kind != rules::ManaShard::Generic || shard.generic != 0) {
+            parts << shard.text;
+        }
+    }
+    return parts.isEmpty() ? QStringLiteral("0") : parts.join(QLatin1Char(' '));
+}
+
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
 /// slot in the hand, and is refused once the card has left the destination again.
 class LeaveHandEffect : public PlannedEffect
@@ -768,10 +804,13 @@ public:
                     QString _origin = QString(ZoneNames::HAND),
                     bool _faceDown = false,
                     Server_Player *_taker = nullptr,
-                    Server_Player *_mayLook = nullptr)
+                    Server_Player *_mayLook = nullptr,
+                    bool _foretold = false,
+                    QString _foretoldCost = QString())
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
-          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook)
+          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook), foretold(_foretold),
+          foretoldCost(std::move(_foretoldCost))
     {
     }
 
@@ -799,6 +838,11 @@ public:
             moveCards(ges, enterer, hand, {card}, to, x);
         }
         owner->commanderMoveIsNotACast = false;
+        if (foretold) {
+            // `Foretold$ True` (CR 702.143): castable from exile on a later turn; a move out of exile clears it.
+            card->setForetoldEpoch(game->getTurnEpoch());
+            card->setForetoldGrantedCost(foretoldCost);
+        }
         if (mayLook) {
             // Z6 `WithMayLook$ True`: the chooser may look at the face-down exiled cards (Scroll Rack). The
             // permission lives on the card and ends when it moves again (server_card.cpp).
@@ -855,6 +899,8 @@ private:
     QString origin;
     bool faceDown;          ///< Q2c `ExileFaceDown$ True`: the card goes to exile face down
     Server_Player *taker;   ///< Q2d `GainControl$ True`: who receives the card on the battlefield
+    bool foretold;          ///< `Foretold$ True`: the exiled card becomes foretold
+    QString foretoldCost;   ///< `ForetoldCost$ True`: the foretell cost it is given (empty: the printed one)
     Server_Player *mayLook; ///< Z6 `WithMayLook$ True`: who may look at the face-down exiled card
 };
 
@@ -1769,9 +1815,8 @@ public:
         const auto effectsBefore = moveStart;
         if (holds && !old.isEmpty()) {
             // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
-            out.effects.insert(
-                effectsBefore,
-                effecthandlers::makeImprintEffect(holder, old, false, effecthandlers::RememberMode::Remove));
+            out.effects.insert(effectsBefore, effecthandlers::makeImprintEffect(holder, old, false,
+                                                                                effecthandlers::RememberMode::Remove));
         }
         if (ctx.remembered) {
             // Only the cards this move imprinted: whatever planMove forgot or kept of the old ones is dropped.
@@ -2201,6 +2246,10 @@ public:
         if (spec.exileFaceDown && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand &&
             spec.destination == rules::ZoneMoveSpec::Zone::Exile) {
             unsupported.removeAll(QStringLiteral("zone-param:WithMayLook"));
+            // `Foretold$ True` / `ForetoldCost$ True` on that same hand pick: planChosen marks the exiled card.
+            // (A non-pick shape is refused by the ExileFaceDown check below.)
+            unsupported.removeAll(QStringLiteral("zone-param:Foretold"));
+            unsupported.removeAll(QStringLiteral("zone-param:ForetoldCost"));
         }
         // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
@@ -4768,7 +4817,8 @@ private:
                 out.effects.append(std::make_shared<LeaveHandEffect>(
                     ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
                     QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr,
-                    link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr));
+                    link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr,
+                    spec.foretold, foretoldCostText(ctx, card, spec)));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,

@@ -97,5 +97,8 @@ TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
     EXPECT_TRUE(coverageReasons(
                     "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2")
                     .isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
+    EXPECT_TRUE(
+        coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
+    EXPECT_FALSE(
+        coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.Chosen | Amount$ 2").isEmpty());
 }

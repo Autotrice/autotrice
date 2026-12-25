@@ -1655,6 +1655,11 @@ void Server_AbstractPlayer::unattachCard(GameEventStorage &ges, Server_Card *car
     Server_CardZone *zone = card->getZone();
     Server_Card *parentCard = card->getParentCard();
     card->setParentCard(nullptr);
+    // KW-BESTOW (CR 702.103f): a bestowed Aura that comes off its host is a creature again.
+    if (card->isBestowed()) {
+        card->setBestowed(false);
+        serverrules::invalidateActiveEvalCache(game);
+    }
 
     ges.enqueueGameEvent(makeAttachCardEvent(card), playerId);
 

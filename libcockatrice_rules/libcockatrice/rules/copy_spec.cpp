@@ -150,9 +150,9 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
-            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
-            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
-            "SetColor",       "CopyForEachCanTarget"};
+            "Amount",         "MayChooseTarget",      "TargetType",   "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",     "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget", "DefinedTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -878,6 +878,14 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("DefinedTarget")) {
+            // The copy is aimed at the ability's own source. Every other form (a chosen or per-opponent object)
+            // stays manual.
+            if (value == QLatin1String("Self")) {
+                spec.definedTargetSelf = true;
+            } else {
+                refuse(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
+            }
         } else if (key == QLatin1String("CopyForEachCanTarget")) {
             spec.copyForEachCanTarget = value;
             validOf(value, spec.copyForEachSelector);

@@ -148,6 +148,7 @@ struct CopySpec
     /// spell could target, each copy aimed at that one object. Empty when absent.
     QString copyForEachCanTarget;
     ValidSelector copyForEachSelector;
+    bool definedTargetSelf = false;  ///< `DefinedTarget$ Self` (CopySpellAbility): every copy is aimed at the source
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader

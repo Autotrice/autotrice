@@ -66,6 +66,7 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
         TimesKicked,
         TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
@@ -97,6 +98,7 @@ struct CountExpr::Node
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
+        TriggerTargetPlayersCount,     ///< TriggeredPlayersTargets$Amount: the players a damage batch hit
         Compare,
         Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
         ListProp,
@@ -3170,6 +3172,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::CostCountersRemoved:
+            value = board.costCountersRemoved;
+            break;
         case Node::ChosenNumber:
             value = board.chosenNumber;
             break;
@@ -3318,6 +3323,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
+            break;
+        case Node::TriggerTargetPlayersCount:
+            value = board.triggerTargetPlayersCount;
             break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
@@ -4491,6 +4499,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
+    if (head == QLatin1String("TriggeredPlayersTargets$Amount")) {
+        // The distinct players a DamageAll / DamageDoneOnce trigger's damage went to (Hordewing Skaab's draw cost).
+        node->kind = Node::TriggerTargetPlayersCount;
+        return node;
+    }
     if (head == QLatin1String("PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn")) {
         node->kind = Node::HistoryCombatDamageSinceLastTurn;
         return node;
@@ -4824,6 +4837,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
         const QString name = head.mid(5).trimmed();
+        if (name == QLatin1String("CostCountersRemoved") && !svars.contains(name)) {
+            // The counters the activation's `SubCounter<All/TYPE>` cost took off the source; unknown unless the server
+            // paid that cost, so the amount stays manual after a hand payment.
+            node->kind = Node::CostCountersRemoved;
+            return node;
+        }
         if (!svars.contains(name)) {
             reasons.append(QStringLiteral("svar-missing:") + name);
             return nullptr;
@@ -6496,6 +6515,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayersDefenders$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||
@@ -6616,6 +6636,10 @@ bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
 }
+bool nodeUsesTriggerTargetPlayersCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerTargetPlayersCount; });
+}
 bool nodeUsesTriggeredCard(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -6657,7 +6681,8 @@ bool CountExpr::usesCastTimeValue() const
 {
     // XPaid: the X chosen while casting. Number$0: the placeholder an `Announce$` fills in while casting.
     return root && anyNode(*root, [](const Node &node) {
-               return node.kind == Node::XPaid || (node.kind == Node::Number && node.number == 0);
+               return node.kind == Node::XPaid || node.kind == Node::CostCountersRemoved ||
+                      (node.kind == Node::Number && node.number == 0);
            });
 }
 
@@ -6724,6 +6749,11 @@ bool CountExpr::usesTriggerAttackerCount() const
 bool CountExpr::usesTriggerOpponentsAttackedCount() const
 {
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
+}
+
+bool CountExpr::usesTriggerTargetPlayersCount() const
+{
+    return root && nodeUsesTriggerTargetPlayersCount(*root);
 }
 
 bool CountExpr::usesChosenColor() const
