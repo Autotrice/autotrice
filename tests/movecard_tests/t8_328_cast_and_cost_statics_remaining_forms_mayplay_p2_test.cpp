@@ -308,3 +308,20 @@ TEST_F(MayplayP2Test, SelfPriceOnlyFlashLineGrantsFlashToItself)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), cat, false, 0).isEmpty());
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), giant, false, 0).isEmpty());
 }
+
+// The automated pay step checks timing again once the spell sits on the stack: the self line must still grant flash.
+TEST_F(MayplayP2Test, SelfPriceOnlyFlashLineStillGrantsFlashOnTheStack)
+{
+    startGame();
+    Server_Player *me = players[1];
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(5);
+    Server_Card *cat = put(me, "Test Ambusher", ZoneNames::HAND);
+    ASSERT_NE(cat, nullptr);
+    CardToMove move;
+    move.set_card_id(cat->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(me->moveCard(ges, zone(me, ZoneNames::HAND), {&move}, zone(me, ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), cat, false, 0).toStdString(), "");
+}

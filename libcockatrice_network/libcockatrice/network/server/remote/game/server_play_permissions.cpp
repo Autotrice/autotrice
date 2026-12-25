@@ -904,11 +904,17 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
         return false;
     }
     const QList<Server_Player *> players = livePlayers(game);
-    const auto *owner = qobject_cast<const Server_Player *>(spell->getZone()->getPlayer());
+    const QString spellZone = spell->getZone()->getName();
+    // On the stack the zone's player is the caster, not necessarily the owner: read the owner from the card.
+    const Server_Player *owner = qobject_cast<const Server_Player *>(spell->getZone()->getPlayer());
+    if (spellZone == ZoneNames::STACK && spell->getOwnerPlayerId() >= 0) {
+        owner = qobject_cast<const Server_Player *>(game->getPlayer(spell->getOwnerPlayerId()));
+    }
     if (!owner) {
         return false;
     }
-    const QString spellZone = spell->getZone()->getName();
+    // Where the spell is cast from: its own zone, or the zone it was put on the stack from.
+    const QString originZone = spellZone == ZoneNames::STACK ? spell->getCastFromZone() : spellZone;
     // A price-only line (`MayPlayDontGrantZonePermissions$`) lists no permission, so the flash it names is read here,
     // from the lines of the battlefield and of the spell itself. Nothing is stored: it ends with the host.
     auto grants = [&](Server_Player *host, const Server_Card *source, const QString &hostZoneName) {
@@ -932,15 +938,15 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
                 permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
                 continue;
             }
-            // The zone the spell is cast from (the stack means the cast already moved it: any listed zone will do).
-            if (!spec.zone.isEmpty() && spellZone != ZoneNames::STACK) {
+            // The zone the spell is cast from (on the stack: the zone it was cast from; unrecorded means no check).
+            if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
                 bool covered = false;
                 for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                     const QString trimmed = word.trimmed();
                     const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
                                          : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
                                                                                : zoneNameFor(trimmed);
-                    covered = covered || name == spellZone;
+                    covered = covered || name == originZone;
                 }
                 if (!covered) {
                     continue;
@@ -972,8 +978,8 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             }
         }
     }
-    if (spellZone != ZoneNames::TABLE && spellZone != ZoneNames::STACK) {
-        return grants(const_cast<Server_Player *>(owner), spell, spellZone);
+    if (spellZone != ZoneNames::TABLE) {
+        return grants(const_cast<Server_Player *>(owner), spell, originZone);
     }
     return false;
 }
