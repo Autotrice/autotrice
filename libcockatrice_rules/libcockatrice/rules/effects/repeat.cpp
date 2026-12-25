@@ -265,7 +265,14 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
         } else {
             selector.clear();
         }
-        if (!setForm.match(text).hasMatch() || chainSet.match(selector).hasMatch()) {
+        // `Card.nonLand+SharesColorWithOther Remembered` (Grindstone): each remembered card against the rest of the set
+        static const QRegularExpression otherColor(QStringLiteral("[.+]SharesColorWithOther Remembered$"));
+        if (selector.contains(otherColor)) {
+            selector.remove(otherColor);
+        }
+        QString shape = text;
+        shape.remove(otherColor);
+        if (!setForm.match(shape).hasMatch() || chainSet.match(selector).hasMatch()) {
             why = QStringLiteral("set-shape");
             return CheckShape::Refused;
         }

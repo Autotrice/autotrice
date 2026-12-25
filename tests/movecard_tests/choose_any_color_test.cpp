@@ -347,12 +347,18 @@ TEST_F(ChooseAnyColorTest, SupportCheckAcceptsOnlyAnAnimateReader)
     const ScriptAbility random = ScriptAbility::parse("DB$ ChooseColor | Random$ True | SubAbility$ DBAnim");
     EXPECT_TRUE(rules::checkAbilityLink(any, false, &animate).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(random, false, &animate).isEmpty());
-    // Without the SVars, or with no link after it, nothing can be said about who reads several colours.
+    // Without the SVars, or with no link after it, nothing can be said about who reads the colours.
     EXPECT_FALSE(rules::checkAbilityLink(any).isEmpty());
-    EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // reads no SVars
-    // A random pick is one colour, stored like a chosen one, so any reader may follow it.
+    EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // a check without SVars
+    // A colour the game rolls alone is one stored colour, like a player's single pick, so it needs no Animate reader
+    // (#3408). An as-it-enters random choice is refused by EtbChooseSpec, which does not roll.
     EXPECT_TRUE(rules::checkAbilityLink(random).isEmpty());
     EXPECT_TRUE(rules::checkChooseLink(random).isEmpty());
+    const rules::CardScript entering = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:no cost\nTypes:Land\nK:ETBReplacement:Other:DBColor\n"
+                       "SVar:DBColor:DB$ ChooseColor | Random$ True\n"));
+    EXPECT_TRUE(rules::EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:DBColor"), entering.faces[0])
+                    .unsupported.contains(QStringLiteral("etbchoose:color-random")));
     const QMap<QString, QString> none;
     EXPECT_FALSE(
         rules::checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | OrColors$ True"), false, &none).isEmpty());

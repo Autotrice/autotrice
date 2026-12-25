@@ -7,6 +7,7 @@
 #include "script_support.h"
 #include "target_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <utility>
 
@@ -326,7 +327,16 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     if (line.has(QStringLiteral("ValidTgts")) && !s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:massTakeCardTarget"));
     }
-    if (s.allValid.contains(QStringLiteral("Triggered")) ||
+    // `Artifact.ControlledBy TriggeredTarget` (Hellkite Tyrant): the trigger's own player is read from the offered
+    // event by the mass scan, so a `ControlledBy Triggered<player>` property is not an unnamed player. Any other
+    // Triggered word (a card, a spell) still is.
+    static const QRegularExpression triggeredControllerRe(
+        QStringLiteral("ControlledBy Triggered(Target|Player|DefendingPlayer)(?![A-Za-z])"));
+    QString allValidOtherTriggered = s.allValid;
+    if (s.allSelector.isSupported()) {
+        allValidOtherTriggered.remove(triggeredControllerRe);
+    }
+    if (allValidOtherTriggered.contains(QStringLiteral("Triggered")) ||
         (s.allValid.contains(QStringLiteral("Targeted")) && !s.targetsPlayer)) {
         addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
     }
