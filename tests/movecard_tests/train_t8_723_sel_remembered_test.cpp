@@ -4,9 +4,11 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_duration.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -98,6 +100,10 @@ const char *kScripts[][2] = {
                 "SVar:DBDmg:DB$ DealDamage | Defined$ Remembered | NumDmg$ 2 | ConditionDefined$ Remembered | "
                 "ConditionPresent$ Creature | ConditionCompare$ EQ1 | SubAbility$ DBCleanup\n"
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"grimoire", "Name:Test Grimoire\nManaCost:3\nTypes:Instant\n"
+                 "A:SP$ PumpAll | ValidCards$ Creature.TopGraveyard2+YouCtrl | PumpZone$ Graveyard | NumAtt$ +3 | "
+                 "Duration$ Perpetual | "
+                 "SpellDescription$ x\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/4\n"},
 };
@@ -105,8 +111,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Unforge", "Test Sword", "Test Bear"}) {
+    for (const char *name : {"Test Unforge", "Test Sword", "Test Bear", "Test Grimoire"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Bear", "main"); // three Bears in all, for the graveyard depth test
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -271,6 +280,33 @@ TEST_F(SelRememberedTest, UnforgeOnAnUnattachedEquipmentDamagesNothing)
     bear->setPT("2/4");
     Server_Card *sword = put(players[0], "Test Sword", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Unforge", ZoneNames::STACK);
-    EXPECT_EQ(bear->getDamage(), 0) << "zone " << sword->getZone()->getName().toStdString().c_str();
+    // No creature is equipped, so nothing is remembered and the damage step's condition can't be checked: the
+    // resolve is refused for a manual resolution and nothing moves or takes damage.
+    EXPECT_EQ(resolveAimed(spell, sword), Response::RespContextError);
     EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(sword->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(SelRememberedTest, TopGraveyard2PumpAllReachesOnlyTheTopTwoGraveyardCards)
+{
+    startGame();
+    Server_Card *deep = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *top = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().first(), top);
+    Server_Card *spell = put(players[0], "Test Grimoire", ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    // The perpetual +3/+0 sits on the card object, so the buffs name which graveyard cards the pump reached.
+    QList<Server_Card *> buffed;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        buffed.append(const_cast<Server_Card *>(static_cast<const Server_Card *>(buff.duration.card.data())));
+    }
+    EXPECT_TRUE(buffed.contains(top));
+    EXPECT_TRUE(buffed.contains(second));
+    EXPECT_FALSE(buffed.contains(deep));
 }

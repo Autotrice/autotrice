@@ -2940,6 +2940,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                facts.graveyardDepth = int(zoneCards.indexOf(const_cast<Server_Card *>(card))); // `TopGraveyard<N>`
                 // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
                 // leaves the answer unknown.
                 facts.topCreatureKnown = true;
