@@ -515,6 +515,23 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"all_search", "Name:Test Everyone Searches\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                    "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | DefinedPlayer$ Player\n"},
+    {"burn", "Name:Test Everyone Burns\nManaCost:R\nTypes:Sorcery\n"
+             "A:SP$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
+    // A random take remembers a library card without searching; the second link says what picking it is.
+    {"pick_looking", "Name:Test Pick Looking\nManaCost:G\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Card | AtRandom$ True | "
+                     "RememberChanged$ True | Shuffle$ False | SubAbility$ DBTake\n"
+                     "SVar:DBTake:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.IsRemembered "
+                     "| Mandatory$ True | Shuffle$ False\n"},
+    {"pick_nolooking", "Name:Test Pick Without Looking\nManaCost:G\nTypes:Sorcery\n"
+                       "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Card | AtRandom$ True "
+                       "| RememberChanged$ True | Shuffle$ False | SubAbility$ DBTake\n"
+                       "SVar:DBTake:DB$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                       "ChangeType$ Card.IsRemembered | Mandatory$ True | NoLooking$ True | Shuffle$ False\n"},
+    {"pick_defined", "Name:Test Move Remembered\nManaCost:G\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Card | AtRandom$ True | "
+                     "RememberChanged$ True | Shuffle$ False | SubAbility$ DBTake\n"
+                     "SVar:DBTake:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand\n"},
 };
 
 const char *kRealScripts[][2] = {
@@ -526,6 +543,7 @@ const char *kRealScripts[][2] = {
     {"s/stranglehold.txt", "Stranglehold"},
     {"d/demonic_tutor.txt", "Demonic Tutor"},
     {"a/archivist_of_oghma.txt", "Archivist of Oghma"},
+    {"c/cultivate.txt", "Cultivate"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -555,6 +573,10 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     deck.addCard("Test Everyone Searches", "main");
+    deck.addCard("Test Everyone Burns", "main");
+    deck.addCard("Test Pick Looking", "main");
+    deck.addCard("Test Pick Without Looking", "main");
+    deck.addCard("Test Move Remembered", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -772,6 +794,49 @@ protected:
         EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
         return requestOf(ges).prompt().options_size();
     }
+
+    /// Resolves @p name for A through the command path (which puts noted triggers on the stack), taking the first
+    /// option of every prompt. Returns the library-search log lines.
+    QStringList resolveByCommand(const QString &name)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell ? spell->getId() : -1);
+        QStringList log;
+        for (int step = 0; step < 8; ++step) {
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << name.toStdString();
+            for (const auto *item : ges.getGameEventList()) {
+                const GameEvent &event = item->getGameEvent();
+                if (event.HasExtension(Event_GameLogNotice::ext) &&
+                    event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                        Event_GameLogNotice::LIBRARY_SEARCHED) {
+                    log.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+                }
+            }
+            const Event_PromptRequest request = requestOf(ges);
+            ges.sendToGame(game);
+            if (!game->getPendingResolve()) {
+                return log;
+            }
+            command.Clear();
+            auto *response = command.MutableExtension(Command_PromptResponse::ext);
+            response->set_prompt_id(request.prompt().prompt_id());
+            response->add_option(0);
+        }
+        ADD_FAILURE() << "still asking: " << name.toStdString();
+        return log;
+    }
+
+    static int landsOnTable(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            n += card->getName() == QLatin1String("Forest") ? 1 : 0;
+        }
+        return n;
+    }
 };
 
 TEST(T8657Support, SearchRestrictionScriptsAreRead)
@@ -834,6 +899,27 @@ TEST_F(SearchRestrictionTest, AvenMindcensorLimitsOpponentsToTheTopFour)
     EXPECT_TRUE(topFour.contains(zone(players[0], ZoneNames::HAND)->getCards().last()->getId()));
 }
 
+TEST_F(SearchRestrictionTest, AvenMindcensorLimitsASplitSearchToTheTopFour)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Aven Mindcensor"), nullptr);
+    // One basic land among the top four, the rest of them not.
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_NE(forest, nullptr);
+    move(players[0], forest, ZoneNames::HAND, ZoneNames::DECK);
+    QList<int> topFour;
+    for (const Server_Card *card : zone(players[0], ZoneNames::DECK)->getCards().mid(0, 4)) {
+        topFour.append(card->getId());
+    }
+    resolveByCommand("Cultivate");
+    ASSERT_EQ(landsOnTable(players[0]), 1);
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Forest")) {
+            EXPECT_TRUE(topFour.contains(card->getId())) << card->getId();
+        }
+    }
+}
+
 TEST_F(SearchRestrictionTest, AvenMindcensorLeavesItsControllerAlone)
 {
     startGame();
@@ -888,9 +974,74 @@ TEST_F(SearchRestrictionTest, ABlockedSearchIsNotASearchForTriggers)
     startGame();
     ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
     ASSERT_NE(put(players[1], "Mindlock Orb"), nullptr);
-    GameEventStorage ges;
-    tutorOptions(ges);
+    const QStringList log = resolveByCommand("Demonic Tutor");
     EXPECT_EQ(offeredTriggers(players[1]), 0);
+    ASSERT_EQ(log.size(), 1);
+    EXPECT_TRUE(log.first().contains("can't search")) << log.first().toStdString();
+}
+
+TEST_F(SearchRestrictionTest, ABlockedSplitSearchMovesNothingAndIsNoSearchOnAnyLink)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
+    ASSERT_NE(put(players[1], "Mindlock Orb"), nullptr);
+    const int hand = handSize(players[0]);
+    const int library = int(zone(players[0], ZoneNames::DECK)->getCards().size());
+    resolveByCommand("Cultivate");
+    EXPECT_EQ(offeredTriggers(players[1]), 0);
+    EXPECT_EQ(landsOnTable(players[0]), 0);
+    EXPECT_LE(handSize(players[0]), hand);
+    EXPECT_GE(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library - 1); // Cultivate itself may be drawn
+}
+
+TEST_F(SearchRestrictionTest, ASplitSearchIsOneSearch)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
+    resolveByCommand("Cultivate");
+    EXPECT_EQ(landsOnTable(players[0]), 1);
+    EXPECT_EQ(offeredTriggers(players[1]), 1);
+}
+
+TEST_F(SearchRestrictionTest, ALaterLinkThatSearchesIsRestrictedToo)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
+    ASSERT_NE(put(players[1], "Mindlock Orb"), nullptr);
+    Server_Card *spell = put(players[0], "Test Pick Looking", ZoneNames::STACK);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand) << "the second link searches, which is forbidden";
+}
+
+TEST_F(SearchRestrictionTest, ALaterLinkWithoutLookingIsNoSearch)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
+    ASSERT_NE(put(players[1], "Mindlock Orb"), nullptr);
+    const int hand = handSize(players[0]);
+    resolveByCommand("Test Pick Without Looking");
+    EXPECT_EQ(handSize(players[0]), hand + 1) << "moving an already known card is allowed";
+    EXPECT_EQ(offeredTriggers(players[1]), 0);
+}
+
+TEST_F(SearchRestrictionTest, MovingRememberedCardsIsNoSearch)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Archivist of Oghma"), nullptr);
+    const int hand = handSize(players[0]);
+    resolveByCommand("Test Move Remembered");
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    EXPECT_EQ(offeredTriggers(players[1]), 0);
+}
+
+TEST_F(SearchRestrictionTest, StrangleholdLeavesItsControllerAlone)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Stranglehold"), nullptr);
+    GameEventStorage ges;
+    EXPECT_GT(tutorOptions(ges), 4);
 }
 
 TEST_F(SearchRestrictionTest, AnUnblockedSearchOffersTheSearchTrigger)
@@ -928,6 +1079,19 @@ TEST_F(SearchRestrictionTest, SerrasEmissaryProtectsItsControllerFromTheChosenCa
     EXPECT_FALSE(refusal().isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], bolt, players[0]).isEmpty())
         << "only its controller";
+}
+
+TEST_F(SearchRestrictionTest, SerrasEmissaryPreventsDamageFromTheChosenCardType)
+{
+    startGame();
+    Server_Card *angel = put(players[1], "Serra's Emissary");
+    ASSERT_NE(angel, nullptr);
+    angel->setChosenType(QStringLiteral("Sorcery"));
+    const int mine = players[0]->getLifeTotal();
+    const int theirs = players[1]->getLifeTotal();
+    resolveByCommand("Test Everyone Burns");
+    EXPECT_EQ(players[0]->getLifeTotal(), mine - 3);
+    EXPECT_EQ(players[1]->getLifeTotal(), theirs);
 }
 
 } // namespace
