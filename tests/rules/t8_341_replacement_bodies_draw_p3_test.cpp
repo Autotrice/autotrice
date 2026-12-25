@@ -125,20 +125,6 @@ TEST(T8341ReplacementBodiesDrawP3, GrantedFirstDrawEachTurnStaysManual)
         << grant.unsupported.join(QLatin1Char(',')).toStdString();
 }
 
-TEST(T8341ReplacementBodiesDrawP3, FirstExtraDrawStaysManual)
-{
-    // Reed Richards, Smartest Man: the line names a draw this turn beyond the draw step's own card, which the draw
-    // gate does not count as a line key.
-    const CardFace card = face(QStringLiteral(
-        "Name:Reed Richards, Smartest Man\nManaCost:2 U\nTypes:Legendary Creature\nPT:2/2\n"
-        "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
-        "ReplaceWith$ DrawFour | Description$ x\n"
-        "SVar:DrawFour:DB$ Draw | Defined$ You | NumCards$ 4\n"));
-    const ReplacementSpec spec = replacement(card, card.replacements[0]);
-    EXPECT_FALSE(spec.bodySupported(card));
-    EXPECT_STREQ(spec.reason().toStdString().c_str(), "replacement:Draw.DrawFour");
-}
-
 TEST(T8341ReplacementBodiesDrawP3, BounceAllStaysManual)
 {
     // Words of Wind: the body makes every player return a permanent, which the replacement body planner does not run.

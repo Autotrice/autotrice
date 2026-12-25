@@ -5463,6 +5463,9 @@ struct DrawLine
     bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
     bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
+    /// `FirstExtraCardDrawnThisTurn$ True`: 0 not such a line (or it does not apply), 1 applies to the first card of
+    /// the draw, 2 would apply but the plan cannot tell which card of a multi-card draw is the extra one.
+    int firstExtra = 0;
 };
 
 enum class DrawOrderFailure
@@ -5631,6 +5634,9 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
                 return Applicability::No;
             }
         }
+        if (line.firstExtra == 2) {
+            return Applicability::Unknown;
+        }
         if (line.hellbent && state.handSize > 0) {
             return Applicability::No;
         }
@@ -5640,7 +5646,7 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
     const auto apply = [&](const SingleStepState &state, const DrawLine &line) {
         SingleStepState next = state;
         next.loseLife = int(std::min<qint64>(100000, qint64(next.loseLife) + line.loseLife));
-        const quint64 subMask = allowedMask & ~(quint64(1) << line.index);
+        quint64 subMask = allowedMask & ~(quint64(1) << line.index);
         for (int j = 0; j < line.numCards; ++j) {
             const SingleStepState sub =
                 solveSingleDraw(lines, subMask, next.handSize, next.librarySize, next.drawnInDrawStep, inDrawStep,
@@ -5657,6 +5663,14 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
             next.handSize = sub.handSize;
             next.librarySize = sub.librarySize;
             next.drawnInDrawStep = sub.drawnInDrawStep;
+            if (sub.draws > 0) {
+                // A card is drawn now, so a later sub-draw is no longer the first extra draw of the turn.
+                for (const DrawLine &other : lines) {
+                    if (other.firstExtra) {
+                        subMask &= ~(quint64(1) << other.index);
+                    }
+                }
+            }
         }
         next.settled = true;
         return next;
@@ -5828,15 +5842,38 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                             deferredPrevent = permanent;
                         }
                     }
+                    // The first draw of the turn beyond the draw step's own card. A draw already planned this turn
+                    // counts (ctx delta). Before or outside the drawer's draw step nothing is spared; in it the first
+                    // card is.
+                    int firstExtra = 0;
+                    if (applies && da.firstExtra) {
+                        const auto history = game->getTurnHistory();
+                        const int drawn =
+                            (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
+                        const bool ownTurn = game->getActivePlayer() == drawer->getPlayerId();
+                        const int phase = game->getActivePhase();
+                        const int spared = ownTurn && phase >= 2 ? 1 : 0; // the draw step's own card, once made
+                        const bool inOwnDrawStep = ownTurn && phase == 2;
+                        const bool ownCardPending = inOwnDrawStep && drawn == 0; // the step's own card is next
+                        // In the draw step the history may not tell which card is the step's own (a nested draw).
+                        const bool uncertain = inOwnDrawStep && ctx.assumeUnknownDrawStep;
+                        const bool extraNow = drawn <= spared && !ownCardPending;
+                        // Cards after the first of a multi-card draw (or after the draw step's own card) are extra
+                        // draws too: the plan cannot tell which one is replaced, so it is left to the player.
+                        const bool laterCardsExtra = count > 1 && (extraNow || ownCardPending);
+                        applies = extraNow || uncertain || laterCardsExtra;
+                        firstExtra = !applies ? 0 : (uncertain || laterCardsExtra ? 2 : 1);
+                    }
                     if (applies) {
                         lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,
                                       0,
-                                      QStringLiteral("%1:%2:%3:%4")
+                                      QStringLiteral("%1:%2:%3:%4:%5")
                                           .arg(da.numCards)
                                           .arg(da.loseLife)
                                           .arg(da.notFirstInDrawStep ? 1 : 0)
-                                          .arg(da.hellbent ? 1 : 0),
-                                      permanent, da.prevent, da.optional, holder});
+                                          .arg(da.hellbent ? 1 : 0)
+                                          .arg(da.firstExtra ? 1 : 0),
+                                      permanent, da.prevent, da.optional, holder, firstExtra});
                     }
                 } else {
                     int conditionHolds = 1;
