@@ -244,6 +244,13 @@ struct TurnHistory
     /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
     /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
     QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
+    /// The objects that dealt damage, or combat damage, in an earlier turn: `dealtDamagetoAny` and
+    /// `dealtCombatDamagetoAny` last as long as the object does. The flag says an earlier turn's record was cut short.
+    QSet<QPair<quintptr, int>> damageDoneEarlierBy;
+    QSet<QPair<quintptr, int>> combatDamageDoneEarlierBy;
+    bool damageEarlierTruncated = false;
+    /// Takes over what @p previous, the turn before, knew about the objects that ever dealt damage.
+    void carryDamageDealers(const TurnHistory &previous);
     QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
     /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
     bool combatDamageRecipientUnknown = false;

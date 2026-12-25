@@ -4401,6 +4401,13 @@ void checkChain(const CardFace &face,
     }
     QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                                       flow.parentTargets && flow.parentLoneTarget);
+    if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
+        const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
+        if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
+            // Absorb Identity: the copy step can't read a target an earlier link takes off the battlefield.
+            linkReasons.append(QStringLiteral("defined:Clone.%1-moved").arg(copied));
+        }
+    }
     // T8-RADIANCE: a link with no target of its own reads the parent's already-spread set, so it is only read under a
     // parent that carries Radiance$ True too (spreading again from the spread set would reach too far).
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Radiance")) && !flow.parentRadiant &&

@@ -3050,6 +3050,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
+                facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
+                facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
+            }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
                 facts.dealtDamageByKnown = true;

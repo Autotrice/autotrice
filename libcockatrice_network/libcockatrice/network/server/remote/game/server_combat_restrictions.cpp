@@ -1421,10 +1421,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                             amount = own.counters.value(kind, 0);
                                         }
                                     }
-                                    if (amount <= 0) {
+                                    if (own.countersKnown && amount <= 0) {
                                         break; // zero asks for nothing
                                     }
-                                    text = QStringLiteral("{%1}").arg(amount);
+                                    if (own.countersKnown) {
+                                        text = QStringLiteral("{%1}").arg(amount);
+                                    } // a counter the server doesn't know by name: the cost stays as written
                                 }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,

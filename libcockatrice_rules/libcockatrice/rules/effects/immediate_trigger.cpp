@@ -5,6 +5,7 @@
 // that resolves Execute$ on its own (letting the controller choose targets after the first half of the ability ran).
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../player_spec.h"
@@ -213,12 +214,15 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         const bool lki = defined == QLatin1String("RememberedLKI") &&
                          LinkGate::lkiSelectorReadable(ability.param(QStringLiteral("ConditionPresent")).trimmed());
         // No ConditionDefined$: the count is over the battlefield (Forge's default), which the handler reads.
-        // Every form the shared link gate can name as cards is read the same way here (Self, ParentTarget,
-        // TriggeredCard, ChosenCard, Sacrificed, Discarded ...); an LKI form also needs a selector that survives
-        // the move.
+        // Only the forms the handler reads: Self, the remembered cards, ChosenCard, Imprinted and Sacrificed. An LKI
+        // form also needs a selector that survives the move.
         const bool lkiForm =
             defined == QLatin1String("RememberedLKI") || defined == QLatin1String("DelayTriggerRememberedLKI");
-        if (hasCondDef && (!LinkGate::definedForm(defined) || (lkiForm && !lki))) {
+        const DefinedSpec::Kind kind = DefinedSpec::parse(defined).kind;
+        const bool handlerReads = kind == DefinedSpec::Kind::Self || kind == DefinedSpec::Kind::Remembered ||
+                                  kind == DefinedSpec::Kind::ChosenCard || kind == DefinedSpec::Kind::Imprinted ||
+                                  kind == DefinedSpec::Kind::Sacrificed;
+        if (hasCondDef && (!handlerReads || !LinkGate::definedForm(defined) || (lkiForm && !lki))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
         const QString present = ability.param(QStringLiteral("ConditionPresent")).trimmed();
@@ -231,7 +235,10 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
             rememberedPlayer = who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
                                who.kind == PlayerSpec::Kind::You;
         }
-        if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer)) {
+        // Who controls the source is read while the chain is planned, before an earlier GainControl link has run.
+        const bool controlRead =
+            defined == QLatin1String("Self") && present.contains(QLatin1String("ControlledBy ParentTarget"));
+        if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer) || controlRead) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
         if (hasCondCmp && !validLiteralCompare(ability.param(QStringLiteral("ConditionCompare")))) {
