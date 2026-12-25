@@ -102,7 +102,18 @@ const char *kDraftPut = "Name:Test Draft Put\nManaCost:R\nTypes:Sorcery\n"
                         "Tapped$ True | SubAbility$ DBCleanup\n"
                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
+const char *kDraftPlay = "Name:Test Draft Play\nManaCost:R\nTypes:Sorcery\n"
+                         "A:SP$ Draft | Spellbook$ Test Bolt | RememberDrafted$ True | SubAbility$ DBExile\n"
+                         "SVar:DBExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Defined$ Remembered | "
+                         "SubAbility$ DBEffect\n"
+                         "SVar:DBEffect:DB$ Effect | RememberObjects$ RememberedCard | StaticAbilities$ Play | "
+                         "ExileOnMoved$ Exile | SubAbility$ DBCleanup\n"
+                         "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | "
+                         "AffectedZone$ Exile | Description$ Until the end of turn, you may play that card.\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+
 const char *kScripts[][2] = {
+    {"draftplay", kDraftPlay},
     {"draftput", kDraftPut},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
@@ -152,6 +163,9 @@ protected:
         }
         for (int i = 0; i < 4; ++i) {
             deck.addCard("Test Draft Put", "main");
+        }
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard("Test Draft Play", "main");
         }
         for (int i = 0; i < 6; ++i) {
             deck.addCard("Test Bolt", "main");
@@ -408,4 +422,28 @@ TEST_F(T8646Test, RememberedDraftPutsTheDraftedCardOnTheBattlefieldTappedAndUndo
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(int(table->getCards().size()), tableBefore);
+}
+
+TEST_F(T8646Test, ADraftedCardIsExiledAndPlayableThisTurnAndUndoTakesBothBack)
+{
+    EXPECT_TRUE(draftSupported(QString::fromLatin1(kDraftPlay)));
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draft Play", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusal(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), handBefore);
+    Server_CardZone *exile = zone(players[0], ZoneNames::EXILE);
+    ASSERT_EQ(int(exile->getCards().size()), 1);
+    EXPECT_EQ(exile->getCards().first()->getName(), QStringLiteral("Test Bolt"));
+    ASSERT_EQ(game->getPlayBook().all().size(), 1) << "the drafted card may be played";
+    EXPECT_EQ(game->getPlayBook().all().first().card.data(), exile->getCards().first());
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(exile->getCards().isEmpty());
+    EXPECT_TRUE(game->getPlayBook().all().isEmpty());
 }

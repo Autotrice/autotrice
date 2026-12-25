@@ -440,6 +440,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
     });
     askingLines += asks ? 1 : 0;
     hasOther = hasOther || !asks || askingLines > 1;
+    hasExhaust = hasExhaust || line.param(QStringLiteral("Exhaust")).trimmed() == QLatin1String("True");
     if (Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
         hasTap = true;
     } else {
@@ -498,6 +499,7 @@ void AbilityFacts::dropActivated()
     askingLines = 0;
     hasTap = false;
     hasNonTap = false;
+    hasExhaust = false;
     activatedKnown = false;
 }
 

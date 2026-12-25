@@ -462,6 +462,9 @@ public:
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        if (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
+        }
         entry.triggers = {spec.svar};
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();

@@ -311,7 +311,7 @@ public:
             // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
             card->setManaSpent(QList<int>(6, 0));
             if (Server_Game *game = caster->getGame()) {
-                game->noteSpellCostPaid(card);
+                game->noteSpellCostPaid(card, &ges);
             }
         }
 
@@ -445,6 +445,17 @@ public:
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
             !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
+        }
+        // REMEMBERED-FILTER: `Defined$ Remembered.<selector>` (`Remembered.!ChosenCard`) casts only the remembered
+        // cards the selector matches, read by the same spec as the shared Defined resolver. Each card is judged
+        // below, from the same facts as a Valid$.
+        rules::ValidSelector rememberedSel;
+        if (!rememberedExiledWith && defined.startsWith(QLatin1String("Remembered."))) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            if (spec.kind != rules::DefinedSpec::Remembered || !spec.isSupported()) {
+                return QStringLiteral("this Play card filter (%1) is not automated; resolve it by hand").arg(defined);
+            }
+            rememberedSel = spec.selector;
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
         // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost (mana or `PlayCost$`) by hand.
@@ -749,6 +760,8 @@ public:
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `OwnedBy Spawner>TriggeredTarget` and the other spawner / attacker forms of a reflexive trigger.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderId);
             }
         };
         for (Server_Card *card : sources) {
@@ -792,6 +805,12 @@ public:
             }
             fillPlayerFacts(facts, owner);
             facts.thisTurnCastNames = thisTurnCastNames;
+            // A ChooseCard link of this resolve keeps its picks on the plan until the resolve runs, so `ChosenCard`
+            // is read from there, not from the source.
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                facts.chosenCardKnown = true;
+                facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -807,6 +826,15 @@ public:
             if (exiledWithPool) {
                 facts.exiledWithSourceKnown = true;
                 facts.exiledWithSource = true;
+            }
+            if (!rememberedSel.source.isEmpty()) {
+                const rules::Match m = rememberedSel.matches(facts);
+                if (m == rules::Match::No) {
+                    continue;
+                }
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
+                }
             }
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);

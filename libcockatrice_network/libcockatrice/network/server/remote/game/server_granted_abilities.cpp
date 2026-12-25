@@ -10,9 +10,11 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
@@ -503,7 +505,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
                     continue;
                 }
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
-                if (line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected")) {
+                if (!rules::isManaAbility(face, line)) {
                     continue; // the activate path offers the others
                 }
                 if (survival != GrantedSurvival::Survives) {
@@ -523,10 +525,16 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         }
     }
     for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
-        if (gained.line.api != QLatin1String("Mana") && gained.line.api != QLatin1String("ManaReflected")) {
+        if (!rules::isManaAbility(*gained.face, gained.line)) {
             continue;
         }
         if (loss.kind != AbilityLossKind::None) {
+            result.unknown = true;
+            continue;
+        }
+        // A per-turn limit is counted on the activate path (server_abilities.cpp); a mana ability is not offered
+        // there (server_mana.cpp activationIndexOf answers -1 for a granted line), so a limited one is not automated.
+        if (gained.limitPerTurn > 0) {
             result.unknown = true;
             continue;
         }
@@ -643,7 +651,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
@@ -791,11 +799,11 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
             if (index < 0 || &lookup.script->faces[index] != gained.face ||
                 !rules::grantedActivationRuns(*gained.face, gained.line, true) ||
-                !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
+                !rules::checkGrantedChain(*gained.face, gained.line).isEmpty() ||
                 !activationGateHolds(walk, card, *gained.face, gained.line)) {
                 continue;
             }
-            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
+            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line, gained.limitPerTurn});
         }
     }
     // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when
@@ -828,8 +836,8 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                     seen |= have.key == key;
                 }
                 const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(name));
-                if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
-                    continue; // a mana line is offered by the mana path (grantedManaOf), not as an activated ability
+                if (rules::isManaAbility(face, ability)) {
+                    continue; // a mana ability is offered by the mana path (grantedManaOf), not as an activated ability
                 }
                 if (!seen && activationGateHolds(walk, card, face, ability)) {
                     result.append({card, &face, name, key, ability});

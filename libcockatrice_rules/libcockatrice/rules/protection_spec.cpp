@@ -147,6 +147,17 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
         if (quality.isEmpty() || isUnreadDefinedQuality(quality)) {
             return spec;
         }
+        static const QString playerPrefix = QStringLiteral("Player.PlayerUID_");
+        bool isId = false;
+        const int id = quality.startsWith(playerPrefix) ? quality.mid(playerPrefix.size()).toInt(&isId) : -1;
+        if (isId && id >= 0) {
+            // The player a grantor chose (playerProtectionKeyword): everything that player controls.
+            spec.present = true;
+            spec.playerId = id;
+            spec.quality = quality;
+            readExceptions(parts, spec);
+            return spec;
+        }
         // X/Y and named SVar tests (Card.cmcNEChosenNumber) and the Spell base (Protection:Spell) are read; a stat
         // test against a value the board doesn't supply still answers Unknown when matched.
         spec.selector = ValidSelector::parse(qualitySelectorText(quality), true, true, false, true, true);
@@ -177,6 +188,13 @@ Match ProtectionSpec::matches(const CardFacts &source) const
             return Match::Unknown;
         }
         return source.colors.isEmpty() ? Match::No : exceptionVerdict(*this, source);
+    }
+    if (playerId >= 0) {
+        if (source.controllerId < 0) {
+            reportGap(QStringLiteral("protection:unknown"), quality);
+            return Match::Unknown;
+        }
+        return source.controllerId == playerId ? exceptionVerdict(*this, source) : Match::No;
     }
     if (!selector.isSupported()) {
         reportGap(QStringLiteral("protection:unknown"), quality);

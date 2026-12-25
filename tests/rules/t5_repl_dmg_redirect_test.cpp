@@ -78,9 +78,8 @@ TEST(DamageRedirectSpec, EffectRememberedDestinationWithoutASetStaysManual)
         << effect.reasons.join(",").toStdString();
 }
 
-// Only the remembered destination is planned for an Effect's line: a redirect to the Effect's own card parses as a
-// body, but no Effect host path deals it there, so the Effect stays manual instead of applying half of it.
-TEST(DamageRedirectSpec, EffectSelfDestinationStaysManual)
+// A redirect to the Effect's own card (Daughter of Autumn style) is planned: the run deals it there.
+TEST(DamageRedirectSpec, EffectSelfDestinationIsSupported)
 {
     const QMap<QString, QString> svars{
         {"DamageEvent", "Event$ DamageDone | ActiveZones$ Command | ValidTarget$ You | ReplaceWith$ Send | "
@@ -90,7 +89,7 @@ TEST(DamageRedirectSpec, EffectSelfDestinationStaysManual)
     EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Holder);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent");
-    EXPECT_FALSE(effect.supported());
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
 // A chosen-source redirect needs the chosen card, which the damage body path doesn't have: still manual.

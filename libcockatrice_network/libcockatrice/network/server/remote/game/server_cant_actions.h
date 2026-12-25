@@ -35,6 +35,9 @@ bool canPhaseOut(const Server_Card *card);
 /// True while @p card may phase in: no `Mode$ CantPhaseIn` static covers it.
 bool canPhaseIn(const Server_Card *card);
 
+/// True while @p player may become the monarch: no `Mode$ CantBecomeMonarch` static names them.
+bool canBecomeMonarch(const Server_Player *player);
+
 /// True while @p card may transform: no `Mode$ ...CantTransform...` static covers it.
 bool canTransform(const Server_Card *card);
 

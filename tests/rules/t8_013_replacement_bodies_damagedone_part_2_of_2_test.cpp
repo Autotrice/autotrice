@@ -41,7 +41,7 @@ TEST(T8_013ReplacementBodiesDamageDone, ADrawKeepsTheLinksItsGatePlans)
 
 TEST(T8_013ReplacementBodiesDamageDone, AnotherEventDoesNotGetTheDrawLinks)
 {
-    // The same body on a Moved line: the common row has no GainLife, so it is refused and named by its API.
+    // The same body on a Moved line: the server runs no body for it (#2391), so it is refused and named by its API.
     const Parsed p =
         parseCard(QStringLiteral("Event$ Moved | ActiveZones$ Battlefield | ReplaceWith$ Body"),
                   {{QStringLiteral("Body"), QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1")}});

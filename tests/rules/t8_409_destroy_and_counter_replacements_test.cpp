@@ -82,15 +82,14 @@ TEST(DestroyAndCounterReplacements, EffectHeldAddCounterAmountLineParses)
     EXPECT_EQ(s.counterAmount.mode, ReplacementSpec::CounterAmount::PlusOne);
 }
 
-TEST(DestroyAndCounterReplacements, CounterGrantStillOnlyReadsSpellSubjects)
+TEST(DestroyAndCounterReplacements, CounterGrantReadsAbilitySubjectsOnlyAsPlainWords)
 {
-    // Spider-Punk names ability subjects too. The counter path only judges shields for spells, so accepting the
-    // line would let a countered ability through: it stays manual until abilities are shielded there too.
+    // Spider-Punk names ability subjects too; the counter path shields them (counterShieldMatch), so the line is read.
     EXPECT_EQ(parseLine("R:Event$ Counter | ValidSA$ Spell | Layer$ CantHappen | ActiveZones$ Battlefield").kind,
               ReplacementSpec::GrantedCantBeCountered);
     EXPECT_EQ(
         parseLine(
             "R:Event$ Counter | ValidSA$ Spell,Activated,Triggered | Layer$ CantHappen | ActiveZones$ Battlefield")
             .kind,
-        ReplacementSpec::Unsupported);
+        ReplacementSpec::GrantedCantBeCountered);
 }

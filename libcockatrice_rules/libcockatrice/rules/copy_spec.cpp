@@ -112,6 +112,7 @@ struct Parser
         static const QSet<QString> permanent = {"NumCopies",
                                                 "TokenTapped",
                                                 "TokenAttacking",
+                                                "TokenBlocking",
                                                 "PumpKeywords",
                                                 "AddTypes",
                                                 "SetPower",
@@ -767,6 +768,15 @@ struct Parser
             } else {
                 boolFlag(key, value, spec.attacking);
             }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The card the new tokens block, as a card reference (`Imprinted` for Mirror Match's pass attacker).
+            // `True` has no card to block, so it is refused rather than read as a block of something arbitrary.
+            if (value.isEmpty() || value == QLatin1String("True") || value == QLatin1String("False")) {
+                refuse(QStringLiteral("value:%1.TokenBlocking").arg(api));
+            } else {
+                spec.blocking = true;
+                spec.blockingDefined = value;
+            }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
             spec.pumpKeywords = pumpKeywords(value, &bad);
@@ -1015,6 +1025,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
+        if (key == QLatin1String(kTokensReadAfterLoop) && out.api == Api::CopyPermanent) {
+            out.tokensReadAfterLoop = true;
+            continue;
+        }
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
@@ -1047,7 +1061,8 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
+        out.tokensReadLater =
+            out.tokensReadAfterLoop || tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }
