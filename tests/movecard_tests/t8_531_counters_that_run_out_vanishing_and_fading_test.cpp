@@ -403,15 +403,18 @@ TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndOneUpkeepTriggerThatDeci
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
     EXPECT_FALSE(face.triggers[0].has(QStringLiteral("CheckSVar")));
     EXPECT_EQ(face.svars.value(QStringLiteral("FadingLeft")), QStringLiteral("Count$CardCounters.FADE"));
-    const rules::ScriptAbility sacrifice =
+    const rules::ScriptAbility check =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[0].param(QStringLiteral("Execute"))));
+    EXPECT_EQ(check.api, QStringLiteral("Branch"));
+    EXPECT_EQ(check.param(QStringLiteral("BranchConditionSVar")), QStringLiteral("FadingLeft"));
+    EXPECT_EQ(check.param(QStringLiteral("BranchConditionSVarCompare")), QStringLiteral("GE1"));
+    const rules::ScriptAbility sacrifice =
+        rules::ScriptAbility::parse(face.svars.value(check.param(QStringLiteral("FalseSubAbility"))));
     EXPECT_EQ(sacrifice.api, QStringLiteral("Sacrifice"));
-    EXPECT_EQ(sacrifice.param(QStringLiteral("ConditionSVarCompare")), QStringLiteral("LT1"));
     const rules::ScriptAbility remove =
-        rules::ScriptAbility::parse(face.svars.value(sacrifice.param(QStringLiteral("SubAbility"))));
+        rules::ScriptAbility::parse(face.svars.value(check.param(QStringLiteral("TrueSubAbility"))));
     EXPECT_EQ(remove.api, QStringLiteral("RemoveCounter"));
     EXPECT_EQ(remove.param(QStringLiteral("CounterType")), QStringLiteral("FADE"));
-    EXPECT_EQ(remove.param(QStringLiteral("ConditionSVarCompare")), QStringLiteral("GE1"));
 
     const rules::FaceSupport support = rules::checkSupport(face);
     ASSERT_EQ(support.keywordLines.size(), 2);
