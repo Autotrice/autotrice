@@ -1,0 +1,146 @@
+{
+  "name": "issue-2828-inkshield-prevents-combat-damage-makes-tokens",
+  "origin": "#2828: Hill Giant (3) attacks unblocked; Inkshield cast before damage prevents it and makes three 2/1 Inkling tokens, the player keeps 40 life (closed issue: the shield was refused when it resolved)",
+  "cards": [
+    "Inkshield",
+    "Hill Giant",
+    "Plains",
+    "Swamp"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Inkshield"
+      ],
+      "battlefield": [
+        "Plains",
+        "Plains",
+        "Plains",
+        "Swamp",
+        "Swamp"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Inkshield",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Inkshield",
+      "from": "stack",
+      "payment": {
+        "w": 3,
+        "b": 2
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Inkshield",
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "B",
+      "do": "deal_combat_damage",
+      "expect": {
+        "life": {
+          "A": 40
+        },
+        "zones": {
+          "A.battlefield": [
+            "Plains",
+            "Plains",
+            "Plains",
+            "Swamp",
+            "Swamp",
+            "Inkling Token",
+            "Inkling Token",
+            "Inkling Token"
+          ]
+        }
+      }
+    }
+  ],
+  "tokens": [
+    "wb_2_1_inkling_flying"
+  ]
+}

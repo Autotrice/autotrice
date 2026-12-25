@@ -1,0 +1,192 @@
+{
+    "cards": [
+        "Plains",
+        "Mountain",
+        "Call the Crash",
+        "Swamp",
+        "Island",
+        "Forest"
+    ],
+    "name": "call-the-crash-support-mismatch-20549bce",
+    "origin": "found by sim_runner --probe-card \"Call the Crash\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Call the Crash code 11: the card database has no card named Siege Rhino; make it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Call the Crash"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 21
+    },
+    "steps": [
+        {
+            "card": "Call the Crash",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Call the Crash",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "g": 1,
+                "w": 4
+            }
+        },
+        {
+            "card": "Call the Crash",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "20549bce support_mismatch (Call the Crash): RESOLVE_REFUSED: Call the Crash code : the card database has no card named Siege Rhino; make it by hand"
+}

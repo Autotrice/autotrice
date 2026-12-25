@@ -1,0 +1,173 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Island",
+        "Forest",
+        "Lightning Bolt",
+        "Aether Spike",
+        "Mountain"
+    ],
+    "name": "aether-spike-support-mismatch-31f9a38e",
+    "origin": "found by sim_runner --probe-card \"Aether Spike\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Aether Spike code 11: can't work out what the payer owes (UnlessCost$ Mandatory PayEnergy<N>); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Aether Spike"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Island",
+                "Mountain",
+                "Swamp",
+                "Aether Spike",
+                "Mountain",
+                "Plains",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Aether Spike",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Aether Spike",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Aether Spike",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "31f9a38e support_mismatch (Aether Spike): RESOLVE_REFUSED: Aether Spike code : can't work out what the payer owes (UnlessCost$ Mandatory PayEnergy<N>); resolve it by hand"
+}

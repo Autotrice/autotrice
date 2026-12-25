@@ -1,0 +1,157 @@
+{
+    "cards": [
+        "Forest",
+        "Mountain",
+        "Island",
+        "Codie, Vociferous Codex",
+        "Swamp",
+        "Plains"
+    ],
+    "name": "codie-vociferous-codex-support-mismatch-58573095",
+    "origin": "found by sim_runner --probe-card \"Codie, Vociferous Codex\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Codie, Vociferous Codex code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Codie, Vociferous Codex",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Codie, Vociferous Codex"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Codie, Vociferous Codex",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Codie, Vociferous Codex",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            }
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        }
+    ],
+    "xfail": "58573095 support_mismatch (Codie, Vociferous Codex): unpaid: PAY_REFUSED: Codie, Vociferous Codex code"
+}

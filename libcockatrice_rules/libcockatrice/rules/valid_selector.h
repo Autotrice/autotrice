@@ -391,6 +391,9 @@ struct CardFacts
     /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
     bool impendedKnown = false;
     bool impended = false;
+    /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
+    bool warpedKnown = false;
+    bool warped = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).

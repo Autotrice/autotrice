@@ -54,6 +54,9 @@ struct PlayPermissionStatic
         effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
     /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Graveyard`); a list names each of its words.
     [[nodiscard]] bool coversZone(const QString &zoneWord) const;
+    /// `MayPlayLaterTurn$ True` (engine-written, WARP): the permission is listed only from a turn after the one it was
+    /// granted in
+    bool laterTurn = false;
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call

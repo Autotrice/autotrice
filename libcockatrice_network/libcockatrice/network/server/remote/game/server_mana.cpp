@@ -3520,9 +3520,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.overloadRecorded ||
-         record.mutateRecorded ||         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
-         record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.warpRecorded ||
+         record.overloadRecorded || record.mutateRecorded || record.kickRecorded || record.paidRecorded ||
+         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded ||
+         record.exileRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3561,6 +3562,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.mutateRecorded) {
                     spell->setMutateCast(false);
+                }
+                if (record.warpRecorded) {
+                    spell->setWarped(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -5844,6 +5848,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             castFacts.modes.insert(QStringLiteral("Surge"));
                         }
                     }
+                    if (dashAlts.size() == 1 && dashAlts.first().warp) {
+                        castFacts.modes.insert(QStringLiteral("Warp"));
+                    }
                 }
                 // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
@@ -5931,15 +5938,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
-                return alt.dash || alt.impending || alt.prototype;
+                return alt.dash || alt.impending || alt.prototype || alt.warp;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash, impending or prototype beside another alternative "
+                              QStringLiteral("dash, impending, prototype or warp beside another alternative "
                                              "cost: the payer can't pick which"),
                               QStringLiteral("mana"));
-            return refusedPayment(result, QStringLiteral("alt-cost: dash and another alternative cost are both "
-                                                         "possible: pay by hand"));
+            return refusedPayment(
+                result, QStringLiteral("alt-cost: dash, impending, prototype or warp beside another alternative "
+                                       "cost: pay by hand"));
         }
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
@@ -6069,6 +6077,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        result.warpCharged = chosen->warp;
         result.prototypeCharged = chosen->prototype;
         if (chosen->prototype) {
             spell->setPrototyped(true);
@@ -7789,6 +7798,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.mutateCharged) {
         spell->setMutateCast(true);
         record.mutateRecorded = true;
+    }
+    if (result.warpCharged) {
+        spell->setWarped(true);
+        record.warpRecorded = true;
     }
     if (!result.backFaceCharged.isEmpty()) {
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face

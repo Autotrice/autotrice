@@ -1283,6 +1283,15 @@ public:
                                 pool.append(card);
                             }
                         }
+                        if (ctx.plannedDrawn) {
+                            // PROMPT-AFTER: cards an earlier Draw link of this plan will have put in the hand when
+                            // this link runs (a Cost$ Draw), still on top of the library while the plan is made.
+                            for (Server_Card *card : ctx.plannedDrawn->value(passChooser)) {
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
+                            }
+                        }
                         continue;
                     }
                     if (zoneName == QLatin1String("Sideboard")) {
@@ -1375,6 +1384,12 @@ public:
                     facts.ownerId = card->getOwnerPlayerId();
                     facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
                 }
+                if (ctx.plannedDrawn && ctx.plannedDrawn->value(player).contains(card)) {
+                    // A card an earlier Draw link will draw: it is in the hand, drawn this turn, once that link runs.
+                    facts.offBattlefield = true;
+                    facts.drawnKnown = true;
+                    facts.drawnThisTurn = true;
+                }
                 // t8-590: `Card.ExiledWithSource` names the cards the source exiled that are still in exile.
                 if (readsExiledWithSource) {
                     if (!exiledWithLoaded) {
@@ -1465,14 +1480,23 @@ public:
                     o.playerId = holder->getPlayerId();
                     o.zoneName = card->getZone()->getName();
                     o.cardId = card->getId();
-                    if (card->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
+                    const bool plannedIntoHand = ctx.plannedDrawn && ctx.plannedDrawn->value(holder).contains(card);
+                    if (plannedIntoHand) {
+                        o.zoneName = ZoneNames::HAND; // it will be in the hand when the prompt is answered
+                    } else if (card->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
                         // the prompt looks cards up in a hidden library by position
                         o.cardId = card->getZone()->getCards().indexOf(const_cast<Server_Card *>(card));
                     }
                     prompt.options.append(o);
                 }
+                // A question naming cards an earlier Draw link will draw shows them: closing it unanswered must
+                // still draw them.
+                const bool showsDraw = ctx.plannedDrawn && std::any_of(from.cbegin(), from.cend(), [&](Server_Card *c) {
+                                           auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                                           return ctx.plannedDrawn->value(holder).contains(c);
+                                       });
                 QStringList keys;
-                if (!ctx.ask(prompt, keys)) {
+                if (!(showsDraw ? ctx.askRevealingDraw : ctx.ask)(prompt, keys)) {
                     return false;
                 }
                 QList<Server_Card *> answered;

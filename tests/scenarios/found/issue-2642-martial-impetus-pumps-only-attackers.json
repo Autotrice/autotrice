@@ -1,0 +1,104 @@
+{
+  "name": "issue-2642-martial-impetus-pumps-only-attackers",
+  "origin": "#2642: the creature enchanted by Martial Impetus attacks; only the other creatures attacking an opponent get +1/+1, not an idle creature of the controller nor the defending player's blocker",
+  "cards": [
+    "Martial Impetus",
+    "Grizzly Bears",
+    "Hill Giant",
+    "Air Elemental",
+    "Runeclaw Bear"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Grizzly Bears",
+          "ready": true
+        },
+        {
+          "name": "Runeclaw Bear",
+          "ready": true
+        },
+        {
+          "name": "Hill Giant",
+          "ready": true
+        },
+        {
+          "name": "Martial Impetus",
+          "attach_to": "Grizzly Bears"
+        }
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Air Elemental",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Grizzly Bears",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Runeclaw Bear",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Martial Impetus"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Martial Impetus",
+      "expect": {
+        "cards": [
+          {
+            "name": "Grizzly Bears",
+            "pt": "3/3"
+          },
+          {
+            "name": "Runeclaw Bear",
+            "pt": "3/3"
+          },
+          {
+            "name": "Hill Giant",
+            "pt": "3/3"
+          },
+          {
+            "name": "Air Elemental",
+            "owner": "B",
+            "pt": "4/4"
+          }
+        ]
+      }
+    }
+  ]
+}
