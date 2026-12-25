@@ -640,6 +640,7 @@ static bool namesOnePlayer(const PlayerSpec &spec)
         case K::MostCardsInHand:
         case K::HandCount:
         case K::LostLifeThisTurn:
+        case K::CardsInHandAtTurnStart:
         case K::LifeEquals:
         case K::HighestLife:
         case K::OpponentOf:

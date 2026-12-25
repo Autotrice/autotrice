@@ -183,6 +183,8 @@ struct TurnHistory
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
+    /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
+    QHash<int, int> handStarted;
     QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one

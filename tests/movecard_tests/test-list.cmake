@@ -733,6 +733,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_413_single_replacement_events_test
   t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
+  t8_438_draw_and_token_replacement_bodies_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
@@ -750,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_668_value_comparisons_and_counts_test
+  t8_623_target_forms_for_mass_effects_test
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test

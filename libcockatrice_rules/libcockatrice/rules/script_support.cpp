@@ -60,6 +60,21 @@
 namespace rules
 {
 
+bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (ability.api != QLatin1String("Token") || !ability.has(QStringLiteral("ValidTgts")) ||
+        ability.has(QStringLiteral("SubAbility")) ||
+        ability.param(QStringLiteral("TokenOwner"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    if (!spec.isSupported() || spec.players == TargetSpec::None || spec.hasCards) {
+        return false;
+    }
+    static const QRegularExpression counted(QStringLiteral("^Count\\$Valid [A-Za-z]+\\.TargetedPlayerCtrl$"));
+    return counted.match(svars.value(ability.param(QStringLiteral("TokenAmount")).trimmed()).trimmed()).hasMatch();
+}
+
 /// CT-TARGET-FORMS: the chain-aware form of checkAbilityLink: @p loneParentTarget says the latest targeted link
 /// before this one took one target (ParentTarget names it). The public checkAbilityLink passes true, since a caller
 /// outside a chain walk knows no parent and a target of any count has always stood.
@@ -595,6 +610,7 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
         // The resolver reads who lost life, or whom the source attacked, from the turn history.
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::CardsInHandAtTurnStart:
         case PlayerSpec::Kind::TappedLandForManaThisTurn:
         case PlayerSpec::Kind::AttackedBySourceThisTurn:
             return true;
@@ -2554,7 +2570,8 @@ void checkParams(const ScriptAbility &ability,
             const bool dividedShield = ability.api == QLatin1String("PreventDamage") &&
                                        ability.has(QStringLiteral("DividedAsYouChoose")) &&
                                        ability.has(QStringLiteral("ValidTgts"));
-            if (!takesSeveralTargets(ability.api) && !dividedShield && !eachTargetPlayer(ability)) {
+            if (!takesSeveralTargets(ability.api) && !dividedShield && !eachTargetPlayer(ability) &&
+                !(svars && tokenCountsTargetedPlayers(ability, *svars))) {
                 reasons.append(QStringLiteral("targets:many"));
                 continue;
             }

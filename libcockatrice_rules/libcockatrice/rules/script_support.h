@@ -194,6 +194,11 @@ bool isIgnoredParam(const QString &key);
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
 
+/// A Token link whose only use of its targets is to count what the targeted players control: `ValidTgts$` names
+/// players alone, the tokens are the caster's, `TokenAmount$` is a `Count$Valid <X>.TargetedPlayerCtrl` SVar and no
+/// later link reads the targets. Such a link takes any number of target players and counts over all of them.
+bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
 /// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
 /// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
 /// table: the only opponent, or the one the caster picks (the server asks); `DefendingPlayer` is Forge's spelling of

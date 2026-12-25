@@ -5221,6 +5221,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
         if (player->hasLifeCounter()) {
             rules->turnHistory->lifeStarted[player->getPlayerId()] = player->getLifeTotal();
         }
+        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        rules->turnHistory->handStarted[player->getPlayerId()] = hand ? hand->getCards().size() : 0;
     }
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
     rules->turnHistory->damageTakenLastTurn = rules->lastTurnHistory->damageTaken;
