@@ -945,7 +945,8 @@ public:
             playerForms.append(QStringLiteral("Targeted"));
         } else {
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
-                if (part.player) {
+                // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
+                if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
                 } else {
                     cardForms.append(part.form);

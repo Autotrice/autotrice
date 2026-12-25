@@ -77,6 +77,8 @@ bool effectRememberPlayerForm(const QString &form)
         // The player an attack trigger names as attacked (`TriggeredDefendingPlayer`): the resolver reads it from the
         // offer.
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        // The player a DamageDone trigger's damage went to (Stigma Lasher): the resolver reads it from the offer.
+        case PlayerSpec::Kind::TriggeredTarget:
             return true;
         default:
             return false;
@@ -1531,7 +1533,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // FX-S4: a remembered object is a Defined subject (cards) or a PlayerSpec (players); the server gathers each
         // with the same readers. A form neither reader can name, or one whose zone or cost-paid record only another
         // API resolves, stays manual with the form's own reason. `&` joins both kinds in the one remembered set.
-        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+        // `RememberObjects$ TriggeredTarget` names the damaged permanent, or the damaged player when a static of this
+        // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
+        bool staticsReadPlayer = false;
+        for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
+            staticsReadPlayer =
+                staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
+        }
+        for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
+            if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {
+                part.player = true;
+            }
             if (part.player) {
                 // A `TargetedPlayer` part on a link whose own target can only be a card names no player: the
                 // resolver refuses a card target for it (DR2c), so the form stays manual.
@@ -2073,6 +2085,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                 preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::SourceController &&
                 read.sourceRemembered;
+            // t8-627: a redirect to the Effect's own card (`DamageTarget$ EffectSource`) or to its controller
+            // (`DamageTarget$ You`): Daughter of Autumn, Vassal's Duty, Sivvi's Valor, Kjeldoran Royal Guard. The
+            // server plans the body with the Effect's card as the holder; the line's own filters judge the damage.
+            const QString redirectWhere = line.param(QStringLiteral("DamageTarget")).trimmed();
+            const bool ownerRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
+                                       preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                       ((preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Holder &&
+                                         redirectWhere == QLatin1String("EffectSource")) ||
+                                        (preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Controller &&
+                                         redirectWhere == QLatin1String("You")));
             // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
             // step is the only place that names the set.
             const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
@@ -2164,7 +2186,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect &&
-                        !sourceControllerRedirect) ||
+                        !sourceControllerRedirect && !ownerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
@@ -2693,8 +2715,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
-        if (LifeStatic::parse(ability).supported()) {
-            usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
+        if (const LifeStatic life = LifeStatic::parse(ability); life.supported()) {
+            // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife. `Player.IsRemembered` is judged
+            // against the players this link remembered.
+            if (!life.rememberedPlayer || readsRememberedPlayer) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+                anyReason = true;
+            }
+        }
+        if (const CantBecomeMonarchStatic monarch = CantBecomeMonarchStatic::parse(ability); monarch.present) {
+            // CANT-BECOME-MONARCH: read by serverrules::canBecomeMonarch where the designation is given. A bare line
+            // (no ValidPlayer$) stays manual.
+            if (monarch.isSupported() && ability.has(QStringLiteral("ValidPlayer"))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.CantBecomeMonarch"));
+                anyReason = true;
+            }
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
         if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {

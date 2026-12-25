@@ -2783,6 +2783,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
         "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
         "!ExiledWithSource",
+        "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -2791,16 +2792,16 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny",
-        "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned",
-        "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource",
-        "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn",
-        "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "tributeDeclined", "FullyUnlocked", "foretold", "prepared", "IsPrepared",
-        "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn",
-        "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
+        "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities",
+        "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep",
+        "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer",
+        "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn",
+        "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped",
+        "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
+        "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "FullyUnlocked", "foretold", "prepared",
+        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
+        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -3978,9 +3979,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtDamageThisTurn")) {
-            // Damage the card dealt (not received), from the turn history's per-object record.
-            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn")) {
+            // Damage the card dealt (not received), from the turn history's per-object record; the ToYou form narrows
+            // it to damage dealt to the resolving player (a separate fact: a nested else-if here overflowed the
+            // compiler's block depth).
+            const bool toYou = prop == QLatin1String("dealtDamageToYouThisTurn");
+            const bool known = toYou ? card.dealtDamageToYouKnown : card.dealtDamageByKnown;
+            const bool dealt = toYou ? card.dealtDamageToYou : card.dealtDamageByThisTurn;
+            m = !known ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (bool toCreature = false; parseDealtCombatDamageProp(prop, toCreature)) {
             // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature.
             const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown : card.dealtCombatDamageByKnown;
@@ -4132,7 +4138,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attackingYouOrYourPWLKI")) {
             // The LKI spelling: remembers an attack even after the creature left combat.
-            m = !card.attackingYouLkiKnown ? Match::Unknown : card.attackingYouLki  ? Match::Yes : Match::No;
+            m = !card.attackingYouLkiKnown ? Match::Unknown : card.attackingYouLki ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingCreatureYouCtrl")) {
             m = !card.combat.blockingYouCtrlKnown ? Match::Unknown
                 : card.combat.blockingYouCtrl     ? Match::Yes
@@ -4384,6 +4390,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
                prop == QLatin1String("!ExiledWithEffectSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("ExiledByYou")) {
+        m = !card.exiledByYouKnown ? Match::Unknown : card.exiledByYou ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("surveilledThisTurn")) {
+        m = !card.surveilledKnown ? Match::Unknown : card.surveilledThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("DoubleFaced")) {
         m = !card.doubleFacedKnown ? Match::Unknown : card.doubleFaced ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("Transformed")) {
