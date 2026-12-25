@@ -7,11 +7,11 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
-#include "game/server_combat.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
