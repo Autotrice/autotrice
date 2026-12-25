@@ -675,8 +675,34 @@ public:
                 return reason;
             }
         }
+        // "If you would copy a spell one or more times, instead copy it that many times plus N": the lines of whoever
+        // makes the copies. Abilities are not spells.
+        QHash<const Server_Player *, int> extraCopies;
+        int extraTotal = 0;
+        const int spellCount = int(std::count_if(originals.cbegin(), originals.cend(), [](const Server_Card *c) {
+            return c && !c->isOfferedTrigger() && !c->isOfferedAbility();
+        }));
+        if (amount > 0 && spellCount > 0 && ctx.library) {
+            for (const Server_Player *owner : std::as_const(controllers)) {
+                const Server_Card *unknown = nullptr;
+                const int extra = effectsupport::replacedEventBonus(
+                    *ctx.library, ctx.players, owner, rules::ReplacementSpec::CopySpellEvent,
+                    rules::ReplacementSpec::CopySpellAmountLine, &unknown);
+                // With a copy for each of several targets, the extra copy's target is its controller's choice, which
+                // isn't asked.
+                if (unknown || (extra > 0 && forEach)) {
+                    const QString reason = QStringLiteral("%1 adds or changes copies; copy by hand")
+                                               .arg(unknown ? nameOf(unknown) : QStringLiteral("a permanent"));
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                extraCopies.insert(owner, extra);
+                extraTotal += extra * spellCount;
+            }
+        }
         if (amount > kMaxCopies ||
-            amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() > kMaxCopies) {
+            amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() + extraTotal > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
         // CANT-ACTION: "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
@@ -705,8 +731,10 @@ public:
         } else if (amount > 0) {
             for (Server_Player *owner : std::as_const(controllers)) {
                 for (Server_Card *original : originals) {
-                    out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
-                                                                         spec.nonLegendary, exceptionsOf(spec)));
+                    const bool spell = original && !original->isOfferedTrigger() && !original->isOfferedAbility();
+                    out.effects.append(std::make_shared<CopySpellEffect>(
+                        ctx.game, owner, original, ctx.library, amount + (spell ? extraCopies.value(owner) : 0),
+                        spec.nonLegendary, exceptionsOf(spec)));
                 }
             }
         }

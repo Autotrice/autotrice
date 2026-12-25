@@ -443,6 +443,17 @@ int replacedMillCount(const rules::CardScriptLibrary &library,
                       int count,
                       const Server_Card **unknownReplacer = nullptr);
 
+/// How many more cards @p player draws when a creature of theirs connives, copies they make of a spell, or cards
+/// they look at when they scry, after the face-up battlefield lines of @p kind (rules::ReplacementSpec::eventBonus)
+/// they control. @p eventBit is that event's ReplacementSpec::EventKind. When a line the server can't apply could
+/// apply, @p unknownReplacer names the card and the result is 0: the caller refuses.
+int replacedEventBonus(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
+                       rules::ReplacementSpec::Kind kind,
+                       const Server_Card **unknownReplacer);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
