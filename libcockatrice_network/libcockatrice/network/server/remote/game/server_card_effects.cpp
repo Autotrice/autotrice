@@ -4707,7 +4707,38 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     return;
                 }
             }
+            if (plan.who == rules::RepeatEachPlan::Who::Spec) {
+                // A player filter (lost life this turn, noted, hand size): the shared player reader names them.
+                EffectPlanContext whoContext;
+                whoContext.game = game;
+                whoContext.caster = caster;
+                whoContext.library = &library;
+                whoContext.spell = card;
+                whoContext.svars = &expandedSvars;
+                whoContext.sourcePermanent = sourcePermanent;
+                whoContext.players = players;
+                QList<Server_Player *> named;
+                const QString why =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(plan.playersForm), whoContext, named);
+                if (!why.isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                      QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.players"),
+                                      QStringLiteral("resolve"));
+                    halted = true;
+                    prompts.refusal = why;
+                    return;
+                }
+                // Turn order, as the other player loops.
+                for (Server_Player *p : players) {
+                    if (named.contains(p) && !p->getConceded()) {
+                        each.append(p);
+                    }
+                }
+            }
             for (Server_Player *p : players) {
+                if (plan.who == rules::RepeatEachPlan::Who::Allies || plan.who == rules::RepeatEachPlan::Who::Spec) {
+                    break; // Allies: no teams, so no pass; Spec: already named above
+                }
                 if (plan.who == rules::RepeatEachPlan::Who::You
                         ? p != caster
                         : plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
