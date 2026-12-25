@@ -985,6 +985,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_679_conditions_branches_and_amounts_after_an_earli_v2_rest_test
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
+  t8_677_coin_and_dice_effects_test
   train_t8_684_gain_control_and_attacking_entry_test
   train_t8_694_prevention_and_sacrifice_statics_v2_test
   t8_690_other_replacement_effects_test

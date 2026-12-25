@@ -3918,6 +3918,37 @@ void noteRefusedRemember(Server_Game *game,
 
 } // namespace
 
+namespace
+{
+/// Whether a `SetPower$` / `SetToughness$` static on a battlefield might be setting @p subject's base P/T (layer 7b),
+/// which only the recompute works out. A `Card.Self` one speaks of its own holder, and a characteristic-defining one
+/// (layer 7a) likewise.
+bool staticMaySetBasePt(const QList<Server_Player *> &players,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *subject)
+{
+    for (const Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *held = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &line : held ? held->statics : QList<rules::ScriptAbility>()) {
+                const bool ownOnly =
+                    line.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") ||
+                    line.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+                if ((line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"))) &&
+                    (permanent == subject || !ownOnly)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 namespace linkexpand
 {
 
@@ -4079,6 +4110,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &optionalRememberAmount = state.optionalRememberAmount;
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
     int &rollsPlanned = state.rollsPlanned;
+    QHash<const Server_Card *, QPair<int, int>> &plannedBasePt = state.plannedBasePt;
     int &offersPlanned = state.offersPlanned;
     int &randomCharmsPlanned = state.randomCharmsPlanned;
     QMap<QString, QString> &expandedSvars = state.expandedSvars;
@@ -5518,6 +5550,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const int maxFlips = dice.untilLose ? 100 : rounds;
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
         int extraDice = 0;
+        QList<const Server_Card *> exchangers; // may each exchange one d6 result with their base P/T
         if (!dice.isCoin && diceCount > 0) {
             const Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -5533,6 +5566,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     const rules::ReplacementSpec held = rules::cachedReplacementSpec(*heldFace, line);
                     if (held.kind == rules::ReplacementSpec::RollDiceAdvantageLine) {
                         ++extraDice;
+                    } else if (held.kind == rules::ReplacementSpec::RollDicePtExchangeLine) {
+                        if (dice.sides == 6) {
+                            exchangers.append(permanent);
+                        }
                     } else if (held.kind != rules::ReplacementSpec::Inert) {
                         refuseRoll(QStringLiteral("%1 changes how dice are rolled in a way that isn't automated; "
                                                   "resolve it by hand")
@@ -5540,6 +5577,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
+            }
+        }
+        for (const Server_Card *exchanger : std::as_const(exchangers)) {
+            // With Modifier$ the result isn't the die, and a static that sets base P/T isn't read back here.
+            if (modifier != 0 || staticMaySetBasePt(players, library, exchanger)) {
+                refuseRoll(QStringLiteral("%1 may exchange a result of this roll with its base power or toughness, "
+                                          "which isn't automated here; resolve it by hand")
+                               .arg(nameOf(exchanger)));
+                return;
             }
         }
         if (diceCount + extraDice > 40) {
@@ -5633,6 +5679,62 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 chain.append(none);
                 break;
             }
+            // Each exchanger may swap one result with its base power or toughness, before anything reads the results.
+            QStringList basePtSets;
+            for (const Server_Card *exchanger : std::as_const(exchangers)) {
+                QPair<int, int> base;
+                if (const auto planned = plannedBasePt.constFind(exchanger); planned != plannedBasePt.cend()) {
+                    base = *planned;
+                } else {
+                    bool known = serverrules::basePtOf(library, exchanger, base.first, base.second);
+                    bool bothSet = false;
+                    game->eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second, &bothSet);
+                    if (!known && !bothSet) {
+                        continue; // no base P/T to exchange yet (a `*/*` still entering)
+                    }
+                }
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.text = QStringLiteral("Exchange a die result with the base power or toughness of %1?")
+                                .arg(nameOf(exchanger));
+                spec.options.append({QStringLiteral("keep"), QStringLiteral("Don't exchange")});
+                for (int i = 0; i < kept.size(); ++i) {
+                    if (base.first >= 0) {
+                        spec.options.append(
+                            {QStringLiteral("P%1").arg(i),
+                             QStringLiteral("The %1 for base power %2").arg(kept.at(i)).arg(base.first)});
+                    }
+                    if (base.second >= 0) {
+                        spec.options.append(
+                            {QStringLiteral("T%1").arg(i),
+                             QStringLiteral("The %1 for base toughness %2").arg(kept.at(i)).arg(base.second)});
+                    }
+                }
+                spec.min = 1;
+                spec.max = 1;
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                const QString choice = keys.first();
+                if (choice == QLatin1String("keep")) {
+                    continue;
+                }
+                const bool power = choice.startsWith('P');
+                const int index = qBound(0, choice.mid(1).toInt(), int(kept.size()) - 1);
+                int &side = power ? base.first : base.second;
+                const int rolled = kept.at(index);
+                const int shown = static_cast<int>(rolledDice.indexOf(rolled));
+                kept[index] = side;
+                rolledDice[shown] = side;
+                diceValues[shown] = QString::number(side);
+                side = rolled;
+                plannedBasePt.insert(exchanger, base);
+                basePtSets.append(QStringLiteral("%1:%2:%3:%4")
+                                      .arg(caster->getPlayerId())
+                                      .arg(exchanger->getId())
+                                      .arg(power ? QLatin1Char('P') : QLatin1Char('T'))
+                                      .arg(rolled));
+            }
             for (const int one : std::as_const(kept)) {
                 result += one;
             }
@@ -5724,6 +5826,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             if (!stores.isEmpty()) {
                 rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
+            }
+            if (!basePtSets.isEmpty()) {
+                rolled.params.append({rules::rolledBasePtParam(), basePtSets.join(',')});
             }
             if (!dice.resultSVar.isEmpty()) {
                 expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));

@@ -2550,6 +2550,27 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
            !ignore.has(QStringLiteral("SubAbility"));
 }
 
+/// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll`: the body
+/// names the holder (`VarValue$ Self`) as the card whose base P/T a result may be exchanged with.
+static bool parseRollDicePtExchange(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidPlayer",
+                                           "ValidSides", "ReplaceWith", "Description"};
+    static const QSet<QString> bodyKeys = {"VarName", "VarType", "VarValue"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RollDice") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("ValidSides")).trimmed() != QLatin1String("6")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+           onlyKeys(body, bodyKeys) &&
+           body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("DicePTExchanges") &&
+           body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("CardSet") &&
+           body.param(QStringLiteral("VarValue")).trimmed() == QLatin1String("Self");
+}
+
 /// F2-8: a permanent's `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>` line whose
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
@@ -4734,6 +4755,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseRollDiceAdvantage(face, line)) {
         spec.kind = RollDiceAdvantageLine;
+        return spec;
+    }
+
+    if (parseRollDicePtExchange(face, line)) {
+        spec.kind = RollDicePtExchangeLine;
         return spec;
     }
 

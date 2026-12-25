@@ -88,6 +88,8 @@ struct ExpansionState
     bool optionalRememberAmount = false;
     bool unlessRememberDamaged = false;
     int rollsPlanned = 0;
+    /// Base power / toughness a die-result exchange earlier in this pass has already set, for the next roll to read.
+    QHash<const Server_Card *, QPair<int, int>> plannedBasePt = {};
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
     QMap<QString, QString> expandedSvars = {};

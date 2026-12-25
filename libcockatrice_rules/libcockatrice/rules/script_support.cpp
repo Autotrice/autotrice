@@ -9556,6 +9556,16 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+static bool rollsAsItEnters(const CardFace &face)
+{
+    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
+               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
+    });
+}
+
 struct CachedFaceSupport
 {
     FaceSupport result;
@@ -9658,6 +9668,13 @@ FaceSupport checkSupport(const CardFace &face)
                  spec.event == QLatin1String("?")) &&
                 (spec.destinations.isEmpty() || spec.destinations.contains(QLatin1String("Battlefield")));
             result.etbVetoed = result.etbVetoed || affectsBattlefieldEntry;
+        }
+        // The exchange reads base P/T, which such a card takes from dice rolled as it enters. Keyword lines are
+        // otherwise informational, but nothing runs that roll, so the face is not automated.
+        if (spec.kind == ReplacementSpec::RollDicePtExchangeLine && rollsAsItEnters(face)) {
+            result.vetoReasons.append(QStringLiteral("keyword:ETBReplacement.roll"));
+            result.vetoedByReplacement = true;
+            result.etbVetoed = true;
         }
     }
     result.vetoed = !result.vetoReasons.isEmpty();
