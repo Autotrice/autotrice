@@ -205,9 +205,9 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         // P3d1: "put a card an opponent owns from exile into its owner's graveyard": a literal count of the cards the
-        // payer picks across the opponents' exile. `Card.ExiledWithSource` stays manual: the ChangeZone move cannot
-        // prove whose graveyard the exiled cards go to, so it refuses the move (the link would be a different one).
-        return part.selector == QLatin1String("Card.OppOwn");
+        // payer picks across the opponents' exile. t8-764: `Card.ExiledWithSource` picks among the cards this source
+        // exiled that are still in exile (the server's exiled-with record); each goes to its owner's graveyard.
+        return part.selector == QLatin1String("Card.OppOwn") || part.selector == QLatin1String("Card.ExiledWithSource");
     }
     if (part.kind == QLatin1String("ExileFromHand")) {
         // t5b-cost-trigger: exile N cards of a type from the payer's hand (`All` is any card).
@@ -803,8 +803,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // The payer picks exactly N cards across the opponents' exile (Mandatory$ keeps the pick from being short).
         text =
             QStringLiteral("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | Hidden$ True | Mandatory$ True | "
-                           "ChangeType$ Card.OppOwn | ChangeNum$ %1")
-                .arg(amount);
+                           "ChangeType$ %2 | ChangeNum$ %1")
+                .arg(amount, part.selector);
     } else if (part.kind == QLatin1String("ExileFromHand")) {
         // t5b-cost-trigger: the payer exiles N cards of a type from their own hand (`All` is any card).
         QString valid = part.selector;

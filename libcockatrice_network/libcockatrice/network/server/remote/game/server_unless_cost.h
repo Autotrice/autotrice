@@ -130,6 +130,18 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return true;
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
+        // t8-764: the cards the source exiled that are still in exile; without the source nothing can be paid.
+        if (part.selector == QLatin1String("Card.ExiledWithSource")) {
+            if (!sourcePermanent || !payer->getGame()) {
+                return false;
+            }
+            int recorded = 0;
+            for (const Server_Card *card : serverrules::exiledWithHost(payer->getGame(), sourcePermanent)) {
+                const Server_CardZone *zone = card->getZone();
+                recorded += zone && zone->getName() == QLatin1String(ZoneNames::EXILE) ? 1 : 0;
+            }
+            return recorded >= part.amount;
+        }
         // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
         const Server_Game *game = payer->getGame();
         int cards = 0;

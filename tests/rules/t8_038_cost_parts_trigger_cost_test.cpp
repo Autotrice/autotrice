@@ -120,7 +120,7 @@ TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
     expectManual(kEnters, "CollectEvidence<4>");
     expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
-    expectManual(kEnters, "ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
+    expectManual(kEnters, "ExiledMoveToGrave<1/Card.YouOwn/card>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
     expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
 }
