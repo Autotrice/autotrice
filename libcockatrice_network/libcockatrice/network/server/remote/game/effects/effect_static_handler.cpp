@@ -517,9 +517,11 @@ public:
                              Server_Player *_victimController = nullptr,
                              bool _gainsLife = false,
                              bool _anyVictim = false,
-                             int _amount = 0)
+                             int _amount = 0,
+                             bool _reflect = false)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount),
+          reflect(_reflect)
     {
     }
 
@@ -536,6 +538,7 @@ public:
         shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
         shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
+        shield.preventReflect = reflect;
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
@@ -560,7 +563,8 @@ private:
     Server_Player *victimController;
     bool gainsLife;
     bool anyVictim;
-    int amount; ///< "the next N damage"; 0 prevents all
+    int amount;   ///< "the next N damage"; 0 prevents all
+    bool reflect; ///< the prevented damage is dealt to the chosen source's controller
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -692,7 +696,7 @@ public:
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
                     line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
-                    line.prevention.shieldAmount));
+                    line.prevention.shieldAmount, line.prevention.reflectsToSourceController));
                 return {};
             }
         }

@@ -208,6 +208,8 @@ struct EndOfTurnBuff
     bool preventSpent = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
+    /// Deflecting Palm: the damage the shield prevents is dealt to the controller of the damage's source instead.
+    bool preventReflect = false;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
     /// its amount. The player the follow-up works for (life gain), or -1 for none.
     int preventFollowUpPlayerId = -1;
@@ -338,7 +340,7 @@ struct EndOfTurnBuff
                preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
                preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
                preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
-               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               preventReflect == o.preventReflect && preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&

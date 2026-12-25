@@ -3776,6 +3776,50 @@ int usePreventShields(Server_Game *game,
                 record.steps.append(lifeStep);
             }
         }
+        // Deflecting Palm: "CARDNAME deals that much damage to that source's controller". It is damage: the player's
+        // prevention and amount lines (doubling, "prevent N") and effect prevention see it, and a `LifeReduced` line
+        // that names damage (Worship) limits it. A shield on that player is not drawn from here, so one in play is
+        // reported instead of applied silently.
+        if (buff.preventReflect && taken > 0 && damageSource && damageSource->getZone()) {
+            if (auto *reflected = qobject_cast<Server_Player *>(damageSource->getZone()->getPlayer())) {
+                int dealt = taken;
+                bool unreadShield = false;
+                if (library) {
+                    const int controllerId = controller->getPlayerId();
+                    if (effectPreventsDamage(game, *library, nullptr, controllerId, reflected, nullptr, dealt, false,
+                                             nullptr)) {
+                        dealt = 0;
+                    } else {
+                        dealt = replacedDamageAmount(game, *library, nullptr, controllerId, reflected, nullptr, dealt,
+                                                     false);
+                    }
+                }
+                for (const EndOfTurnBuff &other : game->getEotBuffs()) {
+                    unreadShield = unreadShield ||
+                                   (other.preventAmount > 0 && other.targetPlayerId == reflected->getPlayerId() &&
+                                    other.targetCardId < 0) ||
+                                   (other.preventAmount > 0 && other.preventAnyVictim);
+                }
+                if (unreadShield) {
+                    gaplog::recordGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
+                                      QStringLiteral("PreventDamage"),
+                                      QStringLiteral("a prevention shield may change the reflected damage"),
+                                      QStringLiteral("usePreventShields"));
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                    notice.set_card_name(buff.sourceName.toStdString());
+                    notice.set_reason(QStringLiteral("a shield may prevent the damage dealt to %1; adjust life by hand")
+                                          .arg(reflected->getPlayerName())
+                                          .toStdString());
+                    ges.enqueueGameEvent(notice, noticePlayerId);
+                }
+                if (dealt > 0) {
+                    ResolveUndoStep hurtStep;
+                    mutators::changeLife(reflected, ges, -dealt, &hurtStep, true);
+                    record.steps.append(hurtStep);
+                }
+            }
+        }
         // S5a: the shield's own follow-up (`PreventionSubAbility$`), with the damage it prevented as its amount. The
         // steps are recorded after the shield's, so undo takes them back before restoring the shield.
         if (taken > 0 && buff.preventFollowUpPlayerId >= 0) {
@@ -5249,8 +5293,7 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
     // A line a Continuous static granted (`AddReplacementEffect$`): the receiver is the card the source names, the
     // grantor's face holds the SVars.
     for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
-        if (source.effectId >= 0 || !source.face || !source.card || !source.controller ||
-            source.card->getPhasedOut()) {
+        if (source.effectId >= 0 || !source.face || !source.card || !source.controller || source.card->getPhasedOut()) {
             continue;
         }
         for (const rules::ScriptAbility &line : source.lines) {
