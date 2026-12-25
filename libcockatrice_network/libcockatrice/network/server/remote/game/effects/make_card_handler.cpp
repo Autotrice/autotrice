@@ -76,6 +76,11 @@ public:
         return true;
     }
 
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCards;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = player->getZones().value(zoneName);
@@ -112,6 +117,7 @@ public:
                 ges.enqueueGameEvent(event, player->getPlayerId());
             }
             created.append(card->getId());
+            madeCards.append(card);
         }
         if (created.isEmpty()) {
             return;
@@ -133,6 +139,7 @@ private:
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
     bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
     bool tapped; ///< Battlefield only: the conjured permanents enter tapped.
+    QList<Server_Card *> madeCards; ///< the cards execute() made, for a later link that reads them
 };
 
 class MakeCardHandler : public EffectHandler
