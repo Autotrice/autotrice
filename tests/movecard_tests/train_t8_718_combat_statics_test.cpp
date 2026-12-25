@@ -606,3 +606,17 @@ TEST_F(CombatStaticsTest, HasteFromAnAuraCoversOnlyTheEnchantedCreature)
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     EXPECT_FALSE(sickIssue());
 }
+
+TEST_F(CombatStaticsTest, MustAttackAdvisoryIsForgottenWhenCombatEndsWithoutAttackers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
+    put(players[1], "Test Trove");
+    game->setActivePhase(4);
+    game->setActivePhase(5);
+    ASSERT_EQ(game->getCombat().getIssues().size(), 1);
+    EXPECT_FALSE(game->getCombat().isActive()); // an advisory alone is not a combat
+    game->setActivePhase(10);
+    EXPECT_TRUE(game->getCombat().getIssues().isEmpty());
+}

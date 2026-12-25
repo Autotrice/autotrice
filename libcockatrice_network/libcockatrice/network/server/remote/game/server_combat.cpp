@@ -454,7 +454,7 @@ bool CombatState::removePlayer(int playerId)
 
 bool CombatState::clear()
 {
-    const bool changed = isActive() || damageStep_ != 0;
+    const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
     blockersConfirmed_ = false;
@@ -802,7 +802,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    const bool active = state.isActive();
+    // A must-attack advisory can stand with no attacker declared; it goes with the combat steps too.
+    const bool active = state.isActive() || !state.getIssues().isEmpty();
     if (active) {
         state.clear();
     }
