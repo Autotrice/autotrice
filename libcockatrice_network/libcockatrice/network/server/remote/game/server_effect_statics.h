@@ -229,7 +229,6 @@ struct EffectStaticSource
     QString sourceName;                    ///< captured name, valid even when @ref card is null
     bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
-    QStringList rememberedNames = {};           ///< from EffectStatic::rememberedNames
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
@@ -247,6 +246,7 @@ struct EffectStaticSource
     /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
     /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
     QList<const Server_Card *> rememberedLeft = {};
+    QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves

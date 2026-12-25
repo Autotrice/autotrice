@@ -369,7 +369,6 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         source.chosenNumber = entry.chosenNumber;
         source.chosenColor = entry.chosenColor;
         source.chosenName = entry.chosenName;
-        source.rememberedNames = entry.rememberedNames;
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
                 face ? rules::effectReplacementLine(face->svars.value(name), face->svars)
