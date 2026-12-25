@@ -335,13 +335,12 @@ protected:
     }
 };
 
-
 // The parser reads DefinedPiles$ Remembered,Imprinted; any other pile list stays manual.
 rules::FaceSupport supportOf(const char *piles)
 {
     return rules::checkSupport(
-        rules::CardScript::parse(QString::fromUtf8(kScripts[5][1]).replace(QStringLiteral("Remembered,Imprinted"),
-                                                                           QString::fromLatin1(piles)))
+        rules::CardScript::parse(QString::fromUtf8(kScripts[5][1])
+                                     .replace(QStringLiteral("Remembered,Imprinted"), QString::fromLatin1(piles)))
             .faces[0]);
 }
 
@@ -404,10 +403,12 @@ TEST_F(TwoPilesDefinedTest, ChooserPicksOneOfTheTwoMadePilesAndEachGoesWhereScri
     ASSERT_EQ(answer(players[1], pickRequest.prompt().prompt_id(), {1}, pickAnswer), Response::RespOk); // pile 2
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), hand0 + 2) << "the other pile went to the hand";
-    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 3) << "the chosen pile and the spell went to the grave";
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 3)
+        << "the chosen pile and the spell went to the grave";
     for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
         EXPECT_TRUE(card->getName() == QStringLiteral("Test Hidden A") ||
-                    card->getName() == QStringLiteral("Test Hidden B") || card->getName() == QStringLiteral("Test Two Piles"))
+                    card->getName() == QStringLiteral("Test Hidden B") ||
+                    card->getName() == QStringLiteral("Test Two Piles"))
             << card->getName().toStdString();
     }
     // The whole resolve (both exiles, the choice, both pile moves) undoes as one unit.

@@ -511,8 +511,8 @@ private:
         const QString faceDown = link.param(QStringLiteral("FaceDown")).trimmed();
         // DefinedPiles$: the first pile is the face-down one (Abstract Performance exiles it face down), so it is
         // named by its size unless FaceDown$ says otherwise.
-        const bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True") ||
-                               (fromPiles && faceDown.isEmpty());
+        const bool hidePile1 =
+            faceDown == QLatin1String("One") || faceDown == QLatin1String("True") || (fromPiles && faceDown.isEmpty());
         const bool hidePile2 = faceDown == QLatin1String("True");
         const int n = int(state.all.size());
         if (n > 0 && !fromPiles) {

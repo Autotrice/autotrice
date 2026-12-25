@@ -2863,7 +2863,8 @@ void checkParams(const ScriptAbility &ability,
             } else if (key == QLatin1String("DefinedPiles")) {
                 // t8-762: the two piles an earlier pair of links made: the first Dig's remembered cards and the
                 // second's imprinted ones. Any other list stays manual (checkChain also needs both producers).
-                if (v != QLatin1String("Remembered,Imprinted") || !ability.param(QStringLiteral("DefinedCards")).isEmpty() ||
+                if (v != QLatin1String("Remembered,Imprinted") ||
+                    !ability.param(QStringLiteral("DefinedCards")).isEmpty() ||
                     ability.has(QStringLiteral("ValidCards"))) {
                     reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
                 }
