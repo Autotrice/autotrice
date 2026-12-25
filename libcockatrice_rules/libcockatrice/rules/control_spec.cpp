@@ -248,7 +248,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
 
     if (line.has(QStringLiteral("NewController"))) {
         s.newController = line.param(QStringLiteral("NewController")).trimmed();
-        if (!isPlayerRef(s.newController)) {
+        // T8-653: `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
+        // than one player qualifies. The mass take (parseGainControlMassTake) keeps refusing it.
+        if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Opponent")) {
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
