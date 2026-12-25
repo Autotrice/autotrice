@@ -1255,6 +1255,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         /// `TokenBlocking$`: the attacker this card's tokens block, or -1.
         int blockPlayerId = -1;
         int blockCardId = -1;
+        QString tokenScript; ///< the copied permanent is a token made from this token script
+        QString copyOf;      ///< ... or a token copy of this card
     };
     QList<Planned> planned;
     int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
@@ -1265,7 +1267,11 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         if (!remembered && ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(card));
         }
-        if (const QString reason = remembered ? rememberedBlock(*ctx.library, card) : copyBlock(*ctx.library, card);
+        // A token among the matched permanents is copied the way populate copies one (Redoubled Stormsinger).
+        const bool tokenCopy = !remembered && isTokenPermanent(*ctx.library, card);
+        if (const QString reason = remembered  ? rememberedBlock(*ctx.library, card)
+                                   : tokenCopy ? tokenCopyBlock(*ctx.library, card, spec)
+                                               : copyBlock(*ctx.library, card);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1320,12 +1326,19 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
             blockPlayerId = attack->attackerPlayerId;
             blockCardId = attack->attackerCardId;
         }
-        planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
-                        rules::tableGridRow(copyFacts.types), note, mods, blockPlayerId, blockCardId});
+        if (tokenCopy && !card->getTokenScript().isEmpty()) {
+            const rules::TokenAppearance look = rules::tokenAppearance(*face);
+            planned.append({card->getName(), QString(), card->getColor(), look.pt, numCopies, look.row, look.annotation,
+                            CardRulesState::CopyMods(), blockPlayerId, blockCardId, card->getTokenScript(), QString()});
+        } else {
+            planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
+                            rules::tableGridRow(copyFacts.types), note, mods, blockPlayerId, blockCardId, QString(),
+                            tokenCopy ? card->getCopyOf() : QString()});
+        }
     }
     for (const Planned &p : planned) {
         auto effect = std::make_shared<CopyTokensEffect>(controller, p.name, p.providerId, p.color, p.pt, p.numCopies,
-                                                         spec.tapped, p.row, QString(), QString(), p.note, p.mods);
+                                                         spec.tapped, p.row, p.tokenScript, p.copyOf, p.note, p.mods);
         if (attackPlayer >= 0) {
             effect->armAttack(ctx.game, attackPlayer, attackCard);
         }
