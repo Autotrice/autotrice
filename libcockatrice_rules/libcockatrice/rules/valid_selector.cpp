@@ -2927,18 +2927,19 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Paired", "PairedWith", "Above", "DirectlyAbove"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
-        "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "wasDealtNonCombatDamageThisTurn", "dealtDamageThisTurn",
-        "dealtDamageToYouThisTurn", "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged",
-        "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
-        "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost",
-        "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
-        "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
-        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "AttachedHere", "!equipped", "!Attached",
-        "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed",
-        "tributeDeclined", "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary",
-        "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn",
-        "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "MostProminentCreatureTypeInLibrary", "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast",
+        "SecondSpellCastThisTurn", "prowled", "sneaked", "spectacle", "activated", "wasDealtDamageThisTurn",
+        "wasDealtNonCombatDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
+        "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
+        "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
+        "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
+        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
+        "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown",
+        "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "AttachedHere", "!equipped", "!Attached", "enchanted",
+        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined",
+        "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
+        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
+        "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4437,6 +4438,22 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
 {
     // Combat-alone properties handled here to avoid exceeding MSVC's nesting depth in matchProp.
+    if (prop == QLatin1String("MostProminentCreatureTypeInLibrary")) {
+        // The card has one of the creature subtypes tied for the most creature cards in the library searched.
+        if (!card.libraryCreatureTypesKnown || !card.typesKnown) {
+            return Match::Unknown;
+        }
+        if (card.changeling) {
+            // Every creature type (CR 702.73a): it has a prominent type whenever the library has one.
+            return card.libraryProminentCreatureTypes.isEmpty() ? Match::No : Match::Yes;
+        }
+        for (const QString &word : card.types) {
+            if (card.libraryProminentCreatureTypes.contains(word, Qt::CaseInsensitive)) {
+                return Match::Yes;
+            }
+        }
+        return Match::No;
+    }
     if (prop == QLatin1String("attackingAlone")) {
         return !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("blockingAlone")) {
