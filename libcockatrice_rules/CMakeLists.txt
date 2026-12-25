@@ -36,6 +36,7 @@ set(HEADERS
   libcockatrice/rules/etb_counter.h
   libcockatrice/rules/flow_spec.h
   libcockatrice/rules/gap_report.h
+  libcockatrice/rules/keyword_automation.h
   libcockatrice/rules/hand_size_static.h
   libcockatrice/rules/keyword_grant.h
   libcockatrice/rules/land_play_static.h
@@ -186,6 +187,7 @@ add_library(
   libcockatrice/rules/etb_counter.cpp
   libcockatrice/rules/flow_spec.cpp
   libcockatrice/rules/gap_report.cpp
+  libcockatrice/rules/keyword_automation.cpp
   libcockatrice/rules/hand_size_static.cpp
   libcockatrice/rules/keyword_grant.cpp
   libcockatrice/rules/land_play_static.cpp
