@@ -16,6 +16,9 @@
 namespace rules
 {
 
+/// The parameter RepeatEachPlan adds to a pass's CopyPermanent whose tokens a link after the loop reads.
+inline constexpr const char *kTokensReadAfterLoop = "__TokensReadAfterLoop";
+
 /**
  * What a Forge copy effect asks for (COPY-S1a). Parsing only: nothing here makes a token or changes a
  * card. It reads the `CopyPermanent` (create tokens that are copies), `Clone` (a card becomes a copy)
@@ -110,6 +113,7 @@ struct CopySpec
     /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
+    bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
     bool nonLegendary = false; ///< CopyPermanent / CopySpellAbility `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `WithCountersType$ P1P1` / `WithCountersAmount$ 2`: the new tokens enter with that many counters

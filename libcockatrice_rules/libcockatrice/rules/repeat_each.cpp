@@ -5,6 +5,8 @@
 
 #include "repeat_each.h"
 
+#include "copy_spec.h"
+
 #include "count_expr.h"
 #include "effect_registry.h"
 #include "flow_spec.h"
@@ -511,6 +513,29 @@ bool parseIterationAmount(const QString &text, const QMap<QString, QString> &sva
     if (parseAmount(text, stat)) {
         out = stat;
         return true;
+    }
+    return false;
+}
+
+/// Whether a link after @p loop (its `SubAbility$` chain) reads `Remembered`, which holds what the passes remembered.
+bool readsRememberedAfter(const ScriptAbility &loop, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    QString next = loop.param(QStringLiteral("SubAbility")).trimmed();
+    while (!next.isEmpty() && !seen.contains(next)) {
+        seen.insert(next);
+        const ScriptAbility after = ScriptAbility::parse(svars.value(next));
+        if (!after.isValid()) {
+            return false; // the chain stays unsupported there
+        }
+        if (after.api != QLatin1String("Cleanup")) {
+            for (const auto &param : after.params) {
+                if (param.second.contains(QLatin1String("Remembered"))) {
+                    return true;
+                }
+            }
+        }
+        next = after.param(QStringLiteral("SubAbility")).trimmed();
     }
     return false;
 }
@@ -1051,7 +1076,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
-        "IsCurse", "PrecostDesc"};
+        "IsCurse", "PrecostDesc",
+        // When the spell may be cast (Mirror Match), enforced where it is cast, not by the loop.
+        "ActivationPhases"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -1636,6 +1663,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             params.append({key, value});
         }
         sub.params = params;
+        if (sub.api == QLatin1String("CopyPermanent") &&
+            sub.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True") &&
+            readsRememberedAfter(link, svars)) {
+            sub.params.append({QString::fromLatin1(kTokensReadAfterLoop), QStringLiteral("True")});
+        }
         plan.chain.append(sub);
     }
     if (overCards && cardPassWritesSet) {

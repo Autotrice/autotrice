@@ -1024,6 +1024,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
+        if (key == QLatin1String(kTokensReadAfterLoop) && out.api == Api::CopyPermanent) {
+            out.tokensReadAfterLoop = true;
+            continue;
+        }
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
@@ -1056,7 +1060,8 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
+        out.tokensReadLater =
+            out.tokensReadAfterLoop || tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }

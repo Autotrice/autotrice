@@ -459,6 +459,7 @@ bool CombatState::clear()
     blockOffers_.clear();
     effectBlockedOffered_.clear();
     effectBlockPairsOffered_.clear();
+    putBlockingPairs_.clear();
     ninjutsuDefenders_.clear();
     return changed;
 }
@@ -1041,7 +1042,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes);
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered);
 static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges);
 
 static QString confirmBlockers(Server_Game *game,
@@ -1392,7 +1394,8 @@ static void offerAttackTriggers(Server_Game *game,
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        const QList<BlockChange> &changes)
+                        const QList<BlockChange> &changes,
+                        QList<QPair<int, int>> *offered)
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
@@ -1464,6 +1467,9 @@ void offerBlockTriggers(Server_Game *game,
             event.blockerFacts = record.facts;
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
+            if (state.putOntoBattlefieldBlocking(attackerKey, blockerKey)) {
+                return; // it never blocked as a declaration does: the attacker's events only
+            }
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
             TriggerEvent blocks;
             blocks.kind = rules::TriggerSpec::Event::Blocks;
@@ -1541,6 +1547,9 @@ void offerBlockTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
+    if (offered) {
+        offered->append(created);
+    }
     if (changes.isEmpty()) {
         state.setBlockOffers(created);
     } else if (!early) {

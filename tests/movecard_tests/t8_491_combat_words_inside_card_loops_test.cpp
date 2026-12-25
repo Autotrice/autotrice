@@ -13,6 +13,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -104,17 +105,31 @@ const char *kScripts[][2] = {
               "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
               "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered\n"},
     {"mirror", "Name:Test Mirror\nManaCost:2 U\nTypes:Artifact\n"
-               "A:AB$ RepeatEach | Cost$ 0 | RepeatCards$ Creature.attackingYouOrYourPW | UseImprinted$ True | "
-               "RepeatSubAbility$ DBCloneAndBlock | ChangeZoneTable$ True\n"
+               "A:AB$ RepeatEach | Cost$ 0 | ActivationPhases$ Declare Blockers | "
+               "RepeatCards$ Creature.attackingYouOrYourPW | UseImprinted$ True | "
+               "RepeatSubAbility$ DBCloneAndBlock | ChangeZoneTable$ True | SubAbility$ DelTrig\n"
                "SVar:DBCloneAndBlock:DB$ CopyPermanent | Defined$ Imprinted | TokenBlocking$ Imprinted | "
-               "RememberTokens$ True\n"},
+               "RememberTokens$ True\n"
+               "SVar:DelTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | Execute$ TrigExile | "
+               "RememberObjects$ Remembered | SubAbility$ DBCleanup | TriggerDescription$ Exile those tokens at "
+               "end of combat.\n"
+               "SVar:TrigExile:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Battlefield | "
+               "Destination$ Exile\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bushi", "Name:Test Bushi\nManaCost:1 R\nTypes:Creature Human Samurai\nPT:2/2\n"
+              "T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigNothing | TriggerZones$ Battlefield | "
+              "TriggerDescription$ Whenever this creature becomes blocked, nothing.\n"
+              "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ TrigNothing | "
+              "TriggerZones$ Battlefield | TriggerDescription$ Whenever this creature becomes blocked by a creature, "
+              "nothing.\n"
+              "SVar:TrigNothing:DB$ Nothing\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Defender", "Test Holga", "Test Mirror"}) {
+    for (const char *name : {"Test Bear", "Test Defender", "Test Holga", "Test Mirror", "Test Bushi"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -224,6 +239,7 @@ protected:
 
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kDeclareBlockers = 6;
+    static constexpr int kEndCombat = 8;
 
     Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
     {
@@ -232,6 +248,7 @@ protected:
         cmd.set_defender_player_id(defender);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -242,6 +259,7 @@ protected:
         cmd.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -252,6 +270,7 @@ protected:
         cmd.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -304,6 +323,7 @@ protected:
         cmd.set_card_id(stack.last()->getId());
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdResolveCard(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         if (pending) {
             *pending = response == Response::RespOk && game->getPendingResolve() != nullptr;
@@ -341,6 +361,7 @@ TEST_F(T8_491_CombatWordsTest, HolgaPumpCountsTheDefendersCreatures)
     place(players[1], QStringLiteral("Test Defender"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], holga, 0));
     EXPECT_EQ(powerOf(bear), 5) << "2/2 plus +1/+0 for each of the three creatures the defender controls";
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/2")) << "what the players see";
 }
 
 TEST_F(T8_491_CombatWordsTest, HolgaPumpsEachOfTwoAttackers)
@@ -422,6 +443,7 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTwoAttackersUndoRestoresTheCombat)
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
     undone.sendToGame(game);
     EXPECT_EQ(tokensOf(players[1]), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the delayed exile goes with them";
     for (const CombatAttack &attack : game->getCombat().getAttacks()) {
         EXPECT_TRUE(attack.blockers.isEmpty());
         EXPECT_FALSE(attack.blocked) << "the earliest snapshot is restored last";
@@ -448,6 +470,64 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenIsNotOfferedABlockTriggerOnConfir
     EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
     EXPECT_TRUE(offeredTriggers(players[1]).isEmpty())
         << "the token's blocks trigger must not be offered when the blockers are confirmed";
+}
+
+TEST_F(T8_491_CombatWordsTest, MirrorMatchTokensAreExiledAtEndOfCombat)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
+    attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
+    ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
+    ASSERT_EQ(tokensOf(players[1]), 2);
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed exile is set up";
+    EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 2) << "it remembers both passes' tokens";
+
+    game->setActivePhase(kEndCombat);
+    ASSERT_EQ(offeredTriggers(players[1]).size(), 1);
+    ASSERT_TRUE(resolveTop(players[1]->getPlayerId()));
+    EXPECT_EQ(tokensOf(players[1]), 0) << "the delayed trigger exiled the tokens";
+}
+
+TEST_F(T8_491_CombatWordsTest, MirrorMatchOffersTheAttackersBecomesBlockedTriggersAfterBlocksAreConfirmed)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attacker(players[0], QStringLiteral("Test Bushi"), players[1]->getPlayerId());
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_TRUE(offeredTriggers(players[0]).isEmpty());
+
+    Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
+    ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
+    EXPECT_EQ(offeredTriggers(players[0]).size(), 2) << "becomes blocked, and becomes blocked by a creature";
+
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    undone.sendToGame(game);
+    EXPECT_TRUE(offeredTriggers(players[0]).isEmpty()) << "undo withdraws the triggers the block offered";
+    EXPECT_FALSE(game->getCombat().getAttacks().first().blocked);
+}
+
+TEST_F(T8_491_CombatWordsTest, MirrorMatchBeforeConfirmationOffersTheBecomesBlockedTriggersOnce)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attacker(players[0], QStringLiteral("Test Bushi"), players[1]->getPlayerId());
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
+    ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
+    EXPECT_EQ(offeredTriggers(players[0]).size(), 2);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(offeredTriggers(players[0]).size(), 2) << "confirming the blockers offers nothing twice";
 }
 
 } // namespace

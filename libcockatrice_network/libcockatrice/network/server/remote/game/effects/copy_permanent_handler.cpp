@@ -11,6 +11,8 @@
 // (except a trigger's event card that has left: last-known information, see lkiSource),
 // so those copies are made by hand; a card never becomes a copy of something the server has no script for.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -422,8 +424,8 @@ public:
         attackCardId = _defenderCardId;
     }
 
-    /// `TokenBlocking$ <card>`: the new tokens enter blocking this attacker. They were not
-    /// declared as blockers, so no block trigger is offered for them (the combat entry alone is set).
+    /// `TokenBlocking$ <card>`: the new tokens enter blocking this attacker. They were not declared as blockers,
+    /// so their own "whenever this blocks" never fires; the attacker's "becomes blocked" abilities do (CR 509.3c).
     void armBlock(Server_Game *_game, int _attackerPlayerId, int _attackerCardId)
     {
         game = _game;
@@ -465,6 +467,7 @@ public:
         if (willBlock) {
             undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
         }
+        QList<combat::BlockChange> blockChanges;
         for (int i = 0; i < amount; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
             Server_Card *token = caster->createTokenCard(table, {name, providerId, tokenScript}, x, row, annotation,
@@ -499,14 +502,17 @@ public:
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
-            if (willBlock && game->getCombat().setBlocker(blockAttackerPlayerId, blockAttackerCardId,
-                                                          caster->getPlayerId(), token->getId())) {
-                // The token is a blocker without a declaration (rule 509.1a is about declared blockers): no block
-                // trigger is offered for it now, and noting the pair keeps the later blocker confirmation from
-                // offering one either.
-                blocked = true;
-                game->getCombat().noteEffectOfferedBlockPair({blockAttackerPlayerId, blockAttackerCardId},
-                                                             {caster->getPlayerId(), token->getId()});
+            if (willBlock) {
+                CombatState &state = game->getCombat();
+                const CombatAttack *attack = state.findAttack(blockAttackerPlayerId, blockAttackerCardId);
+                const bool becomesBlocked = attack && !attack->blocked;
+                if (state.setBlocker(blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(), token->getId(),
+                                     true)) {
+                    state.notePutBlocking({blockAttackerPlayerId, blockAttackerCardId},
+                                          {caster->getPlayerId(), token->getId()});
+                    blockChanges.append({blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(),
+                                         token->getId(), becomesBlocked});
+                }
             }
             if (game && endStep != rules::TokenEffect::EndStep::None) {
                 EndStepDuty duty;
@@ -518,10 +524,15 @@ public:
                 game->addEndStepDuty(duty);
             }
         }
-        undoSteps.append(undoStep);
-        if (game && blocked) {
+        if (!blockChanges.isEmpty()) {
             combat::sendChanged(game, ges); // the tokens' block entries
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library) {
+                combat::offerBlockTriggers(game, *library, ges, blockChanges, &undoStep.blockOffers);
+            }
         }
+        undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
             resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
             for (int tokenId : undoStep.createdTokenIds) {
@@ -558,7 +569,6 @@ private:
     int attackCardId = -1;
     int blockAttackerPlayerId = -1; ///< armBlock: the attacker the new tokens block
     int blockAttackerCardId = -1;
-    bool blocked = false; ///< at least one token was added as a blocker
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
     QString hasteSource;             ///< non-null: grant the new tokens Haste until end of turn

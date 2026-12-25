@@ -64,6 +64,28 @@ TEST(T8_491CombatWordsInsideCardLoops, MirrorMatchPoolIsSupported)
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(QLatin1Char(',')).toStdString();
 }
 
+TEST(T8_491CombatWordsInsideCardLoops, MirrorMatchFullLineMarksTheTokensTheDelayedExileReads)
+{
+    // The whole printed chain: a cast-timing restriction on the loop, and a delayed trigger after it that reads the
+    // tokens every pass remembered.
+    const QMap<QString, QString> svars{
+        {QStringLiteral("DBSub"), QStringLiteral("DB$ CopyPermanent | Defined$ Imprinted | "
+                                                 "TokenBlocking$ Imprinted | RememberTokens$ True")},
+        {QStringLiteral("DelTrig"), QStringLiteral("DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
+                                                   "Execute$ TrigExile | RememberObjects$ Remembered")}};
+    const RepeatEachPlan plan = RepeatEachPlan::parse(
+        ScriptAbility::parse(QStringLiteral("SP$ RepeatEach | ActivationPhases$ Declare Blockers | "
+                                            "RepeatCards$ Creature.attackingYouOrYourPW | UseImprinted$ True | "
+                                            "RepeatSubAbility$ DBSub | SubAbility$ DelTrig")),
+        svars);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(QLatin1Char(',')).toStdString();
+    ASSERT_EQ(plan.chain.size(), 1);
+    CopySpec spec;
+    ASSERT_TRUE(CopySpec::parse(plan.chain.first(), svars, spec));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(spec.tokensReadLater);
+}
+
 TEST(T8_491CombatWordsInsideCardLoops, PoolCombatWordsStillRefusedForOtherForms)
 {
     // attacking <player spec> is only as readable as the facts: a form the facts can't name stays unsupported.

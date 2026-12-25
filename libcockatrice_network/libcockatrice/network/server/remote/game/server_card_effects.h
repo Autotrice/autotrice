@@ -420,6 +420,9 @@ struct ResolveUndoStep
     QVariantMap data;
     std::shared_ptr<CombatState>
         combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
+    /// CreateTokens: trigger offers (player id, card id of the stack token) made by the tokens' blocks; undo
+    /// removes the ones still on a stack.
+    QList<QPair<int, int>> blockOffers;
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
