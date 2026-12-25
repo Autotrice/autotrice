@@ -93,6 +93,27 @@ int RepeatEachPlan::rounded(int value, const QString &round)
 namespace
 {
 
+/// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
+/// this turn, players noted under a name, players holding a counted hand, and `HasCardsInHand_Card_LTX` where
+/// the face's X is the highest hand size (the players holding fewer cards than the most).
+QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
+{
+    if (players == QLatin1String("Player.HasCardsInHand_Card_LTX")) {
+        return svars.value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestCardsInHand")
+                   ? QStringLiteral("Player.withFewerCardsInHandThanMost")
+                   : QString();
+    }
+    const PlayerSpec spec = PlayerSpec::parse(players);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::NotedFor:
+        case PlayerSpec::Kind::HandCount:
+            return players;
+        default:
+            return {};
+    }
+}
+
 bool isRememberedForm(const QString &value)
 {
     const QString v = value.trimmed();
@@ -1233,6 +1254,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // Myriad: every opponent but the one the attacker is attacking. The resolver reads that player from the
         // trigger event (server_card_effects.cpp); the support check only has to know the form.
         plan.who = Who::OpponentsExceptDefender;
+    } else if (players == QLatin1String("OppNonTriggeredDefender")) {
+        // Kharasha Foothills, Shredder: the same loop as Myriad's `OppNonDefendingPlayer` (the attack's defender).
+        plan.who = Who::OpponentsExceptDefender;
+    } else if (players == QLatin1String("Player.Allies")) {
+        plan.who = Who::Allies;
+    } else if (const QString form = playersFilterForm(players, svars); !form.isEmpty()) {
+        plan.who = Who::Spec;
+        plan.playersForm = form;
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);

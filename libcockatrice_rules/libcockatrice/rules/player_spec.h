@@ -201,6 +201,9 @@ struct PlayerSpec
     /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
     /// matching permanents instead of the most. Every tied player is named.
     bool fewest = false;
+    /// MostCardsInHand: the `withFewerCardsInHandThanMost` spelling (`RepeatPlayers$ Player.HasCardsInHand_Card_LTX`
+    /// where X is the highest hand size): the players NOT tied for the most cards in hand.
+    bool belowMost = false;
     /// HighestLife: the `withLowestLife` spelling, which names the players tied for the lowest life total instead.
     bool lowestLife = false;
     /// LifeEquals: the life total compared with.
