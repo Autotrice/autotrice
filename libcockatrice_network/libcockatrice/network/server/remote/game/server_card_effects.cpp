@@ -5076,9 +5076,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
                 for (Server_Player *p : players) {
-                    if (plan.who == rules::RepeatEachPlan::Who::You ? p != caster
-                                                                    : plan.who != rules::RepeatEachPlan::Who::Players &&
-                                                                          p == caster) {
+                    if (plan.who == rules::RepeatEachPlan::Who::You
+                            ? p != caster
+                            : plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
                         continue;
                     }
                     if (defendingId >= 0 && p->getPlayerId() == defendingId) {

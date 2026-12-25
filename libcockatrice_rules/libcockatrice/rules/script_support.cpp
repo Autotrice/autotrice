@@ -4843,7 +4843,7 @@ void checkChain(const CardFace &face,
         const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
         if (api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("AmountFromVotes")) &&
             !(RepeatEachPlan::parse(ability, face.svars).over == RepeatEachPlan::Over::Players ? flow.votedPlayers
-                                                                                                : flow.votedObjects)) {
+                                                                                               : flow.votedObjects)) {
             // VOTE-COUNTS: no earlier card vote kept the counts this loop reads.
             reasons.append(QStringLiteral("param:RepeatEach.AmountFromVotes"));
         }

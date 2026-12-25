@@ -299,15 +299,16 @@ TEST(T8_681VotingSupport, AmountFromVotesWithoutAPlayerVoteStaysManual)
         "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBRep\n"
         "SVar:DBRep:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw | AmountFromVotes$ True\n"
         "SVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ Votes\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.AmountFromVotes"))) << reasons.join(", ").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.AmountFromVotes")))
+        << reasons.join(", ").toStdString();
 }
 
 TEST(T8_681VotingSupport, VotePlayerBesideChoicesStaysManual)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "Name:N\nManaCost:B\nTypes:Sorcery\n"
-        "A:SP$ Vote | Defined$ Player | VotePlayer$ Player | Choices$ DBA\n"
-        "SVar:DBA:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"));
+    const QStringList reasons =
+        faceReasons(QStringLiteral("Name:N\nManaCost:B\nTypes:Sorcery\n"
+                                   "A:SP$ Vote | Defined$ Player | VotePlayer$ Player | Choices$ DBA\n"
+                                   "SVar:DBA:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Vote.VotePlayer"))) << reasons.join(", ").toStdString();
 }
 
