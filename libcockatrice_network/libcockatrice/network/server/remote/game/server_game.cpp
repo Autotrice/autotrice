@@ -8218,6 +8218,11 @@ const QList<EffectStatic> &Server_Game::getEffectStatics() const
     return rules->effectStatics;
 }
 
+void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)
+{
+    rules->keptSpellCopies.append(card);
+}
+
 int Server_Game::addEffectStatic(EffectStatic entry)
 {
     entry.id = rules->nextEffectId++;

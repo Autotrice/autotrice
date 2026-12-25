@@ -141,6 +141,7 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copy_spell_defined_test
+  copy_spell_effect_test
   copypermanent_defined_test
   count_expr_1909_test
   count_imprinted_exiled_test

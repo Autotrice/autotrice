@@ -211,7 +211,11 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
             if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
                 continue;
             }
-            // Detached sources can emit statics safely now that face lookup handles detachedSource properly.
+            // Detached (retired token) sources only emit statics whose server readers are null-card-safe.
+            if (detached && ability.api != QLatin1String("CantPreventDamage") &&
+                ability.api != QLatin1String("CantBeActivated")) {
+                continue;
+            }
             QString what = ability.param(QStringLiteral("Description")).trimmed();
             if (what.isEmpty()) {
                 what = ability.api;
@@ -297,11 +301,10 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
         const Server_Card *card = effectSourceCard(game, entry);
-        const bool detached = !card && entry.detachedSource && !entry.sourceName.isEmpty();
-        if (!controller || controller->getConceded() || (!card && !detached)) {
+        if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        const rules::CardFace *face = card ? printedFaceOf(library, card) : detachedFaceOf(library, entry);
+        const rules::CardFace *face = printedFaceOf(library, card);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
         source.chosenNumber = entry.chosenNumber;
@@ -435,10 +438,37 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
         }
         return holds ? source : nullptr;
     }
+    if (!source && entry.spellCopy) {
+        // Never by id: the copy is gone for good, and the snapshot's zone lives as long as its owner plays.
+        const auto *owner =
+            qobject_cast<Server_Player *>(game->getPlayers().value(entry.spellCopy->getOwnerPlayerId(), nullptr));
+        return owner && !owner->getConceded() ? entry.spellCopy.get() : nullptr;
+    }
     if (source || entry.delayed) {
         return source;
     }
     return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+}
+
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
+{
+    Server_Player *owner = copy->getZone() ? qobject_cast<Server_Player *>(copy->getZone()->getPlayer()) : nullptr;
+    Server_CardZone *graveyard = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!graveyard) {
+        return nullptr;
+    }
+    auto card =
+        std::make_shared<Server_Card>(CardRef{copy->getName(), copy->getProviderId()}, copy->getId(), 0, 0, graveyard);
+    card->setOwnerPlayerId(owner->getPlayerId());
+    card->moveToThread(owner->thread());
+    card->setActiveFace(copy->getActiveFace());
+    card->setColor(copy->getColor());
+    card->setCopyOf(copy->getCopyOf());
+    card->setCopyMods(copy->getCopyMods());
+    card->setChosenType(copy->getChosenType());
+    card->setChosenColor(copy->getChosenColor());
+    card->setChosenName(copy->getChosenName());
+    return card;
 }
 
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry)

@@ -135,14 +135,6 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     } else if (step.data.value(QStringLiteral("untilNextTurn")).toBool()) {
         entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
     }
-    // Issue #3083: reconstruct detached source fields for undo matching.
-    if (step.data.contains(QStringLiteral("detachedSource"))) {
-        entry.detachedSource = step.data.value(QStringLiteral("detachedSource")).toBool();
-        entry.sourceName = step.data.value(QStringLiteral("sourceName")).toString();
-        entry.sourceProviderId = step.data.value(QStringLiteral("sourceProviderId")).toString();
-        entry.sourceActiveFace = step.data.value(QStringLiteral("sourceActiveFace")).toString();
-        entry.sourceCopyOf = step.data.value(QStringLiteral("sourceCopyOf")).toString();
-    }
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
@@ -296,6 +288,9 @@ public:
                                                 emblemText, true, ges, false);
             }
         }
+        if (!deduped && entry.spellCopy) {
+            game->keepSpellCopy(entry.spellCopy);
+        }
         if (emblem && !entry.abilities.isEmpty()) {
             entry.emblemCardId = emblem->getId();
             if (entry.remembers || entry.remembersPlayer) {
@@ -329,14 +324,6 @@ public:
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
-        if (entry.detachedSource) {
-            // Issue #3083: store detached source fields so undo can reconstruct the entry for matching.
-            undoStep.data.insert(QStringLiteral("detachedSource"), true);
-            undoStep.data.insert(QStringLiteral("sourceName"), entry.sourceName);
-            undoStep.data.insert(QStringLiteral("sourceProviderId"), entry.sourceProviderId);
-            undoStep.data.insert(QStringLiteral("sourceActiveFace"), entry.sourceActiveFace);
-            undoStep.data.insert(QStringLiteral("sourceCopyOf"), entry.sourceCopyOf);
-        }
         if (emblem) {
             undoStep.data.insert(QStringLiteral("emblemCard"), emblem->getId());
         }
@@ -650,11 +637,15 @@ public:
         // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
         // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
         const EffectStatic *detachedParent = nullptr;
+        std::shared_ptr<Server_Card> spellCopy; // #3083: set when the lines come from a copy of a spell
         if (ctx.spell && ctx.spell->isOfferedTrigger() && rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const int parentId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
             for (const EffectStatic &parent : ctx.game->getEffectStatics()) {
                 if (parent.id == parentId) {
                     source = serverrules::effectSourceCard(ctx.game, parent);
+                    if (source && source == parent.spellCopy.get()) {
+                        spellCopy = parent.spellCopy;
+                    }
                     if (!source && parent.detachedSource && !parent.sourceName.isEmpty()) {
                         detachedParent = &parent;
                     }
@@ -746,21 +737,15 @@ public:
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
         }
-        // Issue #3083: For effects created from tokens or copy cards, store the source info in the effect itself
-        // so it doesn't depend on the source card still existing. This ensures copied spells' effects survive
-        // after the copy resolves and leaves the stack/graveyard. Only set for tokens/copies to avoid breaking
-        // undo matching for normal cards (whose entries are reconstructed without these fields).
-        if (source && !entry.detachedSource &&
-            (!source->getTokenScript().isEmpty() || !source->getCopyOf().isEmpty())) {
-            entry.detachedSource = true;
-            entry.sourceName = source->getName();
-            if (!source->getCopyOf().isEmpty()) {
-                entry.sourceCopyOf = source->getCopyOf();
-            }
-            if (const auto *face = serverrules::printedFaceOf(*ctx.library, source)) {
-                entry.sourceActiveFace = face->name;
-            }
-            entry.sourceProviderId = source->getProviderId();
+        // #3083: a copy of a spell stops existing once it has resolved, so its effect keeps what it reads of it.
+        if (source && source == ctx.spell && source->getDestroyOnZoneChange()) {
+            spellCopy = serverrules::snapshotSpellCopy(source);
+        }
+        if (spellCopy) {
+            entry.spellCopy = spellCopy;
+            entry.sourceCard = source;
+            entry.sourceObject = const_cast<Server_Card *>(source);
+            entry.sourceRecorded = true;
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;
