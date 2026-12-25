@@ -141,8 +141,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Heartstone", "Test Watcher", "Test Self Cycler", "Test Bear",
-          "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
+         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Heartstone", "Test Watcher", "Test Self Cycler",
+          "Test Bear", "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

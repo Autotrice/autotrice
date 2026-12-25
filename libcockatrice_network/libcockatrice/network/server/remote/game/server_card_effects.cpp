@@ -14736,8 +14736,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             spellVerdict.zone = ZoneNames::HAND;
         }
         if (st && st->spellSelfExile && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand &&
-            !fizzled &&
-            !spell->getDestroyOnZoneChange()) {
+            !fizzled && !spell->getDestroyOnZoneChange()) {
             const effectsupport::MoveVerdict exileVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
             if (!exileVerdict.blocker && !exileVerdict.redirector) {
