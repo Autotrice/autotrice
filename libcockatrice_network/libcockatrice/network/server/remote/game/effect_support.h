@@ -138,10 +138,10 @@ struct TokenPlan
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     rules::TokenEffect::EndStepCondition atEotCondition =
-        rules::TokenEffect::EndStepCondition::None;                        ///< AtEOTCondition$
-    bool rememberTokens = false;                                           ///< RememberTokens$ True
-    bool chosenType = false;     ///< TokenTypes$ ChosenType: the source's chosen creature type
-    bool chosenColor = false;    ///< TokenColors$ ChosenColor: the source's chosen colour
+        rules::TokenEffect::EndStepCondition::None; ///< AtEOTCondition$
+    bool rememberTokens = false;                    ///< RememberTokens$ True
+    bool chosenType = false;                        ///< TokenTypes$ ChosenType: the source's chosen creature type
+    bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
@@ -781,6 +781,22 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// (`ControlledBy TriggeredDefendingPlayer`), and the trigger's own event player (`ControlledBy TriggeredPlayer`).
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
+
+/// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
+/// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
+
+/// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
+/// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
+/// `ControlledBy ChoosingPlayer` (left unknown: the chooser can be an opponent and the server doesn't record who
+/// chose) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers;
+/// left unknown when it carries no readable memory).
+void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const Server_Game *game,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *caster,
+                               const Server_Card *offer,
+                               const Server_Player *controller);
 
 /// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve, or an offer
 /// that could not be kept). The `ActivationLimit$` / `Valiant$` use each one counted is given back, unless @p keepUse:

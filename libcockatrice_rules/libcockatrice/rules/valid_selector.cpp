@@ -2212,7 +2212,9 @@ PlayerSpec controllerSpec(const QString &text)
     const QString who = text.trimmed();
     // The controller of the parent target is the same player `ParentTarget` reads.
     static const QMap<QString, QString> aliases = {
-        {QStringLiteral("ParentTargetedController"), QStringLiteral("ParentTarget")}};
+        {QStringLiteral("ParentTargetedController"), QStringLiteral("ParentTarget")},
+        // A reflexive trigger's carried players are the remembered ones (`RememberObjects$ TriggeredPlayer`).
+        {QStringLiteral("DelayTriggerRemembered"), QStringLiteral("Remembered")}};
     const PlayerSpec spec = PlayerSpec::parse(aliases.value(who, who));
     if (spec.kind != PlayerSpec::Kind::Unsupported) {
         return spec;
@@ -2286,6 +2288,8 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
         case PlayerSpec::Kind::IsCorrupted:
+        case PlayerSpec::Kind::NextOpponentToYourLeft:
+        case PlayerSpec::Kind::ChoosingPlayer:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2339,9 +2343,9 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
     if (hasDroppedQualifier(spec, true)) {
         return false;
     }
-    return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
-           spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer ||
-           spec.kind == PlayerSpec::Kind::EnchantedController;
+    return spec.namesOwner() || spec.kind == PlayerSpec::Kind::TargetedController ||
+           spec.kind == PlayerSpec::Kind::RememberedPlayer || spec.kind == PlayerSpec::Kind::RememberedPlayers ||
+           spec.kind == PlayerSpec::Kind::EnchantedPlayer || spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
 /// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
@@ -2475,6 +2479,10 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return known(facts.triggeredAttackerKnown, facts.controlledByTriggeredAttacker);
         case PlayerSpec::Kind::RememberedController:
             return known(facts.rememberedControllerKnown, facts.controlledByRememberedController);
+        case PlayerSpec::Kind::NextOpponentToYourLeft:
+            return byId(facts.nextOpponentLeftId);
+        case PlayerSpec::Kind::ChoosingPlayer:
+            return byId(facts.choosingPlayerId);
         case PlayerSpec::Kind::TriggeredCardController:
             return byId(facts.triggeredCardControllerId);
         case PlayerSpec::Kind::TriggeredTargetController:

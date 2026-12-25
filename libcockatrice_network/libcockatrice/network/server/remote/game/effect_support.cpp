@@ -174,7 +174,73 @@ void applyRememberedDefenderFacts(rules::CardFacts &facts,
     facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
+int nextOpponentLeftId(const EffectPlanContext &ctx)
+{
+    return nextOpponentLeftOf(ctx.game, ctx.players, ctx.caster);
+}
+
+/// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
+/// `ControlledBy NextOpponentToYourLeft`. `ControlledBy ChoosingPlayer` is left unanswerable (-1): the chooser can be
+/// an opponent (Chooser$ Opponent) and the server doesn't record who chose, so assuming the caster would be wrong.
+void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Player *targetedController)
+{
+    facts.ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
+    facts.nextOpponentLeftId = nextOpponentLeftId(ctx);
+    facts.choosingPlayerId = -1;
+}
+
 } // namespace
+
+int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
+{
+    if (!caster) {
+        return -1;
+    }
+    // Seat order (shuffled or reseated games), then any live player without a seat by id, as nextTurn() does.
+    QList<int> seats = game ? game->getSeatOrder() : QList<int>();
+    QList<int> live;
+    for (const Server_Player *p : players) {
+        if (p && !p->getConceded()) {
+            live.append(p->getPlayerId());
+        }
+    }
+    std::sort(live.begin(), live.end());
+    for (int id : live) {
+        if (!seats.contains(id)) {
+            seats.append(id);
+        }
+    }
+    seats.removeIf([&live, caster](int id) { return !live.contains(id) && id != caster->getPlayerId(); });
+    const qsizetype at = seats.indexOf(caster->getPlayerId());
+    if (at < 0) {
+        return -1;
+    }
+    for (qsizetype i = 1; i < seats.size(); ++i) {
+        const int id = seats[(at + i) % seats.size()];
+        if (live.contains(id)) {
+            return id;
+        }
+    }
+    return -1;
+}
+
+void applyTargetPlayerRefFacts(rules::CardFacts &facts,
+                               const Server_Game *game,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *caster,
+                               const Server_Card *offer,
+                               const Server_Player *controller)
+{
+    if (facts.controllerId < 0 && controller) {
+        facts.controllerId = controller->getPlayerId();
+    }
+    facts.nextOpponentLeftId = nextOpponentLeftOf(game, players, caster);
+    facts.choosingPlayerId = -1;
+    if (offer && offer->isRememberedKnown() && controller) {
+        facts.rememberedPlayerKnown = true;
+        facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());
+    }
+}
 
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
@@ -664,6 +730,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             // RememberedPlayerOwn reads that player's cards.
             applyRememberedFacts(facts, ctx.remembered, card, player);
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+            applyPlayerRefFacts(facts, ctx, controlledByTargeted);
             if (ctx.game) {
                 serverrules::fillCombatRelations(
                     facts, card, source,
@@ -684,6 +751,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -709,6 +777,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -758,6 +827,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
