@@ -1711,10 +1711,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.targetedCard = chain;
             board.chainTargetsKnown = true;
         }
-        // The spell has left the stack (an earlier Counter moved it): a guarded step reads what it targeted as planned.
-        if (zoneName != QLatin1String(ZoneNames::STACK) && ctx.targetedByTargetLastKnown) {
-            board.targetedByTargetCards = ctx.targetedByTargetLastKnown;
-        }
+    }
+    // The spell has left the stack (an earlier Counter moved it, or it was a copy that ceased to exist and has no
+    // zone): a guarded step reads what it targeted as planned.
+    if (!board.spellTargetedCard && ctx.targetedByTargetLastKnown) {
+        board.targetedByTargetCards = ctx.targetedByTargetLastKnown;
     }
     if (ctx.parentTargetCard) {
         rules::CardFacts parent =
