@@ -1292,7 +1292,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
+                (!onTable && color.cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
@@ -1630,7 +1631,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
             continue;
         }
         if (color.condition.conditional) {
@@ -2939,7 +2940,6 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
-                facts.graveyardDepth = zoneCards.indexOf(const_cast<Server_Card *>(card)); // `TopGraveyard<N>`
                 // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
                 // leaves the answer unknown.
                 facts.topCreatureKnown = true;

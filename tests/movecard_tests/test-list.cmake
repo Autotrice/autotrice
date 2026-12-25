@@ -940,6 +940,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_720_repl_damage_test
   t8_719_death_clauses_test
   train_t8_717_durations_part_2_test
+  train_t8_723_sel_remembered_test
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
@@ -949,6 +950,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
+  train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
   train_t8_758_animate_keys_test
   t8_776_changezone_foretold_test
