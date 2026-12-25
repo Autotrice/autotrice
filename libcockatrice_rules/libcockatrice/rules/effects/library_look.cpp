@@ -7,6 +7,8 @@
 // say `NoReveal$ True` shows the cards it takes (the notice names them); with it they stay private.
 // `WithMayLook$ True` keeps the face-down exiled cards lookable by the activator, and `ForceRevealToController$` /
 // `ForceRevealToChoser$ True` name the looked cards to the activator or the chooser in a private notice.
+// `ForceReveal$ <player>` shows them to that player instead of the activator, and `DefinedExiler$ <player>` makes that
+// player the one who exiled the cards.
 // `RevealedDestination`, `Reveal$` variants, random order and the other destinations stay manual and report
 // `param:Dig.<key>` or `dig:<why>`.
 
@@ -190,6 +192,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "StaticEffect",
                                           "ForceRevealToController",
                                           "ForceRevealToChoser",
+                                          "ForceReveal",
+                                          "DefinedExiler",
                                           "Imprint",
                                           "RememberRevealed",
                                           "RememberMovedToZone",
@@ -399,6 +403,16 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // private notice (Forge's revealTo), even when the pick is not public.
     for (const QString &key : {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
         flag(key, true);
+    }
+    // ForceReveal$ / DefinedExiler$ name one player: the one shown the looked cards, and the one recorded as having
+    // exiled them. Only words the server resolves to one player are read; an exiler needs something to exile.
+    static const QSet<QString> onePlayer = {"You", "Targeted", "TargetedPlayer", "TriggeredSourceController",
+                                            "TriggeredTarget"};
+    for (const auto &[key, valid] :
+         {std::pair{QStringLiteral("ForceReveal"), true}, std::pair{QStringLiteral("DefinedExiler"), toExile}}) {
+        if (ability.has(key) && (!valid || !onePlayer.contains(ability.param(key).trimmed()))) {
+            reasons.append(QStringLiteral("param:Dig.") + key);
+        }
     }
     // T5A-REVEAL-VISIBILITY: NoLooking$ True says the digger already knows the cards and is not shown them again;
     // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
