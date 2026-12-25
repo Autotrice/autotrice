@@ -1,0 +1,171 @@
+{
+    "cards": [
+        "Fleeting Spirit",
+        "Forest",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Swamp"
+    ],
+    "name": "fleeting-spirit-undo-mismatch-d7b8bc0d",
+    "origin": "found by sim_runner --probe-card \"Fleeting Spirit\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fleeting Spirit did not restore the state:\n  + (extra) A.table#1 goo.gle/debugstr    id: 1 name: \"Fleeting Spirit\" x: 57 y: 0 tapp)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Fleeting Spirit"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 24
+    },
+    "steps": [
+        {
+            "card": "Fleeting Spirit",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Fleeting Spirit",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 2
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Fleeting Spirit",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Fleeting Spirit",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Fleeting Spirit",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "d7b8bc0d undo_mismatch (Fleeting Spirit): undo probe: undo-resolve of Fleeting Spirit did not restore the state: + (extra) A.table id: name: \"Fleeting Spirit\" x: y: tapped: false pt: \"/\" ..."
+}

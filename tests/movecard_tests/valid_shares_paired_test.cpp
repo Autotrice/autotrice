@@ -407,6 +407,22 @@ TEST_F(ValidSharesPairedTest, SharesWithResolveMemoryAndTriggeredObjects)
         EXPECT_EQ(triggerAttacker.matches(serverrules::factsOf(lib, cub, true)), rules::Match::No);
     }
     EXPECT_EQ(triggerCards.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::Unknown);
+
+    // The attacker left play before the trigger resolved (CR 400.7): the event still had one, so
+    // `NotDefinedTriggeredAttacker` stays answerable and every live card is "not the attacker".
+    const rules::ValidSelector notAttacker = rules::ValidSelector::parse("Creature.NotDefinedTriggeredAttacker");
+    ASSERT_TRUE(notAttacker.isSupported());
+    EXPECT_EQ(notAttacker.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::Unknown);
+    {
+        serverrules::TriggeredObjectsScope gone(nullptr, nullptr, nullptr, nullptr, false, {}, false, std::nullopt,
+                                                QString(), false, true);
+        EXPECT_EQ(notAttacker.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::Yes);
+    }
+    {
+        serverrules::TriggeredObjectsScope live(nullptr, wolf, nullptr, nullptr, false);
+        EXPECT_EQ(notAttacker.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::No);
+        EXPECT_EQ(notAttacker.matches(serverrules::factsOf(lib, cub, true)), rules::Match::Yes);
+    }
 }
 
 TEST_F(ValidSharesPairedTest, PairedFactsReadTheRecordedPair)

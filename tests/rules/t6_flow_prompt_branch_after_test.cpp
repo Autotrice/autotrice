@@ -1,8 +1,8 @@
 // T6 flow, second pass: a Prompt or Branch whose inputs come from an earlier link of the same resolve
-// (changezone, discard, token, sacrifice, draw ...). A choice, vote, dice roll or clash is spliced into the chain, and
-// the server only pauses a chain it can follow link by link (pausableChain), so a pick inside a branch after an
-// earlier change stays manual (#2443); a sacrifice of the source that asks nobody is made when its step runs. Made-up
-// scripts only.
+// (changezone, discard, token, sacrifice, draw ...). A vote, dice roll or clash is spliced into the chain, and the
+// server only pauses a chain it can follow link by link (pausableChain), so a pick inside a branch after an earlier
+// change stays manual (#2443); the modes of a Charm that opens the chain can be followed (#3421); a sacrifice of the
+// source that asks nobody is made when its step runs. Made-up scripts only.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -53,26 +53,23 @@ void expectReason(const QStringList &reasons, const QString &reason)
 }
 } // namespace
 
-TEST(FlowPromptBranchAfter, ALaterCharmModeDiscardStaysManual)
+TEST(FlowPromptBranchAfter, ALaterCharmModeDiscardIsAsked)
 {
-    // Kolaghan's Command: mode 2's discard follows mode 1's bounce, but the server can't pause inside the spliced
-    // modes (#2443), so the pick stays manual.
-    expectReason(reasonsOf(QStringLiteral("SP$ Charm | Choices$ Bounce,Grab | CharmNum$ 2"),
-                           {{QStringLiteral("Bounce"), QStringLiteral("DB$ ChangeZone | ValidTgts$ Creature | "
-                                                                      "Origin$ Battlefield | Destination$ Hand")},
-                            {QStringLiteral("Grab"),
-                             QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose")}}),
-                 QStringLiteral("prompt:after-changezone"));
+    // Kolaghan's Command: mode 2's discard follows mode 1's bounce, so it is asked against the hand as it is then.
+    expectEmptyReasons(reasonsOf(
+        QStringLiteral("SP$ Charm | Choices$ Bounce,Grab | CharmNum$ 2"),
+        {{QStringLiteral("Bounce"), QStringLiteral("DB$ ChangeZone | ValidTgts$ Creature | "
+                                                   "Origin$ Battlefield | Destination$ Hand")},
+         {QStringLiteral("Grab"), QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose")}}));
 }
 
-TEST(FlowPromptBranchAfter, ALaterCharmModeSacrificeStaysManual)
+TEST(FlowPromptBranchAfter, ALaterCharmModeSacrificeIsAsked)
 {
-    // Lorehold Command: a token in mode 1, a sacrifice in mode 2; the server can't pause between them (#2443).
-    expectReason(
+    // Lorehold Command: a token in mode 1, a sacrifice in mode 2, which may take that token.
+    expectEmptyReasons(
         reasonsOf(QStringLiteral("SP$ Charm | Choices$ Make,Grab | CharmNum$ 2"),
                   {{QStringLiteral("Make"), QStringLiteral("DB$ Token | TokenScript$ w_1_1_soldier")},
-                   {QStringLiteral("Grab"), QStringLiteral("DB$ Sacrifice | Defined$ Player | SacValid$ Creature")}}),
-        QStringLiteral("prompt:after-token"));
+                   {QStringLiteral("Grab"), QStringLiteral("DB$ Sacrifice | Defined$ Player | SacValid$ Creature")}}));
 }
 
 TEST(FlowPromptBranchAfter, AModePickThatAsksAnAnswerStaysManual)

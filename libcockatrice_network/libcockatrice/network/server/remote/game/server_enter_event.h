@@ -102,6 +102,8 @@ struct PreMoveEnterItem
     Server_Player *controller = nullptr; ///< Controller on TABLE
     QString initialFace;                 ///< Chosen active face on entry (e.g. Transformed$ True), empty if default
     QString tokenScript;                 ///< Script name when creating a token (card == nullptr)
+    QString tokenChosenType;             ///< `TokenTypes$ ChosenType`: the creature type the token gets, else empty
+    QString tokenChosenColor;            ///< `TokenColors$ ChosenColor`: the colour letter the token gets, else empty
     QString displayName;                 ///< Display name for prompts
     bool token = false;
     bool faceDown = false;

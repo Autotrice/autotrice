@@ -60,6 +60,9 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// LKI: what each card a `Destroy | RememberLKI$` remembered was as it left (CR 608.2h), for
+    /// `ConditionDefined$ RememberedLKI`. Planning-time only: a resumed segment has none, and the gate then refuses.
+    QHash<const Server_Card *, rules::CardFacts> lkiFacts;
     /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
     /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
     QHash<const Server_Card *, int> voteCounts;
@@ -192,6 +195,9 @@ struct EffectPlanContext
     /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
     /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.
     std::optional<rules::CardFacts> targetLastKnown;
+    /// What the targeted spell itself targeted while it was on the stack, for `TargetedByTarget$` read by a guarded
+    /// step after an earlier link (a Counter) moved that spell. Unset otherwise.
+    std::optional<QList<rules::CardFacts>> targetedByTargetLastKnown;
     Server_Player *targetController =
         nullptr; ///< whose zone targetCard is in (the battlefield, unless targetZone says otherwise)
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
@@ -241,9 +247,13 @@ struct EffectPlanContext
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.
     std::function<QString(const Server_Card *)> leavingDestination;
     std::function<void(const Server_Card *, const QString &destination)>
-        markLeaving;                                            ///< records that this link does so
-    std::function<bool(const Server_Card *)> isDamaged;         ///< a card an earlier link damages
-    std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+        markLeaving; ///< records that this link does so
+    /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
+    /// be named by a later link (Dimir Doppelganger copies it), it only can't be exiled again to collect evidence.
+    std::function<bool(const Server_Card *)> isExiledFromGrave;
+    std::function<void(const Server_Card *)> markExiledFromGrave; ///< records that this link does so
+    std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
+    std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
@@ -258,6 +268,13 @@ struct EffectPlanContext
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
+    const QHash<const Server_Player *, int> *libraryTaken = nullptr;
+    /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
+    QSet<const Server_Player *> *libraryBodyRan = nullptr;
+    /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
+    /// replaced player's and the body controller's, or every player's when the body names other players.
+    QSet<const Server_Player *> *libraryTouched = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -413,6 +430,13 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
+/// puts @p amount on it, after the board's counter lines.
+int enterCounterCount(Server_Game *game,
+                      const Server_Card *card,
+                      const Server_Player *enterer,
+                      const QString &type,
+                      int amount);
 
 /// A library search (SEARCH-S3, effects/library_search_handler.cpp): the untargeted `ChangeZone` out of the caster's
 /// own library, which ZoneHandler hands over. Returns the refusal reason, or an empty string with @p out filled.
@@ -542,6 +566,7 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
 /// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
 std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
 /// Notes @p playerIds under @p name when the plan runs, after dropping the name's old players when @p clear.
@@ -600,6 +625,9 @@ std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
                                                  const QList<Server_Card *> &cards,
                                                  bool skipUnmoved = false,
                                                  RememberMode mode = RememberMode::Append);
+/// `Cleanup | ClearNamedCard$ True`: forgets the card name @p source chose, with its "Chosen:" annotation line, when
+/// the plan runs (undone by the Choose family).
+std::shared_ptr<PlannedEffect> makeClearNameEffect(Server_Card *source);
 /// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
 /// undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);

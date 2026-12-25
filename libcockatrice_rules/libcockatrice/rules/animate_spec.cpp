@@ -312,7 +312,14 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         // AG2: a combat mode, or CantRegenerate, is the receiver's own static for the animation's duration: the
         // server keeps the SVar name on the buff and the combat readers take the line from the grantor's face.
         if (line.isValid() && line.kind == QLatin1String("Mode") &&
-            (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate"))) {
+            (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate") ||
+             line.api == QLatin1String("CantSacrifice"))) {
+            // Only the receiver reads the granted line, so one about other permanents would protect nothing.
+            if (line.api == QLatin1String("CantSacrifice") &&
+                line.param(QStringLiteral("ValidCard")) != QLatin1String("Card.Self")) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.") + line.api);
+                continue;
+            }
             CardFace scratch; // the checks read only the SVars of the face the line came from
             scratch.svars = svars;
             const QStringList why = checkStaticLine(scratch, line);
@@ -701,6 +708,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     bool definedTargeted = false; ///< `Defined$ Targeted`: the same card ValidTgts$ names, not a second subject
     bool hasValidTgts = false;
     bool hasValidCards = false;
+    QStringList cantHave;
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
         if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
@@ -726,6 +734,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
+        } else if (key == QLatin1String("ImprintCards") && isAnimate && value == QLatin1String("Remembered")) {
+            // The cards an earlier link of this resolve remembered become the animated permanent's imprinted set
+            // (Massimo: its granted trigger reads them as `Defined$ Imprinted`).
+            spec.imprintRemembered = true;
         } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
             // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
             // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
@@ -1009,6 +1021,20 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 // `Protection` / `Ward` matches every parameterised form (keywordRemovalMatches).
                 spec.removeKeywords.append(name);
             }
+        } else if (key == QLatin1String("CantHaveKeyword") && isAnimateAll) {
+            // CANT-HAVE-KEYWORD on an Animate: the server takes removeKeywords off after every grant (static or end
+            // of turn), so "lose X and can't have X" is exactly the removal as long as the same line names each
+            // keyword in RemoveKeywords$ (checked after the walk). Anything else stays manual.
+            for (const QString &raw : value.split(QLatin1Char('&'))) {
+                const QString name = raw.trimmed();
+                if (!name.isEmpty()) {
+                    cantHave.append(name);
+                    spec.cantHaveKeywords.append(name);
+                }
+            }
+            if (cantHave.isEmpty()) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
         } else if (key == QLatin1String("HiddenKeywords")) {
             // ANIM-SPEC-KEYS: hidden keyword text ("CARDNAME can't attack or block.") is a keyword the permanent
             // gains, only not shown. Normalise it like a Pump's `HIDDEN ...` line so the keyword walk reads it.
@@ -1046,6 +1072,13 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else {
             // Conditions, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
             refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+
+    for (const QString &name : cantHave) {
+        if (!spec.removeKeywords.contains(name)) {
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:CantHaveKeyword")));
+            break;
         }
     }
 
@@ -1094,6 +1127,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     } else {
         // The note goes from this chain's remembering onto the permanents of that same remembering.
+        if (spec.imprintRemembered && (spec.defineRemembered || spec.noteRemembered)) {
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:ImprintCards")));
+        }
         if (spec.noteRemembered && !spec.defineRemembered) {
             refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RememberObjects")));
         }

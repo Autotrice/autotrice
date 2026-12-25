@@ -34,6 +34,9 @@ bool DamageParty::acceptsPlayer(const DamagePlayerFacts &facts) const
     if (isRemembered && facts.isRemembered) {
         hit = true;
     }
+    if (originalHostRemembered && facts.originalHostRemembered) {
+        hit = true;
+    }
     if (moreLandsThanYou && facts.moreLandsThanYou) {
         hit = true;
     }
@@ -93,6 +96,12 @@ PlayerSpec playerForm(const QString &term)
 /// False when the term names one no fact answers (the caller keeps its reason).
 bool readPlayerTerm(const QString &term, DamageParty &out)
 {
+    // The remembered players of the card that granted this trigger (Hellish Rebuke: the player who cast it): the
+    // shared player reader has no word for it, so it is read here.
+    if (term.trimmed() == QLatin1String("Player.OriginalHostRemembered")) {
+        out.originalHostRemembered = true;
+        return true;
+    }
     const PlayerSpec who = playerForm(term);
     switch (who.kind) {
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -348,6 +357,7 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         facts.attackedYouLastTurn = context.damageTargetAttackedYouLastTurn;
         facts.enchantedByWatcher = context.damageTargetEnchantedBy;
         facts.isRemembered = context.damageTargetIsRemembered;
+        facts.originalHostRemembered = context.damageTargetIsOriginalHostRemembered;
         facts.moreLandsThanYou = context.damageTargetMoreLandsThanYou;
         if (context.damageTargetCountersKnown && d.target.hasCounterCompare) {
             facts.counterCountKnown = true;

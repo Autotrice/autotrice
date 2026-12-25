@@ -1,0 +1,210 @@
+[
+  {
+    "name": "firebending-boiling-rock-rioter",
+    "origin": "PR #2905 (Firebending N: on attack add N {R} until end of combat), review blocker / #2925: Firebending cards must make mana, spendable in combat and gone after end of combat",
+    "cards": [
+      "Boiling Rock Rioter",
+      "Lightning Bolt"
+    ],
+    "setup": {
+      "active": "A",
+      "phase": "declare_attackers",
+      "A": {
+        "battlefield": [
+          {
+            "name": "Boiling Rock Rioter",
+            "ready": true
+          }
+        ],
+        "hand": [
+          "Lightning Bolt"
+        ]
+      },
+      "B": {
+        "life": 20
+      }
+    },
+    "steps": [
+      {
+        "by": "A",
+        "ui": "board:declare-attacker",
+        "do": "declare_attacker",
+        "card": "Boiling Rock Rioter",
+        "defender": {
+          "player": "B"
+        }
+      },
+      {
+        "by": "A",
+        "ui": "combat-bar:Confirm",
+        "do": "confirm_combat"
+      },
+      {
+        "by": "A",
+        "do": "resolve_offer",
+        "source": "Boiling Rock Rioter"
+      },
+      {
+        "by": "A",
+        "do": "answer_prompt",
+        "options": [
+          1
+        ]
+      },
+      {
+        "by": "A",
+        "do": "resolve_offer",
+        "source": "Boiling Rock Rioter",
+        "expect": {
+          "mana_pool": {
+            "A": {
+              "r": 1
+            }
+          }
+        }
+      },
+      {
+        "by": "A",
+        "do": "move",
+        "card": "Lightning Bolt",
+        "from": "hand",
+        "to": "stack"
+      },
+      {
+        "by": "A",
+        "do": "create_arrow",
+        "card": "Lightning Bolt",
+        "from": "stack",
+        "target": {
+          "player": "B"
+        }
+      },
+      {
+        "by": "A",
+        "do": "pay_cost",
+        "card": "Lightning Bolt",
+        "from": "stack",
+        "payment": {
+          "r": 1
+        },
+        "expect": {
+          "mana_pool": {
+            "A": {
+              "r": 0
+            }
+          }
+        }
+      },
+      {
+        "by": "A",
+        "do": "resolve",
+        "card": "Lightning Bolt",
+        "expect": {
+          "life": {
+            "B": 17
+          },
+          "mana_pool": {
+            "A": {
+              "r": 0
+            }
+          }
+        }
+      },
+      {
+        "by": "A",
+        "do": "set_phase",
+        "phase": "end_combat"
+      },
+      {
+        "by": "A",
+        "do": "set_phase",
+        "phase": "main2",
+        "expect": {
+          "mana_pool": {
+            "A": {
+              "r": 0
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "firebending-boiling-rock-rioter-undo",
+    "origin": "Undoing the Firebending attack trigger's resolve takes its mana back",
+    "cards": [
+      "Boiling Rock Rioter",
+      "Lightning Bolt"
+    ],
+    "setup": {
+      "active": "A",
+      "phase": "declare_attackers",
+      "A": {
+        "battlefield": [
+          {
+            "name": "Boiling Rock Rioter",
+            "ready": true
+          }
+        ],
+        "hand": [
+          "Lightning Bolt"
+        ]
+      },
+      "B": {
+        "life": 20
+      }
+    },
+    "steps": [
+      {
+        "by": "A",
+        "ui": "board:declare-attacker",
+        "do": "declare_attacker",
+        "card": "Boiling Rock Rioter",
+        "defender": {
+          "player": "B"
+        }
+      },
+      {
+        "by": "A",
+        "ui": "combat-bar:Confirm",
+        "do": "confirm_combat"
+      },
+      {
+        "by": "A",
+        "do": "resolve_offer",
+        "source": "Boiling Rock Rioter"
+      },
+      {
+        "by": "A",
+        "do": "answer_prompt",
+        "options": [
+          1
+        ]
+      },
+      {
+        "by": "A",
+        "do": "resolve_offer",
+        "source": "Boiling Rock Rioter",
+        "expect": {
+          "mana_pool": {
+            "A": {
+              "r": 1
+            }
+          }
+        }
+      },
+      {
+        "by": "A",
+        "do": "undo",
+        "what": "resolve",
+        "expect": {
+          "mana_pool": {
+            "A": {
+              "r": 0
+            }
+          }
+        }
+      }
+    ]
+  }
+]

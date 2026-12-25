@@ -1,0 +1,214 @@
+{
+    "cards": [
+        "Island",
+        "Forest",
+        "Mountain",
+        "Expansive Reapplication",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Plains",
+        "Swamp"
+    ],
+    "name": "expansive-reapplication-invariant-2-023bc5c3",
+    "origin": "found by sim_runner --probe-card \"Expansive Reapplication\" --policy first --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table (45 non-token cards, started with 44)\n  A.table: Plains#35(T), Plains#31(T), Plains#29, Plains#28, I)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Expansive Reapplication"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Island",
+                "Mountain",
+                "Swamp",
+                "Expansive Reapplication",
+                "Mountain",
+                "Plains",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 22
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Expansive Reapplication",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Expansive Reapplication",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Lightning Bolt",
+                "player": "A",
+                "zone": "stack"
+            }
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Expansive Reapplication",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1,
+                "w": 2
+            },
+            "x": 2
+        },
+        {
+            "card": "Expansive Reapplication",
+            "do": "resolve",
+            "expect": {
+                "invariants": true
+            }
+        }
+    ],
+    "xfail": "023bc5c3 invariant:2 (Expansive Reapplication): card conservation: seat A: extra Expansive Reapplication in A.table ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
+}

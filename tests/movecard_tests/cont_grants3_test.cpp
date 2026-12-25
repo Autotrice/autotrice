@@ -355,9 +355,14 @@ TEST_F(ContGrants3Test, SupportCheck)
                     face, rules::ScriptAbility::parse(
                               "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | GainControl$ You"))
                     .isEmpty());
+    // t8-358: the monarch form is run by the server (see train_t8_358_..._p3_test).
+    EXPECT_TRUE(rules::checkStaticLine(
+                    face, rules::ScriptAbility::parse(
+                              "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"))
+                    .isEmpty());
     EXPECT_FALSE(rules::checkStaticLine(
                      face, rules::ScriptAbility::parse(
-                               "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"))
+                               "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.Opponent"))
                      .isEmpty());
     EXPECT_FALSE(rules::checkStaticLine(
                      face, rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | GainControl$ You"))

@@ -240,6 +240,51 @@ struct Writes
         return !overlaps(read, written);
     }
 
+    /// True when @p link remembers cards (a `Remember*$ True` parameter, `ForgetOtherRemembered` aside).
+    static bool remembersCards(const ScriptAbility &link)
+    {
+        for (const auto &pair : link.params) {
+            if (pair.first.startsWith(QLatin1String("Remember")) && pair.second.trimmed() != QLatin1String("False")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// T8-667 (GUARD-TAIL-REMEMBERED): true when @p tail moves only the cards @p guarded remembered: @p guarded is a
+    /// ChangeZone that remembers what it moved without asking anyone, and @p tail is an ungated, untargeted, unasked
+    /// ChangeZone on `Defined$ Remembered` from a zone other than the battlefield. Skipping @p guarded leaves nothing
+    /// remembered, so @p tail has nothing to move. @p rememberedElsewhere: some other link before @p tail (one before
+    /// @p guarded, or one between the two) also remembers cards, so `Remembered` may hold more than @p guarded moved.
+    /// The caller must still run @p tail under @p guarded's condition (the server does), so a skipped guard moves
+    /// nothing.
+    static bool
+    rememberedTail(const ScriptAbility &guarded, const ScriptAbility &tail, bool rememberedElsewhere = false)
+    {
+        static const QStringList asking = {"Optional",  "OptionalDecider", "Hidden",   "Mandatory",     "ChangeType",
+                                           "ChangeNum", "Chooser",         "AtRandom", "DefinedPlayer", "ChooseTgt"};
+        if (rememberedElsewhere || guarded.api != QLatin1String("ChangeZone") ||
+            tail.api != QLatin1String("ChangeZone") ||
+            guarded.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True") ||
+            guarded.has(QStringLiteral("ValidTgts")) || tail.has(QStringLiteral("ValidTgts")) ||
+            tail.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
+            tail.param(QStringLiteral("Origin")).trimmed().isEmpty() ||
+            tail.param(QStringLiteral("Origin")).contains(QLatin1String("Battlefield"))) {
+            return false;
+        }
+        for (const QString &key : asking) {
+            if (guarded.has(key) || tail.has(key)) {
+                return false;
+            }
+        }
+        for (const auto &pair : tail.params) {
+            if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.startsWith(QLatin1String("Unless"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
@@ -286,7 +331,11 @@ struct Writes
             ++targetLinks;
         }
         Facts written;
-        if (api == QLatin1String("NameCard")) {
+        if (api == QLatin1String("BidLife")) {
+            // T8-446: the bidding is asked while the chain is expanded and the marker link changes nothing itself:
+            // the winning bid's chain (BidSubAbility$) is spliced after it and adds its own writes.
+            written.bits = 0;
+        } else if (api == QLatin1String("NameCard")) {
             // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
             written.bits = Other;
         } else if (api == QLatin1String("Draw")) {
@@ -550,7 +599,8 @@ inline bool castFixedCount(const QString &text)
 /// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
 inline bool eventFixedCount(const QString &text)
 {
-    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$")) ||
+           text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,

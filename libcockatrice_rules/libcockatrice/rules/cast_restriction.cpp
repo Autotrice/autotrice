@@ -72,10 +72,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                 continue; // the CantPlayLand part's player
             }
             if (hosted && key == QLatin1String("IgnoreEffectCost")) {
-                // The optional payment to ignore the static is not offered; only its shape is judged.
-                if (!ignoreEffectCostReadable(value)) {
-                    out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
-                }
+                // The payment to ignore the static is not offered, so the lock is left to the players.
+                out.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
                 continue;
             }
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -294,7 +292,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             // judged when the ability is activated (CastRestrictionStatic::saSelector). The other kinds keep
             // their own server check, which the enum above is, so a form it does not name stays a reason.
             SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
-            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost", "PowerUp"};
+            static const QSet<QString> activationKinds = {"ManaAbility", "Loyalty", "hasTapCost", "PowerUp", "Cycling"};
             bool withinActivationKinds = true;
             for (const QString &kind : selector.namedActivatedKinds()) {
                 withinActivationKinds = withinActivationKinds && activationKinds.contains(kind);
@@ -369,7 +367,9 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
     // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$) applies in every zone.
-    const bool allZones = out.kind == CantBeActivated && ability.has(QStringLiteral("Activator")) && !ability.has(QStringLiteral("ValidCard"));
+    const bool allZones = out.kind == CantBeActivated && !ability.has(QStringLiteral("ValidCard")) &&
+                          (ability.has(QStringLiteral("Activator")) ||
+                           ability.param(QStringLiteral("ValidSA")).contains(QLatin1String("Cycling")));
     if (!ability.has(QStringLiteral("AffectedZone"))) {
         out.affectedZones = allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
     } else {

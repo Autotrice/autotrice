@@ -75,13 +75,13 @@ TEST(RepeatEachOwnParamsT6, ChosenCardLoopReadingTheIterationCardIsSupported)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
-TEST(RepeatEachOwnParamsT6, ChosenCardWithChooseOrderStaysManual)
+TEST(RepeatEachOwnParamsT6, ChosenCardWithChooseOrderIsOrdered)
 {
-    // Ordering the chosen cards would need a second prompt over a list the resolver reads as one set.
+    // The resolver asks for the order when it expands the loop over the chosen cards (#3002, Sylvan Library).
     const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ ChosenCard | ChooseOrder$ True"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.ChooseOrder:targeted")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.chooseOrder);
+    EXPECT_TRUE(plan.fromChosen);
 }
 
 TEST(RepeatEachOwnParamsT6, ChosenCardWithACardAmountStaysManual)

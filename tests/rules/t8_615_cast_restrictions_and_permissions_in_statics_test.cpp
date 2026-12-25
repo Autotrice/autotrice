@@ -37,9 +37,9 @@ TEST(T8615CastStatics, MayPlayBlitzFromGraveyardIsRead)
     EXPECT_TRUE(coverageReasons(line).isEmpty()) << coverageReasons(line).join(",").toStdString();
 }
 
-TEST(T8615CastStatics, MayPlayWarpMutateBestowStayManualUntilTheServerRunsThem)
+TEST(T8615CastStatics, MayPlayMutateBestowStayManualUntilTheServerRunsThem)
 {
-    for (const char *mode : {"Warp", "Mutate", "Bestow"}) {
+    for (const char *mode : {"Mutate", "Bestow"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.") +
                                 mode + " | AffectedZone$ Graveyard | EffectZone$ Graveyard";
         CardFace face;

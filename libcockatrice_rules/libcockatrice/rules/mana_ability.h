@@ -38,6 +38,7 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
+    bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
     bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
     bool restricted = false;   ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
@@ -64,6 +65,9 @@ struct ManaAbility
     /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
+    /// `ActivationZone$ Hand` / `Graveyard` with a cost that exiles the card itself from that zone (Spirit Guides):
+    /// `Hand` or `Graveyard`. Empty: a battlefield ability.
+    QString activationZone;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard

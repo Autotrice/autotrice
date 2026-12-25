@@ -97,6 +97,46 @@ struct CantBecomeMonarchStatic
     static CantBecomeMonarchStatic parse(const ScriptAbility &ability);
 };
 
+/// `Mode$ CantBeCopied | ValidCard$ Card.Self | EffectZone$ Stack`: "this spell can't be copied". The server leaves the
+/// spell out of any copy effect while it is on the stack. Only the self-on-the-stack form is read.
+struct CantBeCopiedStatic
+{
+    bool present = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static CantBeCopiedStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ CantDiscard | ValidPlayer$ ... | ValidCause$ SpellAbility.OppCtrl | ForCost$ False`: the named players
+/// can't be made to discard by a spell or ability an opponent of the static's controller controls. Only an effect's
+/// discard is read (`ForCost$ False` is required), so a static that would also stop a cost stays manual.
+struct CantDiscardStatic
+{
+    bool present = false;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    /// `ValidCause$ SpellAbility.OppCtrl`: only a cause controlled by an opponent of the static's controller.
+    bool causeOpponent = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether the static names a player who is (@p playerIsController) the static's controller or not.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static CantDiscardStatic parse(const ScriptAbility &ability);
+};
+
 /// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
 /// sacrificed.
 struct CantSacrificeStatic

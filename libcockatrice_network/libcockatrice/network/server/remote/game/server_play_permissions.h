@@ -91,6 +91,8 @@ struct PlayPermission
     /// cast through it is priced by the mode's alternative cost, never the normal cost.
     QString castMode;
     bool withFlash = false; ///< MayPlayWithFlash$ True: a spell cast with it may be cast at instant speed
+    /// MayPlayLaterTurn$ True: listed only once the turn it was granted in (epoch) is over (Warp)
+    bool laterTurnOnly = false;
     int cardZoneChanges =
         -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
@@ -323,6 +325,14 @@ rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const
 /// MAYPLAY-FLASH: true when @p spell, now on the stack, was cast by @p casterId through a permission with
 /// `MayPlayWithFlash$ True`. Always false with automation off.
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell);
+
+/// A price-only MayPlay line (`MayPlayDontGrantZonePermissions$ True | MayPlayWithFlash$ True`: Aluren, Primal Prayers,
+/// Qasali Ambusher) lists no permission, so it is read straight from the lines of the battlefield and of @p spell
+/// itself: true when one names @p spell for @p casterId and its gate holds. Derived each time, nothing is stored.
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);

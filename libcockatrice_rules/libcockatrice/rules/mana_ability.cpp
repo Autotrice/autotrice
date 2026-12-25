@@ -56,7 +56,19 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
     bool amountOk = true;
-    const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    if (ability.has(QStringLiteral("Each"))) {
+        // MANA-EACH: `Produced$ Combo G W | Each$ X` is "X {G} or X {W}": X mana of the one colour picked, so Each$ is
+        // the amount. No other shape of it is read (`Each$` beside an `Amount$`, or on anything but a colour combo).
+        const bool plainCombo = tokens.size() > 1 && tokens.first() == QLatin1String("Combo") &&
+                                allSymbols(tokens.mid(1)) && !ability.has(QStringLiteral("Amount"));
+        if (plainCombo) {
+            amountText = ability.param(QStringLiteral("Each")).trimmed();
+            out.singleColor = true;
+        } else {
+            out.unsupported << QStringLiteral("param:Mana.Each");
+        }
+    }
     int amount = amountText.toInt(&amountOk);
     if (out.tapAmountIsX || out.sacAmountIsX) {
         // MANA-X-TAP / MANA-X-SAC: X is how many permanents the cost taps or sacrifices, so the amount must be that
@@ -257,6 +269,7 @@ struct CostShape
     /// `Q` (the untap symbol): the permanent must be tapped and becomes untapped, opposite to `T`.
     bool untap = false;
     int life = 0;
+    QString selfExileFrom; ///< `ExileFromHand<1/CARDNAME>` / `ExileFromGrave<1/CARDNAME>`: the zone
     bool sacSelf = false;
     /// `Exile<1/CARDNAME>` (`Exile`) or `Return<1/CARDNAME>` (`Hand`): the same self-leaving cost as sacSelf (which is
     /// also set), but the permanent goes there instead of the graveyard and is not sacrificed. Empty: a sacrifice.
@@ -389,6 +402,11 @@ CostShape costShape(const ScriptAbility &ability)
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
+        } else if ((part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("ExileFromGrave")) &&
+                   shape.selfExileFrom.isEmpty() && !part.amountIsX && part.amount == 1 && part.targetsSelf() &&
+                   ability.api == QLatin1String("Mana")) {
+            shape.selfExileFrom =
+                part.kind == QLatin1String("ExileFromHand") ? QStringLiteral("Hand") : QStringLiteral("Graveyard");
         } else if ((part.kind == QLatin1String("Exile") || part.kind == QLatin1String("Return")) && !shape.sacSelf &&
                    !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
                    part.targetsSelf()) {
@@ -510,7 +528,8 @@ CostShape costShape(const ScriptAbility &ability)
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
         shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty() && !shape.loyaltyGain &&
-        !shape.loyaltyNoop && !shape.mill && !shape.energy && shape.pickKind.isEmpty()) {
+        !shape.loyaltyNoop && !shape.mill && !shape.energy && shape.pickKind.isEmpty() &&
+        shape.selfExileFrom.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -781,6 +800,9 @@ QStringList stackManaReasons(const CardFace &face, const ScriptAbility &ability)
     if (!shape.blocker.isEmpty()) {
         return {QStringLiteral("mana-cost:") + shape.blocker};
     }
+    if (shape.mill) {
+        return {QStringLiteral("mana-cost:Mill")}; // only the mana path mills for a cost
+    }
     if (shape.sacAmountIsX || shape.sacToExile) {
         return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
     }
@@ -828,15 +850,13 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (!isManaAbility(face, ability)) {
         return false;
     }
-    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone), so a
-    // line carrying one stays manual rather than run with the limit ignored. `ActivationZone$ Hand/Graveyard`
-    // needs the server to offer a mana ability from a card outside the battlefield (Command_TapForMana lists
-    // battlefield sources only); `Activator$` changes who may tap. PlayerTurn$ and Activation$ are not listed:
-    // both are read into mana.condition below, which the server checks on activation. SorcerySpeed$ and
-    // ActivationPhases$ are not listed either: they are read below (MANA-ACTIVATION-GATES) and the server
-    // enforces them at the tap. InstantSpeed$ only widens timing, and the server has no priority model to
-    // enforce it against.
-    static const QStringList vetoed = {QStringLiteral("ActivationZone"), QStringLiteral("Activator")};
+    // MANA-ACTIVATION-GATES: the mana path does not read `Activator$` (who may tap), so a line carrying it stays
+    // manual rather than run with the limit ignored. `ActivationZone$` is read only when the cost exiles the card
+    // itself from that zone (below). PlayerTurn$ and Activation$ are not listed: both are read into
+    // mana.condition below, which the server checks on activation. SorcerySpeed$ and ActivationPhases$ are not
+    // listed either: they are read below (MANA-ACTIVATION-GATES) and the server enforces them at the tap.
+    // InstantSpeed$ only widens timing, and the server has no priority model to enforce it against.
+    static const QStringList vetoed = {QStringLiteral("Activator")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -926,6 +946,12 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         if (ability.has(key)) {
             mana.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
+    }
+    // The zone and the self-exile cost must agree: either one alone would run from the wrong place.
+    if (ability.param(QStringLiteral("ActivationZone")).trimmed() == shape.selfExileFrom) {
+        mana.activationZone = shape.selfExileFrom;
+    } else {
+        mana.unsupported << QStringLiteral("param:%1.ActivationZone").arg(ability.api);
     }
     // MANA-ACTIVATION-GATES: the timing limits the mana path reads; the server enforces them at the tap
     // (server_mana.cpp). A `SorcerySpeed$` other than True/False and an unreadable `ActivationPhases$` stay manual.

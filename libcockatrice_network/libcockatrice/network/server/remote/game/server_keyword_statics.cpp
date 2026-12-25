@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -1119,6 +1120,10 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          const Server_Card *card,
                                          rules::AltCastSpec::Kind wanted)
 {
+    if (card && card->getEscapeCast() &&
+        (wanted == rules::AltCastSpec::Harmonize || wanted == rules::AltCastSpec::JumpStart)) {
+        return {}; // cast with Escape: the ability it wasn't cast with has no say in where it goes
+    }
     for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
         if (spec.kind == wanted && spec.isSupported()) {
@@ -1395,9 +1400,46 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
     const Server_CardZone *sourceZone = source->getZone();
     const bool youControl = sourceZone && sourceZone->getPlayer() == zone->getPlayer();
     const rules::CardFacts facts = serverrules::factsOf(library, source, youControl, false);
+    // Dynamic qualities (cardColors, colorsYouCtrl) read the holder: its own colours, and the colours of what its
+    // "you" controls (the holder's controller; an attached permanent's controller when only one player controls
+    // everything attached, since the keyword does not say who granted it).
+    rules::ProtectionHolder holder;
+    const bool needsHolder = std::any_of(specs.cbegin(), specs.cend(), [](const rules::ProtectionSpec &spec) {
+        return spec.dynamic != rules::ProtectionSpec::Dynamic::None;
+    });
+    if (needsHolder) {
+        const rules::CardFacts own = serverrules::factsOf(library, protectedCard, true, false);
+        holder.colorsKnown = own.colorsKnown;
+        holder.colors = own.colors;
+        const auto *you = zone->getPlayer();
+        bool youKnown = true;
+        for (const Server_Card *attached : protectedCard->getAttachedCards()) {
+            const Server_CardZone *attachedZone = attached->getZone();
+            if (attachedZone && attachedZone->getPlayer() != you) {
+                youKnown = false; // an Aura an opponent controls may be the grantor
+            }
+        }
+        const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
+        holder.youColorsKnown = youKnown && table;
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+            }
+            const rules::CardFacts f = serverrules::factsOf(library, card, true, false);
+            if (!f.colorsKnown) {
+                holder.youColorsKnown = false;
+                break;
+            }
+            for (const QString &color : f.colors) {
+                if (!holder.youColors.contains(color)) {
+                    holder.youColors.append(color);
+                }
+            }
+        }
+    }
     rules::Match result = rules::Match::No;
     for (const rules::ProtectionSpec &spec : specs) {
-        const rules::Match m = spec.matches(facts);
+        const rules::Match m = spec.matches(facts, &holder);
         if (m == rules::Match::Yes) {
             // A lose-all-abilities effect may have removed this protection (timestamps aren't kept): not a confident
             // Yes.

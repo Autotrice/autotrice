@@ -106,16 +106,14 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // Non-plain branch/choice before a pick remains manual: the server's pausableChain can't pause inside a mode.
-    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T",
+    // A pick inside a mode of a Charm that opens the chain is asked once the mode's token exists (#3421), and so is one
+    // on a link after the Charm.
+    EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
-                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
-                    .contains(QStringLiteral("prompt:after-token")));
-    // A pick on a link after the choice stays manual too.
-    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
+    EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1\n"
-                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
-                    .contains(QStringLiteral("prompt:after-token")));
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
     // P1a: a gate on the target that moved off the battlefield is measured when the pause is planned, before the
     // earlier links run, so the target is as it was (CR 608.2h). That is supported whatever the selector reads, as long
     // as the earlier links can't change it first (the Destroy below may regenerate the creature: it stays, out of

@@ -1,0 +1,253 @@
+{
+    "cards": [
+        "Tezzeret, Master of Metal",
+        "Forest",
+        "Island",
+        "Swamp",
+        "Plains",
+        "Mountain"
+    ],
+    "name": "tezzeret-master-of-metal-invariant-2-a90f8446",
+    "origin": "found by sim_runner --probe-card \"Tezzeret, Master of Metal\" --policy first --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table, Grizzly Bears in A.table (45 non-token cards, started with 43)\n  A.table: Plains#25(T), Plains#32(T)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Tezzeret, Master of Metal",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Tezzeret, Master of Metal"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 44
+    },
+    "steps": [
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "u": 1,
+                "w": 4
+            }
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "resolve"
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Tezzeret, Master of Metal"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Tezzeret, Master of Metal"
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Tezzeret, Master of Metal",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Tezzeret, Master of Metal#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Tezzeret, Master of Metal"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                1
+            ]
+        },
+        {
+            "card": "Tezzeret, Master of Metal#2",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 8
+        }
+    ],
+    "xfail": "a90f8446 invariant:2 (Tezzeret, Master of Metal): card conservation: seat A: extra Tezzeret, Master of Metal in A.table, Tezzeret, Master of Metal in A.table ( non-token cards, started with ) ..."
+}

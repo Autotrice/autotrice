@@ -185,6 +185,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
     tributeDeclined = false;
     saddledEpoch = -1;
+    saddlerEpoch = -1;
+    saddledMountIds.clear();
     crewedEpoch = -1;
     pendingCrewCount = 0;
     suspected = false;
@@ -232,6 +234,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
+        escapeCast = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
@@ -243,6 +246,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
+        costCountersRemoved = -1;
         castInOwnMainPhase = -1;
         manaSpent.clear();
         spentFrom = {};
@@ -260,6 +264,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         impended = false;
+        bestowed = false;
+        warped = false;
+        prototyped = false;
         overloaded = false;
         mutateCast = false;
         paidSacrificed.reset();
@@ -275,18 +282,21 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
     }
     if (!toTable && !toStack) {
+        costCountersRemoved = -1;
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
         spentFrom = {};
@@ -304,6 +314,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         impended = false;
+        bestowed = false;
+        warped = false;
+        prototyped = false;
         overloaded = false;
         mutateCast = false;
         paidSacrificed.reset();
@@ -320,12 +333,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
-        renowned = false;      // KW-RENOWN: nor renowned
-        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
-        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;    // KW-RENOWN: nor renowned
+        enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
         tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        saddlerEpoch = -1;     // KW-SADDLE: a new object saddled nothing
+        saddledMountIds.clear();
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
         devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
@@ -864,6 +879,9 @@ void Server_Card::setZone(Server_CardZone *_zone)
     zone = _zone;
     if (!zone) {
         return;
+    }
+    if (zone->getName() == ZoneNames::STACK && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.stackStamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
     if (zone->getName() == ZoneNames::TABLE) {
         const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;

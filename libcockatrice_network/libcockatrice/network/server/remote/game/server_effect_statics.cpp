@@ -242,6 +242,9 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (entry.forgetOnCast.isEmpty() == scoped) {
             continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
         }
+        if (!entry.duration.appliesAt(game->getActivePlayer(), game->getTurnNumber())) {
+            continue; // waits for its player's next turn ("during that player's next turn")
+        }
         const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;
         if (scoped && !scopedTo) {
             continue; // waiting for its spell (or spent): applies to nothing
@@ -303,6 +306,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
             source.chosenNumber = entry.chosenNumber;
             source.chosenColor = entry.chosenColor;
             source.chosenName = entry.chosenName;
+            source.rememberedNames = entry.rememberedNames;
             source.chosenPlayerId = entry.chosenPlayerId;
             source.imprints = entry.imprints;
             for (const RememberedObject &object : entry.imprinted) {
@@ -379,6 +383,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.needsImprinted.append({read.sourceImprinted, read.targetImprinted});
                 source.retiresEffect.append(read.retiresEffect);
                 source.gainsLife.append(read.gainsLife);
+                source.needsRememberedPlayer.append(read.playerRemembered);
             }
         }
         for (const RememberedObject &object : entry.remembered) {
@@ -521,6 +526,7 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     card->moveToThread(owner->thread());
     card->setActiveFace(copy->getActiveFace());
     card->setColor(copy->getColor());
+    card->setTokenScript(copy->getTokenScript());
     card->setCopyOf(copy->getCopyOf());
     card->setCopyMods(copy->getCopyMods());
     card->setChosenType(copy->getChosenType());

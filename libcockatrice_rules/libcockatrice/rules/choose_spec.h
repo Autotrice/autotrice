@@ -49,6 +49,8 @@ struct ChooseSpec
     /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
     /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
     int chooserId = -1;
+    /// `ValidTgts$ Player` on a NameCard: the player the link targets names the card (no `Defined$`).
+    bool targetedChooser = false;
     bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
@@ -198,6 +200,9 @@ struct ChooseNumberSpec
     bool unbounded = false;
     /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
+    /// SECRET-NUMBERS: several players (Player, Opponent, TargetedAndYou) each choose with `Secretly$ True` and the
+    /// script runs results on them (secret_number_expand.h); plain integer bounds or none, never Random$.
+    bool group = false;
     /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
@@ -213,6 +218,10 @@ struct ChooseNumberSpec
     /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
     static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// SECRET-NUMBERS: @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
+/// a result that runs once per chooser.
+QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number = 1);
 
 class CardScriptLibrary;
 
