@@ -7335,8 +7335,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it, but these handlers
         // look for the card on the battlefield and would refuse every time.
-        const bool battlefieldOnly = ability.api == QLatin1String("Animate") ||
-                                     ability.api == QLatin1String("GainControl") ||
+        // Animate reads the spell too: the buff is kept on the stack spell and follows it onto the battlefield.
+        const bool battlefieldOnly = ability.api == QLatin1String("GainControl") ||
                                      ability.api == QLatin1String("PutCounter");
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell && !battlefieldOnly;
         // Dies / Sacrificed: the card is in the graveyard when the trigger resolves, so a link that takes it from the
