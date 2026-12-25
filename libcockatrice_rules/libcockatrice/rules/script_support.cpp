@@ -2092,8 +2092,13 @@ void checkParams(const ScriptAbility &ability,
         if (!token.attachedTo.isEmpty()) {
             // TOKEN-ATTACHED: the host must exist when the token is made.
             const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
-            if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
-                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+            if (token.attachedToPlayer) {
+                if (!definedPlayerSupported(token.attachedTo, triggerScope)) {
+                    reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
+                }
+            } else if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) &&
+                        !hasTarget) ||
+                       (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
             }
         }
