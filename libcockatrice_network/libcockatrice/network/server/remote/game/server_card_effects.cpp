@@ -67,6 +67,7 @@
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/branch_spec.h>
+#include <libcockatrice/rules/cant_prevent_static.h>
 #include <libcockatrice/rules/cant_regenerate.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/change_targets.h>
@@ -9142,6 +9143,10 @@ QString runResolveSegment(SegmentContext &seg,
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;
+    // An unconditioned Effect link earlier in this resolve said "damage can't be prevented this turn" (Ready to
+    // Rumble's mode): the damage links after it are dealt in full, although the Effect's own static is not applied
+    // until the plan runs.
+    bool planPreventionStopped = false;
     auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         if (damageUnpreventable) {
             return false;
@@ -9334,7 +9339,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (removal.applies) {
             if (amount > 0 && !damageUnpreventable &&
                 !effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
-                                                      false)) {
+                                                      false, permanent)) {
                 effectPrevented.append({permanent, amount, permanent->getName()});
                 amount = 0;
             }
@@ -11902,6 +11907,10 @@ QString runResolveSegment(SegmentContext &seg,
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
             }
+            if (api == QLatin1String("Effect") && !guardCheckSvar && !guardGate && handlerContext.svars &&
+                rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
+                planPreventionStopped = true;
+            }
             if (api == QLatin1String("Draw") && link.has(QStringLiteral("RememberDrawn"))) {
                 // S4c2: a handler's remembered draw puts those cards into the hand like a built-in Draw does, so a
                 // later hand pick (the discard of the drawn cards) is asked against the hand as the draw leaves it.
@@ -13067,7 +13076,8 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
             // NO-PREVENTION: `NoPrevention$ True` (the damage can't be prevented): shields and prevention lines do
             // not reduce this link's damage (CR 615.12).
-            damageUnpreventable = link.param(QStringLiteral("NoPrevention")).trimmed() == QLatin1String("True");
+            damageUnpreventable =
+                planPreventionStopped || link.param(QStringLiteral("NoPrevention")).trimmed() == QLatin1String("True");
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).

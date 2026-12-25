@@ -2908,7 +2908,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
         if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {
-            const QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            if (prevent.affectedRemembered && !spec.remembersCards) {
+                why.append(QStringLiteral("param:CantPreventDamage.Affected")); // nothing it could name is remembered
+            }
             for (const QString &reason : why) {
                 spec.reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
             }

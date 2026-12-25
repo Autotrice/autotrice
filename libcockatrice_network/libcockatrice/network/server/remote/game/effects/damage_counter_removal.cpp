@@ -128,7 +128,7 @@ Outcome decide(Server_Game *game,
                                                              nullptr, 0, nullptr, hit.unpreventable);
         amountDependsOnOrder = amountDependsOnOrder || rest != hit.amount - stopped;
         if (hit.unpreventable ||
-            effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat)) {
+            effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat, card)) {
             unpreventable += rest;
             continue;
         }
