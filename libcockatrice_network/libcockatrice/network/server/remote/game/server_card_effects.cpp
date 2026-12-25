@@ -5996,7 +5996,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         PromptSpec spec;
         spec.kind = PromptSpec::PickPlayer;
         spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
-        const rules::PlayerSpec choices = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices")));
+        // `Choices$ Player.OpponentOf Remembered` under a RepeatEach pass: the opponents of the pass's player, which
+        // the pass names as this link's `Defined$ RepeatEachPlayer:<id>`.
+        QString choicesText = link.param(QStringLiteral("Choices")).trimmed();
+        if (rules::isRememberedPlayer(link.param(QStringLiteral("Defined")))) {
+            for (const QString &head : {QStringLiteral("Player.OpponentOf "), QStringLiteral("OpponentOf ")}) {
+                if (choicesText == head + QLatin1String("Remembered")) {
+                    choicesText = head + link.param(QStringLiteral("Defined")).trimmed();
+                }
+            }
+        }
+        const rules::PlayerSpec choices = rules::PlayerSpec::parse(choicesText);
         QList<Server_Player *> choosable;
         if (choices.kind == rules::PlayerSpec::Kind::MoreLandsThanYou) {
             // `Choices$ Player.Opponent+withMoreLandsThanYou`: the opponents who control more lands than you. An
@@ -6023,7 +6033,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // CHOICES-PLAYER: the shared player reader names the choosable players from the planning context
             // (you, each player, opponents, the ones with the most life, ...). A form it refuses stops the
             // resolve, never a shorter list.
-            choosable = definedPlayers(link.param(QStringLiteral("Choices")));
+            choosable = definedPlayers(choicesText);
             if (!definedRefusal.isEmpty()) {
                 halted = true;
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, definedRefusal,
@@ -6035,6 +6045,23 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         for (Server_Player *p : choosable) {
             spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                  QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+        }
+        // `Defined$ <player>`: that player makes the pick (a RepeatEach pass names its player, Bend or Break). A
+        // word that does not name exactly one player stops the resolve.
+        const QString chooserWord = link.param(QStringLiteral("Defined")).trimmed();
+        if (!chooserWord.isEmpty() && chooserWord != QLatin1String("You")) {
+            const QList<Server_Player *> named = definedPlayers(chooserWord);
+            if (named.size() != 1) {
+                halted = true;
+                const QString why = definedRefusal.isEmpty()
+                                        ? QStringLiteral("this effect's chooser is %1; resolve it by hand").arg(chooserWord)
+                                        : definedRefusal;
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                prompts.refusal = why;
+                return;
+            }
+            spec.responderId = named.first()->getPlayerId();
         }
         const bool nobodyToChoose = spec.options.isEmpty() && link.has(QStringLiteral("CantChooseSubAbility"));
         if (nobodyToChoose) {
