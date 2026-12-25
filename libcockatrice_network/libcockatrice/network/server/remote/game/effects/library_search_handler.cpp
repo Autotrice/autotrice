@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -440,6 +441,49 @@ bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 namespace
 {
 
+/// The names `SameNameAsEach$ ChosenCard | Valid <selector>` refers to, one per permanent. A face-down permanent has
+/// no name, so nothing shares it.
+QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStringList &names)
+{
+    const QString unknown =
+        QStringLiteral("can't tell which permanents the found cards are named after; search by hand");
+    if (value == QLatin1String("ChosenCard")) {
+        if (!ctx.remembered || !ctx.remembered->chosenProduced) {
+            return unknown;
+        }
+        for (const Server_Card *card : ctx.remembered->chosen) {
+            if (!card->getFaceDown()) {
+                names.append(card->getName());
+            }
+        }
+        return {};
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true);
+    if (!value.startsWith(QLatin1String("Valid ")) || !selector.isSupported()) {
+        return unknown;
+    }
+    for (Server_Player *player : ctx.players) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                          card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer == player;
+            const rules::Match match = selector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return unknown;
+            }
+            if (match == rules::Match::Yes && !card->getFaceDown()) {
+                names.append(card->getName());
+            }
+        }
+    }
+    return {};
+}
+
 /// One search of @p searcher's library (the whole of a `ChangeZone` out of a library for that player). B2: @p chooser
 /// picks the cards (the library's owner unless `Chooser$` names another player); then only a plain move into the
 /// owner's hand, graveyard or exile is read, and only the chooser sees the library's cards.
@@ -675,6 +719,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
     const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
+    // `SameNameAsEach$`: the names of the referenced permanents, one found card for each.
+    std::optional<QStringList> references;
+    if (!spec.sameNameAsEach.isEmpty()) {
+        references = QStringList();
+        if (const QString reason = referencedNames(spec.sameNameAsEach, ctx, *references); !reason.isEmpty()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        wanted = int(references->size());
+    }
+    // What the cards taken must be like as a set.
+    rules::SetConstraint constraint;
+    constraint.namesFrom = references;
+    constraint.shareLandType = spec.shareLandType;
+    constraint.differentPowers = spec.differentPowers;
+    const bool constrained = references || spec.shareLandType || spec.differentPowers;
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
         const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
@@ -722,6 +783,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             effectsupport::applyRememberedRef(facts, ctx.remembered);   // `Remembered.sameName`
+            if (references && !references->contains(card->getName())) {
+                continue;
+            }
             const rules::Match m = selector.matches(facts);
             ++considered;
             if (m == rules::Match::Unknown) {
@@ -804,7 +868,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // Not with DifferentNames (fewer names than wanted would leave no legal answer) or ChooseFromDefined (a
         // narrower pool this search doesn't read).
         const bool mustTake =
-            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
+            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames && !constrained &&
                                              (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
@@ -837,6 +901,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                          wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
                          required > 0 ? QString() : QStringLiteral(", or none"), whose) +
                 (spec.differentNames && wanted > 1 ? QStringLiteral(" (different names)") : QString()) +
+                (references ? QStringLiteral(" (one for each of: %1)").arg(references->join(QStringLiteral(", ")))
+                            : QString()) +
+                (spec.shareLandType ? QStringLiteral(" (sharing a land type)") : QString()) +
+                (spec.differentPowers ? QStringLiteral(" (different powers)") : QString()) +
                 (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
                 effectsupport::uncheckedNote(int(unchecked.size()));
             for (const Server_Card *card : candidates) {
@@ -881,6 +949,15 @@ QString planSearchBy(const rules::ScriptAbility &link,
                         return QStringLiteral("the chosen cards must all have different names");
                     }
                     names.insert(picked->getName());
+                }
+            }
+            if (constrained) {
+                QList<rules::CardFacts> facts;
+                for (const Server_Card *picked : chosenCards) {
+                    facts.append(serverrules::factsOf(*ctx.library, picked, true, false));
+                }
+                if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                    return bad;
                 }
             }
             // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the

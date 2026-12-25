@@ -46,6 +46,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -4735,6 +4736,9 @@ private:
                 if (spec.differentNames && most > 1) {
                     prompt.text += QStringLiteral(" (different names)");
                 }
+                if (link.has(QStringLiteral("DifferentCMC"))) {
+                    prompt.text += QStringLiteral(" (different mana values)");
+                }
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
                 }
@@ -4776,6 +4780,26 @@ private:
         }
         // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
         // nothing moves; the player picks again.
+        // `DifferentCMC$`, `WithTotalPower$`, `WithTotalCardTypes$`: the picks as one set.
+        rules::SetConstraint constraint;
+        constraint.differentCmcs = link.has(QStringLiteral("DifferentCMC"));
+        constraint.minTotalCardTypes = link.param(QStringLiteral("WithTotalCardTypes")).trimmed().toInt();
+        if (link.has(QStringLiteral("WithTotalPower"))) {
+            int most = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("WithTotalPower"), ctx, &most, QStringLiteral("0"))) {
+                return manual;
+            }
+            constraint.maxTotalPower = most;
+        }
+        if (constraint.differentCmcs || constraint.minTotalCardTypes > 0 || constraint.maxTotalPower) {
+            QList<rules::CardFacts> facts;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                facts.append(serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false));
+            }
+            if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                return bad;
+            }
+        }
         if (spec.differentNames) {
             QSet<QString> names;
             for (const Server_Card *picked : std::as_const(chosen)) {

@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -1003,6 +1004,14 @@ private:
     QList<Server_Card *> cards;
 };
 
+/// What a set constraint reads of a candidate @p card.
+rules::CardFacts factsInPlay(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    const Server_Card *source = ctx.sourcePermanent;
+    return serverrules::factsOf(*ctx.library, card, card->getZone()->getPlayer() == ctx.caster, card == source, false,
+                                source);
+}
+
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
 /// matching `Choices$` (nothing is asked when the choice is forced). Later links of the resolve read the cards as
 /// `Defined$ ChosenCard`; they are also kept on the source permanent, as are imprinted ones (`ImprintChosen$`).
@@ -1568,6 +1577,19 @@ public:
                     failure = QStringLiteral("the wrong number of permanents was chosen");
                     return true;
                 }
+                if (spec.differentPowers || spec.maxTotalPower) {
+                    rules::SetConstraint constraint;
+                    constraint.differentPowers = spec.differentPowers;
+                    constraint.maxTotalPower = spec.maxTotalPower;
+                    QList<rules::CardFacts> facts;
+                    for (const Server_Card *card : answered) {
+                        facts.append(factsInPlay(ctx, card));
+                    }
+                    if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                        failure = bad;
+                        return true;
+                    }
+                }
                 for (Server_Card *card : answered) {
                     if (!picks.contains(card)) { // an artifact creature may be the choice for both
                         picks.append(card);
@@ -1589,6 +1611,58 @@ public:
                     }
                     const QString fallback = QStringLiteral("Choose one (%1)").arg(spec.each.at(i));
                     if (!choose(from, spec.mandatory ? 1 : 0, 1, fallback, chosen)) {
+                        return {};
+                    }
+                    if (!failure.isEmpty()) {
+                        return failure;
+                    }
+                }
+            } else if (spec.controlAndNot) {
+                // One the chooser controls and one they don't, each a question of its own.
+                const Server_Player *own = chooserPlayer ? chooserPlayer : ctx.caster;
+                for (const bool mine : {true, false}) {
+                    QList<Server_Card *> from;
+                    for (Server_Card *card : candidates) {
+                        if ((card->getZone()->getPlayer() == own) == mine) {
+                            from.append(card);
+                        }
+                    }
+                    if (from.size() == 1) {
+                        if (!chosen.contains(from.first())) {
+                            chosen.append(from.first());
+                        }
+                    } else if (!from.isEmpty()) {
+                        const QString fallback = mine ? QStringLiteral("Choose a creature you control")
+                                                      : QStringLiteral("Choose a creature you don't control");
+                        if (!choose(from, 1, 1, fallback, chosen)) {
+                            return {};
+                        }
+                        if (!failure.isEmpty()) {
+                            return failure;
+                        }
+                    }
+                }
+            } else if (spec.eachDifferentPower) {
+                // One card of every power among the candidates; a power only one of them has needs no question.
+                QMap<int, QList<Server_Card *>> byPower;
+                for (Server_Card *card : candidates) {
+                    const rules::CardFacts facts = factsInPlay(ctx, card);
+                    if (!facts.powerKnown) {
+                        const QString reason =
+                            QStringLiteral("can't tell the power of %1; choose by hand").arg(nameOf(card));
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    byPower[facts.power].append(card);
+                }
+                for (auto it = byPower.cbegin(); it != byPower.cend(); ++it) {
+                    if (it.value().size() == 1) {
+                        chosen.append(it.value().first());
+                        continue;
+                    }
+                    if (!choose(it.value(), 1, 1, QStringLiteral("Choose a creature with power %1").arg(it.key()),
+                                chosen)) {
                         return {};
                     }
                     if (!failure.isEmpty()) {

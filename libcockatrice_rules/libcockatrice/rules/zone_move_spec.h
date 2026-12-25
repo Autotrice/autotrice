@@ -90,6 +90,11 @@ struct ZoneMoveSpec
     bool foretoldCost = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
+    /// `SameNameAsEach$ ChosenCard | Valid <selector>` (library search): one card per referenced permanent, each with
+    /// that permanent's name. Holds the value as written.
+    QString sameNameAsEach;
+    bool shareLandType = false;  ///< `ShareLandType$ True` (library search): the lands taken share a land type
+    bool differentPowers = false; ///< `DifferentPower$ True` (library search): the cards taken differ in power
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.

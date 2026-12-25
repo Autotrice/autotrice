@@ -213,6 +213,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("Mandatory"),
         QStringLiteral("AnyNumber"),   // judged by the support check; the pick handler reads it
         QStringLiteral("MinTotalCMC"), // CollectEvidence: the graveyard pick handler reads the least total
+        // Set constraints on the graveyard pick, read by that handler (checkChangeZoneFromGraveyard admits them).
+        QStringLiteral("DifferentCMC"),
+        QStringLiteral("WithTotalPower"),
+        QStringLiteral("WithTotalCardTypes"),
         QStringLiteral("ChangeTypeDesc"),
         QStringLiteral(
             "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
@@ -308,6 +312,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("SameNameAsEach") && !spec.all) {
+            spec.sameNameAsEach = value;
+        } else if (key == QLatin1String("ShareLandType") && !spec.all) {
+            isTrue(key, value, spec.shareLandType);
+        } else if (key == QLatin1String("DifferentPower") && !spec.all) {
+            isTrue(key, value, spec.differentPowers);
         } else if (key == QLatin1String("NoShuffle")) {
             // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
@@ -528,6 +538,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
+    }
+    for (const auto &[key, set] : {std::pair{QStringLiteral("SameNameAsEach"), !spec.sameNameAsEach.isEmpty()},
+                                   std::pair{QStringLiteral("ShareLandType"), spec.shareLandType},
+                                   std::pair{QStringLiteral("DifferentPower"), spec.differentPowers}}) {
+        if (set && !fromLibrary) {
+            refuse(QStringLiteral("zone-param:") + key);
+        }
     }
     if (spec.sourceMovesToo) {
         // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs

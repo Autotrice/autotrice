@@ -980,7 +980,10 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "ForgetChanged",
                                           "Unimprint",
                                           "AnyNumber",
-                                          "MinTotalCMC"};
+                                          "MinTotalCMC",
+                                          "DifferentCMC",
+                                          "WithTotalPower",
+                                          "WithTotalCardTypes"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // t8-712: `MinTotalCMC$ N` is a CollectEvidence payment: a literal least total mana value for an exile pick out of
     // the graveyard (planChosen checks the total).
@@ -993,6 +996,34 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
             ability.has(
                 QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
             reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
+        }
+    }
+    // SET-CONSTRAINT: `DifferentCMC$`, `WithTotalPower$` and `WithTotalCardTypes$` shape the pick out of the graveyard
+    // as a whole (planChosen checks the set). A forced, random or per-type pick could have no legal answer or more
+    // than one reading, so it stays manual.
+    const bool wholePick = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+                           !ability.has(QStringLiteral("Mandatory")) && !ability.has(QStringLiteral("AtRandom")) &&
+                           eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
+    for (const char *key : {"DifferentCMC", "WithTotalPower", "WithTotalCardTypes"}) {
+        const QString name = QLatin1String(key);
+        if (!ability.has(name)) {
+            continue;
+        }
+        const QString value = ability.param(name).trimmed();
+        bool readable = false;
+        if (name == QLatin1String("DifferentCMC")) {
+            readable = value == QLatin1String("True");
+        } else if (name == QLatin1String("WithTotalCardTypes")) {
+            readable = value.toInt() >= 1;
+        } else {
+            bool literal = false;
+            const int most = value.toInt(&literal);
+            const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+            readable =
+                literal ? most >= 0 : svars && expr.isSupported() && !expr.usesTargetBeyondController();
+        }
+        if (!wholePick || !readable) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
         }
     }
     // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when

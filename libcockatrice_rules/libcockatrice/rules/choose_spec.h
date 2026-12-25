@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -145,7 +146,15 @@ struct ChooseCardSpec
     /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
     /// graveyard), and the targets themselves are the choice, taken without asking again.
     bool targetZoneChoice = false;
-    QStringList reasons;     ///< why the choice can't be automated; empty when it can
+    /// `ControlAndNot$ True`: each chooser takes one of their own candidates and one of another player's.
+    bool controlAndNot = false;
+    /// `EachDifferentPower$ True`: one candidate of every power among them.
+    bool eachDifferentPower = false;
+    /// `WithDifferentPowers$ True`: the cards chosen together have different powers.
+    bool differentPowers = false;
+    /// `WithTotalPower$ N`: any number of the chooser's creatures whose total power is at most N.
+    std::optional<int> maxTotalPower;
+    QStringList reasons; ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
