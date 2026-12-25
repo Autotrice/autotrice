@@ -682,6 +682,13 @@ static bool actorParamSupported(const ScriptAbility &ability,
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (key == QLatin1String("Placer") && (spec.kind == PlayerSpec::Kind::IsRemembered || isRememberedPlayer(who)) &&
+        !spec.negated) {
+        // PLACER-REMEMBERED: inside a RepeatEach over players, `Placer$ Player.IsRemembered` (or the pass's own
+        // player) is the one player the pass frames; the server resolves it from the pass's remembered player and
+        // refuses at resolve when that is not exactly one.
+        return true;
+    }
     // Several players (each player taps/flips their own) or a remembered set (the chain must have produced it) is
     // not the one actor the server acts as.
     if (spec.kind == PlayerSpec::Kind::Each || spec.kind == PlayerSpec::Kind::Opponents ||
