@@ -19,6 +19,10 @@ bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QString
         for (const QString &reason : life.reasons) {
             reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
         }
+        if (life.rememberedPlayer) {
+            // Only an Effect remembers players; a printed line has no set to read.
+            reasons.append(QStringLiteral("static:") + ability.api + QStringLiteral(":player:Player.IsRemembered"));
+        }
         return true;
     }
     if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &face.svars); prevent.present) {

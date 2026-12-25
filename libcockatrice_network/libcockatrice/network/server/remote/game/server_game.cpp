@@ -65,6 +65,7 @@
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -101,10 +102,10 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
-#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
+#include <QRandomGenerator>
 #include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -383,7 +384,10 @@ int Server_Game::promptDeadline() const
 void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const
 {
     out->set_prompt_id(pending.promptId);
-    out->set_kind(static_cast<ServerInfo_Prompt::Kind>(pending.spec.kind));
+    // KW-MIRACLE: the drawn card is hidden, so neither the kind nor the option count may tell the others that it is a
+    // card with two halves to choose from.
+    const bool hidesFaces = pending.miracle && !withOptions;
+    out->set_kind(static_cast<ServerInfo_Prompt::Kind>(hidesFaces ? PromptSpec::UnlessPay : pending.spec.kind));
     out->set_caster_player_id(pending.casterId);
     out->set_responder_player_id(pending.responderId);
     if (!pending.spec.hidesSource || withOptions) {
@@ -409,7 +413,8 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         out->set_text(pending.spec.text.toStdString());
         out->set_min(pending.spec.min);
         out->set_max(pending.spec.max);
-        out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
+        const int listed = hidesFaces ? 2 : int(pending.spec.options.size());
+        out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : listed);
     }
     out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
     out->set_step(pending.spec.step);
@@ -1803,8 +1808,7 @@ QStringList activationKindsOfToken(const rules::CardScriptLibrary &library, Serv
     }
     const QString cost = ability.param(QStringLiteral("Cost"));
     QStringList kinds = activationKindsOfCost(rules::Cost::parse(cost));
-    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-        0) {
+    if (rules::isLoyaltyAbility(ability)) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
@@ -2187,6 +2191,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             if (event.eventAmount > 0) {
                 editTurnHistory().lifeLost[event.controllerId] += event.eventAmount;
             }
+            break;
+        case rules::TriggerSpec::Event::Explores:
+            editTurnHistory().explored[event.controllerId] += 1; // PlayerCountPropertyYou$ExploredThisTurn
             break;
         case rules::TriggerSpec::Event::Attacks: {
             rules::TurnHistory &history = editTurnHistory();
@@ -4289,6 +4296,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!rules->pendingDesignations.isEmpty()) {
         GameEventStorage ges;
         for (int designation : rules->pendingDesignations.values()) {
+            // A CantBecomeMonarch static naming the active player leaves the monarch unclaimed (it stays pending).
+            if (designation == int(Command_SetDesignation::MONARCH) &&
+                !serverrules::canBecomeMonarch(
+                    qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr)))) {
+                continue;
+            }
             setDesignationHolder(designation, activePlayer, ges);
         }
         ges.sendToGame(this);
@@ -4391,6 +4404,46 @@ void Server_Game::forgetServerUntapKeep(int playerId)
     }
 }
 
+/// REPL-STUN: whether a face-up permanent's `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen` line
+/// (rules::ReplacementSpec::StunRemovalPrevention) keeps @p card, controlled by @p cardController, from losing a stun
+/// counter.
+static bool stunRemovalBlocked(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *card,
+                               const Server_Player *cardController)
+{
+    serverrules::BoardEvalScope evalScope(game, library);
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::StunRemovalPrevention) {
+                    continue;
+                }
+                if (spec.stunRemovalBlock.condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.stunRemovalBlock.condition, *face, holderPlayer,
+                                                    holder) != rules::Match::Yes) {
+                    continue;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
+                if (spec.stunRemovalBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 void Server_Game::holdUntapRestricted()
 {
     if (!automateCardEffects || !gameStarted) {
@@ -4428,6 +4481,9 @@ void Server_Game::holdUntapRestricted()
                 active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
                                           QStringLiteral("1"));
                 rules->untapHolds.append({activePlayer, card->getId()});
+            }
+            if (stunRemovalBlocked(this, *library, card, active)) {
+                continue; // the stun counter can't be removed: the permanent stays tapped and keeps it
             }
             (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, QStringLiteral("stun"),
                                                  stun - 1);
@@ -5319,7 +5375,11 @@ void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
             continue;
         }
         // Rule 800.4a: the active player takes it; if the leaver was active, the next active player does.
-        if (activePlayer != -1 && activePlayer != playerId) {
+        // A CantBecomeMonarch static naming the successor leaves the monarch unclaimed.
+        const bool blocked =
+            designation == int(Command_SetDesignation::MONARCH) && activePlayer != -1 && activePlayer != playerId &&
+            !serverrules::canBecomeMonarch(qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr)));
+        if (activePlayer != -1 && activePlayer != playerId && !blocked) {
             setDesignationHolder(designation, activePlayer, ges);
         } else {
             setDesignationHolder(designation, -1, ges);

@@ -42,3 +42,13 @@ TEST(ManaCostLoyaltyMillSpecTest, VariableOtherCounterAndCombinedCostsStayManual
     EXPECT_FALSE(automated("Cost$ T Mill<1> Sac<1/CARDNAME> | Produced$ U"));
     EXPECT_FALSE(automated("Cost$ AddCounter<1/LOYALTY> SubCounter<1/CHARGE> | Produced$ G"));
 }
+
+// CR 605.1a / 606.1: a loyalty cost on the source makes a loyalty ability, never a mana ability.
+TEST(ManaCostLoyaltyMillSpecTest, ALoyaltyCostLineIsNotAManaAbility)
+{
+    for (const char *line : {"Cost$ AddCounter<2/LOYALTY> | Produced$ G", "Cost$ SubCounter<0/LOYALTY> | Produced$ G",
+                             "Cost$ SubCounter<1/LOYALTY/NICKNAME> | Produced$ G"}) {
+        EXPECT_TRUE(manaAbilities(faceOf(line)).isEmpty()) << line;
+    }
+    EXPECT_FALSE(manaAbilities(faceOf("Cost$ AddCounter<1/CHARGE> | Produced$ G")).isEmpty());
+}

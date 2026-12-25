@@ -5479,7 +5479,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
         ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule") ||
-        ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
+        ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut") ||
+        ability.api == QLatin1String("CantBecomeMonarch")) {
         // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
         // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
         QStringList unread;
@@ -5497,6 +5498,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                 unread.append(QStringLiteral("valid:Player.IsRemembered")); // only an Effect remembers players
             }
             unread.append(spec.reasons);
+        } else if (ability.api == QLatin1String("CantBecomeMonarch")) {
+            unread = CantBecomeMonarchStatic::parse(ability).reasons;
         } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
             unread = CantPhaseStatic::parse(ability).reasons;
         } else {
@@ -5678,6 +5681,24 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         for (const QString &why : StaticCondition::parseParams(ability).reasons) {
             reasons.append(QStringLiteral("static:AttackVigilance:") + why);
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("CantTransform")) {
+        // CANT-TRANSFORM: the server reads the board each time a permanent would transform (canTransform): ValidCard$
+        // picks the permanents, the gate keys decide whether the line holds. A form it can't read is a reason.
+        static const QSet<QString> allowed = {"Mode", "ValidCard", "Description", "Secondary"};
+        for (const auto &[key, value] : ability.params) {
+            Q_UNUSED(value);
+            if (!allowed.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
+                reasons.append(QStringLiteral("static:CantTransform:param:") + key);
+            }
+        }
+        for (const QString &why : ValidSelector::parse(ability.param(QStringLiteral("ValidCard"))).unsupported) {
+            reasons.append(QStringLiteral("static:CantTransform:valid:") + why);
+        }
+        for (const QString &why : StaticCondition::parseParams(ability).reasons) {
+            reasons.append(QStringLiteral("static:CantTransform:") + why);
         }
         return;
     }
@@ -6674,6 +6695,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender") &&
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
+        }
+        // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
+        // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
+        if (ability.api == QLatin1String("Dig") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() ==
+                QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer") &&
+            !triggerScope.hasTriggeredDefendingPlayer) {
+            registeredReasons.append(QStringLiteral("param:Dig.Attacking"));
         }
         // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
         // the trigger's event, so it stands only in a trigger chain whose event names one.
