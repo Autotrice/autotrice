@@ -740,7 +740,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
-  t8_657_player_filters_and_player_counts_test
+  t8_657_search_restrictions_test
   t8_666_piles_over_valid_cards_test
   t8_705_static_modifiers_test
   t8_734_rem_no_producer_test
