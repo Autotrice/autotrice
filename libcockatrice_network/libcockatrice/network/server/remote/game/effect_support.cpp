@@ -322,7 +322,13 @@ QString planTokens(const rules::CardScriptLibrary &library,
         const bool powerOk = effect.powerExpr.isEmpty()
                                  ? scriptHasPower
                                  : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
-        const bool toughnessOk = effect.toughnessExpr.isEmpty()
+        // `TokenPower$ X | TokenToughness$ X` names one X: it is read once, so a random one is rolled once.
+        const bool sameX = !effect.powerExpr.isEmpty() && effect.toughnessExpr == effect.powerExpr;
+        if (sameX) {
+            toughness = power;
+        }
+        const bool toughnessOk = sameX ? powerOk
+                                 : effect.toughnessExpr.isEmpty()
                                      ? scriptHasToughness
                                      : amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness);
         if (!powerOk || !toughnessOk) {
