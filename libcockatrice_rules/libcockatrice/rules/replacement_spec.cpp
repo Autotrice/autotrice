@@ -2322,8 +2322,12 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
     const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
-    const bool victimRead =
-        shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
+    // t8-459: a once-only shield on the one target the Effect remembers, a card or a player
+    // (effectReplacementLine stripped `.IsRemembered`; the caller refuses the line without that set).
+    const bool cardOrPlayer =
+        out.nextOnly && r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Card,Player");
+    const bool victimRead = shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) ||
+                            anyVictim || cardOrPlayer;
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||

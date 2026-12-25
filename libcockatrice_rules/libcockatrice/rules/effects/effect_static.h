@@ -195,6 +195,10 @@ struct EffectReplacementLine
     /// the same prevention with the player filter dropped, and the server applies it only to the players the Effect
     /// remembered (Flames of the Blood Hand).
     bool playerRemembered = false;
+    /// t8-459: a `Prevent$ True` DamageDone line whose `ValidSource$` was `<type>.!IsRemembered` (any source but the
+    /// remembered cards) or `<type>.ControlledBy Player.IsRemembered` (a source a remembered player controls).
+    bool sourceNotRemembered = false;
+    bool sourceControllerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
