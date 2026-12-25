@@ -116,22 +116,19 @@ const char *kScripts[][2] = {
      "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile\n"
      "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered+Artifact | MayPlay$ True | "
      "MayPlayLimit$ 2\n"},
-    {"tax",
-     "Name:Test Tax\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
-     "Hidden$ True | ChangeType$ Artifact.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | "
-     "SubAbility$ DBEffect\n"
-     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay,STRaise | RememberObjects$ Remembered "
-     "| ForgetOnMoved$ Exile\n"
-     "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered | MayPlay$ True\n"
-     "SVar:STRaise:Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
-     "AffectedZone$ Exile | Type$ Spell | Amount$ 2\n"},
-    {"prowler",
-     "Name:Test Prowler\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/4\n"
-     "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ AffectedX | Activator$ You\n"
-     "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
-    {"typer",
-     "Name:Test Typer\nManaCost:2\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddType$ Creature\n"},
+    {"tax", "Name:Test Tax\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+            "Hidden$ True | ChangeType$ Artifact.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | "
+            "SubAbility$ DBEffect\n"
+            "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay,STRaise | RememberObjects$ Remembered "
+            "| ForgetOnMoved$ Exile\n"
+            "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered | MayPlay$ True\n"
+            "SVar:STRaise:Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
+            "AffectedZone$ Exile | Type$ Spell | Amount$ 2\n"},
+    {"prowler", "Name:Test Prowler\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/4\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ AffectedX | Activator$ You\n"
+                "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
+    {"typer", "Name:Test Typer\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddType$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:2\nTypes:Enchantment\n"
@@ -186,7 +183,8 @@ std::string makeDeck()
 std::string makeLimitDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gather Two", "Test Tax", "Test Prowler", "Test Typer", "Test Keeper", "Test Free Grant", "Test Alt Owner"}) {
+    for (const char *name : {"Test Gather Two", "Test Tax", "Test Prowler", "Test Typer", "Test Keeper",
+                             "Test Free Grant", "Test Alt Owner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
