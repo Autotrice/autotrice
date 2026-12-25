@@ -3745,6 +3745,41 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
     }
 }
 
+namespace
+{
+/// Whether @p step moved the permanent @p cardId of @p playerId's battlefield; null when it didn't.
+const ResolveSnapshotCard *leftIn(const ResolveUndoStep &step, int playerId, int cardId)
+{
+    if (step.kind == ResolveUndoStep::LeaveBattlefield) {
+        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+            if (snap.playerId == playerId && snap.cardId == cardId) {
+                return &snap;
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// Keeps the buffs of @p work that ended with the permanents @p steps moved in those steps, and takes them off it.
+void keepEndedBuffs(QList<ResolveUndoStep> &steps, QList<EndOfTurnBuff> &work)
+{
+    for (ResolveUndoStep &step : steps) {
+        step.buffsEnded.clear();
+        for (int i = 0; i < work.size();) {
+            const EndOfTurnBuff &buff = work.at(i);
+            const ResolveSnapshotCard *snap = leftIn(step, buff.targetPlayerId, buff.targetCardId);
+            // A perpetual effect stays with its card, unless that was a token.
+            if (snap && (snap->wasToken || buff.duration.kind != serverrules::Duration::Kind::Perpetual)) {
+                step.buffsEnded.append({i, buff});
+                work.removeAt(i);
+            } else {
+                ++i;
+            }
+        }
+    }
+}
+} // namespace
+
 void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
 {
     if (!automateCardEffects || !gameStarted || rules->pendingResolve) {
@@ -3766,8 +3801,42 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     const int resolvesBefore = rules->resolvesRecorded;
     const std::shared_ptr<const rules::TurnHistory> historyBefore = getTurnHistory();
     recomputeStatics(ges);
+    // What ends with a creature that dies now: its undo has to put that back too.
+    const QList<EndOfTurnBuff> buffsBefore = getEotBuffs();
+    const QList<EffectStatic> effectsBefore = rules->effectStatics;
+    QList<QVariantMap> dutiesBefore;
+    for (const EndStepDuty &duty : std::as_const(rules->endStepDuties)) {
+        Server_Player *controller = nullptr;
+        if (const Server_Card *card = endStepDutyCard(duty, &controller)) {
+            dutiesBefore.append(QVariantMap{{QStringLiteral("player"), controller->getPlayerId()},
+                                            {QStringLiteral("card"), card->getId()},
+                                            {QStringLiteral("action"), duty.action},
+                                            {QStringLiteral("source"), duty.source},
+                                            {QStringLiteral("creator"), duty.creatorId},
+                                            {QStringLiteral("made"), duty.madeInEndStep}});
+        }
+    }
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
+        ResolveRecord &record = rules->resolveHistory.last();
+        for (ResolveUndoStep &step : record.steps) {
+            QVariantList duties;
+            for (const QVariantMap &duty : std::as_const(dutiesBefore)) {
+                const ResolveSnapshotCard *snap = leftIn(step, duty.value(QStringLiteral("player")).toInt(),
+                                                         duty.value(QStringLiteral("card")).toInt());
+                // The exile of an unearthed card is kept in departedUnearths, and finds the card again by itself.
+                if (snap && (snap->wasToken ||
+                             duty.value(QStringLiteral("source")).toString() != QLatin1String(UNEARTH_DUTY))) {
+                    duties.append(duty);
+                }
+            }
+            if (!duties.isEmpty()) {
+                step.data.insert(QStringLiteral("duties"), duties);
+            }
+        }
+        QList<EndOfTurnBuff> work = buffsBefore;
+        keepEndedBuffs(record.steps, work);
+        record.undoBlockedBy = endedForGoodWith(record, buffsBefore, effectsBefore);
         // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
         rules->resolveHistory.last().turnHistoryBefore = historyBefore;
         // The triggers these deaths offered are withdrawn when the deaths are undone.
@@ -3782,10 +3851,25 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
 
     const int size = int(rules->resolveHistory.size());
     if (rules->resolvesRecorded == resolvesBefore + 1 && size >= 2) {
-        const ResolveRecord deaths = rules->resolveHistory.at(size - 1);
+        ResolveRecord deaths = rules->resolveHistory.at(size - 1);
         const ResolveRecord &before = rules->resolveHistory.at(size - 2);
         if (combatadvance::canJoin(before, deaths)) {
             const std::shared_ptr<CombatAdvance> advance = before.advance;
+            // One undo now takes back the end of combat too, so an effect that ended with it on a creature that died
+            // right after comes back with that creature, and the others go by their place without those.
+            QList<EndOfTurnBuff> work = buffsBefore;
+            for (int i = int(advance->buffs.size()) - 1; i >= 0; --i) {
+                work.insert(qBound(0, advance->buffs.at(i).index, int(work.size())), advance->buffs.at(i).buff);
+            }
+            keepEndedBuffs(deaths.steps, work);
+            QList<CombatAdvance::ExpiredBuff> expired;
+            for (const CombatAdvance::ExpiredBuff &each : std::as_const(advance->buffs)) {
+                if (const int index = int(work.indexOf(each.buff)); index >= 0) {
+                    expired.append({index, each.buff});
+                    work.removeAt(index);
+                }
+            }
+            advance->buffs = expired;
             rules->resolveHistory.removeLast();
             --rules->resolveDepth;
             joinToLastResolve(deaths);
@@ -3793,6 +3877,48 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
         }
     }
     flushRulesState(ges);
+}
+
+QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
+                                      const QList<EndOfTurnBuff> &buffs,
+                                      const QList<EffectStatic> &effects) const
+{
+    const QString reason = QStringLiteral("an effect that ended with these deaths can't be put back exactly");
+    const auto left = [&deaths](int playerId, int cardId) -> const ResolveSnapshotCard * {
+        for (const ResolveUndoStep &step : deaths.steps) {
+            if (const ResolveSnapshotCard *snap = leftIn(step, playerId, cardId)) {
+                return snap;
+            }
+        }
+        return nullptr;
+    };
+    const bool regenerated = std::any_of(deaths.steps.cbegin(), deaths.steps.cend(), [](const ResolveUndoStep &step) {
+        return step.handler == QLatin1String("Regenerate");
+    });
+    for (const EndOfTurnBuff &buff : buffs) {
+        const ResolveSnapshotCard *preventSource = left(buff.preventSourcePlayerId, buff.preventSourceCardId);
+        if ((buff.duration.tiedToSource() && !buffSourceHolds(buff)) ||
+            left(buff.mustBlockAttackerPlayerId, buff.mustBlockAttackerCardId) ||
+            // Only these come back under a new id, which the shield doesn't know.
+            (preventSource && (preventSource->wasToken || preventSource->playerId != preventSource->ownerId ||
+                               preventSource->destinationZone == QLatin1String(ZoneNames::DECK))) ||
+            // Its shield may be one that was used up first.
+            (regenerated && buff.regenShield && left(buff.targetPlayerId, buff.targetCardId))) {
+            return reason;
+        }
+    }
+    for (const EffectStatic &effect : effects) {
+        const bool running =
+            std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&effect](const EffectStatic &now) {
+                return now.id == effect.id && now.remembered.size() == effect.remembered.size();
+            });
+        const bool kept = std::any_of(deaths.endedEffects.cbegin(), deaths.endedEffects.cend(),
+                                      [&effect](const auto &ended) { return ended->id == effect.id; });
+        if (!running && !kept) {
+            return reason;
+        }
+    }
+    return {};
 }
 
 void Server_Game::offerStateTriggers(GameEventStorage &ges)

@@ -417,6 +417,10 @@ struct ResolveUndoStep
     int designation = 0;       ///< Designation: a Command_SetDesignation::Designation value
     int previousHolder = -1;   ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
+    /// LeaveBattlefield, for deaths right after a step change (#3229): the temporary effects on those permanents that
+    /// ended with them, in the order they were taken off Server_Game::getEotBuffs(), each with its place there then.
+    /// Undo puts them back in reverse.
+    QList<QPair<int, EndOfTurnBuff>> buffsEnded;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
     QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded
@@ -513,6 +517,7 @@ struct ResolveRecord
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;
+    QString undoBlockedBy; ///< non-empty: it can't be undone exactly, so undo is refused with this reason
     int spellCardId = -1;
     QString spellName;
     /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller

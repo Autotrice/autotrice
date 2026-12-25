@@ -1106,6 +1106,11 @@ public:
     void clearDepartedTriggerBuffs();
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
+    /// #3229: why undoing @p deaths, the state-based actions after a step change, would not bring back every temporary
+    /// effect of @p buffs and @p effects, what ran before them (empty: it does).
+    QString endedForGoodWith(const ResolveRecord &deaths,
+                             const QList<EndOfTurnBuff> &buffs,
+                             const QList<EffectStatic> &effects) const;
     /// FX-S1: the statics of resolved Effects that last until end of turn (ids only; see EffectStatic). Read by the
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.

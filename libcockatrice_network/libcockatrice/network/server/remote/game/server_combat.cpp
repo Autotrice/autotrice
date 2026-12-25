@@ -4234,8 +4234,8 @@ void noteExpired(Server_Game *game,
 bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
 {
     if (record.kind == ResolveRecord::Snapshot || !record.advance || !record.advance->finished ||
-        !record.advance->blockedBy.isEmpty() || !deaths.noSpell || !deaths.members.empty() ||
-        !deaths.endedEffects.empty()) {
+        !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() || !deaths.noSpell ||
+        !deaths.members.empty() || !deaths.endedEffects.empty()) {
         return false;
     }
     // Only what the undo of the record takes back the same way as the undo of the state-based actions.
