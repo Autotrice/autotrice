@@ -961,7 +961,8 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
                 spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
-            rules::CardFacts facts = factsOf(library, spell, casterId == host->getPlayerId(), spell == source, false, source);
+            rules::CardFacts facts =
+                factsOf(library, spell, casterId == host->getPlayerId(), spell == source, false, source);
             facts.ownerKnown = true;
             facts.youOwn = owner == host;
             facts.offBattlefield = spellZone != ZoneNames::TABLE;
