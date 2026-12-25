@@ -128,3 +128,14 @@ TEST(Train734bRemProducerCardsSpecTest, UnreadETBReplacementShapeIsNoProducer)
             .faces[0];
     EXPECT_FALSE(readsStoredMemory(face));
 }
+
+// A branch link that remembers cards makes a later bare `Remembered` those cards, so it is not rebound to the chooser.
+TEST(Train734bRemProducerCardsSpecTest, BareRememberedAfterABranchRemembersCardsIsNotTheChooser)
+{
+    const FaceSupport s = supportOf(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | "
+        "Choices$ A,B\nSVar:A:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card.YouOwn | "
+        "Hidden$ True | RememberChanged$ True | SubAbility$ D\nSVar:B:DB$ Cleanup\n"
+        "SVar:D:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n");
+    EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
+}

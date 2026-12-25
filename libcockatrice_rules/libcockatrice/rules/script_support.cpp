@@ -5263,6 +5263,8 @@ void checkChain(const CardFace &face,
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
             fallbackLink = bindTempRememberedChooser(fallbackLink, -1, ability.has(QStringLiteral("TempRemember")));
+            fallbackFlow.tempChooser = true;
+            fallbackFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
                        triggerScope);
         }
@@ -5798,6 +5800,12 @@ void checkChain(const CardFace &face,
     }
     ScriptAbility next = ScriptAbility::parse(face.svars.value(sub));
     if (flow.tempChooser) {
+        // A link that remembers cards makes a bare `Remembered` in the links after it those cards, not the chooser.
+        for (const auto &param : ability.params) {
+            if (param.first.startsWith(QLatin1String("Remember")) && param.first != QLatin1String("Remembered")) {
+                flow.tempChooserBare = false;
+            }
+        }
         next = bindTempRememberedChooser(next, -1, flow.tempChooserBare);
     }
     checkChain(face, next, reasons, targeted, playerChosen, flow, depth + 1, triggerScope);

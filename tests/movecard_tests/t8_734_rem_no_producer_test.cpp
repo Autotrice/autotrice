@@ -111,12 +111,26 @@ const char *kScripts[][2] = {
      "TriggerZones$ Battlefield\n"
      "SVar:TrigSacLore:AB$ Play | Cost$ Sac<1/CARDNAME> | Defined$ Remembered | Amount$ All | Controller$ You | "
      "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | ForgetRemembered$ True\n"},
+    // Sin Prodder's choice: the damage is a sub-ability of the picked branch and reads the chooser as Remembered.
+    {"prodder",
+     "Name:Test Prodder\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | "
+     "Choices$ DBGrave,DoNothing | SubAbility$ DBTail\nSVar:DoNothing:DB$ Cleanup | SpellDescription$ No\n"
+     "SVar:DBGrave:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBDamage | SpellDescription$ Yes\n"
+     "SVar:DBDamage:DB$ DealDamage | Defined$ Remembered | NumDmg$ 3 | SubAbility$ DBClean\n"
+     "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 10\n"},
+    // Sycorax Commander's choice: the discard and the draw read the chooser as Player.IsRemembered.
+    {"commander",
+     "Name:Test Commander\nManaCost:B\nTypes:Sorcery\nA:SP$ VillainousChoice | Defined$ Opponent | Choices$ "
+     "DBDiscard,DBDamage\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | SubAbility$ "
+     "DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 2 | Defined$ Player.IsRemembered | SubAbility$ CleanDrawn\n"
+     "SVar:CleanDrawn:DB$ Cleanup | ClearRemembered$ True\nSVar:DBDamage:DB$ DealDamage | Defined$ "
+     "Player.IsRemembered | NumDmg$ 4\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lore", "Test Bolt"}) {
+    for (const char *name : {"Test Lore", "Test Bolt", "Test Prodder", "Test Commander"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -336,4 +350,45 @@ TEST_F(RemNoProducerTest, TheUnrunEtbReplacementExilesNothingFromTheGraveyard)
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bolt"), 1) << "no ETB replacement ran";
     EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Bolt"), 0);
     EXPECT_EQ(inZone(players[0], ZoneNames::TABLE, "Test Lore"), 1) << "the permanent still entered";
+}
+
+TEST_F(RemNoProducerTest, SinProdderBranchDamageHitsTheChooser)
+{
+    startGame();
+    PUT(spell, "Test Prodder", players[0], ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37) << "the damage in the branch's sub-ability hit the chooser";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 10);
+}
+
+TEST_F(RemNoProducerTest, SycoraxCommanderBranchesReadTheChooser)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(put(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    }
+    PUT(spell, "Test Commander", players[0], ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, answered), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), 2) << "the chooser discarded their hand, then drew two";
+}
+
+TEST_F(RemNoProducerTest, SycoraxCommanderDamageBranchHitsTheChooser)
+{
+    startGame();
+    PUT(spell, "Test Commander", players[0], ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, answered), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 36);
 }
