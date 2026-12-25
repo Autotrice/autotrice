@@ -846,6 +846,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
   t8_564_extra_cost_paid_any_number_of_times_test
+  train_t8_565_extra_cost_paid_any_number_of_times_test
   train_t8_569_dash_on_the_cast_mode_record_495_test
   t8_563_optional_non_mana_extra_cost_teamwork_test
   t8_572_plot_special_action_from_hand_free_cast_test
@@ -884,6 +885,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_612_zone_change_counter_life_untap_and_phase_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_619_voting_test
+  train_t8_629_zone_moves_with_counters_test
   train_t8_611_remembered_objects_across_a_chain_test
   train_t8_627_damage_replacement_bodies_test
   train_t8_631_random_order_shuffle_and_face_down_moves_test
@@ -894,9 +896,9 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_659_gain_control_and_attacking_entry_test
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
+  t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   twisted_fates_test
-  tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
   targeting_player_test

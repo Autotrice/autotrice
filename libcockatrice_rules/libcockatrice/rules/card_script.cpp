@@ -1618,6 +1618,35 @@ CardScript CardScript::parse(const QString &text)
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ ReplicateCopy | "
                                                 "TriggerDescription$ Replicate")));
     }
+    // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
+    // records the count as the kick count, which stays on the permanent), and "when this creature enters, if its
+    // squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base 1/1). The
+    // trigger needs a recorded payment: a token copy or a blinked object has none, so it never fires again.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            const bool squad = line.startsWith(QLatin1String("Squad:"));
+            if (!squad && !line.startsWith(QLatin1String("Offspring:"))) {
+                continue;
+            }
+            const QString copy = squad ? QStringLiteral("SquadCopy") : QStringLiteral("OffspringCopy");
+            if (face.svars.contains(copy)) {
+                break;
+            }
+            if (squad) {
+                face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ SquadCount"));
+                face.svars.insert(QStringLiteral("SquadCount"), QStringLiteral("Count$TimesKicked"));
+            } else {
+                face.svars.insert(copy, QStringLiteral("DB$ CopyPermanent | Defined$ Self | NumCopies$ 1 | "
+                                                       "SetPower$ 1 | SetToughness$ 1"));
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                               "Card.Self+kicked | Execute$ %1 | TriggerDescription$ %2")
+                    .arg(copy, squad ? QStringLiteral("Squad") : QStringLiteral("Offspring"))));
+            break;
+        }
+    }
     // KW-GRAVESTORM (CR 702.69a): `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
     // graveyard from the battlefield this turn". Storm's SpellCast trigger with the count read from this turn's moves
     // (read when the trigger resolves, so a permanent that dies in response to the trigger adds a copy too).
