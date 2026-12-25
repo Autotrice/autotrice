@@ -76,12 +76,16 @@ TEST(PlayerSpecT6u, DefendingPlayerIsTheTriggeredDefender)
     EXPECT_EQ(shortForm.kind, PlayerSpec::parse(QStringLiteral("TriggeredDefendingPlayer")).kind);
 }
 
-TEST(PlayerSpecT6u, NotedCardFormsStayUnsupported)
+TEST(PlayerSpecT6u, NotedPlayersAreReadByName)
 {
-    // Noted-for-* players are Forge's Bookkeeping notes, which the server does not keep: the parser refuses
-    // rather than widening to every player.
-    for (const char *form :
-         {"Player.NotedForExileDraw", "Player.NotedForDiscard", "Player.NotedForStargate"}) {
-        EXPECT_EQ(PlayerSpec::parse(QString::fromLatin1(form)).kind, PlayerSpec::Kind::Unsupported) << form;
+    // Noted-for-* players are Forge's Bookkeeping notes, which the server keeps by name (#3261).
+    for (const char *name : {"ExileDraw", "Discard", "Stargate"}) {
+        const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("Player.NotedFor") + QString::fromLatin1(name));
+        EXPECT_EQ(spec.kind, PlayerSpec::Kind::NotedFor) << name;
+        EXPECT_EQ(spec.notedName, QString::fromLatin1(name));
+        EXPECT_EQ(spec.base, PlayerSpec::Kind::Each) << name;
     }
+    EXPECT_EQ(PlayerSpec::parse(QStringLiteral("Opponent.NotedForDiscard")).base, PlayerSpec::Kind::Opponents);
+    // Without a name the parser refuses rather than widening to every player.
+    EXPECT_EQ(PlayerSpec::parse(QStringLiteral("Player.NotedFor")).kind, PlayerSpec::Kind::Unsupported);
 }

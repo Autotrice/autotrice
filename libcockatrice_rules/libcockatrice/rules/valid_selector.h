@@ -258,6 +258,10 @@ struct CardFacts
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;
+    /// `TopGraveyardCreature`: the card is the topmost creature card of its graveyard (noncreature cards above it
+    /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
+    bool topCreatureKnown = false;
+    bool isTopCreatureOfZone = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -280,6 +284,9 @@ struct CardFacts
     struct CombatRefs
     {
         bool attackingDefenderKnown = false;
+        /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
+        bool attackingPlayerKnown = false;
+        bool attackingPlayer = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -307,6 +314,10 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
+        /// defender). Known only where a caller read both the remembered cards and the combat state.
+        bool rememberedDefenderCtrlKnown = false;
+        bool rememberedDefenderCtrl = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -436,6 +447,13 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
+    /// unless the server filled it from its per-card exiler record.
+    bool exiledByYouKnown = false;
+    bool exiledByYou = false;
+    /// `surveilledThisTurn`: a Surveil put the card into the graveyard this turn.
+    bool surveilledKnown = false;
+    bool surveilledThisTurn = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -452,6 +470,10 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
@@ -615,6 +637,8 @@ struct CardFacts
     bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
+    /// `hasAbility Activated.Exhaust`: an exhaust ability (`Exhaust$ True`) among the activated ones.
+    bool hasExhaustAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;

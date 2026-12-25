@@ -130,6 +130,25 @@ QString resolveChosenTypeProtection(const QString &keyword, const QString &chose
     return QStringLiteral("Protection:") + resolved;
 }
 
+bool isChosenPlayerProtection(const QString &keyword)
+{
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    return (parts.size() == 2 || parts.size() == 3) && parts[0] == QLatin1String("Protection") &&
+           parts[1].trimmed() == QLatin1String("Player.PlayerUID_ChosenPlayerUID");
+}
+
+bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword)
+{
+    return ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+           keyword.startsWith(QLatin1String("Protection:")) &&
+           keyword.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("ChosenName");
+}
+
+QString playerProtectionKeyword(int playerId)
+{
+    return QStringLiteral("Protection:Player.PlayerUID_%1:the chosen player").arg(playerId);
+}
+
 bool isChosenTypeLandwalk(const QString &keyword)
 {
     return keyword == QLatin1String("Landwalk:ChosenType");
@@ -246,8 +265,12 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         // can't read would make every protected answer Unknown, so it stays manual here.
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString quality = parts.value(1).trimmed();
-        if (quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
-            quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
+        // PROTECTION-FORMS: `Player.Opponent` is read from who controls the source. A chosen name, number or parity
+        // (and a remembered object) is not known where the protected permanent is judged: the answer would always be
+        // Unknown, so nothing would be blocked or prevented. A chosen player is isChosenPlayerProtection's.
+        if ((quality.contains(QLatin1String("Player")) && quality != QLatin1String("Player.Opponent")) ||
+            quality.contains(QLatin1String("Emblem")) || quality.contains(QLatin1String("Chosen")) ||
+            quality.contains(QLatin1String("Remembered"))) {
             return false;
         }
         for (int i = 3; i < parts.size(); ++i) {
@@ -477,7 +500,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // KW-COST-FORMS: a permanent's own static may also grant a cost-bearing keyword (Equip:0, Crew:2, ...):
         // its shape is read and the keyword is shown on the card, the mechanic stays with the players.
         const bool readable =
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars) ||
+            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
+                                  isYourChosenNameProtection(ability, keyword) || isVariableWard(keyword, svars) ||
                                   grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
@@ -493,6 +517,12 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
 bool keywordRemovalMatches(const QString &lost, const QString &keyword)
 {
     if (lost == keyword) {
+        return true;
+    }
+    // `Protection:<quality>:<text>`: the text only describes the quality, so it doesn't decide the match.
+    if (lost.startsWith(QLatin1String("Protection:")) && keyword.startsWith(QLatin1String("Protection:")) &&
+        lost.count(QLatin1Char(':')) <= 2 &&
+        lost.section(QLatin1Char(':'), 1, 1).trimmed() == keyword.section(QLatin1Char(':'), 1, 1).trimmed()) {
         return true;
     }
     // Forge names the family when the whole family goes: every `Protection from ...` / `Ward:...` form is a match.
@@ -603,16 +633,23 @@ static bool isGrantedInfoKeyword(const QString &keyword)
 ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     ZoneKeywordGrant result;
+    // `Graveyard,Stack`: a graveyard grant that also names the stack so the spell cast from the graveyard keeps the
+    // keyword (Niv-Mizzet, Supreme). The server reads that spell as the graveyard card it came from
+    // (grantedGraveyardKeywordsOf), so the pair is a graveyard grant.
+    QString zoneWord = ability.param(QStringLiteral("AffectedZone")).trimmed();
+    if (zoneWord.remove(QLatin1Char(' ')) == QLatin1String("Graveyard,Stack") ||
+        zoneWord == QLatin1String("Stack,Graveyard")) {
+        zoneWord = QStringLiteral("Graveyard");
+    }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         (!ability.has(QStringLiteral("AddKeyword")) && !ability.has(QStringLiteral("AddHiddenKeyword"))) ||
-        (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand") &&
-         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack") &&
-         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard"))) {
+        (zoneWord != QLatin1String("Hand") && zoneWord != QLatin1String("Stack") &&
+         zoneWord != QLatin1String("Graveyard"))) {
         return result;
     }
     result.present = true;
-    result.stack = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Stack");
-    result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
+    result.stack = zoneWord == QLatin1String("Stack");
+    result.graveyard = zoneWord == QLatin1String("Graveyard");
     QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     if (result.graveyard) {
         // GRAVE-HIDDEN-KW: a graveyard static may add a hidden keyword (`Pardic Firecat`), read into the card facts.
@@ -669,7 +706,8 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") && !(affinity && mod.isSupported())) {
+                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") &&
+                !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;
@@ -679,8 +717,11 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             QString priced = keyword;
             priced.replace(QStringLiteral("CardManaCost"), QStringLiteral("1"));
             const AltCastSpec grave = AltCastSpec::parse(priced);
-            if (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
-                (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape)) {
+            // Jump-start is bare: the server prices it with the card's own cost plus a discard
+            // (grantedGraveyardAltOf, as for a Pump grant).
+            const bool bareJumpStart = grave.kind == AltCastSpec::JumpStart && !keyword.contains(QLatin1Char(':'));
+            if (!bareJumpStart && (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
+                                   (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape))) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

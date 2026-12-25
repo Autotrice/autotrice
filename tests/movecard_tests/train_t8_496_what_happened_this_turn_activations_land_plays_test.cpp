@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -116,6 +117,32 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
                "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"},
     {"cycler", "Name:Test Cycler\nManaCost:1\nTypes:Creature Test\nPT:1/1\nK:Cycling:1\n"},
+    {"cycling_land", "Name:Test Cycling Land\nTypes:Land\nK:Cycling:1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"mana_walker", "Name:Test Mana Walker\nManaCost:2 R\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                    "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
+    // Loyalty costs with no `Planeswalker$`: the cost alone makes them loyalty abilities (CR 606.1).
+    {"bare_mana_walker", "Name:Test Bare Mana Walker\nManaCost:2 R\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                         "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Produced$ R\n"},
+    {"bare_walker", "Name:Test Bare Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+                    "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | NumCards$ 1\n"},
+    {"flying_cycler", "Name:Test Flying Cycler\nManaCost:1\nTypes:Creature Test\nPT:1/1\nK:Flying\nK:Cycling:1\n"
+                      "A:AB$ Draw | Cost$ T | NumCards$ 1\n"},
+    {"loyalty_watcher", "Name:Test Loyalty Watcher\nManaCost:1\nTypes:Artifact\n"
+                        "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Card | "
+                        "ValidSA$ Activated.Loyalty | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Pithing Needle's and Damping Matrix's restriction, on every card: only mana abilities stay.
+    {"needle", "Name:Test Needle\nManaCost:1\nTypes:Artifact\n"
+               "S:Mode$ CantBeActivated | ValidCard$ Card | ValidSA$ Activated.!ManaAbility\n"},
+    // Adds mana but targets, so it is not a mana ability (CR 605.1a).
+    {"targeting_rock", "Name:Test Targeting Rock\nManaCost:1\nTypes:Artifact\n"
+                       "A:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBLife\n"
+                       "SVar:DBLife:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n"},
+    // Hears every ability put on a stack or activated, mana abilities too.
+    {"cast_watcher", "Name:Test Cast Watcher\nManaCost:1\nTypes:Artifact\n"
+                     "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Card | TriggerZones$ Battlefield | "
+                     "Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // Twinning Glass's line: a Play pool over the hand that shares a name with a spell cast this turn.
     {"glass", "Name:Test Glass\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Play | Cost$ 0 | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
@@ -136,7 +163,11 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Gain", "Test Gain",
                              "Test Gain", "Test Gain", "Test Drummer", "Test Cycler", "Test Glass", "Test Desolator",
-                             "Test Desolator", "Test Walker"}) {
+                             "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land",
+                             "Test Mana Walker",
+                             "Test Bare Mana Walker", "Test Bare Walker", "Test Flying Cycler", "Test Flying Cycler",
+                             "Test Loyalty Watcher", "Test Needle", "Test Targeting Rock",
+                             "Test Cast Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -326,6 +357,15 @@ protected:
         return player->cmdActivateAbility(cmd, rc, ges);
     }
 
+    Response::ResponseCode tapForMana(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        return send(player, command);
+    }
+
     Response::ResponseCode resolve(Server_Player *player, Server_Card *card, Event_PromptRequest *prompt = nullptr)
     {
         Command_ResolveCard cmd;
@@ -459,6 +499,152 @@ TEST_F(WhatHappenedThisTurnTest, CyclingIsActivatedAndCounted)
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 1);
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+inZoneGraveyard"), 0)
         << "it was activated from the hand";
+}
+
+// Issue #2846: a card's own cycling keyword is not the kind of the ability that was activated.
+TEST_F(WhatHappenedThisTurnTest, TappingCyclingLandsForManaIsNotCycling)
+{
+    startGame();
+    Server_Card *first = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(tapForMana(players[0], first), Response::RespOk);
+    ASSERT_EQ(tapForMana(players[0], second), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 2);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 0);
+}
+
+TEST_F(WhatHappenedThisTurnTest, CyclingTwoCyclingCardsCountsTwo)
+{
+    startGame();
+    addPool(players[0], "g", 2);
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *land = place(players[0], "Test Cycling Land", ZoneNames::HAND);
+        ASSERT_NE(land, nullptr);
+        ASSERT_EQ(activate(players[0], land, 0, true, true, "hand"), Response::RespOk);
+    }
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 2);
+}
+
+// Issue #2846: the card's own keywords still count beside the activated ability's kinds.
+TEST_F(WhatHappenedThisTurnTest, AKindAndACardKeywordAreReadTogether)
+{
+    startGame();
+    addPool(players[0], "g", 1);
+    Server_Card *cycled = place(players[0], "Test Flying Cycler", ZoneNames::HAND);
+    Server_Card *creature = place(players[0], "Test Flying Cycler", ZoneNames::TABLE);
+    ASSERT_NE(cycled, nullptr);
+    ASSERT_NE(creature, nullptr);
+    ASSERT_EQ(activate(players[0], cycled, 0, true, true, "hand"), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+withFlying+YouCtrl"), 1);
+    ASSERT_EQ(activate(players[0], creature, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.YouCtrl+withFlying"), 2);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+withFlying+YouCtrl"), 1)
+        << "its other ability is not cycling";
+}
+
+// Issue #2846: a planeswalker ability that adds mana is still a loyalty ability (The Chain Veil counts it).
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyManaAbilityIsALoyaltyActivation)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Loyalty Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *walker = place(players[0], "Test Mana Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Loyalty Watcher");
+    }
+    EXPECT_EQ(heard, 1) << "Mode$ AbilityCast watching loyalty abilities hears it";
+}
+
+// Issue #2846: the loyalty cost, not `Planeswalker$`, is what makes it a loyalty ability and not a mana ability.
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyCostManaLineWithoutPlaneswalkerIsALoyaltyAbility)
+{
+    startGame();
+    Server_Card *walker = place(players[0], "Test Bare Mana Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    EXPECT_NE(tapForMana(players[0], walker), Response::RespOk) << "it is not a mana ability";
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 0);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    EXPECT_EQ(walker->getCounters().value(walker->counterIdForType(QStringLiteral("loyalty")), 0), 1);
+    EXPECT_NE(activate(players[0], walker, 0, true), Response::RespOk) << "one loyalty ability a turn";
+}
+
+TEST_F(WhatHappenedThisTurnTest, ALoyaltyCostLineWithoutPlaneswalkerIsCountedAsLoyalty)
+{
+    startGame();
+    Server_Card *walker = place(players[0], "Test Bare Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_EQ(activate(players[0], walker, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Loyalty+YouCtrl"), 1);
+    EXPECT_NE(activate(players[0], walker, 0, true), Response::RespOk) << "one loyalty ability a turn";
+}
+
+// CR 605.1a: `Activated.!ManaAbility` forbids a loyalty ability that adds mana, with or without `Planeswalker$`.
+TEST_F(WhatHappenedThisTurnTest, ANonManaAbilityBanForbidsALoyaltyAbilityThatAddsMana)
+{
+    startGame();
+    ASSERT_NE(place(players[1], "Test Needle", ZoneNames::TABLE), nullptr);
+    for (const char *name : {"Test Mana Walker", "Test Bare Mana Walker"}) {
+        Server_Card *walker = place(players[0], name, ZoneNames::TABLE);
+        ASSERT_NE(walker, nullptr);
+        EXPECT_NE(activate(players[0], walker, 0, true), Response::RespOk) << name;
+        EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << name;
+        EXPECT_EQ(walker->getCounters().value(walker->counterIdForType(QStringLiteral("loyalty")), 0), 0) << name;
+    }
+    Server_Card *land = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    ASSERT_NE(land, nullptr);
+    EXPECT_EQ(tapForMana(players[0], land), Response::RespOk) << "an ordinary mana ability is still allowed";
+    EXPECT_TRUE(land->getTapped());
+}
+
+TEST_F(WhatHappenedThisTurnTest, ANonManaAbilityBanForbidsAManaLineThatTargets)
+{
+    startGame();
+    ASSERT_NE(place(players[1], "Test Needle", ZoneNames::TABLE), nullptr);
+    Server_Card *rock = place(players[0], "Test Targeting Rock", ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    EXPECT_NE(activate(players[0], rock, 0, true), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_FALSE(rock->getTapped());
+}
+
+// CR 605.1a: a Mana line that targets is no mana ability, so it is an activated ability like any other.
+TEST_F(WhatHappenedThisTurnTest, AManaLineThatTargetsIsAnActivation)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Cast Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *rock = place(players[0], "Test Targeting Rock", ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_EQ(activate(players[0], rock, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cast Watcher");
+    }
+    EXPECT_EQ(heard, 1) << "Mode$ AbilityCast hears it";
+}
+
+// A mana ability is noted once, by the tap-for-mana path.
+TEST_F(WhatHappenedThisTurnTest, ATappedManaAbilityIsNotedOnce)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Cast Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *land = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    ASSERT_NE(land, nullptr);
+    EXPECT_NE(activate(players[0], land, 0, true), Response::RespOk) << "a mana ability is tapped for mana";
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 0);
+    ASSERT_EQ(tapForMana(players[0], land), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cast Watcher");
+    }
+    EXPECT_EQ(heard, 1);
 }
 
 TEST_F(WhatHappenedThisTurnTest, ATakenBackActivationLeavesTheRecord)

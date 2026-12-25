@@ -58,6 +58,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(bool, spawnerEventSet)                                                                                           \
     X(QList<OfferedMember>, offeredQueue)                                                                              \
     X(int, offeredOriginId)                                                                                            \
+    X(int, offeredChosenPlayerId)                                                                                      \
     X(int, offeredAbility)                                                                                             \
     X(ArrowTargetPtr, originalHost)                                                                                    \
     X(CardRulesState, rules)

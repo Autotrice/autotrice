@@ -527,6 +527,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
                             : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
                             : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
+                            : destroy ? QStringLiteral("Destroy %1 permanent(s)").arg(amount)
                                       : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
                 for (Server_Card *c : candidates) {
                     PromptOption o;

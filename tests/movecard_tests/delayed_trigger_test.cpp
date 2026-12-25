@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -110,6 +111,10 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd\nManaCost:1 B\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
             "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | Execute$ Heal\n"
             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // T8-653: an effect's own trigger offer carries no source card; Defined$ CorrectedSelf is the effect's source.
+    {"efreet", "Name:Test Efreet\nManaCost:3 R\nTypes:Creature Efreet\nPT:5/2\n"
+               "A:AB$ DelayedTrigger | Cost$ 0 | Mode$ Phase | Phase$ End of Turn | Execute$ Give\n"
+               "SVar:Give:DB$ GainControl | Defined$ CorrectedSelf | NewController$ Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // DELAYED-TRIGGER: Forge-syntax scripts with a delayed `Mode$ ChangesZone` trigger.
     {"a good day to die",
@@ -239,7 +244,8 @@ std::string makeDeck()
                              "Test Empty Set",
                              "Test Empty Set",
                              "Test Card Target Delay",
-                             "Test Player Target Delay"}) {
+                             "Test Player Target Delay",
+                             "Test Efreet"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -969,4 +975,46 @@ TEST_F(DelayedTriggerTest, APlayerTargetCarriesARememberedPlayer)
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].remembersPlayer);
     EXPECT_EQ(game->getEffectStatics()[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
+}
+
+// T8-653: the delayed trigger's offer has no source card, yet `Defined$ CorrectedSelf` is the permanent that set it up.
+TEST_F(DelayedTriggerTest, AnOpponentTakesTheSourceWhenItsDelayedTriggerResolves)
+{
+    startGame();
+    // The opening hand may already hold it; the library is searched only when it does not.
+    Server_Card *efreet = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Efreet")) {
+            efreet = card;
+        }
+    }
+    if (efreet) {
+        moveTo(game, players[0], efreet, ZoneNames::TABLE);
+    } else {
+        efreet = put(players[0], "Test Efreet", ZoneNames::TABLE);
+    }
+    ASSERT_NE(efreet, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(efreet->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage actGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, actGes), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        token = card;
+    }
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+
+    game->setActivePlayer(0);
+    game->setActivePhase(10);
+    Server_Card *offer = firstOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offer, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(refusalOf(ges2), QString());
+    EXPECT_EQ(efreet->getZone()->getPlayer(), players[1]) << "the opponent gained control of the source";
 }

@@ -272,6 +272,27 @@ bool CostPart::isLoyaltyX() const
     return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
 }
 
+bool Cost::hasLoyaltyCost() const
+{
+    for (const CostPart &p : parts) {
+        // A third argument naming another permanent would not be the source's own loyalty.
+        const bool own = p.description.isEmpty() || p.description == QLatin1String("CARDNAME") ||
+                         p.description == QLatin1String("NICKNAME");
+        if (own && p.selector == QLatin1String("LOYALTY") &&
+            (p.kind == QLatin1String("AddCounter") || p.kind == QLatin1String("SubCounter"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isLoyaltyAbility(const ScriptAbility &line)
+{
+    return line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+               0 ||
+           Cost::parse(line.param(QStringLiteral("Cost"))).hasLoyaltyCost();
+}
+
 bool Cost::hasLoyaltyX() const
 {
     int loyaltyParts = 0;

@@ -3715,7 +3715,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
     const QStringList emailBlackListFilters = emailBlackList.split(",", Qt::SkipEmptyParts);
     const QStringList emailWhiteListFilters = emailWhiteList.split(",", Qt::SkipEmptyParts);
 
-    bool requireEmailForRegistration = settingsCache->value("registration/requireemail", false).toBool();
+    bool requireEmailForRegistration = settingsCache->value("registration/requireemail", true).toBool();
     if (requireEmailForRegistration && emailUser.isEmpty()) {
         return Response::RespEmailRequiredToRegister;
     }
@@ -3852,7 +3852,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
         return Response::RespClientUpdateRequired;
     }
 
-    bool requireEmailActivation = settingsCache->value("registration/requireemailactivation", false).toBool();
+    bool requireEmailActivation = settingsCache->value("registration/requireemailactivation", true).toBool();
     bool regSucceeded = databaseInterface->registerUser(userName, realName, password, passwordNeedsHash,
                                                         parsedEmailAddress, country, !requireEmailActivation);
 
@@ -3892,7 +3892,7 @@ bool AbstractServerSocketInterface::resendActivationEnabled() const
 {
     // Not tied to registration/enabled: accounts registered before sign-ups closed still need activating.
     return servatrice->getAuthenticationMethod() == Servatrice::AuthenticationSql &&
-           settingsCache->value("registration/requireemailactivation", false).toBool();
+           settingsCache->value("registration/requireemailactivation", true).toBool();
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdResendActivation(const Command_ResendActivation &cmd,
