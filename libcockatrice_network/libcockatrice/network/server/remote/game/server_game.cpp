@@ -2888,6 +2888,66 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
     }
 }
 
+void Server_Game::holdStackBuffs(int playerId, int cardId, Server_Card *card)
+{
+    followBuffTargets(rules->eotBuffs);
+    for (EndOfTurnBuff &buff : rules->eotBuffs) {
+        if (!buff.keptFromStack) {
+            continue;
+        }
+        const bool onSpell =
+            buff.keptOnZoneChanges >= 0 && buff.targetCard == card && buff.keptOnZoneChanges == card->getZoneChanges();
+        const bool onPermanent =
+            buff.keptOnZoneChanges < 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId;
+        if (!onSpell && !onPermanent) {
+            continue;
+        }
+        // The first place it had is how the undo step of the effect names it.
+        if (buff.recordedCardId < 0) {
+            buff.recordedPlayerId = playerId;
+            buff.recordedCardId = cardId;
+        }
+        // Between zones: on no card id, so the battlefield pruning leaves it alone.
+        buff.targetCard = card;
+        buff.keptOnZoneChanges = card->getZoneChanges();
+        buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
+    }
+}
+
+void Server_Game::settleStackBuffs(Server_Card *card)
+{
+    const Server_CardZone *zone = card->getZone();
+    const bool onTable = zone->getName() == QLatin1String(ZoneNames::TABLE);
+    bool moved = false;
+    for (EndOfTurnBuff &buff : rules->eotBuffs) {
+        // targetZoneChanges >= 0: pruned by this move (it left the battlefield), not held.
+        if (!buff.keptFromStack || buff.targetCard != card || buff.targetCardId != EndOfTurnBuff::kOffBattlefield ||
+            buff.targetZoneChanges >= 0) {
+            continue;
+        }
+        buff.targetPlayerId = zone->getPlayer()->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.keptOnZoneChanges = onTable ? -1 : card->getZoneChanges();
+        if (onTable) {
+            buff.targetCard = nullptr;
+        }
+        moved = true;
+    }
+    if (moved) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
+}
+
+void Server_Game::restampStackBuffs(const Server_Card *card)
+{
+    for (EndOfTurnBuff &buff : rules->eotBuffs) {
+        if (buff.keptFromStack && buff.keptOnZoneChanges >= 0 && buff.targetCard == card) {
+            buff.keptOnZoneChanges = card->getZoneChanges();
+        }
+    }
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 bool Server_Game::delayedOfferPending(int effectId) const
 {
     for (Server_AbstractPlayer *abstractPlayer : getPlayers()) {
@@ -3258,8 +3318,9 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].keptOnZoneChanges >= 0) {
-            // KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield stays while it is the same
-            // object there, and ends as it next changes zones (CR 400.7).
+            // KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile, or a spell on the stack)
+            // stays while it is the same object there, and ends as it next changes zones (CR 400.7). A spell that
+            // goes to the battlefield takes its buffs with it in the move itself (settleStackBuffs).
             const EndOfTurnBuff &buff = rules->eotBuffs[i];
             const auto *kept = qobject_cast<const Server_Card *>(buff.targetCard.data());
             if (!kept || !kept->getZone() || kept->getZoneChanges() != buff.keptOnZoneChanges) {

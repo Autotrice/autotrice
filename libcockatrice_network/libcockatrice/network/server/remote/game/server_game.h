@@ -278,6 +278,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
@@ -834,6 +835,30 @@ public:
     {
         return destroyDepth > 0;
     }
+    /// #3010: while one is alive, cards are being moved to take a resolve back, so a permanent returning to the stack
+    /// is the spell it was, not a new object.
+    class ResolveUndoScope
+    {
+    public:
+        explicit ResolveUndoScope(Server_Game *game) : game(game)
+        {
+            ++game->resolveUndoDepth;
+        }
+        ~ResolveUndoScope()
+        {
+            --game->resolveUndoDepth;
+        }
+        ResolveUndoScope(const ResolveUndoScope &) = delete;
+        ResolveUndoScope &operator=(const ResolveUndoScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a ResolveUndoScope is alive.
+    bool isUndoingResolve() const
+    {
+        return resolveUndoDepth > 0;
+    }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
@@ -1032,6 +1057,13 @@ public:
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
     void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
+    /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
+    /// the place the card leaves, settleStackBuffs once it is in its new zone.
+    void holdStackBuffs(int playerId, int cardId, Server_Card *card);
+    void settleStackBuffs(Server_Card *card);
+    /// A resolve undo puts the spell's rules state back, zone-change count included; its buffs are still its own.
+    void restampStackBuffs(const Server_Card *card);
     /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
     /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
     const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;

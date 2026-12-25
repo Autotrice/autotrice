@@ -117,6 +117,9 @@ struct EndOfTurnBuff
     /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a
     /// battlefield or perpetual one).
     int keptOnZoneChanges = -1;
+    /// True when the buff started on a spell on the stack. It goes with the spell onto the battlefield (CR 400.7a,
+    /// keptOnZoneChanges then -1) and back if that resolve is undone; stays true there (Server_Game::holdStackBuffs).
+    bool keptFromStack = false;
     /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
     /// effect names it (-1: it never did).
     int recordedPlayerId = -1;
@@ -327,7 +330,8 @@ struct EndOfTurnBuff
                allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
                revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               keptOnZoneChanges == o.keptOnZoneChanges;
+               // A spell's buff is kept or not as the card moves: the undo step must still name it.
+               keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
 };
 
