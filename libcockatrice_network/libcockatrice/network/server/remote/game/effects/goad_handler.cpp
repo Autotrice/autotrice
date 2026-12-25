@@ -68,6 +68,43 @@ private:
     bool permanent;
 };
 
+/// NoLonger$ True: drops every goad buff on one permanent. Undo puts the very buffs back (in endedBuffs).
+class UngoadEffect : public PlannedEffect
+{
+public:
+    UngoadEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller)
+        : game(_game), card(_card), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<EndOfTurnBuff> ended;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.goadedBy >= 0 && buff.targetCardId == card->getId() &&
+                buff.targetPlayerId == controller->getPlayerId()) {
+                ended.append(buff);
+            }
+        }
+        if (ended.isEmpty()) {
+            return;
+        }
+        game->removeEotBuffs(ended);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.endedBuffs = ended;
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_AbstractPlayer *controller;
+};
+
 /// Goads a card an earlier link of the same resolve puts onto the battlefield: its controller is only known once it
 /// is there. A card that did not arrive is left alone.
 class GrantArrivingEffect : public PlannedEffect
@@ -195,6 +232,7 @@ public:
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const bool noLonger = link.param(QStringLiteral("NoLonger")).trimmed() == QLatin1String("True");
         const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
         QList<Server_Card *> goaded; // collected first: a refusal partway leaves the shared memory untouched
         for (const EffectTarget &each : subjects) {
@@ -203,6 +241,10 @@ public:
             }
             if (ctx.isLeaving && ctx.isLeaving(each.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
+            }
+            if (noLonger) {
+                out.effects.append(std::make_shared<UngoadEffect>(ctx.game, each.card, each.controller));
+                continue;
             }
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, permanent));
@@ -224,6 +266,14 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (!step.endedBuffs.isEmpty()) {
+            for (const EndOfTurnBuff &ended : step.endedBuffs) {
+                if (game->getEotBuffs().contains(ended)) {
+                    return QStringLiteral("a goad ended by this resolve is already back");
+                }
+            }
+            return {};
+        }
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff == step.addedBuffs.value(0)) {
                 return {};
@@ -234,6 +284,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        if (!step.endedBuffs.isEmpty()) {
+            game->addEotBuffs(step.endedBuffs);
+            return;
+        }
         game->removeEotBuffs(step.addedBuffs);
     }
 };
