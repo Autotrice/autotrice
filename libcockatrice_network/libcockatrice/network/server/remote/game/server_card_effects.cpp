@@ -5258,8 +5258,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
                     const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
                     if (!modeCost.isEmpty()) {
-                        label = precost.isEmpty() ? QStringLiteral("+%1 â€” %2").arg(modeCost, label)
-                                                  : QStringLiteral("%1 (+%2) â€” %3").arg(precost, modeCost, label);
+                        label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
+                                                  : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
                     }
                     PromptOption option;
                     option.key = key;
@@ -11844,6 +11844,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (remembersThis && !remembered.cards.contains(ctr.card)) {
                     remembered.cards.append(ctr.card);
+                    remembered.produced = true;
+                }
+                // RememberSplicedOntoCounteredSpell$ True: the cards spliced onto the countered spell. The server has
+                // no splice onto Arcane, so none is ever spliced: remember the empty set (a later `sharesNameWith
+                // Remembered` is then known to match nothing, not "unknown").
+                if (link.param(QStringLiteral("RememberSplicedOntoCounteredSpell")).trimmed() ==
+                    QLatin1String("True")) {
                     remembered.produced = true;
                 }
             }

@@ -129,12 +129,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Counters a spell, activated ability or triggered ability on the stack (TargetType$ words Spell, Activated,
-        // Triggered); remembered counters and so on are refused.
-        // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
+        // Triggered); remembered counters and so on are refused. RememberSplicedOntoCounteredSpell$ True: this server
+        // has no splice onto Arcane, so nothing is ever spliced and the remembered set is the empty one (Minamo's
+        // Meddling). UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
           "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
-          "Defined"}},
+          "Defined", "RememberSplicedOntoCounteredSpell"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
         // only takes it when it repeats the link's default subject.
@@ -4010,6 +4011,7 @@ static bool plansRememberedCards(const ScriptAbility &ability)
                                           QStringLiteral("RememberRemovedCards"),
                                           QStringLiteral("RememberRemovedFromCombat"),
                                           QStringLiteral("RememberRevealed"),
+                                          QStringLiteral("RememberSplicedOntoCounteredSpell"),
                                           QStringLiteral("RememberSacrificed"),
                                           QStringLiteral("RememberTargets"),
                                           QStringLiteral("RememberValids")};
