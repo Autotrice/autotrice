@@ -1361,6 +1361,50 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverOnceThatCombatEnded)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
+// The combat has begun at its beginning of combat step, so a duty of a creature that died there is over by main 2.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyOfACreatureThatDiedInBeginningOfCombatIsOverInMainTwo)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers - 1);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// Two tokens that leave in one step each get their own pump source back.
+TEST_F(CombatUndoAttackBonusTest, TiedPumpsOfTwoTokensThatLeaveTogetherEachKeepTheirSource)
+{
+    startGame();
+    Server_Card *first = bearToken();
+    Server_Card *second = bearToken();
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    Server_Card *pumpedA = put(players[0], "Test Squirrel");
+    Server_Card *pumpedB = put(players[0], "Test Squirrel");
+    pumpWhile(first, pumpedA);
+    pumpWhile(second, pumpedB);
+    ASSERT_EQ(resolve(players[0], castOn(first, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(second, "Test Doom")), Response::RespOk);
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    QList<quintptr> keys;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Bear") {
+            keys.append(reinterpret_cast<quintptr>(card));
+        }
+    }
+    ASSERT_EQ(keys.size(), 2);
+    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_TRUE(keys.contains(game->getEotBuffs().at(0).duration.sourceKey));
+    EXPECT_TRUE(keys.contains(game->getEotBuffs().at(1).duration.sourceKey));
+    EXPECT_NE(game->getEotBuffs().at(0).duration.sourceKey, game->getEotBuffs().at(1).duration.sourceKey);
+}
+
 // The same for a sacrifice.
 TEST_F(CombatUndoAttackBonusTest, PumpOfASacrificedCreatureComesBack)
 {

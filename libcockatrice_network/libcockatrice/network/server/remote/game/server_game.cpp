@@ -3818,7 +3818,7 @@ bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 /// Whether the combat that was on when @p left was taken has come to its end, later in the same turn.
 bool endOfCombatPassed(const LeftEffects &left, int phase, int combatsBegun)
 {
-    return left.phase >= combat::FIRST_PHASE && left.phase < combat::LAST_PHASE &&
+    return left.phase >= combat::FIRST_PHASE - 1 && left.phase < combat::LAST_PHASE &&
            (phase >= combat::LAST_PHASE || combatsBegun > left.combatsBegun);
 }
 
@@ -3839,7 +3839,7 @@ bool lastsStill(const serverrules::Duration &duration,
     }
     if (turn == left.turn) {
         return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat &&
-                 (phase > endOfCombat || (left.phase >= combat::FIRST_PHASE && combatsBegun > left.combatsBegun))) &&
+                 (phase > endOfCombat || (left.phase >= combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun))) &&
                !(duration.kind == Kind::UntilUpkeep && duration.playerId == activePlayer && turn > duration.sinceTurn &&
                  left.phase < upkeep && phase >= upkeep);
     }
@@ -3883,7 +3883,7 @@ bool momentPassed(const EndStepDuty &duty,
                    (endStepOfThisTurn && duty.creatorId == activePlayer);
         case EndStepDuty::When::EndOfCombat:
             return !sameTurn || endOfCombatPassed(left, phase, combatsBegun) ||
-                   (left.phase < combat::FIRST_PHASE && combatsBegun > left.combatsBegun &&
+                   (left.phase < combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun &&
                     phase >= combat::LAST_PHASE);
         case EndStepDuty::When::Upkeep:
             return reached(Server_Game::UPKEEP_PHASE);
@@ -4133,7 +4133,10 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
                     break;
                 }
             }
+            // The duration already names the recreated source: a token that reused a freed address must not repoint it.
+            const serverrules::Duration tiedDuration = tied.duration;
             nameReturned(tied, snap->leftEffects->returnsBefore);
+            tied.duration = tiedDuration;
             Server_AbstractPlayer *holder = getPlayers().value(tied.targetPlayerId, nullptr);
             Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
             if (stillLasts(*snap->leftEffects, tied) &&
