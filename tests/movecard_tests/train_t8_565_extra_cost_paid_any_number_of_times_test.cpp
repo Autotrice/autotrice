@@ -447,11 +447,10 @@ static int poolOf(Server_Player *player, const QString &name)
     return -1;
 }
 
-#define CAST_SQ(var, name)                                                                                            \
+#define CAST_SQ(var, name)                                                                                             \
     Server_Card *var = place(players[0], (name), ZoneNames::HAND);                                                     \
     ASSERT_EQ(moveCmd(players[0], {var}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);                        \
     (void)0
-
 
 static int creaturesNamed(Server_Player *player, const char *name)
 {

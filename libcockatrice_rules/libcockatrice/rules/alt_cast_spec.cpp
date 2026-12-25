@@ -99,9 +99,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
     } else if (name == QLatin1String("Squad")) {
-        spec.kind = Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
+        spec.kind =
+            Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
     } else if (name == QLatin1String("Offspring")) {
-        spec.kind = Kicker; // OFFSPRING (CR 702.175): Kicker's single optional payment; the ETB trigger makes a 1/1 copy
+        spec.kind =
+            Kicker; // OFFSPRING (CR 702.175): Kicker's single optional payment; the ETB trigger makes a 1/1 copy
     } else if (name == QLatin1String("Replicate")) {
         spec.kind = Replicate; // REPLICATE: Multikicker's count, kept apart from the kick count
     } else if (name == QLatin1String("Buyback")) {
