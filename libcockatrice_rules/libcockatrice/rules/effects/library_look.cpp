@@ -15,6 +15,7 @@
 #include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
+#include "../zone_move_spec.h"
 
 namespace rules
 {
@@ -182,7 +183,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
+                                          "StaticEffect",
                                           "WithMayLook",
+                                          "StaticEffect",
                                           "ForceRevealToController",
                                           "ForceRevealToChoser",
                                           "Imprint",
@@ -388,6 +391,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
     flag(QStringLiteral("NoLooking"), true);
     flag(QStringLiteral("RevealOptional"), true);
+    // T8-467: `StaticEffect$ <SVar>` is a permanent continuous change on the cards put onto the battlefield (Arbiter
+    // of the Ideal's added Enchantment type). The server applies it through ChangeZone's planStaticEffectBuff.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        static const QMap<QString, QString> noSvars;
+        (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
+                                                  svars ? *svars : noSvars, staticReasons);
+        for (const QString &reason : staticReasons) {
+            reasons.append(QString(reason).replace(QLatin1String("ChangeZone."), QLatin1String("Dig.")));
+        }
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.StaticEffect"));
+        }
+    }
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
         bool counterOk = true;
@@ -399,6 +416,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             counterType.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
             counterType.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0) {
             reasons.append(QStringLiteral("param:Dig.WithCounters"));
+        }
+    }
+    // DIG-STATIC: `StaticEffect$ <SVar>` is a lasting change the picked cards get as they enter the battlefield
+    // (the server's planStaticEffectBuff); on any other destination the cards have nothing to carry it.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        if (svars) { // without the face's SVars the line can't be read yet; the SVar-aware check reads it
+            (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(), *svars,
+                                                      staticReasons);
+        }
+        if (destination != QLatin1String("Battlefield") || !staticReasons.isEmpty() ||
+            ability.has(QStringLiteral("StaticEffectCheckSVar")) ||
+            ability.has(QStringLiteral("StaticEffectSVarCompare"))) {
+            reasons.append(QStringLiteral("param:Dig.StaticEffect"));
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).

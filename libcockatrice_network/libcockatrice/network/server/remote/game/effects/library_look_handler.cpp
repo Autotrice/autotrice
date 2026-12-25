@@ -1363,6 +1363,16 @@ public:
             const auto planLook = [&]() -> QString {
                 out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
                                                                        ctx.library, ctx.players));
+                // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
+                // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
+                // is not on the battlefield when it runs.
+                if (isDig && link.has(QStringLiteral("StaticEffect")) &&
+                    pickedZone == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
+                    rules::ZoneMoveSpec staticSpec;
+                    staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                    staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                    return effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                }
                 return {};
             };
             // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
@@ -1375,6 +1385,21 @@ public:
                 }
             } else {
                 planLook();
+            }
+            // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
+            // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
+            // was declined or did not reach the battlefield gets nothing.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) && link.has(QStringLiteral("StaticEffect")) &&
+                !chosen.isEmpty()) {
+                rules::ZoneMoveSpec staticSpec;
+                staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                    !reason.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
             }
             if (isDig && imprint) {
                 imprintCards.append(chosen);
