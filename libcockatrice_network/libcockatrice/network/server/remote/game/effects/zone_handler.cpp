@@ -4338,7 +4338,14 @@ private:
                 }
             }
         }
-        const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+        // `AnyNumber$ True`: the chooser takes none up to all of the candidates (up to ChangeNum$ when it is given);
+        // never forced.
+        const bool anyNumber = link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+        if (anyNumber && !link.has(QStringLiteral("ChangeNum"))) {
+            wanted = int(candidates.size());
+        }
+        const bool mustChoose = !anyNumber &&
+                                link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
