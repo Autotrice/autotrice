@@ -45,10 +45,10 @@ TEST(T8683Attach, AnAttachedPlayerHostNeedsATriggerThatNamesOne)
 
 TEST(T8683Attach, AnAttachedHostThatIsNotOneCardOrPlayerStaysManual)
 {
-    const QStringList r = reasonsOf(QStringLiteral(
-        "Name:T\nManaCost:3 B\nTypes:Creature Human\nPT:2/3\n"
-        "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigCurse\n"
-        "SVar:TrigCurse:AB$ Token | TokenScript$ b_aura_curse_life | AttachedTo$ Opponent\n"));
+    const QStringList r =
+        reasonsOf(QStringLiteral("Name:T\nManaCost:3 B\nTypes:Creature Human\nPT:2/3\n"
+                                 "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigCurse\n"
+                                 "SVar:TrigCurse:AB$ Token | TokenScript$ b_aura_curse_life | AttachedTo$ Opponent\n"));
     EXPECT_TRUE(r.contains("token-param:Token.AttachedTo") || r.contains("token-param:AttachedTo"))
         << r.join(",").toStdString();
 }

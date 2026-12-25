@@ -1755,16 +1755,16 @@ public:
         if (effect.attachedToPlayer) {
             // t8-683: `AttachedTo$ TriggeredDefendingPlayer`: every token must be an Aura that enchants a player.
             QList<Server_Player *> hostPlayers;
-            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(effect.attachedTo),
-                                                                       ctx, hostPlayers);
+            if (const QString reason =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(effect.attachedTo), ctx, hostPlayers);
                 !reason.isEmpty()) {
                 return reason;
             }
             if (hostPlayers.size() != 1 || !hostPlayers.first() || hostPlayers.first()->getConceded()) {
                 return QStringLiteral("the player to attach the token to isn't there; create it by hand");
             }
-            if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, owner,
-                                                                             tokenPlan);
+            if (const QString reason =
+                    effectsupport::applyTokenReplacements(*ctx.library, ctx.players, owner, tokenPlan);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -1789,9 +1789,8 @@ public:
                 }
             }
             if (!playerBatches.isEmpty()) {
-                out.effects.append(std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, nullptr,
-                                                                         nullptr, playerBatches, tokenPlan.pt,
-                                                                         hostPlayers.first()));
+                out.effects.append(std::make_shared<TokenAttachedEffect>(
+                    ctx.game, ctx.library, owner, nullptr, nullptr, playerBatches, tokenPlan.pt, hostPlayers.first()));
             }
             return {};
         }

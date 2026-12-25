@@ -2096,8 +2096,9 @@ void checkParams(const ScriptAbility &ability,
                 if (!definedPlayerSupported(token.attachedTo, triggerScope)) {
                     reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
                 }
-            } else if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
-                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+            } else if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) &&
+                        !hasTarget) ||
+                       (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
             }
         }
