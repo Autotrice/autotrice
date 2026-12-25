@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -107,6 +108,15 @@ const char *kSafe = "Name:Test Safe\nManaCost:1 G\nTypes:Sorcery\n"
                     "SVar:Win:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"
                     "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n";
 
+// Made up: a second target after the choice, so the opponent is not the spell's only target.
+const char *kTwo = "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ Pick\n"
+                   "SVar:Pick:DB$ ChooseNumber | Defined$ TargetedAndYou | Secretly$ True | Min$ 1 | Max$ 3 | "
+                   "MatchedAbility$ Win | UnmatchedAbility$ Lose | SubAbility$ Zap\n"
+                   "SVar:Win:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"
+                   "SVar:Lose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"
+                   "SVar:Zap:DB$ Destroy | ValidTgts$ Creature\n";
+
 const char *kReal[] = {"w/wheel_of_misfortune.txt", "m/menacing_ogre.txt", "e/expert_level_safe.txt",
                        "g/goblin_game.txt"};
 
@@ -143,7 +153,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe", "Test Safe"}) {
+         {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe", "Test Safe",
+          "Test Two", "Test Hexproofer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -161,10 +172,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[3] = {};
 
     void SetUp() override
     {
@@ -175,10 +186,13 @@ protected:
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("safe", kSafe);
+        server.library.addScript("two", kTwo);
+        server.library.addScript("hexproofer", "Name:Test Hexproofer\nManaCost:2\nTypes:Enchantment\n"
+                                               "S:Mode$ Continuous | Affected$ You | AddKeyword$ Hexproof\n");
         for (const char *file : kReal) {
             server.library.addScript(file, realScript(file));
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -194,13 +208,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool commander = false, bool automate = true)
+    void startGame(int seats = 2)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = seats,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -211,15 +225,15 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
+                          .commanderRules = false,
+                          .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < seats; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < seats; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -356,6 +370,19 @@ protected:
         ASSERT_EQ(resolve(players[0], trigger, ev), Response::RespOk);
     }
 
+    /// Draws an arrow from @p spell, the caster's, to @p target.
+    void aim(const Server_Card *spell, const Server_Player *target)
+    {
+        Command_CreateArrow toPlayer;
+        toPlayer.set_start_player_id(players[0]->getPlayerId());
+        toPlayer.set_start_zone(ZoneNames::STACK);
+        toPlayer.set_start_card_id(spell->getId());
+        toPlayer.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(toPlayer, rc, ges), Response::RespOk);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -486,14 +513,8 @@ TEST_F(SecretNumberTest, TargetedAndYouRunsTheMatchedOrUnmatchedResult)
     startGame();
     for (const auto &[theirs, life] : {std::pair{2, 45}, std::pair{3, 43}}) {
         Server_Card *safe = put(players[0], "Test Safe", ZoneNames::STACK);
-        Command_CreateArrow toPlayer;
-        toPlayer.set_start_player_id(players[0]->getPlayerId());
-        toPlayer.set_start_zone(ZoneNames::STACK);
-        toPlayer.set_start_card_id(safe->getId());
-        toPlayer.set_target_player_id(players[1]->getPlayerId());
-        ResponseContainer rc(0);
+        aim(safe, players[1]);
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->cmdCreateArrow(toPlayer, rc, ges), Response::RespOk);
         ASSERT_EQ(resolve(players[0], safe, ges), Response::RespOk);
         for (const auto &[who, value] : {std::pair{0, 2}, std::pair{1, theirs}}) {
             ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -504,6 +525,121 @@ TEST_F(SecretNumberTest, TargetedAndYouRunsTheMatchedOrUnmatchedResult)
         }
         EXPECT_EQ(players[0]->getLifeTotal(), life) << "a match gains 5, anything else then loses 2";
     }
+}
+
+TEST_F(SecretNumberTest, ATargetThatBecomesIllegalFizzlesTheSpell)
+{
+    startGame();
+    Server_Card *safe = put(players[0], "Test Safe", ZoneNames::STACK);
+    aim(safe, players[1]);
+    put(players[1], "Test Hexproofer");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], safe, ges), Response::RespOk) << said(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody is asked for a number";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_TRUE(said(ges).contains("fizzled")) << said(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(SecretNumberTest, ATargetedPlayerWhoLeavesFizzlesTheSpell)
+{
+    startGame(3);
+    Server_Card *safe = put(players[0], "Test Safe", ZoneNames::STACK);
+    aim(safe, players[1]);
+    ResponseContainer rc(0);
+    GameEventStorage left;
+    ASSERT_EQ(players[1]->cmdConcede(Command_Concede(), rc, left), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], safe, ges), Response::RespOk) << said(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody is asked for a number";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(SecretNumberTest, AnIllegalTargetIsLeftOutWhileAnotherTargetIsLegal)
+{
+    startGame();
+    Server_Card *two = put(players[0], "Test Two", ZoneNames::STACK);
+    Server_Card *bear = put(players[1], "Test Bear");
+    aim(two, players[1]);
+    ASSERT_EQ(arrow(players[0], two, bear), Response::RespOk);
+    put(players[1], "Test Hexproofer");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], two, ges), Response::RespOk) << said(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1u}, picked), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the opponent is not asked";
+    EXPECT_EQ(players[0]->getLifeTotal(), 45) << "a lone number matches itself";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the legal target is still destroyed";
+}
+
+TEST_F(SecretNumberTest, WheelTiesForHighestAreAllDamagedAndRefilled)
+{
+    startGame(3);
+    Server_Card *wheel = put(players[0], "Wheel of Misfortune", ZoneNames::STACK);
+    const int third = handSize(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wheel, ges), Response::RespOk);
+    GameEventStorage last;
+    NUMBER(0, 5);
+    NUMBER(1, 5);
+    NUMBER(2, 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 35);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[0]), 7);
+    EXPECT_EQ(handSize(players[1]), 7);
+    EXPECT_EQ(handSize(players[2]), third);
+}
+
+TEST_F(SecretNumberTest, WheelWithEveryNumberTiedDiscardsNothing)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Wheel of Misfortune", ZoneNames::STACK);
+    const int mine = handSize(players[0]);
+    const int theirs = handSize(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wheel, ges), Response::RespOk);
+    GameEventStorage last;
+    NUMBER(0, 3);
+    NUMBER(1, 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), 37);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    EXPECT_EQ(handSize(players[0]), mine);
+    EXPECT_EQ(handSize(players[1]), theirs);
+}
+
+TEST_F(SecretNumberTest, WheelWithAllZeroesDealsNoDamage)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Wheel of Misfortune", ZoneNames::STACK);
+    const int mine = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wheel, ges), Response::RespOk);
+    GameEventStorage last;
+    NUMBER(0, 0);
+    NUMBER(1, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(players[0]), mine);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "the spell resolved";
+}
+
+TEST(SecretNumberSupport, AGroupSecretNumberWithNoResultStaysManual)
+{
+    const char *script = "Name:Test Blind\nManaCost:1\nTypes:Sorcery\n"
+                         "A:SP$ ChooseNumber | Defined$ Player | Secretly$ True\n";
+    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(script).faces.first());
+    QStringList reasons = support.vetoReasons;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        reasons += ability.reasons;
+    }
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChooseNumber.Secretly")))
+        << reasons.join(QStringLiteral(", ")).toStdString();
 }
 
 } // namespace

@@ -6449,17 +6449,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        link, *expandFace,
                        [&] {
                            // SECRET-NUMBERS: the choosers in turn order from the caster. TargetedAndYou's player is the
-                           // one an arrow of an earlier link (Expert-Level Safe's TargetOnly) names.
+                           // one an arrow of an earlier link (Expert-Level Safe's TargetOnly) names. CR 608.2b: an
+                           // illegal target is left out, and the target pass fizzles a spell with no legal one.
                            const QString who = link.param(QStringLiteral("Defined")).trimmed();
-                           QList<Server_Player *> choosers = voteexpand::votersFrom(caster, players);
+                           secretnumberexpand::Choosers chosen{voteexpand::votersFrom(caster, players)};
+                           QList<Server_Player *> &choosers = chosen.players;
                            if (who == QLatin1String("Opponent")) {
                                choosers.removeAll(caster);
                            } else if (who == QLatin1String("TargetedAndYou")) {
                                Server_Player *targeted = nullptr;
+                               const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
                                for (const rules::ScriptAbility &earlier : chain) {
                                    QList<Target> found;
                                    QStringList dropped;
-                                   const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
                                    if (!earlier.has(QStringLiteral("ValidTgts")) || arrows.isEmpty() ||
                                        !readLinkTargets(library, caster, card, sourcePermanent, earlier, arrows, found,
                                                         dropped, targetZonesOf(earlier), true)
@@ -6474,11 +6476,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                    std::remove_if(choosers.begin(), choosers.end(),
                                                   [&](Server_Player *p) { return p != caster && p != targeted; }),
                                    choosers.end());
-                               if (!targeted) {
-                                   choosers.clear(); // the target is gone: nobody is asked and the link refuses
+                               // The spell's only target: one arrow that names nobody now, or none because the target
+                               // left. With more arrows another target may be legal, so the caster still chooses.
+                               const int vanished = card->getVanishedTargets();
+                               const bool lostArrow = arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() &&
+                                                      !charmModeChosen;
+                               chosen.targetsGone = !targeted && (lostArrow || (arrows.size() == 1 && vanished == 0));
+                               if (!targeted && arrows.isEmpty() && !lostArrow) {
+                                   choosers.clear(); // no target to read yet: nobody is asked and the link refuses
                                }
                            }
-                           return choosers;
+                           return chosen;
                        }(),
                        chain, ask, [&](const auto &b) { self(self, b, depth + 1); },
                        [&](const QList<secretnumberexpand::Pass> &passes) {

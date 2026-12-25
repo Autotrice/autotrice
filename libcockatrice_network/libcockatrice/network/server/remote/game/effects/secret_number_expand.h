@@ -31,6 +31,14 @@ struct Pass
     int number = 0;
 };
 
+/// Who chooses. With @p targetsGone every target of the spell is already gone or illegal, so it fizzles at resolve
+/// (CR 608.2b).
+struct Choosers
+{
+    QList<Server_Player *> players;
+    bool targetsGone = false;
+};
+
 /// The link param of the marker: `<player id>:<number>` for each chooser, in the order they chose.
 inline QString markerParam()
 {
@@ -52,13 +60,14 @@ inline rules::ScriptAbility withChosenNumber(rules::ScriptAbility link, const QM
     return link;
 }
 
-/// Expands @p link when it is a secret group ChooseNumber: asks each chooser of @p choosers, appends the marker to
+/// Expands @p link when it is a secret group ChooseNumber: asks each chooser of @p who, appends the marker to
 /// @p chain, then hands Matched / Unmatched to @p spliceLink, the per-player results to @p splicePasses and, with
-/// RememberHighest$, the highest choosers to @p remember. Returns false (doing nothing) for any other link.
+/// RememberHighest$, the highest choosers to @p remember. Returns false (doing nothing) for any other link. When
+/// the targets are gone nobody is asked: only the link is appended and nothing is remembered or spliced.
 template <typename Ask, typename Splice, typename SplicePasses, typename Remember>
 bool expand(const rules::ScriptAbility &link,
             const rules::CardFace &face,
-            const QList<Server_Player *> &choosers,
+            const Choosers &who,
             QList<rules::ScriptAbility> &chain,
             Ask &&ask,
             Splice &&spliceLink,
@@ -73,6 +82,11 @@ bool expand(const rules::ScriptAbility &link,
     const rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link, &face.svars);
     if (!spec.group) {
         return false;
+    }
+    const QList<Server_Player *> &choosers = who.players;
+    if (who.targetsGone) {
+        chain.append(link);
+        return true;
     }
     const auto refuse = [&](const QString &why) {
         halted = true;
