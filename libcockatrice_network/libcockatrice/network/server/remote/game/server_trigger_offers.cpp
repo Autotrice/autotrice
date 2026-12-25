@@ -373,6 +373,26 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
     return record;
 }
 
+/// Marks @p record when the offering permanent is itself the card that left the battlefield: alone (its Dies or
+/// ZoneChanged event) or as one of a ChangesZoneAll batch, whose facts then become its last-known ones.
+void noteDepartedSource(TriggerEventRecord &record,
+                        const Watcher &watcher,
+                        const Candidate &candidate,
+                        const TriggerEvent &event)
+{
+    if (watcher.card || watcher.leaverEvent != candidate.event) {
+        return;
+    }
+    if (watcher.leaverCard >= 0) {
+        record.cardIsSource = true; // only a card that left a battlefield is made a batch leaver
+        record.cardLki = event.batch.value(watcher.leaverCard).facts;
+        record.cardLkiController = event.batch.value(watcher.leaverCard).controllerId;
+        return;
+    }
+    record.cardIsSource =
+        event.kind == rules::TriggerSpec::Event::Dies || event.originZone == QLatin1String(ZoneNames::TABLE);
+}
+
 /// The record a Ward offer carries: the targeting spell and its controller (who pays or has it countered).
 TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
 {
@@ -2990,6 +3010,7 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
+            noteDepartedSource(member.event, watcher, c, event);
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -3109,11 +3130,7 @@ void offerTriggers(Server_Game *game,
             offer->setXPaid(watcher.card->getXPaid());
         }
         TriggerEventRecord record = recordFor(game, c, event);
-        // A leaver watches from the event list; its own event is the one that took it off the battlefield.
-        const bool leftTheBattlefield = event.kind == rules::TriggerSpec::Event::Dies ||
-                                        event.originZone == QLatin1String(ZoneNames::TABLE);
-        record.cardIsSource =
-            !watcher.card && watcher.leaverEvent == c.event && watcher.leaverCard < 0 && leftTheBattlefield;
+        noteDepartedSource(record, watcher, c, event);
         offer->setOfferedEvent(record);
         if (fromEffect) {
             // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's

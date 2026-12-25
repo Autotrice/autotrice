@@ -240,6 +240,11 @@ const char *kGameScripts[][2] = {
     {"leak", kLeak},
     {"immolator", kImmolator},
     {"noter", kUngatedImmolator},
+    {"wipe", "Name:Test Wipe\nManaCost:2 W W\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
+    {"chorus", "Name:Test Chorus\nManaCost:2 B\nTypes:Creature Spirit\nPT:2/2\n"
+               "T:Mode$ ChangesZoneAll | ValidCards$ Creature.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | "
+               "TriggerZones$ Battlefield | Execute$ Gain\n"
+               "SVar:Gain:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$CardPower\n"},
     {"ward", "Name:Test Ward\nManaCost:1 W\nTypes:Enchantment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -248,7 +253,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Leak", "Test Immolator", "Test Noter", "Test Ward", "Test Bear"}) {
+        for (const char *name :
+             {"Test Leak", "Test Immolator", "Test Noter", "Test Ward", "Test Bear", "Test Wipe", "Test Chorus"}) {
             deck.addCard(name, "main");
         }
     }
@@ -482,22 +488,62 @@ TEST_F(T8620Game, TheNotedPowerIsTheOneItDiedWith)
     EXPECT_EQ(toughness, 0);
 }
 
-// CR 603.4: with power 0 or less as it died there is no boon, whichever way the script is gated.
+// CR 603.4: with power 0 or less as it died there is no boon, whether the offer is made or the script stays manual.
 TEST_F(T8620Game, NoBoonWhenItDiedWithoutPower)
 {
     startGame();
-    for (const char *name : {"Test Immolator", "Test Noter"}) {
-        Server_Card *dragon = put(players[0], name);
-        ASSERT_NE(dragon, nullptr);
-        dragon->setPT(QStringLiteral("0/4"));
-        GameEventStorage died;
-        ASSERT_EQ(dispatchMove(players[0], dragon, ZoneNames::TABLE, ZoneNames::GRAVE, died), Response::RespOk);
-        if (Server_Card *dies = offer(players[0])) {
-            GameEventStorage noted;
-            ASSERT_EQ(resolve(players[0], dies, noted), Response::RespOk) << noticeText(noted).toStdString();
-        }
-        EXPECT_EQ(game->getEffectStatics().size(), 0) << name;
+    Server_Card *dragon = put(players[0], "Test Immolator");
+    ASSERT_NE(dragon, nullptr);
+    dragon->setPT(QStringLiteral("0/4"));
+    GameEventStorage died;
+    ASSERT_EQ(dispatchMove(players[0], dragon, ZoneNames::TABLE, ZoneNames::GRAVE, died), Response::RespOk);
+    ASSERT_NE(offer(players[0]), nullptr) << "no dies trigger offered";
+    GameEventStorage noted;
+    ASSERT_EQ(resolve(players[0], offer(players[0]), noted), Response::RespOk) << noticeText(noted).toStdString();
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+
+    Server_Card *noter = put(players[0], "Test Noter");
+    ASSERT_NE(noter, nullptr);
+    noter->setPT(QStringLiteral("0/4"));
+    GameEventStorage gone;
+    ASSERT_EQ(dispatchMove(players[0], noter, ZoneNames::TABLE, ZoneNames::GRAVE, gone), Response::RespOk);
+    EXPECT_EQ(offer(players[0]), nullptr);
+}
+
+// A board wipe: each creature's own dies trigger still reads the power it left with, also when the offers are grouped.
+TEST_F(T8620Game, ADestroyAllKeepsEachDeadSourcesLastKnownPower)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Immolator");
+    Server_Card *second = put(players[0], "Test Immolator");
+    Server_Card *chorus = put(players[0], "Test Chorus");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(chorus, nullptr);
+    first->setPT(QStringLiteral("4/4"));
+    second->setPT(QStringLiteral("3/4"));
+    chorus->setPT(QStringLiteral("6/6"));
+    Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
+    ASSERT_NE(wipe, nullptr);
+    // Through the command dispatcher, which offers the triggers the wipe caused.
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(wipe->getId());
+    ResponseContainer rc(0);
+    GameEventStorage wiped;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, wiped), Response::RespOk) << noticeText(wiped).toStdString();
+    ASSERT_NE(offer(players[0]), nullptr) << "no dies trigger offered";
+    const int before = life(players[0]);
+    for (int i = 0; i < 6 && offer(players[0]); ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer(players[0]), ges), Response::RespOk) << noticeText(ges).toStdString();
     }
+    EXPECT_EQ(life(players[0]), before + 6) << "the batch trigger's own source";
+    QList<int> noted;
+    for (const EffectStatic &boon : game->getEffectStatics()) {
+        noted.append(boon.chosenNumber.value_or(-1));
+    }
+    std::sort(noted.begin(), noted.end());
+    EXPECT_EQ(noted, (QList<int>{3, 4}));
 }
 
 } // namespace
@@ -505,6 +551,22 @@ TEST_F(T8620Game, NoBoonWhenItDiedWithoutPower)
 TEST(T8620ChoiceValues, AnUngatedEffectReadingAGatedNoteStaysManual)
 {
     EXPECT_TRUE(reasonsOf(kUngatedImmolator).contains(QStringLiteral("param:StoreSVar.ConditionCheckSVar.reader")));
+}
+
+TEST(T8620ChoiceValues, AnyUngatedReaderOfAGatedNoteStaysManual)
+{
+    const auto unguarded = [](const char *gate) {
+        const QByteArray script = QByteArray("Name:Test Reader\nTypes:Sorcery\n"
+                                             "A:SP$ StoreSVar | ConditionCheckSVar$ X | SVar$ N | Type$ CountSVar | "
+                                             "Expression$ X | SubAbility$ Hit\n"
+                                             "SVar:Hit:DB$ DealDamage | Defined$ You | NumDmg$ Y") +
+                                  gate + "\nSVar:N:Number$0\nSVar:X:Count$xPaid\nSVar:Y:SVar$N/Plus.1\n";
+        return reasonsOf(script.constData()).contains(QStringLiteral("param:StoreSVar.ConditionCheckSVar.reader"));
+    };
+    EXPECT_TRUE(unguarded(""));
+    EXPECT_TRUE(unguarded(" | ConditionCheckSVar$ Y"));
+    EXPECT_TRUE(unguarded(" | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2"));
+    EXPECT_FALSE(unguarded(" | ConditionCheckSVar$ X"));
 }
 
 TEST(T8620ChoiceValues, TheSliceCardsRaiseNoSupportReason)
