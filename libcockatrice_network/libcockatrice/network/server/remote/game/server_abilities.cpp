@@ -644,8 +644,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
         return refused(
             result,
-            QStringLiteral("%1 can only be activated from %2")
-                .arg(source->getName(), activationZoneText(ability)),
+            QStringLiteral("%1 can only be activated from %2").arg(source->getName(), activationZoneText(ability)),
             false);
     }
     if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
