@@ -91,6 +91,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <set>
 #include <vector>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -3657,7 +3658,7 @@ private:
         }
         newPhase(DECLARE_ATTACKERS);
         int next = 0;
-        QSet<int> attacked;
+        std::set<int> attacked; // in seat order: a seed replays the same game
         QList<QPair<int, int>> attackers; // (defender seat, attacker card id)
         // A copy: getCards() is the zone's live list, which every command below may change or reallocate.
         const QList<Server_Card *> myPermanents = zone(me, ZoneNames::TABLE)->getCards();
@@ -3684,7 +3685,7 @@ private:
                 ++result.attacks;
             }
         }
-        if (attacked.isEmpty()) {
+        if (attacked.empty()) {
             return;
         }
         GameCommand confirm;
