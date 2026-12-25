@@ -346,6 +346,43 @@ QString PlayerKeywordStatic::permanentPartsOf(const QString &affected)
     return kept.join(QLatin1Char(','));
 }
 
+LibrarySearchStatic LibrarySearchStatic::parse(const ScriptAbility &ability)
+{
+    LibrarySearchStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return out;
+    }
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    if (keyword == QLatin1String("CantSearchLibrary")) {
+        out.kind = Kind::CantSearch;
+    } else if (keyword == QLatin1String("LimitSearchLibrary")) {
+        out.kind = Kind::TopFourOnly;
+    } else if (keyword ==
+               QLatin1String("Spells and abilities you control can't cause you to search your library.")) {
+        out.kind = Kind::OwnCauseCantSearch;
+    } else {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    out.who = playerWord(ability.param(QStringLiteral("Affected")));
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("affected:") + ability.param(QStringLiteral("Affected")).trimmed());
+    }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
 {
     PlayerUntapAdjust out;

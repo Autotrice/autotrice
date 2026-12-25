@@ -162,6 +162,39 @@ struct PlayerKeywordStatic
 };
 
 /**
+ * SEARCH-RESTRICT: `S:Mode$ Continuous | Affected$ Player|Opponent|Player.Opponent|You | AddKeyword$ <keyword>` that
+ * changes how the affected players may search libraries: `CantSearchLibrary`, `LimitSearchLibrary` (only the top four
+ * cards), or "Spells and abilities you control can't cause you to search your library." The server reads it when it
+ * plans a library search. Any other param or affected player is a reason.
+ */
+struct LibrarySearchStatic
+{
+    enum class Kind
+    {
+        CantSearch,
+        TopFourOnly,
+        OwnCauseCantSearch,
+    };
+    static constexpr int topLimit = 4;
+
+    bool present = false;
+    Kind kind = Kind::CantSearch;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    QStringList reasons;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static LibrarySearchStatic parse(const ScriptAbility &ability);
+};
+
+/**
  * PLAYER-UNTAP-ADJUST: `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>`
  * ("players can't untap more than <n> <sel> during their untap steps"). The server holds the tapped matching
  * permanents of an affected active player through the untap step when more than <n> are tapped, so that player
