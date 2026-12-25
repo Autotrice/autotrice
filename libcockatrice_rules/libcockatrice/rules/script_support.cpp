@@ -6419,9 +6419,12 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // A printed SpellCast trigger fills them from the board when the cast is judged (bindSpellX).
+    const bool spellCastFillsRefs = !effectHosted && !delayed && spec.event == TriggerSpec::Event::SpellCast &&
+                                    spec.spellFilter.isSupported();
     if (const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-        valid.contains(QLatin1String("With Valid"))) {
-        // No trigger filter gets the cards of a `With Valid <selector>` reference.
+        valid.contains(QLatin1String("With Valid")) && !spellCastFillsRefs) {
+        // No other trigger filter gets the cards of a `With Valid <selector>` reference.
         const QString reason = QStringLiteral("trigger-valid:") + valid;
         if (!reasons.contains(reason)) {
             reasons.append(reason);

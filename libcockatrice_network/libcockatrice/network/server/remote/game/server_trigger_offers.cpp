@@ -1291,6 +1291,14 @@ void offerTriggers(Server_Game *game,
                           const Server_Card *source, const Server_Player *controller,
                           const EffectStatic *lki = nullptr) {
         spell.card.xValue.reset();
+        // SHARES-VALID-REF: a `SharesColorWith Valid <selector>` test reads the cards that selector matches on the
+        // board now, as the watcher's controller sees them (Invoke Prejudice). Refilled per watcher.
+        spell.card.selectorRefs.clear();
+        if (controller) {
+            for (const rules::ValidSelector &each : spec.spellFilter.selectors()) {
+                serverrules::fillSelectorRefFacts(spell.card, each, game, *library, controller->getPlayerId(), source);
+            }
+        }
         const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
         if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
             return;
