@@ -958,10 +958,10 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             const std::shared_ptr<const rules::BoardView> board =
                 buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
             if (spec.condition.conditional &&
-                spec.condition.evaluate(spec.condition.measure(*board, face->svars)) == rules::Match::No) {
+                spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
-            rules::CardFacts facts = factsOf(library, spell, owner == host, spell == source, false, source);
+            rules::CardFacts facts = factsOf(library, spell, casterId == host->getPlayerId(), spell == source, false, source);
             facts.ownerKnown = true;
             facts.youOwn = owner == host;
             facts.offBattlefield = spellZone != ZoneNames::TABLE;

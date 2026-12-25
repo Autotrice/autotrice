@@ -103,6 +103,9 @@ const char *kScripts[][2] = {
     {"ambusher", "Name:Test Ambusher\nManaCost:2 G\nTypes:Creature Cat\nPT:2/2\nS:Mode$ Continuous | "
                  "MayPlay$ True | MayPlayWithoutManaCost$ True | MayPlayWithFlash$ True | "
                  "MayPlayDontGrantZonePermissions$ True\n"},
+    {"gated", "Name:Test Gated\nManaCost:2 G\nTypes:Creature Cat\nPT:2/2\nS:Mode$ Continuous | "
+              "MayPlay$ True | MayPlayWithoutManaCost$ True | MayPlayWithFlash$ True | "
+              "MayPlayDontGrantZonePermissions$ True | CheckSVar$ Nowhere | SVarCompare$ GE1\n"},
     {"giant", "Name:Test Giant\nManaCost:R R\nTypes:Creature Giant\nPT:4/4\n"},
     {"bigger", "Name:Test Bigger\nManaCost:4 R\nTypes:Creature Giant\nPT:6/6\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -111,7 +114,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aluren", "Test Ambusher", "Test Bigger"}) {
+    for (const char *name : {"Test Aluren", "Test Ambusher", "Test Bigger", "Test Gated"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -324,4 +327,16 @@ TEST_F(MayplayP2Test, SelfPriceOnlyFlashLineStillGrantsFlashOnTheStack)
     ASSERT_EQ(me->moveCard(ges, zone(me, ZoneNames::HAND), {&move}, zone(me, ZoneNames::STACK), 0, 0),
               Response::RespOk);
     EXPECT_EQ(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), cat, false, 0).toStdString(), "");
+}
+
+// A gate whose count cannot be measured is Unknown, not No: it must not grant flash.
+TEST_F(MayplayP2Test, UnknownGateDoesNotGrantFlash)
+{
+    startGame();
+    Server_Player *me = players[1];
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(5);
+    Server_Card *cat = put(me, "Test Gated", ZoneNames::HAND);
+    ASSERT_NE(cat, nullptr);
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), cat, false, 0).isEmpty());
 }
