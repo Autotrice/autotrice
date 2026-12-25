@@ -6703,7 +6703,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
                     optionalRememberAmount = true;
                 }
-                if (run) {
+                // #2744: a condition that already fails leaves nothing to say yes to. The link stays in the chain (it
+                // may hold the targets) and does nothing when its condition is read there.
+                const auto alreadyFails = [&]() {
+                    EffectPlanContext gateContext;
+                    gateContext.game = game;
+                    gateContext.caster = caster;
+                    gateContext.library = &library;
+                    gateContext.spell = card;
+                    gateContext.svars = &expandedSvars;
+                    gateContext.readLibraryCards = &prompts.readLibraryCards;
+                    gateContext.sourcePermanent = sourcePermanent;
+                    gateContext.players = players;
+                    gateContext.plannedAscend = spellAscends;
+                    if (card->isOfferedTrigger() && !wardOffer) {
+                        gateContext.triggeredCard = card->getOfferedEventCard();
+                        gateContext.triggeredSpell = card->getOfferedEventSpell();
+                        gateContext.triggeredSourceSa = card->getOfferedEventSourceSa();
+                    }
+                    return guardedeffect::knownToFail(link, chain, gateContext);
+                };
+                if (run && !alreadyFails()) {
                     QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
                     if (desc.isEmpty() && link.api == QLatin1String("ChangeZone") &&
                         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
