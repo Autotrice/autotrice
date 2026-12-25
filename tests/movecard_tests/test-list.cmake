@@ -786,6 +786,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_483_damage_replacement_held_by_a_spell_or_test
   train_t8_487_prevention_that_gains_life_and_two_rewrites_test
   t8_477_removing_counters_of_any_kind_from_chosen_test
+  t8_491_combat_words_inside_card_loops_test
   train_t8_489_counters_on_players_gained_and_lost_test
   t8_133_acting_player_reader_placer_test
   t8_518_acting_on_several_cards_at_once_test

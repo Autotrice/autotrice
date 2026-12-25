@@ -3083,6 +3083,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "blockedRemembered",
                                                          "blockedByRemembered",
                                                          "isBlockedByRemembered",
+                                                         "DefenderCtrlForRemembered",
                                                          "blockingSelf",
                                                          "blockingCreatureYouCtrl",
                                                          "blockingEnchanted",
@@ -4121,8 +4122,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedRemembered")) {
             m = !card.blockedRememberedKnown ? Match::Unknown : card.blockedRemembered ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedByRemembered") || prop == QLatin1String("isBlockedByRemembered")) {
-            m = !card.blockedByRememberedKnown ? Match::Unknown : card.blockedByRemembered ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedByRemembered") || prop == QLatin1String("isBlockedByRemembered") ||
+                   prop == QLatin1String("DefenderCtrlForRemembered")) {
+            // DefenderCtrlForRemembered is the same shape: a remembered card relation. It is Yes when the
+            // remembered attacker attacks the player controlling this card, read from the attack's defender.
+            const bool defender = prop == QLatin1String("DefenderCtrlForRemembered");
+            const bool known = defender ? card.combat.rememberedDefenderCtrlKnown : card.blockedByRememberedKnown;
+            const bool value = defender ? card.combat.rememberedDefenderCtrl : card.blockedByRemembered;
+            m = !known ? Match::Unknown : value ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
                 : card.blockingTriggeredAttacker     ? Match::Yes
