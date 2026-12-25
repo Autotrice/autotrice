@@ -1,0 +1,75 @@
+{
+  "name": "undo-combat-damage-restores-snapshot",
+  "origin": "attack sweep group A (undo drops the first resolve_history record) was a probe artifact (history at its cap in a long probe run); undo of combat damage must restore the pre-damage board",
+  "cards": [
+    "Grizzly Bears"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "declare_attackers",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Grizzly Bears",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "life": 20
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Grizzly Bears",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "snapshot",
+      "name": "before-damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "life": {
+          "B": 18
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "what": "resolve",
+      "expect": {
+        "life": {
+          "B": 20
+        },
+        "matches_snapshot": "before-damage"
+      }
+    }
+  ]
+}

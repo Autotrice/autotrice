@@ -1,0 +1,16 @@
+{
+  "name": "setup-attach",
+  "origin": "harness: attach_to puts an Aura or Umbra on a creature through the server's attach command",
+  "cards": ["Grizzly Bears", "Hyena Umbra"],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {"battlefield": ["Grizzly Bears", {"name": "Hyena Umbra", "attach_to": "Grizzly Bears"}]},
+    "B": {}
+  },
+  "steps": [
+    {"by": "A", "do": "snapshot", "name": "start",
+     "expect": {"cards": [{"name": "Hyena Umbra", "zone": "battlefield", "attached_to": "Grizzly Bears"},
+                          {"name": "Grizzly Bears", "pt": "4/4"}]}}
+  ]
+}

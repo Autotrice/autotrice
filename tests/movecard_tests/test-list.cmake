@@ -69,6 +69,7 @@ set(MOVECARD_STANDARD_TESTS
   branch_conditionsvar_test
   branch_phasing_rest_test
   branch_test
+  braids_sacrifice_server_test
   cant_block_by_shapes_test
   cant_change_life_test
   cant_prevent_damage_test
@@ -866,6 +867,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_572_plot_special_action_from_hand_free_cast_test
   train_t8_570_spectacle_and_web_slinging_surge_is_built_test
   train_t8_576_impending_test
+  train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
   train_t8_574_cast_as_the_back_face_disturb_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_581_optional_untap_and_split_second_test

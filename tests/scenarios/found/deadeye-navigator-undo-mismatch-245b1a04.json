@@ -1,0 +1,306 @@
+{
+    "cards": [
+        "Deadeye Navigator",
+        "Swamp",
+        "Plains",
+        "Forest",
+        "Mountain",
+        "Island"
+    ],
+    "name": "deadeye-navigator-undo-mismatch-245b1a04",
+    "origin": "found by sim_runner --probe-card \"Deadeye Navigator\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Deadeye Navigator did not restore the state:\n  + (extra) A.stack#46 goo.gle/debugonly    id: 46 name: \"Deadeye Navigator\" x: 0 y: )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Deadeye Navigator",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Deadeye Navigator"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 42
+    },
+    "steps": [
+        {
+            "card": "Deadeye Navigator",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Deadeye Navigator",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 2,
+                "w": 4
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "card": "Deadeye Navigator",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Deadeye Navigator",
+            "do": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-8"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Deadeye Navigator"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-8"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Deadeye Navigator"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Deadeye Navigator"
+        },
+        {
+            "card": "Island#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Deadeye Navigator",
+            "do": "activate",
+            "key": "G:0:{id:Deadeye Navigator}:DeadeyeFlicker",
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-9"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Deadeye Navigator"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-9"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Deadeye Navigator"
+        }
+    ]
+}

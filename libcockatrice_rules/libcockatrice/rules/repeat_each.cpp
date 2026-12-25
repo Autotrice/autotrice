@@ -158,9 +158,11 @@ QStringList rememberedWords(const QString &value)
 /// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
 bool playerPassWords(const QString &value)
 {
+    // RememberedCard only appears as a shares-with reference (`sharesCardTypeWith RememberedCard`): the pass keeps the
+    // chain's remembered cards, so the reference reads them; the selector reader refuses any other use.
     static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
                                         "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
-                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn", "RememberedCard"};
     const QStringList found = rememberedWords(value);
     return !found.isEmpty() &&
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
@@ -1113,6 +1115,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.over = Over::Types;
         plan.typesFrom = typesFrom;
         parseTypesFrom(typesFrom, plan, r);
+    } else if (cards == QLatin1String("Card.ChosenCard")) {
+        // Sylvan Library: a pool of exactly the chosen cards is the `DefinedCards$ ChosenCard` loop written as a
+        // selector. Zone$ only says where they are (for the order prompt), as on that form.
+        plan.over = Over::DefinedCards;
+        plan.deferred = true;
+        plan.fromChosen = true;
+        const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
+        if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
+            r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        }
     } else if (!cards.isEmpty()) {
         plan.over = Over::Cards;
         plan.cardsValid = cards;
@@ -1251,10 +1263,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (order == QLatin1String("True")) {
             if (plan.zones.size() > 1) {
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
-            } else if (plan.deferred && defined != QLatin1String("Targeted") &&
+            } else if (plan.deferred && !plan.fromChosen && defined != QLatin1String("Targeted") &&
                        defined != QLatin1String("DirectRemembered")) {
-                // The targeted and direct-remembered splices order once the cards are read; the remembered /
-                // chosen-card loops are expanded later in the planning loop, where no order prompt is asked.
+                // The targeted, direct-remembered and chosen-card splices order once the cards are read (the
+                // chosen loop's marker is expanded in the planning loop, which asks the OrderCards prompt); the
+                // plain remembered loop is not ordered.
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted");
             } else {
                 plan.chooseOrder = true;
