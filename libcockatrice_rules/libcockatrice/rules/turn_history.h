@@ -295,6 +295,9 @@ struct TurnHistory
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// End steps finished this turn: raised as an extra end step is entered after the first
+    /// (`Count$FinishedEndOfTurnsThisTurn`).
+    int endStepsFinished = 0;
     /// Each player's two newest combats as (turn epoch, combat number this turn), oldest first, recorded as a combat
     /// begins (the active player's). Carried into the next turn's history, so "your last combat" counts a combat in
     /// which nothing was picked; an undo that restores this turn's history takes it back too (Charm ChoiceRestriction$
