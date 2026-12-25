@@ -6,6 +6,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -94,8 +95,11 @@ const char *kScripts[][2] = {
      "Name:Test Pulse\nTypes:Enchantment\n"
      "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny\n"
      "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
+    // Harvest Mage: an activated Effect holds the line, active in the Command zone.
     {"mage", "Name:Test Mage\nTypes:Creature Elf\n"
-             "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.YouCtrl | ReplaceWith$ ProduceOne\n"
+             "A:AB$ Effect | Cost$ T | ReplacementEffects$ HarvestReplacement | Duration$ EOT\n"
+             "SVar:HarvestReplacement:Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land.YouCtrl | "
+             "ReplaceWith$ ProduceOne\n"
              "SVar:ProduceOne:DB$ ReplaceMana | ReplaceMana$ Any\n"},
 };
 
@@ -281,7 +285,14 @@ TEST_F(ReplManaTest, OnlyBasicLandsYouControlAreChanged)
 TEST_F(ReplManaTest, ReplaceManaAnyMakesOneManaWhateverTheAmount)
 {
     startGame();
-    put(players[0], "Test Mage");
+    Server_Card *mage = put(players[0], "Test Mage");
+    ASSERT_NE(mage, nullptr);
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = mage->getId();
+    effect.replacements = {"HarvestReplacement"};
+    game->addEffectStatic(effect);
     Server_Card *twin = put(players[0], "Test Twin"); // makes two colourless
     ASSERT_NE(twin, nullptr);
     tap(players[0], twin); // no colour yet: asks

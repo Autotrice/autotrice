@@ -998,6 +998,9 @@ struct ReplacementSpec
         /// `ReplaceMana$ Any` (Harvest Mage: "one mana of a color of your choice instead of any other type and
         /// amount"): the mana the tap makes collapses to a single one. `ReplaceType$ Any` keeps the amount.
         bool singleMana = false;
+        /// The line is one an `AB$ Effect | ReplacementEffects$` names (Harvest Mage): the server reads it from the
+        /// active Effect in the Command zone, unlike a Vanguard card's own `ActiveZones$ Command` line (Mirri).
+        bool effectHeld = false;
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
         /// colour choice, and no filter it could not read.
         [[nodiscard]] bool replacesMana() const
@@ -1006,8 +1009,9 @@ struct ReplacementSpec
             const bool activeWhereManaIsMade = activeZones.isEmpty() ||
                                                activeZones.contains(QStringLiteral("Battlefield")) ||
                                                // The server reads Effects in the Command zone, not Vanguard cards
-                                               // (Mirri), so a colour choice there is not applied.
-                                               (activeZones.contains(QStringLiteral("Command")) && !chooseAny);
+                                               // (Mirri), so a colour choice there is applied only to an Effect's line.
+                                               (activeZones.contains(QStringLiteral("Command")) &&
+                                                (!chooseAny || effectHeld));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
                    (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }

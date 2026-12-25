@@ -3792,6 +3792,17 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
         return;
     }
     out.bodyRead = true;
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.api != QLatin1String("Effect")) {
+            continue;
+        }
+        for (const QString &name :
+             ability.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (ScriptAbility::parse(face.svars.value(name.trimmed())).params == line.params) {
+                out.effectHeld = true;
+            }
+        }
+    }
     QString typeText = body.param(QStringLiteral("ReplaceType")).trimmed();
     bool fromReplaceMana = false;
     if (typeText.isEmpty()) {

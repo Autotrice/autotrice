@@ -119,6 +119,19 @@ TEST(T5ReplMana, ChoiceBodies)
                   .kind,
               ReplacementSpec::Unsupported);
 
+    // Harvest Mage: the same ActiveZones$ Command line, named by an AB$ Effect's ReplacementEffects$, is read.
+    {
+        CardFace f;
+        f.abilities.append(ScriptAbility::parse("AB$ Effect | Cost$ T | ReplacementEffects$ Harvest"));
+        f.svars.insert("Harvest",
+                       "Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land | ReplaceWith$ ProduceOne");
+        f.svars.insert("ProduceOne", "DB$ ReplaceMana | ReplaceMana$ Any");
+        f.replacements.append(ScriptAbility::parse(f.svars.value("Harvest")));
+        const ReplacementSpec mage = ReplacementSpec::parse(f, f.replacements[0]);
+        EXPECT_EQ(mage.kind, ReplacementSpec::ManaProduceLine);
+        EXPECT_TRUE(mage.manaProduce.replacesMana());
+    }
+
     // Hall of Gemstone (a chosen colour the server does not keep): ReplaceColor$ Chosen.
     EXPECT_EQ(parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceChosen",
                         {{"ProduceChosen", "DB$ ReplaceMana | ReplaceColor$ Chosen"}})

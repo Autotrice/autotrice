@@ -1206,10 +1206,10 @@ ManaReplacement replaceProduced(Server_Game *game,
     };
     out.own = mapAll(own);
     out.bonus = mapAll(bonus);
-    if (single && out.own.size() + out.bonus.size() > 1) {
-        // "one mana ... instead of any other type and amount" (Harvest Mage): the whole tap makes a single mana.
-        out.own = (out.own + out.bonus).left(1);
-        out.bonus.clear();
+    if (single && out.own.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
+        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
+        out.own = out.own.left(1);
     }
     return out;
 }
