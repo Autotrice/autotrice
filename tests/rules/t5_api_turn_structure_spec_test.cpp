@@ -59,8 +59,8 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
 {
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ Beginning"));
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ End of Turn"));
-    // An extra end step after the end step would begin at the turn change, which does not read the phase queue.
-    EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
+    // An extra end step after the end step begins as the turn is passed (Y'shtola Rhul).
+    EXPECT_TRUE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
     EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ Bogus").isEmpty());
 }
 

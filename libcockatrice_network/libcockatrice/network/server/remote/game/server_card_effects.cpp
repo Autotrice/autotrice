@@ -6696,6 +6696,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         } else {
             bool run = true;
+            bool notAsked = false; // the "you may" was left out: the link must not happen
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
             // KW-SUSPEND: an Optional$ Play gated by ConditionCheckSVar$ asks in PlayHandler::plan, once the condition
             // is known to hold (the suspend cast is offered only when the last time counter was removed).
@@ -6704,6 +6705,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // SETSTATE-REVEAL: an Optional$ turn-up that reveals first or judges the new face asks in
             // SetStateHandler::plan, after the reveal and the face check (a declined "may" still reveals).
             const bool askedByHandler =
+                link.api == QLatin1String("ChangeCombatants") || // each creature's "may reselect" is its pick
+                // Each other stack object's arrow gets its own optional new-target pick (CR 115.7a: any number).
+                (link.api == QLatin1String("ChangeTargets") &&
+                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ValidStack SpellAbility")) ||
                 (link.api == QLatin1String("SetState") &&
                  (link.has(QStringLiteral("RevealFirst")) || link.has(QStringLiteral("ValidNewFace")))) ||
                 (link.api == QLatin1String("Play") &&
@@ -6872,7 +6877,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     optionalRememberAmount = true;
                 }
                 // #2744: a condition that already fails leaves nothing to say yes to. The link stays in the chain (it
-                // may hold the targets) and does nothing when its condition is read there.
+                // may hold the targets) and does nothing.
                 const auto alreadyFails = [&]() {
                     EffectPlanContext gateContext;
                     gateContext.game = game;
@@ -6891,7 +6896,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     return guardedeffect::knownToFail(link, chain, gateContext);
                 };
-                if (run && !alreadyFails()) {
+                notAsked = run && alreadyFails();
+                if (run && !notAsked) {
                     QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
                     if (desc.isEmpty() && link.api == QLatin1String("ChangeZone") &&
                         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
@@ -7412,7 +7418,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 deferSubs = true;
             }
             if (run) {
-                chain.append(toRun);
+                // A left-out question behind another effect: that effect may be replaced by one that makes the
+                // condition true. With nothing in front, the link keeps its own text (a Clone's GainThisAbility$ is
+                // found by it).
+                const bool mayTurnTrue =
+                    notAsked && std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+                        return !rules::linkfacts::Writes::isNeutral(earlier.api);
+                    });
+                chain.append(mayTurnTrue ? guardedeffect::neverHappening(toRun) : toRun);
                 // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
                 if (toRun.has(QStringLiteral("ExcessSVar"))) {
                     producedSvars.insert(toRun.param(QStringLiteral("ExcessSVar")).trimmed(),
@@ -10474,7 +10487,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards ? QString()
+                    : votedCards                             ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
@@ -12468,6 +12481,11 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
+                    // `Creature.ChosenCard` / `nonChosenCard`: the picks an earlier ChooseCard of this resolve planned.
+                    if (remembered.chosenProduced) {
+                        facts.chosenCardKnown = true;
+                        facts.isChosenCard = remembered.chosen.contains(permanent);
+                    }
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
                     // W16-REMEMBER-TOKENS: a token the plan will make is not on the battlefield yet, so it can't be
@@ -14222,10 +14240,13 @@ QString runResolveSegment(SegmentContext &seg,
                 if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
                     continue;
                 }
+                static const QRegularExpression ownCounters(QStringLiteral("YourCounters([A-Za-z]+)"));
                 for (const char *key : {"NumAtt", "NumDef"}) {
                     QString amount = link.param(QString::fromLatin1(key)).trimmed();
                     amount.remove(QLatin1Char('+'));
-                    if (face.svars.value(amount).contains(QStringLiteral("YourCounters") + kind, Qt::CaseInsensitive)) {
+                    const QRegularExpressionMatch counted = ownCounters.match(face.svars.value(amount));
+                    if (counted.hasMatch() &&
+                        rules::playerCounterKey(counted.captured(1)) == rules::playerCounterKey(kind)) {
                         const QString why = QStringLiteral("this pump counts %1 counters that an earlier part of it "
                                                            "gives; resolve it by hand")
                                                 .arg(kind.toLower());

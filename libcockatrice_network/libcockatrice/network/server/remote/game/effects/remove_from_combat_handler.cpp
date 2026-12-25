@@ -189,6 +189,14 @@ public:
                 }
                 subjects.append(each);
             }
+        } else if (const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+                   !defined.isEmpty() && defined != QLatin1String("Self")) {
+            // `Defined$ Valid Creature.attacking`: every matching creature, reselected one after the other.
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
         } else {
             Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
@@ -263,8 +271,11 @@ public:
             prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                           : anyCard            ? PromptSpec::PickCards
                                                : PromptSpec::PickPlayer;
-            prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
-            prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
+            prompt.responderId =
+                ctx.caster ? ctx.caster->getPlayerId() : controller->getPlayerId(); // the ability's controller picks
+            // "you may reselect": an Optional$ link lets the controller keep each defender (none picked); a mandatory
+            // one makes them pick. The resolver does not ask a separate yes / no for this link (askedByHandler).
+            prompt.min = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") ? 0 : 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
             for (const DefenderRef &c : candidates) {

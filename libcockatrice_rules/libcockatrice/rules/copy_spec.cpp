@@ -3,7 +3,9 @@
 #include "copy_spec.h"
 
 #include "choose_spec.h"
+#include "cost_modifier.h"
 #include "defined_spec.h"
+#include "effect_registry.h"
 #include "keyword_grant.h"
 #include "replacement_spec.h"
 #include "script_support.h"
@@ -187,8 +189,9 @@ struct Parser
         static const QSet<QString> stack = {"TriggeredSourceSA", "Parent", "Remembered"};
         // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
-        static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
-                                            "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard"};
+        static const QSet<QString> clone = {"Self",        "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
+                                            "Remembered",  "RememberedLKI", "Imprinted",     "ChosenCard",
+                                            "TopOfLibrary"};
         // T5A-COPY-SUBJECT: the subject forms the two APIs share (Enchanted, Exiled/ExiledWith, Valid <selector>
         // and Triggered*LKICopy) are read through the shared DefinedSpec reader instead of one list per API. A
         // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
@@ -410,7 +413,8 @@ struct Parser
         const QStringList triggers = list(line.param(QStringLiteral("AddTriggers")));
         const QStringList abilities = list(line.param(QStringLiteral("AddAbilities")));
         const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
-        if (triggers.isEmpty() && abilities.isEmpty()) {
+        const QStringList statics = list(line.param(QStringLiteral("AddStaticAbilities")));
+        if (triggers.isEmpty() && abilities.isEmpty() && statics.isEmpty()) {
             if (!addSvars.isEmpty() && !spec.gainThisAbility) {
                 refuse(QStringLiteral("param:%1.AddSVars").arg(api));
             }
@@ -480,6 +484,53 @@ struct Parser
                 continue;
             }
             granted.append(QStringLiteral("T:") + text);
+        }
+        // `AddStaticAbilities$ A`: the copy's merged face gets the `S:` line, so the static runs for the copy like a
+        // printed one ("Self" in it is the copy). The line must pass the same static checks a printed one does; the
+        // SVars its parameters name (an `X` amount) ride along so the copy can answer them.
+        for (const QString &staticName : statics) {
+            const QString text = svars.value(staticName).trimmed();
+            const ScriptAbility parsed = ScriptAbility::parse(text);
+            if (!name.match(staticName).hasMatch() || !svars.contains(staticName) || text.contains(QLatin1Char('\n')) ||
+                !parsed.isValid() || parsed.kind != QLatin1String("Mode")) {
+                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                continue;
+            }
+            CardFace scratch; // the checks read only the SVars of the face the line came from
+            scratch.svars = svars;
+            if (!checkStaticLine(scratch, parsed).isEmpty()) {
+                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                continue;
+            }
+            // A cost change aimed at activated abilities (`ValidSpell$ Activated.Equip`) is never applied by the
+            // server's ability pricing, so granting it would promise a reduction nobody pays: it stays manual.
+            if (CostModifier::isCostModifier(parsed) &&
+                parsed.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Activated"))) {
+                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                continue;
+            }
+            QStringList carried;
+            bool ok = true;
+            static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+            for (const auto &param : parsed.params) {
+                for (auto it = word.globalMatch(param.second); it.hasNext();) {
+                    const QString token = it.next().captured();
+                    if (token != staticName && svars.contains(token) && !carried.contains(token)) {
+                        if (svars.value(token).contains(QLatin1Char('\n'))) {
+                            ok = false;
+                        }
+                        carried.append(token);
+                    }
+                }
+            }
+            if (!ok) {
+                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                continue;
+            }
+            granted.append(QStringLiteral("S:") + text);
+            for (const QString &token : carried) {
+                granted.append(QStringLiteral("SVar:%1:%2").arg(token, svars.value(token)));
+            }
         }
         for (const QString &ability : abilities) {
             const QString text = svars.value(ability).trimmed();
@@ -1072,7 +1123,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         }
         if (key == QLatin1String("GainThisAbility") ||
             ((key == QLatin1String("AddSVars") || key == QLatin1String("AddTriggers") ||
-              key == QLatin1String("AddAbilities")) &&
+              key == QLatin1String("AddAbilities") || key == QLatin1String("AddStaticAbilities")) &&
              out.api != Api::CopySpellAbility)) {
             continue; // read by Parser::gainThisAbility / grantedModifiers once every parameter is known
         }

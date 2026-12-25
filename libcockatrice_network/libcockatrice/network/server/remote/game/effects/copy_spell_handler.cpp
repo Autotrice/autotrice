@@ -195,6 +195,7 @@ public:
             }
             if (original->isOfferedTrigger() || original->isOfferedAbility()) {
                 copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
+                copy->setOfferedChosenNumber(original->getOfferedChosenNumber());
             }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
@@ -238,6 +239,9 @@ public:
             }
             if (!original->getChosenName().isEmpty()) {
                 copy->setChosenName(original->getChosenName());
+            }
+            if (original->getChosenNumber()) {
+                copy->setChosenNumber(original->getChosenNumber(), original->getChosenNumberSecret());
             }
             if (!original->getChosenNames().isEmpty()) {
                 copy->setChosenNames(original->getChosenNames());

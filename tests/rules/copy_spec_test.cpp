@@ -379,8 +379,8 @@ TEST(CopySpellAbilitySpec, AmountExprAndReasons)
     EXPECT_TRUE(x.isSupported());
     const CopySpec other = parseLine("DB$ CopySpellAbility | Defined$ Parent | Controller$ You | UnlessCost$ 2 | "
                                      "TargetType$ Everything");
-    EXPECT_EQ(other.unsupported, (QStringList{"param:CopySpellAbility.Controller",
-                                              "param:CopySpellAbility.UnlessCost", "targettype:Everything"}));
+    EXPECT_EQ(other.unsupported, (QStringList{"param:CopySpellAbility.Controller", "param:CopySpellAbility.UnlessCost",
+                                              "targettype:Everything"}));
     // NumCopies is the CopyPermanent spelling.
     const CopySpec wrongKey = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | NumCopies$ 2");
     EXPECT_EQ(wrongKey.unsupported, (QStringList{"param:CopySpellAbility.NumCopies"}));
@@ -593,4 +593,37 @@ TEST(CopyPermanentRememberTokens, OtherReadersStayManual)
         EXPECT_FALSE(s.isSupported()) << reader;
         EXPECT_TRUE(s.unsupported.contains("param:CopyPermanent.RememberTokens")) << reader;
     }
+}
+
+TEST(CloneSpec, AddStaticAbilitiesGrantsTheStaticLineToTheCopy)
+{
+    // Cephalid Facetaker / Dollhouse of Horrors shape: the copy's face gets the `S:` line and the SVars it names.
+    const QMap<QString, QString> svars{
+        {"Unblockable",
+         "Mode$ CantBlockBy | ValidAttacker$ Creature.Self | Description$ This creature can't be blocked."},
+        {"ConstructBuff", "Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X"},
+        {"X", "Count$Valid Construct.YouCtrl"}};
+    const CopySpec clone = parseLine(
+        "DB$ Clone | ValidTgts$ Creature.Other | SetPower$ 1 | SetToughness$ 4 | AddStaticAbilities$ Unblockable",
+        svars);
+    EXPECT_TRUE(clone.isSupported()) << clone.unsupported.join(",").toStdString();
+    EXPECT_EQ(clone.grantedAbility, QString("S:") + svars.value("Unblockable"));
+    const CopySpec token = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ ConstructBuff", svars);
+    EXPECT_TRUE(token.isSupported()) << token.unsupported.join(",").toStdString();
+    EXPECT_TRUE(token.grantedAbility.contains(QStringLiteral("S:") + svars.value("ConstructBuff")));
+    EXPECT_TRUE(token.grantedAbility.contains(QStringLiteral("SVar:X:Count$Valid Construct.YouCtrl")));
+    // A name the face does not define stays manual.
+    const CopySpec missing = parseLine("DB$ Clone | Defined$ Self | AddStaticAbilities$ Nope", svars);
+    EXPECT_EQ(missing.unsupported, (QStringList{"value:Clone.AddStaticAbilities"}));
+}
+
+TEST(CloneSpec, AddStaticAbilitiesRefusesACostChangeAimedAtActivatedAbilities)
+{
+    // Firion shape: the server never applies a ReduceCost to an activated ability, so the grant stays manual.
+    const QMap<QString, QString> svars{
+        {"EquipDiscount", "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Ability | ValidSpell$ Activated.Equip | "
+                          "Activator$ You | Amount$ 1"}};
+    const CopySpec token = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ EquipDiscount", svars);
+    EXPECT_FALSE(token.isSupported());
+    EXPECT_TRUE(token.unsupported.contains("value:CopyPermanent.AddStaticAbilities"));
 }
