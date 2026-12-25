@@ -333,8 +333,6 @@ private:
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
-    static constexpr int UPKEEP_PHASE = 1;
-    static constexpr int END_PHASE = 10;
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
@@ -355,6 +353,9 @@ private:
     void untapActivePlayer();
 
 public:
+    static constexpr int UPKEEP_PHASE = 1;
+    static constexpr int END_PHASE = 10;
+
     /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
     /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
     /// after Command_NextTurn; this keeps that echo from untapping what the untap step kept tapped. It holds only for
