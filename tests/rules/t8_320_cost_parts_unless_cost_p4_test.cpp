@@ -10,7 +10,9 @@ using namespace rules;
 
 namespace
 {
-UnlessSpec specOf(const QString &cost, const QString &payer, const QString &link = QStringLiteral("DB$ Draw"),
+UnlessSpec specOf(const QString &cost,
+                  const QString &payer,
+                  const QString &link = QStringLiteral("DB$ Draw"),
                   const QMap<QString, QString> &svars = {})
 {
     return UnlessSpec::parse(ScriptAbility::parse(link + QStringLiteral(" | UnlessCost$ ") + cost +
@@ -35,11 +37,10 @@ TEST(T8320CostPartsUnlessCostP4, SacSourceByTriggeredPlayer)
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Triggering);
     EXPECT_EQ(spec.part.kind, QStringLiteral("Sac"));
     // Any other payer still can't sacrifice a permanent it does not control.
-    EXPECT_FALSE(specOf(QStringLiteral("Sac<1/CARDNAME>"), QStringLiteral("Player.Opponent"),
-                        QStringLiteral("DB$ DealDamage"))
-                     .isSupported());
-    EXPECT_FALSE(specOf(QStringLiteral("Sac<1/CARDNAME>"), QStringLiteral("Player"),
-                        QStringLiteral("DB$ DealDamage"))
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Sac<1/CARDNAME>"), QStringLiteral("Player.Opponent"), QStringLiteral("DB$ DealDamage"))
+            .isSupported());
+    EXPECT_FALSE(specOf(QStringLiteral("Sac<1/CARDNAME>"), QStringLiteral("Player"), QStringLiteral("DB$ DealDamage"))
                      .isSupported());
 }
 
@@ -58,9 +59,9 @@ TEST(T8320CostPartsUnlessCostP4, StillManualForms)
 {
     // Waterbend needs a payment that taps artifacts and creatures for mana; Draw<N/Player.targetedBy> beside other
     // parts needs the targeted player's library checked. Neither is paid by the server yet.
-    EXPECT_FALSE(specOf(QStringLiteral("Waterbend<2>"), QStringLiteral("You"), QStringLiteral("DB$ Discard"))
-                     .isSupported());
-    EXPECT_FALSE(specOf(QStringLiteral("Sac<3/Creature> PayLife<3> Draw<3/Player.targetedBy>"),
-                        QStringLiteral("You"), QStringLiteral("DB$ Sacrifice"))
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Waterbend<2>"), QStringLiteral("You"), QStringLiteral("DB$ Discard")).isSupported());
+    EXPECT_FALSE(specOf(QStringLiteral("Sac<3/Creature> PayLife<3> Draw<3/Player.targetedBy>"), QStringLiteral("You"),
+                        QStringLiteral("DB$ Sacrifice"))
                      .isSupported());
 }
