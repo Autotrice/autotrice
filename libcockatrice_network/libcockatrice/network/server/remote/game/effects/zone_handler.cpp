@@ -1732,7 +1732,58 @@ public:
         if (ctx.remembered && ctx.remembered->pendingConjure) {
             return planDraftedMove(link, ctx);
         }
-        return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        if (link.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True")) {
+            return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        }
+        // `Unimprint$ True`: what was imprinted before this move is dropped from the source and this resolve's
+        // memory; cards this very move imprints (Duplicant's `Imprint$`) stay. One plan, so one undo unit. A move
+        // that did not happen (declined `Optional$`, a question still pending) forgets nothing.
+        const QList<Server_Card *> before = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>{};
+        QList<Server_Card *> old = before;
+        Server_Card *holder = ctx.sourcePermanent;
+        const bool holds =
+            holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (holds) {
+            for (Server_Card *each : holder->getImprintedCards()) {
+                if (!old.contains(each)) {
+                    old.append(each);
+                }
+            }
+        }
+        // Measured around planMove itself: planRecordingExile may append its own exile-record effects even when the
+        // move declines or pauses, and those must not count as the move happening.
+        qsizetype moveStart = 0;
+        qsizetype moveEnd = 0;
+        const QString reason = effecthandlers::planRecordingExile(link, ctx, out, [&] {
+            moveStart = out.effects.size();
+            const QString moveReason = planMove(link, ctx, out);
+            moveEnd = out.effects.size();
+            return moveReason;
+        });
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if (moveEnd == moveStart) {
+            return {};
+        }
+        const auto effectsBefore = moveStart;
+        if (holds && !old.isEmpty()) {
+            // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
+            out.effects.insert(
+                effectsBefore,
+                effecthandlers::makeImprintEffect(holder, old, false, effecthandlers::RememberMode::Remove));
+        }
+        if (ctx.remembered) {
+            // Only the cards this move imprinted: whatever planMove forgot or kept of the old ones is dropped.
+            QList<Server_Card *> fresh;
+            for (Server_Card *each : ctx.remembered->imprinted) {
+                if (!before.contains(each)) {
+                    fresh.append(each);
+                }
+            }
+            ctx.remembered->imprinted = fresh;
+        }
+        return {};
     }
 
     /// DRAFT-REMEMBER: `Origin$ Hand | Destination$ Battlefield (or Exile) | Defined$ Remembered` right after a
@@ -4107,7 +4158,7 @@ private:
         rules::CardFacts selectorRefs;
         for (const rules::ValidSelector &selector : std::as_const(selectors)) {
             serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                              ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                              ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
@@ -4452,7 +4503,8 @@ private:
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
             QList<QPair<int, Server_Card *>> ranked;
             for (Server_Card *card : candidates) {
-                const int key = -(5000000 + caster->getPlayerId() * 100000 + card->getId() + 1);
+                // Card ids are only unique per player: the key names the player holding the card.
+                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
                 std::optional<int> rank = ctx.spell->getRolledResult(key);
                 if (!rank) {
                     rank = static_cast<int>(rng->rand(0, 1000000));
@@ -4855,7 +4907,7 @@ private:
         // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                          ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Player *p : ctx.players) {
             if (who && p != who) {
                 continue;

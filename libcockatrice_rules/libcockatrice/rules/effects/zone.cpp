@@ -44,6 +44,13 @@ QStringList imprintReasons(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
         return {QStringLiteral("param:ChangeZone.Imprint")};
     }
+    // Unimprint$ True: ZoneMoveSpec::parse refuses any other value at resolve time, so refuse it here too.
+    // Without an Imprint$ on the same link (Distant Memories: a GenericChoice branch, which the resolver expands before
+    // the library search runs, behind a gate on the imprinted card) the server can't run it in order: it stays manual.
+    if (ability.has(QStringLiteral("Unimprint")) &&
+        (ability.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True") || !imprints(ability))) {
+        return {QStringLiteral("param:ChangeZone.Unimprint")};
+    }
     // ImprintLast$ narrows what Imprint$ keeps: without an Imprint$ on the same link there is nothing to narrow, and
     // the server would silently ignore it.
     if (ability.has(QStringLiteral("ImprintLast")) &&
@@ -810,7 +817,8 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "WithMayLook",
                                           "NoReveal",
                                           "GainControl",
-                                          "ForgetChanged"};
+                                          "ForgetChanged",
+                                          "Unimprint"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
@@ -928,6 +936,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "Attacking",
                                           "Hidden",
                                           "Optional",
+                                          "OptionalPrompt", // only the question text; the pick is the same
                                           "RememberChanged",
                                           "RememberLKI",
                                           "SelectPrompt",
@@ -943,6 +952,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "ChooseFromDefined",
                                           "DifferentNames",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "AnyNumber"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
@@ -1193,6 +1203,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "Hidden",
                                           "RememberChanged",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Imprint",
                                           "SelectPrompt",
                                           "ChangeTypeDesc",
@@ -1251,6 +1262,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
         ability.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
+    reasons.append(imprintReasons(ability).filter(QStringLiteral("Unimprint")));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // P3d1: "put a card an opponent owns from exile into its owner's graveyard": Origin$ Exile only, every alternative
     // of ChangeType$ naming `OppOwn` so the pick spans the opponents' exile, and nothing that decides how it moves.
@@ -1357,6 +1369,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                           "RememberChanged",
                                           "RememberLKI",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Imprint",
                                           "AttachedTo",
                                           "AttachedToPlayer",
@@ -1648,6 +1661,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Origin",
                                           "Destination",
                                           "LibraryPosition",
@@ -2293,6 +2307,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "ForgetOtherTargets",
+                                          "Unimprint",
                                           "ValidTgts",
                                           "Mandatory",
                                           "Origin",

@@ -266,6 +266,7 @@ private:
     /// Storied: the players who ever controlled three or more artifacts, legendaries and/or Sagas (their enduring
     /// story, kept for the rest of the game). Only meaningful while enduringStoryTracked.
     QSet<int> enduringStory;
+    bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
     int startingPlayerId = -1;         ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
     QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
@@ -691,6 +692,8 @@ public:
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
     /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
     std::shared_ptr<const rules::TurnHistory> getTurnHistory() const;
+    /// Tells the turn's history how often a cast spell was kicked, known once it is paid (-1: not known any more).
+    void noteCastKicks(int casterId, const Server_Card *spell, int timesKicked);
     /// PLAY-PERMISSION: stored play grants, and the count of lands @p playerId has played this turn (in TurnHistory, so
     /// it resets with the turn). noteLandPlayed returns the new count; it counts nothing with automation off.
     serverrules::PlayPermissionBook &getPlayBook();
@@ -1149,6 +1152,15 @@ public:
     /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
     /// does.
     int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr) const;
+    /// Whether the combat damage step is dealing damage now: a `CombatDamage$ True` shield counts only then.
+    bool inCombatDamageStep() const
+    {
+        return combatDamageStep;
+    }
+    void setCombatDamageStep(bool on)
+    {
+        combatDamageStep = on;
+    }
     /// Whether @p buff stops damage dealt by @p source (a shield without a chosen source stops any).
     static bool preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source);
     bool kickParticipant(int playerId);

@@ -91,6 +91,9 @@ struct CombatRestriction
         IgnoreDefender,  ///< CanAttackDefender: `attacker` can attack despite defender
         MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
+        /// CombatDamageNegatePower: `attacker` with negative power assigns combat damage as though its power were
+        /// positive
+        NegativePowerDamage,
         NoCombatDamage,  ///< AssignNoCombatDamage: `attacker` (attacking or blocking) assigns no combat damage
         AssignUnblocked, ///< AssignCombatDamageAsUnblocked: blocked `attacker` assigns its damage as though unblocked
         BlockCost,       ///< CantBlockUnless: `blocker` can't block `attacker` unless `cost` is paid

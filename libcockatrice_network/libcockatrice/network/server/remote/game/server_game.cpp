@@ -3351,6 +3351,21 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         parts.append(shield >= EndOfTurnBuff::kPreventAll ? QStringLiteral("prevents all damage")
                                                           : QStringLiteral("prevents the next %1 damage").arg(shield));
     }
+    if (!combatDamageStep) {
+        // A combat-only shield is not counted by preventShieldOf outside the combat damage step; show it anyway.
+        qint64 combatOnly = 0;
+        for (const EndOfTurnBuff &buff : getEotBuffs()) {
+            if (buff.preventAmount > 0 && buff.preventCombatOnly && !buff.preventAnyVictim &&
+                buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+                combatOnly += buff.preventAmount;
+            }
+        }
+        if (combatOnly > 0) {
+            parts.append(combatOnly >= EndOfTurnBuff::kPreventAll
+                             ? QStringLiteral("prevents all combat damage")
+                             : QStringLiteral("prevents the next %1 combat damage").arg(combatOnly));
+        }
+    }
     return parts.join(QStringLiteral(", "));
 }
 
@@ -3430,7 +3445,7 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 &&
+        if (buff.preventAmount > 0 && (combatDamageStep || !buff.preventCombatOnly) &&
             (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
             (source ? preventShieldFrom(buff, source) : !(buff.preventAnyVictim && buff.preventsOnlyFromSource()))) {
             total += buff.preventAmount;
@@ -4529,6 +4544,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
     rules->turnHistory->monarchAtTurnStart = getDesignationHolder(Command_SetDesignation::MONARCH);
     rules->turnHistory->combatLog = rules->lastTurnHistory->combatLog;
+    rules->turnHistory->carryDamageDealers(*rules->lastTurnHistory);
     // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
     // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or
     // Nightbound permanent then shows the face for the new state.
@@ -8304,6 +8320,11 @@ QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules:
 QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId)
 {
     return rules->castOffers.take({casterId, spellCardId});
+}
+
+void Server_Game::noteCastKicks(int casterId, const Server_Card *spell, int timesKicked)
+{
+    editTurnHistory().setCastKicks(casterId, reinterpret_cast<quintptr>(spell), timesKicked);
 }
 
 bool Server_Game::forgetLastCast(int playerId)

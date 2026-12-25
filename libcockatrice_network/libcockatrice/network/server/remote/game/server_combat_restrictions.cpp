@@ -1341,6 +1341,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     continue; // read where the attack or block is judged (combatAttacksAsThoughHaste ...)
                 }
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
+                    restriction.kind == rules::CombatRestriction::NegativePowerDamage ||
                     restriction.kind == rules::CombatRestriction::NoCombatDamage ||
                     restriction.kind == rules::CombatRestriction::AssignUnblocked ||
                     restriction.kind == rules::CombatRestriction::Declares) {
@@ -1538,10 +1539,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                             amount = own.counters.value(kind, 0);
                                         }
                                     }
-                                    if (amount <= 0) {
+                                    if (own.countersKnown && amount <= 0) {
                                         break; // zero asks for nothing
                                     }
-                                    text = QStringLiteral("{%1}").arg(amount);
+                                    if (own.countersKnown) {
+                                        text = QStringLiteral("{%1}").arg(amount);
+                                    } // a counter the server doesn't know by name: the cost stays as written
                                 }
                                 ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
@@ -2323,6 +2326,14 @@ bool combatAssignsToughness(Server_Game *game,
                             int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
+}
+
+bool combatAssignsNegativePowerAsPositive(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::NegativePowerDamage, card, playerId);
 }
 
 bool combatAssignsNone(Server_Game *game,
