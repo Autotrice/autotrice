@@ -1443,6 +1443,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                           "RememberObjects",
                                           "ExileOnMoved",
                                           "ForgetOnMoved",
+                                          "ForgetOnPhasedIn",
                                           "ValidTgts",
                                           "TargetMin",
                                           "TargetMax",
@@ -1901,6 +1902,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.ForgetCounter"));
         }
     }
+    if (link.has(QStringLiteral("ForgetOnPhasedIn"))) {
+        spec.forgetOnPhasedIn = link.param(QStringLiteral("ForgetOnPhasedIn")).trimmed() == QLatin1String("True");
+        if (!spec.forgetOnPhasedIn || !link.has(QStringLiteral("RememberObjects")) || spec.remembersPlayer) {
+            spec.reasons.append(QStringLiteral("param:Effect.ForgetOnPhasedIn"));
+        }
+    }
     if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
     }
@@ -2185,10 +2192,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         // T7-025: an exclusion (`Creature.!IsRemembered`) leaves the set out instead of watching it,
                         // so the effect need not end with the remembered source.
                         const bool excludesRemembered = onlyExcludes(trigger, QStringLiteral("Remembered"));
+                        // A `Static$` "when this leaves" trigger on the imprinted source alone: the entry
+                        // outlives its source, and the server marks the imprinted card as it leaves.
+                        const bool staticSourceLeaves =
+                            !mentionsRemembered && trigger.param(QStringLiteral("Static")) == QLatin1String("True");
                         refused = refused ||
                                   trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
                                   (!excludesRemembered && (spec.rememberObjects == QLatin1String("Self") ||
-                                                           spec.imprintObjects == QLatin1String("Self") ||
+                                                           (spec.imprintObjects == QLatin1String("Self") &&
+                                                            !staticSourceLeaves) ||
                                                            ((link.has(QStringLiteral("ExileOnMoved")) ||
                                                              link.has(QStringLiteral("ForgetOnMoved"))) &&
                                                             (link.has(QStringLiteral("StaticAbilities")) ||

@@ -181,6 +181,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     ringBearer = false;
     phasedOut = false;
     phasedOutIndirectly = false;
+    phasedOutHeld = false;
     exerted = false;
     renowned = false;
     enterHaste = false;
@@ -341,6 +342,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
+        phasedOutHeld = false;
         exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;    // KW-RENOWN: nor renowned
         enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
@@ -451,9 +453,11 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
     const bool livePhasedOutIndirectly = phasedOutIndirectly;
+    const bool livePhasedOutHeld = phasedOutHeld;
     *this = snap;
     phasedOut = livePhasedOut;
     phasedOutIndirectly = livePhasedOutIndirectly;
+    phasedOutHeld = livePhasedOutHeld;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;

@@ -657,6 +657,9 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// PHASING: "phases out until ..." (`WontPhaseInNormal$`): the untap step leaves it phased out. Z: phasing in, any
+    /// move off the battlefield; R: no, the clients only see phased_out; U: no, kept live with phasedOut.
+    bool phasedOutHeld = false;
     /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
     /// controller's next untap step", so the controller's next untap-all clears it instead of keeping it. A manual
     /// doesn't-untap toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the
@@ -2627,10 +2630,20 @@ public:
     {
         rules.summoningSick = sick;
     }
+    /// Phased out and not by the untap step's phasing in: only an effect that says so phases it in.
+    bool getPhasedOutHeld() const
+    {
+        return rules.phasedOut && rules.phasedOutHeld;
+    }
+    void setPhasedOutHeld(bool held)
+    {
+        rules.phasedOutHeld = held;
+    }
     void setPhasedOut(bool out, bool indirectly = false)
     {
         rules.phasedOut = out;
         rules.phasedOutIndirectly = out && indirectly;
+        rules.phasedOutHeld = out && rules.phasedOutHeld;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

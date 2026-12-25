@@ -61,6 +61,7 @@ struct EffectStatic
     QStringList rememberedNames;
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    bool forgetOnPhasedIn = false;      ///< a remembered card that is phased in is dropped; the effect ends when none is left
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
     /// (@ref exileOnMovedSourceZones), the object its lines read as `EffectSource`.
     bool exileOnMovedSource = false;

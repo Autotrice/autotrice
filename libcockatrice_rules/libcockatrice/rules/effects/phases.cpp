@@ -8,8 +8,10 @@
 // Creature.TargetedPlayerCtrl`), any number of a Defined$ subject's cards (`AnyNumber$ True`: the caster picks), and
 // the swap "phased-out creatures phase in, creatures with phasing phase out"
 // (AllValid$ + PhaseInOrOut$), and the permanents it affects are remembered for the later links of the resolve
-// (`RememberAffected$`, `RememberValids$`). Everything else on the link is refused with its own reason: other
-// AllValid$ and PhaseInOrOut$ forms, WontPhaseInNormal$, UnlessCost$, Tapped$, Condition*.
+// (`RememberAffected$`, `RememberValids$`); "phases out until ..." (`WontPhaseInNormal$ True`: the untap step leaves
+// it phased out) and the link that ends it (`Defined$ Remembered | PhaseInOrOut$ True`, optionally `Tapped$ True` on
+// what phases in). Everything else on the link is refused with its own reason: other AllValid$, PhaseInOrOut$,
+// WontPhaseInNormal$ and Tapped$ forms, UnlessCost$, Condition*.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -46,6 +48,16 @@ bool isCardOnlySelector(const ValidSelector &selector)
     return true;
 }
 
+/// `Defined$ Remembered | PhaseInOrOut$ True`: each remembered permanent that is phased out phases in, and any other
+/// phases out.
+bool isRememberedToggle(const ScriptAbility &ability)
+{
+    return ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+           ability.param(QStringLiteral("PhaseInOrOut")).trimmed() == QLatin1String("True") &&
+           !ability.has(QStringLiteral("AllValid")) && !ability.has(QStringLiteral("ValidTgts")) &&
+           !ability.has(QStringLiteral("AnyNumber"));
+}
+
 /// `AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True` (Time and Tide).
 bool isPhasingSwap(const ScriptAbility &ability)
 {
@@ -61,8 +73,9 @@ bool isPhasingSwap(const ScriptAbility &ability)
 
 QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts",    "TargetMin", "TargetMax",        "Defined",       "AllValid",
-                                          "PhaseInOrOut", "AnyNumber", "RememberAffected", "RememberValids"};
+    static const QSet<QString> allowed = {"ValidTgts",    "TargetMin",         "TargetMax",        "Defined",
+                                          "AllValid",     "PhaseInOrOut",      "AnyNumber",        "RememberAffected",
+                                          "RememberValids", "WontPhaseInNormal", "Tapped"};
     // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
     // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as
     // one, and a count the server can't read stays `expr:Phases.TargetMax`.
@@ -76,6 +89,18 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
     }
     const bool all = ability.has(QStringLiteral("AllValid"));
     const bool inOrOut = ability.has(QStringLiteral("PhaseInOrOut"));
+    const bool toggle = isRememberedToggle(ability);
+    if (ability.has(QStringLiteral("WontPhaseInNormal")) &&
+        (ability.param(QStringLiteral("WontPhaseInNormal")).trimmed() != QLatin1String("True") || inOrOut)) {
+        reasons.append(QStringLiteral("param:Phases.WontPhaseInNormal"));
+    }
+    if (ability.has(QStringLiteral("Tapped")) &&
+        (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") || !toggle)) {
+        reasons.append(QStringLiteral("param:Phases.Tapped"));
+    }
+    if (toggle) {
+        return reasons;
+    }
     if (all || inOrOut) {
         const QString valid = ability.param(QStringLiteral("AllValid")).trimmed();
         if (isPhasingSwap(ability)) {
