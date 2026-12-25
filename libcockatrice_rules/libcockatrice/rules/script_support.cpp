@@ -6640,20 +6640,21 @@ void checkTrigger(const CardFace &face,
             reasons.append(QStringLiteral("trigger-mana:effect"));
             return;
         }
+        // A printed line, or one an Effect's `Triggers$` holds (@p face then carries only the SVars). Any other
+        // hosted line, and a delayed one, has no mana path.
         const qsizetype index = &trigger - face.triggers.constData();
-        bool found = false;
-        if (index >= 0 && index < face.triggers.size()) {
-            for (const ManaBonus &bonus : manaBonuses(face)) {
-                if (bonus.triggerIndex == index) {
-                    found = true;
-                    for (const QString &why : bonus.unsupported) {
-                        reasons.append(QStringLiteral("trigger-mana:") + why);
-                    }
-                }
-            }
+        std::optional<ManaBonus> bonus;
+        if (effectHosted && !delayed) {
+            bonus = effectManaBonusOf(face, trigger);
+        } else if (index >= 0 && index < face.triggers.size()) {
+            bonus = manaBonusOf(face, trigger);
         }
-        if (!found) {
+        if (!bonus) {
             reasons.append(QStringLiteral("trigger-mana:unread"));
+        } else {
+            for (const QString &why : bonus->unsupported) {
+                reasons.append(QStringLiteral("trigger-mana:") + why);
+            }
         }
         return;
     }
