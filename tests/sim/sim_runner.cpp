@@ -802,8 +802,21 @@ private:
     bool probesDisabled = false; ///< after an XFAIL the state may have diverged; stop probing this game
     int promptsAnswered = 0;
     QList<GameCommand> answerLog;     ///< every accepted prompt answer, index = promptsAnswered at the time it was given
-    QList<QStringList> answerLabels;  ///< the labels of the options each logged answer picked (option order can change on a redo)
-    QList<QStringList> replayLabels;
+    /// An option an answer picked, by what it is: the option order can change on a redo.
+    struct PickedOption
+    {
+        QString label;
+        int playerId = -1;
+        QString zone;
+        int cardId = -1;
+    };
+    static PickedOption pickedOption(const ServerInfo_Prompt::Option &option)
+    {
+        return {QString::fromStdString(option.label()), int(option.player_id()), QString::fromStdString(option.zone_name()),
+                int(option.card_id())};
+    }
+    QList<QList<PickedOption>> answerPicks; ///< the options each logged answer picked
+    QList<QList<PickedOption>> replayPicks;
     QList<GameCommand> replayAnswers; ///< answers a redo gives first, in order, so it makes the same choices as the first resolve
     int replayUsed = 0;
     int promptsClosedByRefusal = 0; ///< answers the server refused that still closed the prompt (the spell stays on the stack)
@@ -1208,7 +1221,7 @@ private:
         }
         const int replaySize = answeredAtPost - promptsBefore;
         replayAnswers = answerLog.mid(promptsBefore, replaySize);
-        replayLabels = answerLabels.mid(promptsBefore, replaySize);
+        replayPicks = answerPicks.mid(promptsBefore, replaySize);
         replayUsed = 0;
         send(seat, redo, "probe: redo " + subject);
         answerPrompts();
@@ -1224,7 +1237,7 @@ private:
         }
         const bool replayedAll = replaySize > 0 && replayUsed == replaySize;
         replayAnswers.clear();
-        replayLabels.clear();
+        replayPicks.clear();
         if ((!soft || replayedAll) && !usedRng) {
             const QString redone =
                 compareDumps(withResolveIdsByPosition(post), withResolveIdsByPosition(dumpState()), true);
@@ -2864,25 +2877,35 @@ private:
             attempts << cancel;
             if (!replayAnswers.isEmpty()) {
                 GameCommand again = replayAnswers.takeFirst();
-                const QStringList labels = replayLabels.takeFirst();
+                const QList<PickedOption> picks = replayPicks.takeFirst();
                 auto *ar = again.MutableExtension(Command_PromptResponse::ext);
                 ar->set_prompt_id(prompt.prompt_id());
-                if (!labels.isEmpty() && ar->option_size() == labels.size()) {
-                    // The same choices by what they are, not by position: the options can come in another order now.
-                    QList<unsigned> picked;
-                    bool all = true;
-                    for (const QString &lab : labels) {
-                        int found = -1;
-                        for (int i = 0; i < optionCount && found < 0; ++i) {
-                            found = !picked.contains(unsigned(i)) && QString::fromStdString(prompt.options(i).label()) == lab ? i : -1;
+                if (!picks.isEmpty() && ar->option_size() == picks.size()) {
+                    // The same choices by what they are, not by position: the options can come in another order now. The
+                    // same card first; by name only when its id is not on offer any more (it came back under a new one).
+                    QList<int> picked(picks.size(), -1);
+                    const auto find = [&](int at, const auto &matches) {
+                        for (int i = 0; i < optionCount && picked[at] < 0; ++i) {
+                            if (!picked.contains(i) && matches(pickedOption(prompt.options(i)))) {
+                                picked[at] = i;
+                            }
                         }
-                        all = all && found >= 0;
-                        picked << unsigned(qMax(found, 0));
+                    };
+                    for (int at = 0; at < picks.size(); ++at) {
+                        const PickedOption &pick = picks[at];
+                        find(at, [&](const PickedOption &o) {
+                            return pick.cardId >= 0 && o.cardId == pick.cardId && o.playerId == pick.playerId &&
+                                   o.zone == pick.zone && o.label == pick.label;
+                        });
                     }
+                    for (int at = 0; at < picks.size(); ++at) {
+                        find(at, [&](const PickedOption &o) { return o.label == picks[at].label; });
+                    }
+                    const bool all = !picked.contains(-1);
                     if (all) {
                         ar->clear_option();
-                        for (const unsigned o : picked) {
-                            ar->add_option(o);
+                        for (const int o : picked) {
+                            ar->add_option(unsigned(o));
                         }
                     }
                 }
@@ -2905,11 +2928,11 @@ private:
                     ++promptsAnswered;
                     answerLog << attempt;
                     {
-                        QStringList labels;
+                        QList<PickedOption> picks;
                         for (const unsigned o : attempt.GetExtension(Command_PromptResponse::ext).option()) {
-                            labels << (int(o) < prompt.options_size() ? QString::fromStdString(prompt.options(int(o)).label()) : QString());
+                            picks << (int(o) < prompt.options_size() ? pickedOption(prompt.options(int(o))) : PickedOption());
                         }
-                        answerLabels << labels;
+                        answerPicks << picks;
                     }
                     answered = true;
                     if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
