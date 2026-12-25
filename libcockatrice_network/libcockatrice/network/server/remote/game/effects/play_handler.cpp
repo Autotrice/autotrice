@@ -442,8 +442,15 @@ public:
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
+        // PLAY-STORED-MEMORY: no link of this resolve remembered anything, but the source permanent kept what an
+        // earlier resolve remembered (a card exiled as it entered): `Remembered` reads that stored set.
+        const bool storedMemory =
+            (defined == QLatin1String("Remembered") || defined.startsWith(QLatin1String("Remembered."))) &&
+            !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced) && ctx.sourcePermanent &&
+            ctx.sourcePermanent->isRememberedKnown();
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
-            !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
+            !validExileDefined && !rememberedExiledWith && !storedMemory &&
+            (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         // REMEMBERED-FILTER: `Defined$ Remembered.<selector>` (`Remembered.!ChosenCard`) casts only the remembered
@@ -693,6 +700,9 @@ public:
                     }
                 }
             }
+        } else if (storedMemory) {
+            sources = ctx.sourcePermanent->getRememberedCards();
+            allowedZones = castableZones();
         } else {
             sources = ctx.remembered->cards;
             allowedZones = castableZones();
@@ -772,7 +782,7 @@ public:
                 return QStringLiteral("a face-down card can't be cast automatically; resolve it by hand");
             }
             Server_CardZone *zone = card->getZone();
-            if (stored && (!zone || !allowedZones.contains(zone->getName()))) {
+            if ((stored || storedMemory) && (!zone || !allowedZones.contains(zone->getName()))) {
                 continue;
             }
             auto *zoneOwner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
@@ -790,6 +800,9 @@ public:
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
+            if (!facts.isRemembered && storedMemory) {
+                facts.isRemembered = ctx.sourcePermanent->getRememberedCards().contains(card);
+            }
             if (!facts.isRemembered && exiledWithPool && ctx.sourcePermanent) {
                 // A pool over the source's exiled-with records: when this resolve wrote no memory, the source's
                 // stored set is what `IsRemembered` reads.
@@ -908,11 +921,12 @@ public:
             spec.responderId = otherController ? player->getPlayerId() : -1;
             const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
-                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
-                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            spec.text = anyNumber && !castAll
+                            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                        : anyNumber   ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
             spec.max = castAll ? int(candidates.size()) : shownMax;

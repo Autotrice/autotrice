@@ -650,6 +650,39 @@ TEST_F(GainControlTest, AnExchangeSwapsTwoCreaturesAndUndoSwapsThemBack)
     EXPECT_EQ(t1->getCards().first(), theirs);
 }
 
+TEST_F(GainControlTest, AnExchangeOfAnAttachedPermanentStillSwapsAndUndoSwapsBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, theirs), Response::RespOk);
+    // An attached permanent (a creature attached by hand, standing in for an Aura) is exchanged for the other player's creature.
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, rock), Response::RespOk);
+    Server_CardZone *t0 = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *t1 = players[1]->getZones().value(ZoneNames::TABLE);
+    EXPECT_TRUE(t0->getCards().contains(rock));
+    EXPECT_TRUE(t1->getCards().contains(mine));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(t0->getCards().contains(mine));
+    EXPECT_TRUE(t1->getCards().contains(rock));
+}
+
+TEST_F(GainControlTest, AnExchangeOfAHostWithAttachmentsCanBeUndone)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, theirs), Response::RespOk);
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, theirs), Response::RespOk);
+    Server_CardZone *t0 = players[0]->getZones().value(ZoneNames::TABLE);
+    EXPECT_TRUE(t0->getCards().contains(theirs));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(t0->getCards().contains(mine));
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().contains(theirs));
+}
+
 TEST_F(GainControlTest, AnExchangeOfTwoCreaturesOfOneControllerDoesNothing)
 {
     startGame();

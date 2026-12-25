@@ -23,8 +23,8 @@ namespace
 
 QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin",          "TargetMax",
-                                          "Amount",    "DividedAsYouChoose", "InstantSpeed"};
+    static const QSet<QString> allowed = {"ValidTgts",          "TargetMin",    "TargetMax",   "Amount",
+                                          "DividedAsYouChoose", "InstantSpeed", "CombatDamage"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount");
@@ -81,6 +81,12 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         if (bad && !reasons.contains(reason)) {
             reasons.append(reason);
         }
+    }
+    if (ability.has(QStringLiteral("CombatDamage")) &&
+        (ability.param(QStringLiteral("CombatDamage")).trimmed() != QLatin1String("True") ||
+         ability.has(QStringLiteral("DividedAsYouChoose")))) {
+        // `CombatDamage$ True` makes a combat-only shield; the divided form keeps the all-damage shield.
+        reasons.append(QStringLiteral("param:PreventDamage.CombatDamage"));
     }
     if (ability.has(QStringLiteral("InstantSpeed")) &&
         ability.param(QStringLiteral("InstantSpeed")).trimmed() != QLatin1String("True")) {

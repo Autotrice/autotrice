@@ -94,7 +94,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "ForgetOtherTargets", "MaxTotalTargetCMC"}},
         {"ChangeZone",
          {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
-          "AttachAfter"}},
+          "AttachAfter", "Unimprint"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
         {"Craft", {"Craft"}},
@@ -237,13 +237,18 @@ const QHash<QString, QSet<QString>> &supportedApis()
           // KW-CUMULATIVE-UPKEEP: marks the expanded upkeep link, so the server raises PayCumulativeUpkeep for it and
           // not for every UnlessCost$ that happens to scale with counters.
           "CumulativeUpkeep"}},
-        // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
-        // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
+        // BID-LIFE: the bidding is expanded while the chain is planned (effects/bid_life_expand.h); the winner is the
+        // remembered player and the winning bid is `Count$ChosenNumber` for BidSubAbility$. Parameters are judged by
+        // checkLifeManaSmallParam (StartBidding$, BidSubAbility$) and the OtherBidder$ reader; AILogic$ and
+        // AIBidMax$ are AI hints. LIFE-MANA-SMALL (#2059): ChangeX and
         // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
         // trigger is about), DrainMana by checkLifeManaSmallParam (the pool-emptying Defined$ forms; gaining or
         // remembering the drained mana stays manual). Balance is judged by its own family (effects/balance.cpp);
         // ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck families now that their
         // handlers exist (effect_registry.cpp).
+        {"BidLife",
+         {"StartBidding", "BidSubAbility", "OtherBidder", "ValidTgts", "TargetType", "TargetMin", "TargetMax",
+          "AILogic", "AIBidMax", "BidResult"}},
         {"ChangeX", {}},
         {"DrainMana", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
@@ -2339,10 +2344,10 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("OtherBidder") && ability.api == QLatin1String("BidLife")) {
-            // BID-LIFE: who bids against the caster.
-            if (!playerSupported(value.trimmed())) {
-                reasons.append(QStringLiteral("param:BidLife.OtherBidder"));
-            }
+            // BID-LIFE: the bidding is asked while the chain is expanded, before any target is chosen, so a bidder
+            // named by the target (TargetedController) can't be read yet: it stays manual. No OtherBidder$ means
+            // everyone bids.
+            reasons.append(QStringLiteral("param:BidLife.OtherBidder"));
             continue;
         }
         // H4a: the resolver measures a GenericChoice's own ConditionCheckSVar$ before it asks (the splicer gate in
@@ -3209,7 +3214,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -4092,8 +4097,14 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
-    bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
-    bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The
+    /// server plans those counters ahead of the amounts, so `Count$CardPower` / `Count$CardToughness` read the result.
+    bool onlySelfPowerCounters = true;
+    /// an earlier ExchangeControl link swaps controllers; a later ChooseCard would be planned against the old ones
+    /// (CR 608.2c) and the resolve does not pause for it, so it stays manual.
+    QString exchanged;
+    bool paused = false; ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
+    bool plain = true;   ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
@@ -4421,6 +4432,10 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         ability.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True")) {
         base.remembersPlayers = true;
     }
+    // BID-LIFE: the high bidder is the remembered player of the BidSubAbility$ chain (bid_life_expand.h).
+    if (ability.api == QLatin1String("BidLife")) {
+        base.remembersPlayers = true;
+    }
     return base;
 }
 
@@ -4501,8 +4516,10 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
         const QString newController = ability.param(QStringLiteral("NewController")).trimmed();
         if (newController == QLatin1String("Remembered")) {
-            if (flow.remembersPlayers) {
-                linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+            // A remembered player must come from an earlier link of this chain (control_spec reads the word).
+            linkReasons.removeAll(QStringLiteral("newController:Remembered"));
+            if (!flow.remembersPlayers) {
+                linkReasons.append(QStringLiteral("newController:Remembered"));
             }
         } else if (PlayerSpec::parse(newController).kind == PlayerSpec::Kind::RememberedController && !flow.remembers &&
                    !readsStoredMemory(face)) {
@@ -4761,7 +4778,9 @@ void checkChain(const CardFace &face,
             // so it stands only when none of them can change what it counts.
             const bool amountReadable =
                 amount.isEmpty() || isInteger(amount) ||
-                (stable(textOf(amount)) &&
+                ((stable(textOf(amount)) ||
+                  (flow.onlySelfPowerCounters && (textOf(amount) == QLatin1String("Count$CardPower") ||
+                                                  textOf(amount) == QLatin1String("Count$CardToughness")))) &&
                  amountIsComputable(ability, amountKey, amount, &chainSvars, triggerScope, targeted > 0));
             if (!pausesSvarHere && ((!reread && !allStable) || !amountReadable)) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
@@ -4824,6 +4843,26 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
         flow.earlier = ability.api.toLower();
     }
+    if (flow.onlySelfPowerCounters && !linkfacts::Writes::isNeutral(ability.api)) {
+        bool literal = false;
+        ability.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&literal);
+        const QString counter = ability.param(QStringLiteral("CounterType")).trimmed().toUpper();
+        flow.onlySelfPowerCounters =
+            ability.api == QLatin1String("PutCounter") && literal &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+            (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
+            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
+            conditionTextOf(ability).isEmpty() &&
+            // Only the plain shape: anything else may route to CounterDefinedHandler (a Step::Handler, not a
+            // NamedCounter), which plans no power delta.
+            std::all_of(ability.params.cbegin(), ability.params.cend(), [](const QPair<QString, QString> &pair) {
+                static const QSet<QString> plain{
+                    QStringLiteral("Defined"),          QStringLiteral("CounterType"),
+                    QStringLiteral("CounterNum"),       QStringLiteral("SubAbility"),
+                    QStringLiteral("SpellDescription"), QStringLiteral("StackDescription")};
+                return plain.contains(pair.first);
+            });
+    }
     flow.writes.add(ability);
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
         ++flow.targetDestroys;
@@ -4885,6 +4924,12 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() &&
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        if (api == QLatin1String("ChooseCard") && !flow.exchanged.isEmpty()) {
+            reasons.append(QStringLiteral("prompt:after-") + flow.exchanged);
+        }
+        if (api == QLatin1String("ExchangeControl") && flow.exchanged.isEmpty()) {
+            flow.exchanged = name;
         }
         const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
         if (api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("AmountFromVotes")) &&

@@ -378,6 +378,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("Imprint")) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+        } else if (key == QLatin1String("Unimprint") && !spec.all) {
+            // The cards imprinted before this move are dropped from the source (Duplicant, Distant Memories).
+            isTrue(key, value, spec.unimprint);
         } else if (key == QLatin1String("ImprintLast") && !spec.all) {
             isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {

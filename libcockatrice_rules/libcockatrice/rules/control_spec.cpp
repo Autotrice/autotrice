@@ -455,7 +455,10 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     if (s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:playerTarget"));
     }
-    if (s.validTgts.isEmpty()) {
+    if (s.validTgts.isEmpty() && s.defined == QLatin1String("Remembered") && s.targetMin < 0 && s.targetMax < 0) {
+        // No-target exchange of the chain's Remembered pair (two cards picked by earlier links); the server swaps them
+        // only when exactly two remembered permanents have different controllers.
+    } else if (s.validTgts.isEmpty()) {
         addReason(s, QStringLiteral("shape:noTarget"));
     } else if (s.defined.isEmpty()) {
         // Two targets, chosen together.
@@ -646,6 +649,9 @@ bool isSinglePlayerRef(const QString &value)
     // controller: gain_control_handler refuses it).
     switch (PlayerSpec::parse(value).kind) {
         case PlayerSpec::Kind::ChosenPlayer:
+        // BID-LIFE: the remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
+        // earlier link that remembers one; several remembered players are refused at resolve.
+        case PlayerSpec::Kind::RememberedPlayers:
         case PlayerSpec::Kind::HighestLife: // a tie names several: the handler refuses it at resolve
         case PlayerSpec::Kind::SourceController:
         case PlayerSpec::Kind::CardOwner:

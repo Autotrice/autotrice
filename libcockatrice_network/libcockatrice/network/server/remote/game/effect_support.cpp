@@ -322,7 +322,13 @@ QString planTokens(const rules::CardScriptLibrary &library,
         const bool powerOk = effect.powerExpr.isEmpty()
                                  ? scriptHasPower
                                  : amount(QStringLiteral("TokenPower"), effect.powerExpr, &power);
-        const bool toughnessOk = effect.toughnessExpr.isEmpty()
+        // `TokenPower$ X | TokenToughness$ X` names one X: it is read once, so a random one is rolled once.
+        const bool sameX = !effect.powerExpr.isEmpty() && effect.toughnessExpr == effect.powerExpr;
+        if (sameX) {
+            toughness = power;
+        }
+        const bool toughnessOk = sameX ? powerOk
+                                 : effect.toughnessExpr.isEmpty()
                                      ? scriptHasToughness
                                      : amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness);
         if (!powerOk || !toughnessOk) {
@@ -849,6 +855,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
         }
+        // +1/+1 and -1/-1 counters an earlier link of the chain plans for the source move its power and toughness,
+        // whether or not every counter on the source is named.
+        if (ctx.plannedPowerDelta && ctx.sourcePermanent == source) {
+            const int delta = ctx.plannedPowerDelta(source);
+            if (board.sourcePower) {
+                *board.sourcePower += delta;
+            }
+            if (board.sourceToughness) {
+                *board.sourceToughness += delta;
+            }
+        }
     }
     if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
         !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
@@ -1293,6 +1310,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         if (ctx.targetedController->getGame() && ctx.targetedController->getGame()->getAutomateCardEffects()) {
             board.targetedControllerSpeed = ctx.targetedController->getSpeed();
+            int best = 0;
+            for (const Server_Player *p : ctx.players) {
+                if (p != ctx.targetedController && !p->getConceded()) {
+                    best = qMax(best, p->getSpeed());
+                }
+            }
+            board.nonTargetedControllerHighestSpeed = best;
         }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
@@ -3441,7 +3465,7 @@ int usePreventShields(Server_Game *game,
             break;
         }
         // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
-        if (buff.preventAmount <= 0 ||
+        if (buff.preventAmount <= 0 || (buff.preventCombatOnly && !game->inCombatDamageStep()) ||
             (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
             continue;
         }

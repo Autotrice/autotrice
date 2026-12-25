@@ -1224,6 +1224,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 // CombatDamageToughness restricts no declaration: the damage plan reads it. Declares only changes who
                 // declares (declarationController), never what is legal.
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
+                    restriction.kind == rules::CombatRestriction::NegativePowerDamage ||
                     restriction.kind == rules::CombatRestriction::NoCombatDamage ||
                     restriction.kind == rules::CombatRestriction::AssignUnblocked ||
                     restriction.kind == rules::CombatRestriction::Declares) {
@@ -2139,6 +2140,14 @@ bool combatAssignsToughness(Server_Game *game,
                             int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
+}
+
+bool combatAssignsNegativePowerAsPositive(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::NegativePowerDamage, card, playerId);
 }
 
 bool combatAssignsNone(Server_Game *game,
