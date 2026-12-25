@@ -410,24 +410,160 @@ private:
     const QList<Server_Card *> &leaving; ///< cards the undo takes away, never the ones it looks for
 };
 
+/// The zones as they are now, and which of them are about to be restored.
+///
+/// A mana action makes no entry, so cards can have moved since the newest entry was made. Writing its values then would
+/// leave a card in two zones or in none, or attached on one side only. Such a card is deleted twice or never, or hangs
+/// its destructor (#3683, #3686, #3688). So an entry is undone only while every card it names is where it left it.
+class Places
+{
+public:
+    Places(const QMap<int, Server_AbstractPlayer *> &_all, const QMap<ZoneKey, CardZoneState> &zones) : all(_all)
+    {
+        for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
+            for (const Server_CardZone *zone : it.value()->getZones()) {
+                if (zones.contains({it.key(), zone->getName()})) {
+                    restored.insert(zone);
+                }
+                for (Server_Card *card : zone->getCards()) {
+                    now.insert(card, zone);
+                }
+            }
+        }
+    }
+    /// Null for a card in no zone: one that is parked, or stashed behind or merged into another.
+    const Server_CardZone *zoneOf(Server_Card *card) const
+    {
+        return now.value(card, nullptr);
+    }
+    const Server_CardZone *zoneAt(const ZoneKey &key) const
+    {
+        const Server_AbstractPlayer *player = all.value(key.first, nullptr);
+        return player ? player->getZones().value(key.second, nullptr) : nullptr;
+    }
+    /// The abilities and other tokens on a restored stack that nothing accounts for. A paid activation makes no entry,
+    /// so an older entry doesn't know of its token. Undoing that entry takes the token away.
+    QList<Server_Card *> unknownOnStack(const QHash<Server_Card *, Server_CardState> &cards,
+                                        const QMap<ZoneKey, CardZoneState> &zones,
+                                        const QList<Server_Card *> &toRetire) const
+    {
+        QList<Server_Card *> unknown;
+        for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+            const Server_CardZone *zone = zoneAt(it.key());
+            if (!zone || zone->getName() != ZoneNames::STACK) {
+                continue;
+            }
+            for (Server_Card *card : zone->getCards()) {
+                if (card->getDestroyOnZoneChange() && !it.value().cards.contains(card) && !cards.contains(card) &&
+                    !toRetire.contains(card)) {
+                    unknown.append(card);
+                }
+            }
+        }
+        return unknown;
+    }
+    /// Whether every card that is in a restored zone, or will be, is accounted for. @p zones already names the cards
+    /// that are there now.
+    bool zonesAddUp(const QHash<Server_Card *, Server_CardState> &cards,
+                    const QMap<ZoneKey, CardZoneState> &zones,
+                    const QList<Server_Card *> &toRetire) const
+    {
+        QSet<Server_Card *> listed;
+        for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+            for (Server_Card *card : it.value().cards) {
+                if (!cards.contains(card) && zoneOf(card) != zoneAt(it.key())) {
+                    qWarning() << "writeBack: a card that was in zone" << it.key().second << "has moved since";
+                    return false;
+                }
+                listed.insert(card);
+            }
+        }
+        for (auto it = now.constBegin(); it != now.constEnd(); ++it) {
+            const bool inRestored = restored.contains(it.value());
+            if (toRetire.contains(it.key())) {
+                if (!inRestored) {
+                    qWarning() << "writeBack: a card to take away is in a zone that is not restored";
+                    return false;
+                }
+            } else if (inRestored && !listed.contains(it.key()) && !cards.contains(it.key())) {
+                qWarning() << "writeBack: a card came to zone" << it.value()->getName() << "since";
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    const QMap<int, Server_AbstractPlayer *> &all;
+    QSet<const Server_CardZone *> restored;
+    QHash<Server_Card *, const Server_CardZone *> now;
+};
+
+/// Whether host and attachment will still name each other once @p cards are written.
+bool attachmentsAddUp(const QHash<Server_Card *, Server_CardState> &cards,
+                      const QSet<Server_Card *> &live,
+                      const QList<Server_Card *> &toRetire)
+{
+    const auto hostOf = [&cards](Server_Card *card) {
+        const auto state = cards.constFind(card);
+        return state != cards.constEnd() ? state->parentCard : card->getParentCard();
+    };
+    const auto attachedTo = [&cards](Server_Card *card) {
+        const auto state = cards.constFind(card);
+        return state != cards.constEnd() ? state->attachedCards : card->getAttachedCards();
+    };
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        Server_Card *card = it.key();
+        const QList<Server_Card *> &attached = it.value().attachedCards;
+        for (Server_Card *each : attached) {
+            if (hostOf(each) != card) {
+                return false;
+            }
+        }
+        if (it.value().parentCard && !attachedTo(it.value().parentCard).contains(card)) {
+            return false;
+        }
+        if (!live.contains(card)) {
+            continue;
+        }
+        // The other way round: what is linked to it now and is not written stays linked.
+        for (Server_Card *each : card->getAttachedCards()) {
+            if (!cards.contains(each) && !toRetire.contains(each) && !attached.contains(each)) {
+                return false;
+            }
+        }
+        Server_Card *host = card->getParentCard();
+        if (host && !cards.contains(host) && !toRetire.contains(host) && it.value().parentCard != host) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Writes the given before-values back in place. Validates first: nothing changes unless every card, zone and player
-/// is there to write to.
+/// is there to write to. @p entry is null when a whole snapshot is restored, which names every card itself.
 bool writeBack(Server_Game *game,
                const QHash<Server_Card *, Server_CardState> &changed,
                QMap<ZoneKey, CardZoneState> zones,
                QMap<int, PlayerDelta> players,
-               const QHash<const Server_Card *, ZoneKey> &places,
-               const QList<Server_Card *> &toRetire)
+               const GameStateDelta *entry,
+               QList<Server_Card *> toRetire)
 {
     SnapshotRegistry &registry = game->snapshotRegistry();
     const QSet<Server_Card *> live = liveCards(game);
     const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
     const CardsMadeAgain madeAgain(game, live, toRetire);
+    const Places places(all, zones);
     QHash<Server_Card *, Server_CardState> cards;
     for (auto it = changed.constBegin(); it != changed.constEnd(); ++it) {
         // #3671: what a token was before goes to the one in its place now.
         Server_Card *again = it.value().zone ? madeAgain.current(it.key(), it.value().zone) : nullptr;
-        cards.insert(again ? again : it.key(), it.value());
+        Server_Card *card = again ? again : it.key();
+        if (entry && places.zoneOf(card) != places.zoneAt(entry->placesAfter.value(it.key(), NO_PLACE))) {
+            qWarning() << "writeBack: card" << it.value().id << "has moved since";
+            return false;
+        }
+        cards.insert(card, it.value());
     }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         if (!live.contains(it.key()) && !registry.isParked(it.key())) {
@@ -475,17 +611,37 @@ bool writeBack(Server_Game *game,
             }
         }
     }
-    const auto nowAtPlace = [&](Server_Card *card) {
-        const ZoneKey place = places.value(card, ZoneKey(-1, QString()));
-        const Server_AbstractPlayer *player = all.value(place.first, nullptr);
-        return nowOf(card, player ? player->getZones().value(place.second, nullptr) : nullptr);
+    if (entry) {
+        toRetire.append(places.unknownOnStack(cards, zones, toRetire));
+    }
+    if (entry && !places.zonesAddUp(cards, zones, toRetire)) {
+        return false;
+    }
+    // A host, attachment or arrow end that did not change itself. One that was in no zone then is only a leftover: when
+    // it is gone, just the link to it is dropped.
+    bool lost = false;
+    const auto named = [&](Server_Card *card) -> Server_Card * {
+        if (cards.contains(card)) {
+            return card;
+        }
+        const ZoneKey place = entry ? entry->places.value(card, NO_PLACE) : NO_PLACE;
+        if (place == NO_PLACE) {
+            return live.contains(card) ? card : nullptr;
+        }
+        const Server_CardZone *zone = places.zoneAt(place);
+        Server_Card *current = madeAgain.current(card, zone);
+        if (!current || places.zoneOf(current) != zone) {
+            lost = true;
+            return nullptr;
+        }
+        return current;
     };
     for (Server_CardState &state : cards) {
         if (state.parentCard) {
-            state.parentCard = nowAtPlace(state.parentCard);
+            state.parentCard = named(state.parentCard);
         }
         for (Server_Card *&attached : state.attachedCards) {
-            attached = nowAtPlace(attached);
+            attached = named(attached);
         }
         state.attachedCards.removeAll(nullptr);
     }
@@ -493,12 +649,11 @@ bool writeBack(Server_Game *game,
         if (!delta.arrows) {
             continue;
         }
-        // An arrow with an end that is gone for good is not drawn again.
         QList<ArrowValue> arrows;
         for (ArrowValue arrow : std::as_const(*delta.arrows)) {
-            arrow.startCard = nowAtPlace(arrow.startCard);
+            arrow.startCard = named(arrow.startCard);
             if (arrow.targetCard) {
-                arrow.targetCard = nowAtPlace(arrow.targetCard);
+                arrow.targetCard = named(arrow.targetCard);
                 arrow.targetItem = arrow.targetCard;
             } else if (!isPlayer(game, arrow.targetItem)) {
                 continue; // that player left
@@ -508,6 +663,14 @@ bool writeBack(Server_Game *game,
             }
         }
         delta.arrows = arrows;
+    }
+    if (lost) {
+        qWarning() << "writeBack: a host, attachment or arrow end is gone or has moved since";
+        return false;
+    }
+    if (entry && !attachmentsAddUp(cards, live, toRetire)) {
+        qWarning() << "writeBack: an attachment has changed since";
+        return false;
     }
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         const Server_AbstractPlayer *player = all.value(it.key(), nullptr);
@@ -530,6 +693,14 @@ bool writeBack(Server_Game *game,
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         Access::restoreZone(*all.value(it.key().first)->getZones().value(it.key().second), it.value());
+        // A card that didn't change itself can have left and come back to another place on the grid (Undo mana).
+        for (auto row = it.value().coordinateMap.constBegin(); row != it.value().coordinateMap.constEnd(); ++row) {
+            for (auto place = row.value().constBegin(); place != row.value().constEnd(); ++place) {
+                if (!cards.contains(place.value())) {
+                    place.value()->setCoords(place.key(), row.key());
+                }
+            }
+        }
     }
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         Server_AbstractPlayer *player = all.value(it.key());
@@ -641,7 +812,7 @@ bool GameStateSnapshot::restore(Server_Game *game) const
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         deltas.insert(it.key(), wholePlayer(it.value()));
     }
-    if (!writeBack(game, cards, zones, deltas, {}, toRetire)) {
+    if (!writeBack(game, cards, zones, deltas, nullptr, toRetire)) {
         return false;
     }
     restoreGameScalars(game, this->game);
@@ -701,16 +872,31 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
             delta.players.insert(it.key(), pd);
         }
     }
-    // Where the other cards it names were: a token among them may have to be looked up there (#3674).
-    const auto notePlace = [&](const Server_Card *card) {
-        if (!card || delta.places.contains(card)) {
-            return;
-        }
-        for (auto it = before.zones.constBegin(); it != before.zones.constEnd(); ++it) {
-            if (it.value().cards.contains(const_cast<Server_Card *>(card))) {
-                delta.places.insert(card, it.key());
-                return;
+    // Where the cards it names were: undoing it is only right while they are still there (#3674, #3683).
+    const auto placesIn = [](const GameStateSnapshot &snapshot) {
+        QHash<const Server_Card *, ZoneKey> places;
+        for (auto it = snapshot.zones.constBegin(); it != snapshot.zones.constEnd(); ++it) {
+            for (const Server_Card *card : it.value().cards) {
+                places.insert(card, it.key());
             }
+        }
+        return places;
+    };
+    QHash<const Server_Card *, ZoneKey> placesBefore;
+    if (!delta.cards.isEmpty() || !delta.players.isEmpty()) {
+        placesBefore = placesIn(before);
+        const QHash<const Server_Card *, ZoneKey> placesNow = placesIn(after);
+        for (auto it = delta.cards.constBegin(); it != delta.cards.constEnd(); ++it) {
+            const auto place = placesNow.constFind(it.key());
+            if (place != placesNow.constEnd()) {
+                delta.placesAfter.insert(it.key(), place.value());
+            }
+        }
+    }
+    const auto notePlace = [&](const Server_Card *card) {
+        const auto place = placesBefore.constFind(card);
+        if (place != placesBefore.constEnd()) {
+            delta.places.insert(card, place.value());
         }
     };
     for (const Server_CardState &state : std::as_const(delta.cards)) {
@@ -785,7 +971,7 @@ bool GameStateDelta::apply(Server_Game *game) const
             return false;
         }
     }
-    if (!writeBack(game, cards, zones, players, places, added)) {
+    if (!writeBack(game, cards, zones, players, this, added)) {
         return false;
     }
     if (this->game) {

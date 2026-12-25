@@ -844,7 +844,7 @@ TEST_F(UndoRemovedAttackerTest, CreatureBackFromAManaSacrificeStaysWhenAnOlderAc
     ASSERT_EQ(send(players[0], move), Response::RespOk);
     ASSERT_EQ(undoMana(), Response::RespOk);
     ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
-    undo(players[0]);
+    EXPECT_NE(undo(players[0]), Response::RespOk) << "the land's entry doesn't know of the creature";
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
 }
 
