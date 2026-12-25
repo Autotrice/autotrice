@@ -3814,7 +3814,68 @@ bool sameMade(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
     return a.timestamp == b.timestamp && a.sameSubjectAs(b) && a.sourceName == b.sourceName &&
            a.addPower == b.addPower && a.addToughness == b.addToughness && a.addKeywords == b.addKeywords;
 }
+
+/// Points @p object at the token undo made again when it names one @p step moved. Whether it did.
+bool nameTokenAgain(Server_Game *game, const ResolveUndoStep &step, RememberedObject &object)
+{
+    if (step.kind != ResolveUndoStep::LeaveBattlefield || object.zone != QLatin1String(ZoneNames::TABLE) ||
+        serverrules::rememberedCard(game, object)) {
+        return false;
+    }
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        if (!snap.tokenObject || snap.tokenObject != object.card || snap.cardId != object.cardId) {
+            continue;
+        }
+        Server_AbstractPlayer *player = game->getPlayers().value(snap.playerId, nullptr);
+        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        // It is back under the id it had (effectsupport::recreateToken).
+        if (Server_Card *card = table ? table->getCard(snap.cardId) : nullptr) {
+            object = recordObject(card);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool nameTokenAgain(Server_Game *game, const ResolveUndoStep &step, EffectStatic &effect)
+{
+    bool changed = false;
+    for (QList<RememberedObject> *list : {&effect.remembered, &effect.imprinted}) {
+        for (RememberedObject &object : *list) {
+            changed = nameTokenAgain(game, step, object) || changed;
+        }
+    }
+    return changed;
+}
 } // namespace
+
+void Server_Game::nameTokensAgain(const ResolveUndoStep &step)
+{
+    if (std::none_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
+                     [](const ResolveSnapshotCard &snap) { return snap.tokenObject != nullptr; })) {
+        return;
+    }
+    for (EffectStatic &effect : rules->effectStatics) {
+        nameTokenAgain(this, step, effect);
+    }
+    for (ResolveRecord &record : rules->resolveHistory) {
+        for (auto &ended : record.endedEffects) {
+            EffectStatic effect = *ended;
+            if (nameTokenAgain(this, step, effect)) {
+                ended = std::make_shared<const EffectStatic>(effect);
+            }
+        }
+        for (DroppedObject &dropped : record.droppedObjects) {
+            nameTokenAgain(this, step, dropped.object);
+        }
+        if (record.advance) {
+            for (CombatAdvance::ExpiredStatic &expired : record.advance->statics) {
+                nameTokenAgain(this, step, expired.entry);
+            }
+        }
+    }
+    serverrules::invalidateActiveEvalCache(this);
+}
 
 std::shared_ptr<EffectsBeforeDeaths> Server_Game::effectsBeforeDeaths()
 {
@@ -4053,33 +4114,16 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
             return reason;
         }
     }
-    // A token comes back as a new object, which an effect that names the old one doesn't know: neither one that still
-    // runs nor one that ended with the combat.
-    const auto namesLostToken = [&](const RememberedObject &object) {
-        return object.zone == QLatin1String(ZoneNames::TABLE) && !serverrules::rememberedCard(this, object) &&
-               std::any_of(deaths.steps.cbegin(), deaths.steps.cend(), [&object](const ResolveUndoStep &step) {
-                   return std::any_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
-                                      [&object](const ResolveSnapshotCard &snap) {
-                                          return snap.wasToken && snap.cardId == object.cardId;
-                                      });
-               });
+    // An effect that went on without a card gets it back (#3541).
+    const auto droppedFrom = [&deaths](int effectId) {
+        return std::count_if(deaths.droppedObjects.cbegin(), deaths.droppedObjects.cend(),
+                             [effectId](const DroppedObject &dropped) { return dropped.effectId == effectId; });
     };
-    QList<EffectStatic> naming = effects;
-    if (const int size = int(rules->resolveHistory.size()); size >= 2 && rules->resolveHistory.at(size - 2).advance) {
-        for (const CombatAdvance::ExpiredStatic &expired : rules->resolveHistory.at(size - 2).advance->statics) {
-            naming.append(expired.entry);
-        }
-    }
-    for (const EffectStatic &effect : std::as_const(naming)) {
-        if (std::any_of(effect.remembered.cbegin(), effect.remembered.cend(), namesLostToken) ||
-            std::any_of(effect.imprinted.cbegin(), effect.imprinted.cend(), namesLostToken)) {
-            return reason;
-        }
-    }
     for (const EffectStatic &effect : effects) {
         const bool running =
-            std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&effect](const EffectStatic &now) {
-                return now.id == effect.id && now.remembered.size() == effect.remembered.size();
+            std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&](const EffectStatic &now) {
+                return now.id == effect.id &&
+                       now.remembered.size() + droppedFrom(effect.id) == effect.remembered.size();
             });
         const bool kept = std::any_of(deaths.endedEffects.cbegin(), deaths.endedEffects.cend(),
                                       [&effect](const auto &ended) { return ended->id == effect.id; });
@@ -9338,6 +9382,9 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
     };
     for (const auto &ended : record.endedEffects) {
         EffectStatic entry = *ended;
+        for (const ResolveUndoStep &step : record.steps) {
+            nameTokenAgain(this, step, entry); // the record may have left the history already
+        }
         bool whole = true;
         for (RememberedObject &object : entry.remembered) {
             whole = whole && cameBack(object);
@@ -9353,6 +9400,9 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
         const auto entry = std::find_if(rules->effectStatics.begin(), rules->effectStatics.end(),
                                         [&it](const EffectStatic &running) { return running.id == it->effectId; });
         RememberedObject object = it->object;
+        for (const ResolveUndoStep &step : record.steps) {
+            nameTokenAgain(this, step, object);
+        }
         if (entry == rules->effectStatics.end() || !cameBack(object) ||
             std::any_of(entry->remembered.cbegin(), entry->remembered.cend(),
                         [&object](const RememberedObject &held) { return held.card == object.card; })) {

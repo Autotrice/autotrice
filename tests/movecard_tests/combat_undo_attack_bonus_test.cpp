@@ -136,6 +136,7 @@ const char *kScripts[][2] = {
                "Description$ Attacking creatures you control get +X/+0.\nSVar:X:Count$TestNothingTheServerReads\n"},
     {"blast", "Name:Test Blast\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"rite", "Name:Test Rite\nManaCost:B\nTypes:Instant\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature\n"},
     // Shuffles a creature it would damage into its owner's library.
     {"angel", "Name:Test Angel\nManaCost:1 U\nTypes:Creature Angel\nPT:2/9\n"
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.Self | ValidTarget$ Creature.Other | "
@@ -384,8 +385,8 @@ protected:
         return spell;
     }
 
-    /// An effect of @p source that lasts until @p watched leaves the battlefield; its id.
-    int addWatchingEffect(Server_Card *source, Server_Card *watched)
+    /// An effect of @p source that lasts until @p watched (and @p also) left the battlefield; its id.
+    int addWatchingEffect(Server_Card *source, Server_Card *watched, Server_Card *also = nullptr)
     {
         EffectStatic effect;
         effect.controllerId = players[0]->getPlayerId();
@@ -394,8 +395,25 @@ protected:
         effect.sourceCard = source;
         effect.remembers = true;
         effect.remembered = {recordObject(watched)};
+        if (also) {
+            effect.remembered.append(recordObject(also));
+        }
         effect.exileOnMoved = true;
         return game->addEffectStatic(effect);
+    }
+
+    /// The cards the effect @p id watches, those that are there.
+    QList<const Server_Card *> watchedBy(int id) const
+    {
+        QList<const Server_Card *> cards;
+        for (const EffectStatic &effect : game->getEffectStatics()) {
+            for (const RememberedObject &object : effect.remembered) {
+                if (effect.id == id && serverrules::rememberedObjectPresent(game, object)) {
+                    cards.append(object.card);
+                }
+            }
+        }
+        return cards;
     }
 
     bool effectRuns(int id) const
@@ -1078,6 +1096,26 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureASpellKilledComesBack)
     EXPECT_EQ(creature->getPT(), "2/2");
 }
 
+// The same for a sacrifice.
+TEST_F(CombatUndoAttackBonusTest, PumpOfASacrificedCreatureComesBack)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Rite", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(creature->getPT(), "5/5");
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    undoThePump();
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(creature->getPT(), "2/2");
+}
+
 // A token a spell killed is a new object once it is back, with the pump and only one of it.
 TEST_F(CombatUndoAttackBonusTest, PumpOfATokenASpellKilledComesBack)
 {
@@ -1098,41 +1136,102 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfATokenASpellKilledComesBack)
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
-// An effect names a token that dies as the attack bonus ends. The token would come back as a new object the effect
-// doesn't know, so the undo refuses.
-TEST_F(CombatUndoAttackBonusTest, DeathOfATokenThatAnEffectNamesRefuses)
+// An effect names a token that dies as the attack bonus ends. The token comes back as a new object, and the effect
+// watches that one.
+TEST_F(CombatUndoAttackBonusTest, EffectThatNamesATokenThatDiesAsTheBonusEndsComesBack)
 {
     startGame();
     Server_Card *source = put(players[0], "Test Banner");
     Server_Card *token = bearToken();
     ASSERT_NE(token, nullptr);
-    addWatchingEffect(source, token);
+    const int effectId = addWatchingEffect(source, token);
     attackAndBlock(token, put(players[1], "Test Bear"));
-    ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
-    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    const QString reason = refusedUndo(players[0]);
-    EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
-    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_ATTACKING_AGAIN(bear, "3/3");
+        EXPECT_EQ(watchedBy(effectId), QList<const Server_Card *>{bear});
+    }
 }
 
 // The same when the damage itself kills it.
-TEST_F(CombatUndoAttackBonusTest, DamageThatKilledATokenAnEffectNamesRefuses)
+TEST_F(CombatUndoAttackBonusTest, EffectThatNamesATokenTheDamageKilledComesBack)
 {
     startGame();
-    Server_Card *source = put(players[0], "Test Banner");
+    Server_Card *source = put(players[0], "Test Squirrel");
     Server_Card *token = bearToken();
     ASSERT_NE(token, nullptr);
-    addWatchingEffect(source, token);
+    const int effectId = addWatchingEffect(source, token);
+    attackAndBlock(token, put(players[1], "Test Ogre"));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        EXPECT_FALSE(effectRuns(effectId));
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_ATTACKING_AGAIN(bear, "2/2");
+        EXPECT_EQ(watchedBy(effectId), QList<const Server_Card *>{bear});
+    }
+}
+
+// The same when a spell kills it.
+TEST_F(CombatUndoAttackBonusTest, EffectThatNamesATokenASpellKilledComesBack)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Squirrel");
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    const int effectId = addWatchingEffect(source, token);
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(resolve(players[0], castOn(token, "Test Blast")), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        EXPECT_FALSE(effectRuns(effectId));
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        token = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(token, nullptr);
+        EXPECT_EQ(watchedBy(effectId), QList<const Server_Card *>{token});
+    }
+}
+
+// The token is the source of an effect, which can't run again with a new object, so the undo refuses.
+TEST_F(CombatUndoAttackBonusTest, DamageThatKilledTheTokenAnEffectComesFromRefuses)
+{
+    startGame();
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    addWatchingEffect(token, put(players[0], "Test Squirrel"));
     attackAndBlock(token, put(players[1], "Test Ogre"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("ended with these deaths")) << reason.toStdString();
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// Lockjaw and a Bear share an effect: it goes on for the Bear when Lockjaw dies, and has both again after the undo.
+TEST_F(CombatUndoAttackBonusTest, EffectThatWentOnWithoutTheCreatureTheDamageKilledHasItAgain)
+{
+    startGame();
+    Server_Card *leader = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Squirrel");
+    const int effectId = addWatchingEffect(leader, leader, other);
+    const QList<const Server_Card *> both{leader, other};
+    ASSERT_EQ(watchedBy(effectId), both);
+    attackAndBlock(leader, put(players[1], "Test Ogre"));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        EXPECT_EQ(watchedBy(effectId), QList<const Server_Card *>{other});
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), leader);
+        EXPECT_ATTACKING_AGAIN(leader, "2/2");
+        EXPECT_EQ(watchedBy(effectId), both);
+    }
 }
 
 // What a player does afterwards is taken back first, then the damage and the death together.

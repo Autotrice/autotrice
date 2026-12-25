@@ -1176,6 +1176,9 @@ public:
     std::shared_ptr<const LeftEffects> effectsLeavingWith(const Server_Card *card, int playerId) const;
     /// The undo of that: each snapshot with the card that is back.
     void restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards);
+    /// The undo of @p step made its tokens again: what names one of them, in a running effect or in the undo history,
+    /// names the new object.
+    void nameTokensAgain(const ResolveUndoStep &step);
     /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based

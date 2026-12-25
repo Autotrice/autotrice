@@ -2042,6 +2042,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.destinationZone = destinationZone;
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
+    snap.tokenObject = snap.wasToken ? card : nullptr;
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();

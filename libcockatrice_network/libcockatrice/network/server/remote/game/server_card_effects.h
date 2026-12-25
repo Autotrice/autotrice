@@ -58,6 +58,8 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
+    const Server_Card *tokenObject = nullptr;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;

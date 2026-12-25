@@ -18276,6 +18276,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
     };
+    game->nameTokensAgain(step);
     // The temporary effects and duties that went with these permanents.
     QList<QPair<const ResolveSnapshotCard *, Server_Card *>> back;
     for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
