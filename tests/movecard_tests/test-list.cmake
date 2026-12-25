@@ -912,6 +912,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   train_t8_684_gain_control_and_attacking_entry_test
+  train_t8_694_prevention_and_sacrifice_statics_v2_test
   train_t8_696_combat_relation_valid_filters_test
   t8_630_zone_move_selection_options_test
   twisted_fates_test
