@@ -103,6 +103,9 @@ QString zoneNameFor(const QString &affectedZone)
     if (affectedZone == QLatin1String("Exile")) {
         return ZoneNames::EXILE;
     }
+    if (affectedZone == QLatin1String("Sideboard")) {
+        return ZoneNames::SIDEBOARD; // "outside the game"
+    }
     return ZoneNames::DECK;
 }
 
@@ -118,6 +121,9 @@ bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString
     if (zoneName == ZoneNames::DECK) {
         return spec.coversZone(QStringLiteral("Library"));
     }
+    if (zoneName == ZoneNames::SIDEBOARD) {
+        return spec.coversZone(QStringLiteral("Sideboard"));
+    }
     return false;
 }
 
@@ -125,7 +131,16 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
 {
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *z = player ? player->getZones().value(zone, nullptr) : nullptr;
-    return z ? z->getCard(cardId) : nullptr;
+    if (!z) {
+        return nullptr;
+    }
+    // A hidden zone (library, sideboard) addresses getCard() by position, not id: look the id up by hand.
+    for (Server_Card *card : z->getCards()) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
@@ -228,6 +243,9 @@ void collectCandidates(Server_Game *game,
             if (!z) {
                 continue;
             }
+            if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
+                continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
+            }
             QList<Server_Card *> candidates = z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
@@ -256,7 +274,12 @@ void collectCandidates(Server_Game *game,
                 rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
-                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                facts.offBattlefield = true;   // Permanent must match permanent types, not instants/sorceries
+                facts.exiledByYouKnown = true; // `ExiledByYou`: exiled by an effect the host's controller controlled
+                facts.exiledByYou = zone == ZoneNames::EXILE && card->getExiledByPlayerId() == host->getPlayerId();
+                facts.surveilledKnown = true; // `surveilledThisTurn`
+                facts.surveilledThisTurn =
+                    yours && zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
                 if (effect) {
                     markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
                 }
@@ -1250,7 +1273,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         return price;
     }
     const QString from = spell->getCastFromZone();
-    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK &&
+        from != ZoneNames::SIDEBOARD) {
         return price;
     }
     const QList<Server_Player *> players = livePlayers(game);
@@ -1394,7 +1418,10 @@ void noteCastThroughSources(Server_Game *game,
     const QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
     PlayPermissionBook &book = game->getPlayBook();
     for (const CardToMove &entry : move.cards_to_move().card()) {
-        const Server_Card *card = findCard(game, startId, zone, entry.card_id());
+        // Command_MoveCard addresses a hidden zone (library, sideboard) by position, so go through getCard().
+        Server_AbstractPlayer *startPlayer = game->getPlayer(startId);
+        Server_CardZone *startZone = startPlayer ? startPlayer->getZones().value(zone, nullptr) : nullptr;
+        const Server_Card *card = startZone ? startZone->getCard(entry.card_id()) : nullptr;
         if (!card) {
             continue;
         }
@@ -1428,7 +1455,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-         move.start_zone() == ZoneNames::DECK)) {
+         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD)) {
         noteCastThroughSources(game, *library, playerId, startId, move);
         return check;
     }
@@ -1448,7 +1475,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-        move.start_zone() == ZoneNames::DECK) {
+        move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {
         noteCastThroughSources(game, *library, playerId, startId, move);
     }
     return check;
@@ -1478,7 +1505,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
         game->markLandPlayBatch(const_cast<Server_Card *>(card), check.startZone);
         if (game->getAutomateCardEffects()) {
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
-                                check.startZone);
+                                check.startZone, QString(), played);
         }
         const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {

@@ -943,8 +943,21 @@ public:
         if (sharesControllerWithHost) {
             choicesText.chop(kSharesControllerWithHost.size());
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(choicesText);
-        if (!ctx.library || !selector.unsupported.isEmpty()) {
+        // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment Alteration):
+        // a candidate counts when it matches an alternative's selector and the card the Aura is attached to has that
+        // alternative's type. Judged below from the fixed card's host.
+        const QList<rules::SharesTypeWithHostChoice> sameTypeAsHost = rules::parseSharesTypeWithHostChoices(valid);
+        QList<rules::ValidSelector> altSelectors;
+        for (const rules::SharesTypeWithHostChoice &alt : sameTypeAsHost) {
+            altSelectors.append(rules::ValidSelector::parse(alt.selector));
+        }
+        const rules::ValidSelector selector =
+            sameTypeAsHost.isEmpty() ? rules::ValidSelector::parse(choicesText) : rules::ValidSelector();
+        bool selectorsOk = ctx.library && selector.unsupported.isEmpty();
+        for (const rules::ValidSelector &alt : altSelectors) {
+            selectorsOk = selectorsOk && alt.unsupported.isEmpty();
+        }
+        if (!selectorsOk || (!sameTypeAsHost.isEmpty() && link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
         const bool pickAttacher = !link.has(QStringLiteral("Object")) && link.has(QStringLiteral("Defined"));
@@ -983,6 +996,18 @@ public:
             Server_Card *card;
             Server_Player *controller;
         };
+        QStringList hostTypes; // the types of the card the Aura is attached to (sameTypeAsHost)
+        if (!sameTypeAsHost.isEmpty()) {
+            const Server_Card *auraHost = fixed->getParentCard();
+            if (!auraHost) {
+                return QStringLiteral("%1 isn't attached to anything; attach it by hand").arg(nameOf(fixed));
+            }
+            const rules::CardFacts hostFacts = serverrules::factsOf(*ctx.library, auraHost, true, false, false);
+            if (!hostFacts.typesKnown || hostFacts.typesMutable) {
+                return QStringLiteral("can't tell the types of %1; attach it by hand").arg(nameOf(auraHost));
+            }
+            hostTypes = hostFacts.types;
+        }
         QMap<QString, Candidate> byKey;
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
@@ -1007,9 +1032,23 @@ public:
                         continue;
                     }
                 }
-                const rules::Match m = selector.matches(serverrules::factsOf(
+                const rules::CardFacts candidateFacts = serverrules::factsOf(
                     *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
-                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                rules::Match m = rules::Match::No;
+                if (sameTypeAsHost.isEmpty()) {
+                    m = selector.matches(candidateFacts);
+                } else {
+                    for (int i = 0; i < sameTypeAsHost.size() && m != rules::Match::Yes; ++i) {
+                        if (!hostTypes.contains(sameTypeAsHost[i].hostType)) {
+                            continue;
+                        }
+                        const rules::Match one = altSelectors[i].matches(candidateFacts);
+                        if (one == rules::Match::Yes || (one == rules::Match::Unknown && m == rules::Match::No)) {
+                            m = one;
+                        }
+                    }
+                }
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; attach it by hand").arg(nameOf(card), valid);
                 }

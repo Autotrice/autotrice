@@ -1,5 +1,6 @@
 // ConditionDefined$ Sacrificed: read from the facts recorded when an activated ability's cost sacrificed a card.
 // The support check keeps the `defined:Sacrificed` reason wherever the facts are not recorded.
+// ConditionDefined$ Discarded is the same for a discard cost.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
@@ -117,6 +118,37 @@ TEST(SacrificedGate, TriggerChainKeepsTheReason)
         "Name:Test\nTypes:Creature Test\nPT:1/1\n"
         "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
         "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2 | ConditionDefined$ Sacrificed | ConditionPresent$ Card.Red\n")));
+}
+
+bool refusedAsDiscarded(const char *cost)
+{
+    const CardScript card = CardScript::parse(
+        withAbility(QStringLiteral("AB$ Draw | Cost$ %1 | NumCards$ 1 | SubAbility$ DBGain").arg(QString(cost)),
+                    QStringLiteral("SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionDefined$ "
+                                   "Discarded | ConditionPresent$ Card.Creature\n")));
+    for (const AbilitySupport &entry : checkSupport(card.faces[0]).abilities) {
+        if (entry.reasons.contains(QStringLiteral("defined:Discarded"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST(DiscardedGate, ParsesAsItsOwnKind)
+{
+    const LinkGate gate = LinkGate::parse(ScriptAbility::parse(QStringLiteral(
+        "DB$ GainLife | LifeAmount$ 2 | ConditionDefined$ Discarded | ConditionPresent$ Card.Creature")));
+    EXPECT_TRUE(gate.discarded);
+    EXPECT_TRUE(gate.isSupported()) << gate.reasons.join(",").toStdString();
+    EXPECT_EQ(gate.reads.facts.bits, 0u) << "the paid cards are fixed: no earlier link changes the answer";
+}
+
+TEST(DiscardedGate, ReadOnlyWhenTheCostRecordsTheDiscard)
+{
+    EXPECT_FALSE(refusedAsDiscarded("T Discard<1/Card>"));
+    for (const char *cost : {"T", "Sac<1/Creature>", "Discard<1/Card> Sac<1/Creature>"}) {
+        EXPECT_TRUE(refusedAsDiscarded(cost)) << cost;
+    }
 }
 
 } // namespace

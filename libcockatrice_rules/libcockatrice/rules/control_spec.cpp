@@ -248,7 +248,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
 
     if (line.has(QStringLiteral("NewController"))) {
         s.newController = line.param(QStringLiteral("NewController")).trimmed();
-        if (!isPlayerRef(s.newController)) {
+        // T8-653: `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
+        // than one player qualifies. The mass take (parseGainControlMassTake) keeps refusing it.
+        if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Opponent")) {
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
@@ -393,8 +395,14 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
-                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // The resolver's generic "may" asks the caster before the link runs (True only).
+                       QStringLiteral("Optional")},
                       s);
+    if (line.has(QStringLiteral("Optional")) &&
+        line.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:Optional")));
+    }
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
@@ -572,6 +580,15 @@ bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
                 flag = true;
             } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
                 refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
+            }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // t8-644: the targeted spell must itself target what the filter names; the server judges it on the
+            // offered spells and the drawn arrow, so only a targeted link with a readable filter is accepted.
+            out.targetValidTargeting = value;
+            if (line.param(QStringLiteral("ValidTgts")).trimmed().isEmpty() ||
+                !targetValidTargetingReasons(value, QStringLiteral("param:ControlSpell.TargetValidTargeting"))
+                     .isEmpty()) {
+                refuse(QStringLiteral("param:ControlSpell.TargetValidTargeting"));
             }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             bool ok = false;

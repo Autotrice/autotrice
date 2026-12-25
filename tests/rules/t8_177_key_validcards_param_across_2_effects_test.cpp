@@ -70,11 +70,11 @@ TEST(T8KeyValidCardsParam, TwoPilesReadsAttackingCreaturesYouControl)
 
 // Make an Example / Stand or Fall: the TwoPiles handler separates the remembered cards or `DefinedCards$` and never
 // reads ValidCards$, so inside a RepeatEach the resolver refuses the link and the check says so (#2527).
-TEST(T8KeyValidCardsParam, RepeatEachTwoPilesValidCardsStaysManual)
+TEST(T8KeyValidCardsParam, RepeatEachTwoPilesValidCardsIsRead)
 {
     const QStringList reasons =
         reasonsOf(qPrintable(repeatEachTwoPiles("Creature.withoutFlying+RememberedPlayerCtrl")));
-    EXPECT_TRUE(has(reasons, "repeat:TwoPiles.ValidCards")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(reasons, "repeat:TwoPiles.ValidCards")) << reasons.join(',').toStdString();
     EXPECT_FALSE(has(reasons, "param:TwoPiles.ValidCards")) << reasons.join(',').toStdString();
 }
 

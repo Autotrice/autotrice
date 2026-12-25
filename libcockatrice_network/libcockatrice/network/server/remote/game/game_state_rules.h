@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (43).
+/// EffectStatic: every field (44).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -362,12 +362,14 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.detachedSource, b.detachedSource) && rsame(a.sourceName, b.sourceName) &&
            rsame(a.sourceProviderId, b.sourceProviderId) && rsame(a.sourceActiveFace, b.sourceActiveFace) &&
            rsame(a.sourceCopyOf, b.sourceCopyOf) && rsame(a.sourceTokenScript, b.sourceTokenScript) &&
+           rsame(a.faceScript, b.faceScript) && rsame(a.faceName, b.faceName) &&
            rsame(a.armed, b.armed) && rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
            rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
-           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
+           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
+           rsame(a.spellCopy.get(), b.spellCopy.get());
 }
 
 /// EndOfTurnBuff: every field (64).
@@ -392,17 +394,18 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventSpent, b.preventSpent) && rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
-           rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.regenShield, b.regenShield) &&
-           rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) && rsame(a.regenFollowUpFace, b.regenFollowUpFace) &&
-           rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
+           rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.untapHeldCounter, b.untapHeldCounter) &&
+           rsame(a.regenShield, b.regenShield) && rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) &&
+           rsame(a.regenFollowUpFace, b.regenFollowUpFace) && rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
            rsame(a.regenFollowUpSource, b.regenFollowUpSource) && rsame(a.setsPT, b.setsPT) &&
            rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
            rsame(a.setPower, b.setPower) && rsame(a.setToughness, b.setToughness) && rsame(a.livePower, b.livePower) &&
            rsame(a.liveToughness, b.liveToughness) && rsame(a.liveCda, b.liveCda) &&
+           rsame(a.liveAddPowerExpr, b.liveAddPowerExpr) && rsame(a.liveAddToughnessExpr, b.liveAddToughnessExpr) &&
            rsame(a.livePowerExpr, b.livePowerExpr) && rsame(a.liveToughnessExpr, b.liveToughnessExpr) &&
            rsame(a.addTypes, b.addTypes) && rsame(a.removeCardTypes, b.removeCardTypes) &&
            rsame(a.removeSubTypes, b.removeSubTypes) && rsame(a.removeCreatureTypes, b.removeCreatureTypes) &&
@@ -412,7 +415,8 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.colors, b.colors) && rsame(a.newName, b.newName) && rsame(a.duration, b.duration) &&
            rsame(a.addTriggers, b.addTriggers) && rsame(a.addAbilities, b.addAbilities) &&
            rsame(a.addStatics, b.addStatics) && rsame(a.grantProviderId, b.grantProviderId) &&
-           rsame(a.keptOnZoneChanges, b.keptOnZoneChanges) && rsame(a.timestamp, b.timestamp);
+           rsame(a.keptOnZoneChanges, b.keptOnZoneChanges) && rsame(a.keptFromStack, b.keptFromStack) &&
+           rsame(a.timestamp, b.timestamp);
 }
 
 /// ControlEffect: every field (13).
@@ -547,17 +551,17 @@ struct RuleFields
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
                         r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
-                        r.startingExtraTurn, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
-                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips,
-                        r.nextPhaseSkipId);
+                        r.startingExtraTurn, r.currentTurnIsExtra, r.startingExtraTurnSkipUntap,
+                        r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
+                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
     }
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.nextTimestamp, r.eotBuffs, r.departedTriggerBuffs,
                         r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
                         r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
-                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.monarchId,
-                        r.initiativeId, r.pendingDesignations);
+                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
+                        r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {

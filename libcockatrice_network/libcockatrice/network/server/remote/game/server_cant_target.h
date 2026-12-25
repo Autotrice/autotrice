@@ -39,13 +39,14 @@ bool ignoresTargetProtection(Server_Game *game,
                              const Server_Player *player,
                              bool hexproof);
 
-/// PLAYER-PROTECTION: whether a resolved effect gave @p player protection (until end of turn) from a quality @p source
-/// has. No when the player has no such protection; Unknown when the source is missing or its colours can't be told.
-/// Protection from everything is read by the callers themselves.
+/// PLAYER-PROTECTION: whether a permanent's static or a resolved effect gives @p player protection from a quality
+/// @p source, controlled by @p sourceControllerId, has. No when the player has no such protection; Unknown when the
+/// source is missing or its colours can't be told. Protection from everything is read by the callers themselves.
 rules::Match playerProtectedFrom(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  const Server_Player *player,
-                                 const Server_Card *source);
+                                 const Server_Card *source,
+                                 int sourceControllerId);
 
 /// The same for a targeted @p player.
 QString cantTargetPlayerRefusal(Server_Game *game,

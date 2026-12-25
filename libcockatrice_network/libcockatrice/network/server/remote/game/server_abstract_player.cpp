@@ -1122,6 +1122,14 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->getOfferedTriggerSource()->unexhaust(card);
             }
         }
+        // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
+        // resolve is undone: any other move from the battlefield to the stack makes a new object (CR 400.7).
+        if ((startzone->getName() == ZoneNames::STACK &&
+             (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
+            (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
+             game->isUndoingResolve())) {
+            game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+        }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
@@ -1224,6 +1232,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setId(targetzone->getPlayer()->newCardId());
         }
         targetzone->insertCard(card, newX, yCoord);
+        if (!keepsArrows && startzone->getName() != targetzone->getName() &&
+            targetzone->getName() == ZoneNames::EXILE) {
+            card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
+        }
+        if (startzone != targetzone) {
+            game->settleStackBuffs(card);
+        }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         const CardToMove *toMove = cardStruct.cardToMove;
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {

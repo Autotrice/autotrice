@@ -10,6 +10,7 @@ bool GameScalars::operator==(const GameScalars &other) const
     return rsame(activePlayer, other.activePlayer) && rsame(activePhase, other.activePhase) &&
            rsame(serverUntapTurn, other.serverUntapTurn) && rsame(serverUntapKeptTapped, other.serverUntapKeptTapped) &&
            rsame(turnNumber, other.turnNumber) && rsame(dayTime, other.dayTime) &&
+           rsame(enduringStory, other.enduringStory) && enduringStoryTracked == other.enduringStoryTracked &&
            rsame(startingPlayerId, other.startingPlayerId) && rsame(turnsTaken, other.turnsTaken) &&
            rsame(rolledFirstPlayer, other.rolledFirstPlayer) && rsame(turnOrderReversed, other.turnOrderReversed) &&
            rsame(pendingTriggerEvents, other.pendingTriggerEvents) && rsame(staticOfferQueue, other.staticOfferQueue);
@@ -24,6 +25,8 @@ GameScalars RulesAccess::captureGame(const Server_Game &game)
     s.serverUntapKeptTapped = game.serverUntapKeptTapped;
     s.turnNumber = game.turnNumber;
     s.dayTime = int(game.dayTime);
+    s.enduringStory = game.enduringStory;
+    s.enduringStoryTracked = game.enduringStoryTracked;
     s.startingPlayerId = game.startingPlayerId;
     s.turnsTaken = game.turnsTaken;
     s.rolledFirstPlayer = game.rolledFirstPlayer;
@@ -41,6 +44,8 @@ void RulesAccess::restoreGame(Server_Game &game, const GameScalars &s)
     game.serverUntapKeptTapped = s.serverUntapKeptTapped;
     game.turnNumber = s.turnNumber;
     game.dayTime = Server_Game::DayTime(s.dayTime);
+    game.enduringStory = s.enduringStory;
+    game.enduringStoryTracked = s.enduringStoryTracked;
     game.startingPlayerId = s.startingPlayerId;
     game.turnsTaken = s.turnsTaken;
     game.rolledFirstPlayer = s.rolledFirstPlayer;
@@ -69,7 +74,8 @@ bool RulesAccess::sameCombat(const CombatState &a, const CombatState &b)
            a.tappedByDeclare_ == b.tappedByDeclare_ && rsame(a.issues_, b.issues_) &&
            a.attackOffers_ == b.attackOffers_ && a.blockOffers_ == b.blockOffers_ &&
            a.effectBlockedOffered_ == b.effectBlockedOffered_ &&
-           a.effectBlockPairsOffered_ == b.effectBlockPairsOffered_ && a.ninjutsuDefenders_ == b.ninjutsuDefenders_;
+           a.effectBlockPairsOffered_ == b.effectBlockPairsOffered_ && a.putBlockingPairs_ == b.putBlockingPairs_ &&
+           a.ninjutsuDefenders_ == b.ninjutsuDefenders_;
 }
 
 bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b)

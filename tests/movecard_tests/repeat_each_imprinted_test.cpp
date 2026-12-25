@@ -1,7 +1,8 @@
 /** @file repeat_each_imprinted_test.cpp
  *  @brief Q4: RepeatEach over RepeatCards with UseImprinted$ True. The card each pass is on stands in for Imprinted,
- *         so ImprintedController is that card's controller. Forms that read the source's own imprinted cards stay
- * manual. Uses made-up scripts only.
+ *         so ImprintedController is that card's controller, and a link's condition can read it (IsImprinted,
+ *         SharesCMCWith Imprinted). Forms that read the source's own imprinted cards stay manual. Uses made-up scripts
+ *         only.
  *  @ingroup Tests
  */
 
@@ -19,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -97,6 +99,22 @@ const char *kScripts[][2] = {
     {"copy",
      "Name:Test Copy\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
      "RepeatSubAbility$ DBCopy\nSVar:DBCopy:DB$ CopyPermanent | Defined$ Imprinted\n"},
+    // Reveal nonland cards from hand; one Treasure for each that shares its mana value with another of them.
+    {"gambit", "Name:Test Gambit\nManaCost:R\nTypes:Artifact\n"
+               "A:AB$ Reveal | Cost$ T | NumCards$ 5 | RevealValid$ Card.nonLand+YouOwn | "
+               "RememberRevealed$ True | SubAbility$ DBRepeat\n"
+               "SVar:DBRepeat:DB$ RepeatEach | Zone$ Hand | UseImprinted$ True | RepeatCards$ Card.nonLand+YouOwn | "
+               "RepeatSubAbility$ DBTally | SubAbility$ DBTreasure\n"
+               "SVar:DBTally:DB$ StoreSVar | ConditionDefined$ Remembered | "
+               "ConditionPresent$ Card.!IsImprinted+SharesCMCWith Imprinted | ConditionZone$ Hand | "
+               "SVar$ TreasureNum | Type$ CountSVar | Expression$ TreasureNum/Plus.1\n"
+               "SVar:DBTreasure:DB$ Token | TokenAmount$ TreasureNum | TokenScript$ c_a_treasure_sac | "
+               "SubAbility$ DBReset\n"
+               "SVar:DBReset:DB$ StoreSVar | SVar$ TreasureNum | Type$ Number | Expression$ 0 | "
+               "SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+               "SVar:TreasureNum:Number$0\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
 };
 
 std::string makeDeck()
@@ -109,6 +127,8 @@ std::string makeDeck()
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Gambit", "main");
+    deck.addCard("Test Ogre", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -129,6 +149,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("c_a_treasure_sac",
+                                      "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -281,6 +303,65 @@ TEST_F(RepeatEachImprintedTest, CopyPermanentOfTheIterationCardMakesATokenCopyAn
     GameEventStorage undoEvents;
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+class RevealGambitTest : public RepeatEachImprintedTest
+{
+protected:
+    /// Empties player 0's hand, puts @p names in it and resolves the gambit's ability. Returns the Treasures made.
+    void resolveGambit(const QStringList &names, int expectedTreasures)
+    {
+        startGame();
+        Server_Player *p = players[0];
+        for (Server_Card *card : QList<Server_Card *>(zone(p, ZoneNames::HAND)->getCards())) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::HAND), {&move}, zone(p, ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+        Server_Card *gambit = put(p, "Test Gambit");
+        ASSERT_NE(gambit, nullptr);
+        for (const QString &name : names) {
+            ASSERT_NE(put(p, name, ZoneNames::HAND), nullptr);
+        }
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(gambit->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+        ASSERT_EQ(stack.size(), 1);
+        GameEventStorage resolveEvents;
+        ASSERT_EQ(resolve(p, stack.first(), resolveEvents), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(treasures(), expectedTreasures);
+        GameEventStorage undoEvents;
+        ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+        EXPECT_EQ(treasures(), 0);
+        EXPECT_TRUE(gambit->getImprintedCards().isEmpty());
+    }
+
+    int treasures()
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            n += card->getTokenScript() == QLatin1String("c_a_treasure_sac") ? 1 : 0;
+        }
+        return n;
+    }
+};
+
+TEST_F(RevealGambitTest, TwoCardsOfOneManaValueEachMakeATreasure)
+{
+    resolveGambit({"Test Bear", "Test Bear", "Test Ogre"}, 2);
+}
+
+TEST_F(RevealGambitTest, DifferentManaValuesMakeNoTreasure)
+{
+    resolveGambit({"Test Bear", "Test Ogre"}, 0);
 }
 
 TEST_F(RepeatEachImprintedTest, AutomationOffAutomatesNothing)

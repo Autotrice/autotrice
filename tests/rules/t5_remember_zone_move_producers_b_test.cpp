@@ -108,16 +108,15 @@ TEST(RememberZoneMoveProducersB, CounterRemembersCounteredSA)
                          "param:Counter.RememberCounteredSA"));
 }
 
-TEST(RememberZoneMoveProducersB, CounterSplicedMemoryStaysManual)
+TEST(RememberZoneMoveProducersB, CounterRemembersSplicedCards)
 {
-    // Minamo's Meddling reads the cards spliced onto the countered spell; splice isn't modelled.
-    EXPECT_TRUE(
-        hasReason("Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
-                  "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
-                  "RememberSplicedOntoCounteredSpell$ True | SubAbility$ DBDiscard\n"
-                  "SVar:DBDiscard:DB$ Discard | Defined$ TargetedController | DiscardValid$ Card.sharesNameWith "
-                  "Remembered | Mode$ RevealDiscardAll\n",
-                  "param:Counter.RememberSplicedOntoCounteredSpell"));
+    // Minamo's Meddling reads the cards spliced onto the countered spell.
+    EXPECT_TRUE(noReason("Name:Test Meddling\nManaCost:2 U U\nTypes:Instant\n"
+                         "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
+                         "RememberSplicedOntoCounteredSpell$ True | SubAbility$ DBDiscard\n"
+                         "SVar:DBDiscard:DB$ Discard | Defined$ TargetedController | DiscardValid$ Card.sharesNameWith "
+                         "Remembered | Mode$ RevealDiscardAll\n",
+                         "param:Counter.RememberSplicedOntoCounteredSpell"));
 }
 
 TEST(RememberZoneMoveProducersB, CounterMemoryOnlyTakesTrue)

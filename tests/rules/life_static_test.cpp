@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/life_static.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 
 using rules::LifePayment;
 using rules::LifeStatic;
@@ -21,8 +22,13 @@ TEST(LifeStaticTest, ReadsWhoAndWhich)
     const auto gain = LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player"));
     EXPECT_TRUE(gain.supported() && gain.stopsGain && !gain.stopsLoss);
     EXPECT_EQ(gain.players, LifeStatic::Everyone);
-    EXPECT_FALSE(
-        LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered")).supported());
+    // An Effect's static reads the players the Effect remembered; a printed line has none, so it stays manual.
+    const auto remembered =
+        LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered"));
+    EXPECT_TRUE(remembered.supported() && remembered.rememberedPlayer);
+    const rules::CardScript printed = rules::CardScript::parse(
+        "Name:Test\nManaCost:1\nTypes:Enchantment\nS:Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered\n");
+    EXPECT_TRUE(rules::checkSupport(printed.faces[0]).vetoed);
     EXPECT_FALSE(LifeStatic::parse(ScriptAbility::parse("Mode$ CantAttack")).present);
 }
 

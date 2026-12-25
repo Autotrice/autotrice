@@ -157,11 +157,19 @@ struct ManaRecord
     QList<UnattachedForCost> unattachedForCost;
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
+    bool mutateRecorded =
+        false; ///< PayCost: the payment marked the spell as a mutating cast; undoing it clears the mark
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
     bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
+    bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
     bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
     bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
+    /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
+    /// `faceBefore` (the face it was cast as) back.
+    bool faceRecorded = false;
+    QString faceBefore;
+    bool exileRecorded = false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -485,12 +493,21 @@ struct CostPayResult
     int giftValue = -1;
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
+    bool replicateCharged =
+        false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
+    int replicatesValue = 0;
+    bool repeatedCostCharged =
+        false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
+    int repeatedCostValue = 0;
     bool buybackCharged = false;
+    bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
     bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
+    bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
+    QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)

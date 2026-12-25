@@ -10,9 +10,11 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
@@ -503,7 +505,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
                     continue;
                 }
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
-                if (line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected")) {
+                if (!rules::isManaAbility(face, line)) {
                     continue; // the activate path offers the others
                 }
                 if (survival != GrantedSurvival::Survives) {
@@ -523,7 +525,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         }
     }
     for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
-        if (gained.line.api != QLatin1String("Mana") && gained.line.api != QLatin1String("ManaReflected")) {
+        if (!rules::isManaAbility(*gained.face, gained.line)) {
             continue;
         }
         if (loss.kind != AbilityLossKind::None) {
@@ -686,7 +688,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                     for (int i = 0; i < face->abilities.size(); ++i) {
                         const QString svar = QStringLiteral("#%1").arg(i);
                         const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
-                        if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
+                        if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability, *face)) {
                             add(face, svar, ability, from);
                         }
                     }
@@ -791,7 +793,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
             if (index < 0 || &lookup.script->faces[index] != gained.face ||
                 !rules::grantedActivationRuns(*gained.face, gained.line, true) ||
-                !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
+                !rules::checkGrantedChain(*gained.face, gained.line).isEmpty() ||
                 !activationGateHolds(walk, card, *gained.face, gained.line)) {
                 continue;
             }
@@ -828,8 +830,8 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                     seen |= have.key == key;
                 }
                 const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(name));
-                if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
-                    continue; // a mana line is offered by the mana path (grantedManaOf), not as an activated ability
+                if (rules::isManaAbility(face, ability)) {
+                    continue; // a mana ability is offered by the mana path (grantedManaOf), not as an activated ability
                 }
                 if (!seen && activationGateHolds(walk, card, face, ability)) {
                     result.append({card, &face, name, key, ability});

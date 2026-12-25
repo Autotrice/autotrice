@@ -93,10 +93,18 @@ TEST(T8ZoneMoveOptionsGainControl, OffTheBattlefieldStaysManual)
     EXPECT_TRUE(has(reasons, "param:ChangeZone.GainControl")) << reasons.join(',').toStdString();
 }
 
-TEST(T8ZoneMoveOptionsGainControl, DelayTriggerRememberedStaysManual)
+TEST(T8ZoneMoveOptionsGainControl, DelayTriggerRememberedIsReadForAGraveyardReturn)
 {
-    // Endless Whispers / Plague Reaver: the defined resolver does not name a delayed trigger's remembered player.
+    // t8-684, Plague Reaver: the delayed trigger carries the returned card and the player it returns under; the server
+    // reads that player from the trigger's remembered objects (zone_handler.cpp `delayedTaker`).
     const QStringList reasons = linkReasons("ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | "
+                                            "Destination$ Battlefield | GainControl$ DelayTriggerRemembered");
+    EXPECT_FALSE(has(reasons, "param:ChangeZone.GainControl")) << reasons.join(',').toStdString();
+}
+
+TEST(T8ZoneMoveOptionsGainControl, DelayTriggerRememberedFromElsewhereStaysManual)
+{
+    const QStringList reasons = linkReasons("ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Exile | "
                                             "Destination$ Battlefield | GainControl$ DelayTriggerRemembered");
     EXPECT_TRUE(has(reasons, "param:ChangeZone.GainControl")) << reasons.join(',').toStdString();
 }

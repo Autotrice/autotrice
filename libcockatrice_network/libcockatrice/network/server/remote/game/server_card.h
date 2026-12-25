@@ -74,6 +74,10 @@ struct TriggerEventRecord
     /// (`TriggerObjectsAttackers$Valid <selector>`), with the watcher's control relation filled; unset outside that
     /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
     std::optional<QList<rules::CardFacts>> attackers;
+    /// AttackersDeclared: only the declaration's attackers this trigger's ValidAttackers$ matched (as well as
+    /// AttackedTarget$), for `TriggerObjectsAttackers$CardPower` and `$GreatestCardPower`; unset outside that event.
+    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
+    std::optional<QList<rules::CardFacts>> matchedAttackers;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
@@ -425,6 +429,14 @@ struct CardRulesState
     /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears
     /// it).
     int suspendCastBy = -1;
+    /// EXILED-BY-YOU, server-only: the controller of the effect that put this card into exile (`Card.ExiledByYou`),
+    /// -1 when none is known. Z: cleared on any zone change, then set by the move when it lands in exile; R: no; U:
+    /// yes (whole-struct snapshot; the move's undo puts the card back, which clears it).
+    int exiledByPlayerId = -1;
+    /// SURVEILLED-THIS-TURN, server-only: the turn-history epoch in which a Surveil put this card into the graveyard
+    /// (`Card.surveilledThisTurn`), -1 when none. Z: cleared on any zone change, then set by the Surveil; R: no; U:
+    /// yes.
+    int surveilledEpoch = -1;
     /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
     /// instead of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
@@ -468,6 +480,12 @@ struct CardRulesState
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
+    /// REPLICATE, server-only: times CostPayer charged the replicate cost (-1: unknown). Kept apart from timesKicked so
+    /// a replicated spell is never "kicked". Z, R, U as timesKicked.
+    int timesReplicated = -1;
+    /// PSEUDO-KICKER, server-only: times CostPayer charged the repeated additional cost (-1: unknown). Kept apart from
+    /// timesKicked so such a spell is never "kicked". Z, R, U as timesKicked; copied by a copied spell (707.10).
+    int timesCostRepeated = -1;
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
@@ -506,9 +524,15 @@ struct CardRulesState
     /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
     /// apply. Z, R, U as evoked.
     bool dashed = false;
+    /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
+    /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
+    bool impended = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
+    /// KW-MUTATE, server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
+    /// as it resolves. Z, R, U as evoked.
+    bool mutateCast = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -522,9 +546,18 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
+    /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<QList<rules::CardFacts>> devoured;
     /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
     /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidReturned;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped. Z, R, U: as
+    /// paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidTapped;
+    /// The same creatures as objects: the tap leaves them on the battlefield, so `Tapped$CardPower` reads their power
+    /// as the ability resolves (CR 608.2h), and the facts above only when one has left. Z, R, U: as paidSacrificed.
+    QList<RememberedObject> paidTappedObjects;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -580,6 +613,14 @@ struct CardRulesState
     /// move off the battlefield; R: no (server-only; grantedKeywordsOf recomputes haste from it); U: yes (whole-struct
     /// snapshot; the enter-haste undo step clears it).
     bool enterHaste = false;
+    /// KW-TRIBUTE (CR 702.104): the opponent paid tribute as this permanent entered (put the counters on it), which
+    /// "if tribute wasn't paid" reads. Z: any reset and any move off the battlefield; R: no (server-only); U: yes
+    /// (whole-struct snapshot; the tribute undo step clears it).
+    bool tributePaid = false;
+    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid" reads
+    /// this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled prompt)
+    /// never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
+    bool tributeDeclined = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
@@ -677,6 +718,8 @@ struct OfferedMember
     /// The id the offer token had when it made this member, once another token took it in (a merge); -1 for a member
     /// that has always been on the token that holds it. Lets an undo of what made the offer find the member again.
     int originId = -1;
+    /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
+    int chosenPlayerId = -1;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -757,6 +800,9 @@ private:
     QList<OfferedMember> offeredQueue;
     /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
     int offeredOriginId = -1;
+    /// CR 113.7a / 608.2h: the player the source permanent had chosen when this ability was put on the stack, read
+    /// as `ChosenPlayer` at resolution even if the source has left, been blinked or ceased to exist. -1: none.
+    int offeredChosenPlayerId = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -999,6 +1045,22 @@ public:
     {
         rules.enterHaste = value;
     }
+    bool isTributePaid() const
+    {
+        return rules.tributePaid;
+    }
+    void setTributePaid(bool value)
+    {
+        rules.tributePaid = value;
+    }
+    bool isTributeDeclined() const
+    {
+        return rules.tributeDeclined;
+    }
+    void setTributeDeclined(bool value)
+    {
+        rules.tributeDeclined = value;
+    }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const
     {
@@ -1152,6 +1214,22 @@ public:
     void setSuspendCastBy(int playerId)
     {
         rules.suspendCastBy = playerId;
+    }
+    int getExiledByPlayerId() const
+    {
+        return rules.exiledByPlayerId;
+    }
+    void setExiledByPlayerId(int playerId)
+    {
+        rules.exiledByPlayerId = playerId;
+    }
+    int getSurveilledEpoch() const
+    {
+        return rules.surveilledEpoch;
+    }
+    void setSurveilledEpoch(int epoch)
+    {
+        rules.surveilledEpoch = epoch;
     }
     void setForetoldEpoch(int epoch)
     {
@@ -1321,6 +1399,22 @@ public:
     {
         return rules.timesKicked;
     }
+    int getTimesReplicated() const
+    {
+        return rules.timesReplicated;
+    }
+    void setTimesReplicated(int times)
+    {
+        rules.timesReplicated = times;
+    }
+    int getTimesCostRepeated() const
+    {
+        return rules.timesCostRepeated;
+    }
+    void setTimesCostRepeated(int times)
+    {
+        rules.timesCostRepeated = times;
+    }
     bool isBuybackPaid() const
     {
         return rules.buybackPaid;
@@ -1353,9 +1447,25 @@ public:
     {
         rules.dashed = value;
     }
+    bool isImpended() const
+    {
+        return rules.impended;
+    }
+    void setImpended(bool value)
+    {
+        rules.impended = value;
+    }
     void setBlitzed(bool value)
     {
         rules.blitzed = value;
+    }
+    bool isMutateCast() const
+    {
+        return rules.mutateCast;
+    }
+    void setMutateCast(bool value)
+    {
+        rules.mutateCast = value;
     }
     bool isOverloaded() const
     {
@@ -1385,9 +1495,30 @@ public:
     {
         return rules.paidExiled;
     }
+    const std::optional<QList<rules::CardFacts>> &getDevoured() const
+    {
+        return rules.devoured;
+    }
+    void setDevoured(std::optional<QList<rules::CardFacts>> facts)
+    {
+        rules.devoured = std::move(facts);
+    }
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {
         return rules.paidReturned;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
+    {
+        return rules.paidTapped;
+    }
+    const QList<RememberedObject> &getPaidTappedObjects() const
+    {
+        return rules.paidTappedObjects;
+    }
+    void setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects = {})
+    {
+        rules.paidTapped = std::move(tapped);
+        rules.paidTappedObjects = std::move(objects);
     }
     void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
     {
@@ -1947,6 +2078,7 @@ public:
     {
         offeredAbility = index;
         offeredTriggerSource = source;
+        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     int getOfferedTrigger() const
     {
@@ -1959,6 +2091,14 @@ public:
     void setOfferedTriggerSvar(const QString &svar)
     {
         offeredTriggerSvar = svar;
+    }
+    int getOfferedChosenPlayerId() const
+    {
+        return offeredChosenPlayerId;
+    }
+    void setOfferedChosenPlayerId(int id)
+    {
+        offeredChosenPlayerId = id;
     }
     Server_Card *getOfferedTriggerSource() const
     {
@@ -2011,7 +2151,7 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId};
+        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2024,6 +2164,7 @@ public:
         offeredTriggerSource = next.source;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
+        offeredChosenPlayerId = next.chosenPlayerId;
         return true;
     }
     /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
@@ -2034,6 +2175,7 @@ public:
         offeredTriggerSource = member.source;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
+        offeredChosenPlayerId = member.chosenPlayerId;
     }
     /// Merge: takes every member of @p other (its current one first, then its queue) after this token's own; each one
     /// remembers the id of the token it came from. @p other is left as it was (the caller removes it).
@@ -2156,6 +2298,7 @@ public:
     {
         offeredTrigger = index;
         offeredTriggerSource = source;
+        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     const QString &getActiveFace() const
     {

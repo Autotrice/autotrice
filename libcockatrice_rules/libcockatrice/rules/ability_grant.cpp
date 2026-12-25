@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "ability_grant.h"
 
+#include "ability_facts.h"
 #include "alt_cast_spec.h"
 #include "cost.h"
 #include "cost_modifier.h"
@@ -164,11 +165,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         if (!bad) {
             // T5b-CONT-ADDABILITY: a granted mana ability is run by the mana path, so that reader judges it: the
             // generic chain check refuses forms only the mana path reads (and misses the ones it refuses).
-            if (line.kind == QLatin1String("AB") &&
-                (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected"))) {
+            if (line.kind == QLatin1String("AB") && isManaAbility(grantorFace, line)) {
                 inner = parseGrantedMana(grantorFace, line, name).unsupported;
             } else {
-                inner = checkAbilityChain(grantorFace, line);
+                inner = checkGrantedChain(grantorFace, line);
             }
             bad = !inner.isEmpty();
         }
@@ -327,15 +327,18 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar)
 
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty)
 {
-    if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
-        line.api == QLatin1String("ManaReflected") || line.has(QStringLiteral("ActivationZone")) ||
-        line.has(QStringLiteral("Activator"))) {
+    if (!line.isValid() || line.kind != QLatin1String("AB") || isManaAbility(grantor, line) ||
+        line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Activator"))) {
         return false;
     }
-    if (line.has(QStringLiteral("Planeswalker"))) {
-        // A loyalty ability: only `Planeswalker$ True` with a cost of exactly one loyalty part (nothing else to pay).
+    if (line.has(QStringLiteral("Planeswalker")) &&
+        line.param(QStringLiteral("Planeswalker")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    if (isLoyaltyAbility(line)) {
+        // A loyalty ability: only with a cost of exactly one loyalty part (nothing else to pay).
         // LOYALTY-X: `SubCounter<X/LOYALTY>` (Kasmina's -X) too, with no mana X: CostPayer takes the announced X.
-        if (!allowLoyalty || line.param(QStringLiteral("Planeswalker")).trimmed() != QLatin1String("True")) {
+        if (!allowLoyalty) {
             return false;
         }
         const Cost loyalty = Cost::parse(line.param(QStringLiteral("Cost")));
@@ -367,11 +370,10 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     return grantedCostPayable(line.param(QStringLiteral("Cost")));
 }
 
-bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
+bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line, const CardFace &face) const
 {
-    const bool isMana = line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
-    const bool isLoyalty =
-        line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const bool isMana = isManaAbility(face, line);
+    const bool isLoyalty = isLoyaltyAbility(line);
     if (mana && *mana != isMana) {
         return false;
     }
