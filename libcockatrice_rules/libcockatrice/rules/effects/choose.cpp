@@ -954,9 +954,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.definedCards = QStringLiteral("ExiledWith");
         } else if (defined.isEventObject() &&
                    (defined.kind == DefinedSpec::TriggeredAttacker || defined.kind == DefinedSpec::TriggeredBlocker ||
-                    defined.kind == DefinedSpec::TriggeredCards)) {
+                    defined.kind == DefinedSpec::TriggeredSource || defined.kind == DefinedSpec::TriggeredCards)) {
             // TRIGGER-POOL: the objects of the event that set the trigger off (an attacker, a blocker, a batch, a
-            // filtered batch), read by the shared Defined resolver from the offer's record.
+            // filtered batch, the damage sources of a batch), read by the shared Defined resolver from the offer's
+            // record.
             spec.definedCards = cards;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);

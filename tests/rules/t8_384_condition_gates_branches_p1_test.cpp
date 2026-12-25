@@ -117,7 +117,7 @@ TEST(T8_384ConditionGatesBranchesP1, CelestialReunionStaysManualForItsChosenType
     EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
 }
 
-TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosStaysManualForItsEffectArms)
+TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosBranchReadsDungeonsNoEarlierLinkChanges)
 {
     const QString text = QStringLiteral(
         "Name:Test Caves\nManaCost:3 R\nTypes:Creature Human\nPT:5/3\n"
@@ -133,8 +133,9 @@ TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosStaysManualForItsEffectArms)
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
         "Description$ x\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:DungeonsCompleted$Amount\n");
-    // The arms are Effect links that remember objects: not a plain form a guard can wrap, so it stays manual.
-    EXPECT_TRUE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
+    // t8-802: dungeons completed is not something a Dig changes, so the gate measured up front is still right and
+    // the Effect arms need no guard.
+    EXPECT_FALSE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
 }
 
 TEST(T8_384ConditionGatesBranchesP1, ArmsThatAskOrLookAtTheLibraryStayManual)

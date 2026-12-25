@@ -225,6 +225,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::NonTargetedController;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
+    } else if (prop == QLatin1String("withLowestLife")) {
+        spec.kind = K::HighestLife; // the players tied for the least life: the same scan, read from the other end
+        spec.lowestLife = true;
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
         // `Player.Active` is Forge's short spelling of `Player.ActivePlayer` (Glyph of Reincarnation's `OwnedBy`).
         spec.kind = K::ActivePlayer;
@@ -407,6 +410,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
         spec.fewest = parsed.fewest;
+        spec.lowestLife = parsed.lowestLife;
         spec.amount = parsed.amount;
         spec.countCompare = parsed.countCompare;
         spec.countAmount = parsed.countAmount;
