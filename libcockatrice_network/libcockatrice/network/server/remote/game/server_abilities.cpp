@@ -364,6 +364,9 @@ void noteActivation(Server_Player *player,
     if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
         kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
     }
+    if (rules::isNinjutsuAbility(ability)) {
+        kinds.append(QStringLiteral("Ninjutsu"));
+    }
     if (restriction.boast) {
         kinds.append(QStringLiteral("Boast"));
     }

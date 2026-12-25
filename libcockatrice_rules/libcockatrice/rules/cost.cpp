@@ -331,6 +331,12 @@ bool Cost::hasLoyaltyCost() const
     return false;
 }
 
+bool isNinjutsuAbility(const ScriptAbility &line)
+{
+    return line.api == QLatin1String("ChangeZone") && line.param(QStringLiteral("Attacking")) == QLatin1String("True") &&
+           line.param(QStringLiteral("SpellDescription")) == QLatin1String("Ninjutsu");
+}
+
 bool isLoyaltyAbility(const ScriptAbility &line)
 {
     return line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
