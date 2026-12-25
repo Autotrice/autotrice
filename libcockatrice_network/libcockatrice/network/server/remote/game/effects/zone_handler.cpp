@@ -2244,7 +2244,8 @@ public:
         // B4: `Origin$ Stack | Defined$ Parent`: the resolving spell moves itself (Beacon of Creation, Time
         // Warp-likes). Q2d: with no Defined$ too ("exile CARDNAME with three time counters on it").
         if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
-            (spec.defined == QLatin1String("Parent") || spec.defined.isEmpty())) {
+            (spec.defined == QLatin1String("Parent") || spec.defined == QLatin1String("Self") ||
+             spec.defined.isEmpty())) {
             return planOwnSpell(link, ctx, spec, out);
         }
         // L474: a spell on the stack named by an earlier link or target (Narset's Reversal, Krark, Knowledge Pool).
