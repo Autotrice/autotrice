@@ -60,6 +60,9 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// LKI: what each card a `Destroy | RememberLKI$` remembered was as it left (CR 608.2h), for
+    /// `ConditionDefined$ RememberedLKI`. Planning-time only: a resumed segment has none, and the gate then refuses.
+    QHash<const Server_Card *, rules::CardFacts> lkiFacts;
     /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
     /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
     QHash<const Server_Card *, int> voteCounts;
