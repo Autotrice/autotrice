@@ -312,7 +312,14 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         // AG2: a combat mode, or CantRegenerate, is the receiver's own static for the animation's duration: the
         // server keeps the SVar name on the buff and the combat readers take the line from the grantor's face.
         if (line.isValid() && line.kind == QLatin1String("Mode") &&
-            (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate"))) {
+            (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate") ||
+             line.api == QLatin1String("CantSacrifice"))) {
+            // Only the receiver reads the granted line, so one about other permanents would protect nothing.
+            if (line.api == QLatin1String("CantSacrifice") &&
+                line.param(QStringLiteral("ValidCard")) != QLatin1String("Card.Self")) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.") + line.api);
+                continue;
+            }
             CardFace scratch; // the checks read only the SVars of the face the line came from
             scratch.svars = svars;
             const QStringList why = checkStaticLine(scratch, line);

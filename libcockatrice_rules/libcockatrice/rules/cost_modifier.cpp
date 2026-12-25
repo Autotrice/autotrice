@@ -133,22 +133,23 @@ bool parseTally(const QString &text, CostModifier &mod)
             return false;
         }
         const QStringList zones = head.mid(11, space - 11).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        static const QSet<QString> known = {"Battlefield", "Graveyard", "Exile", "Hand"};
+        static const QSet<QString> known = {"Battlefield", "Graveyard", "Exile", "Hand", "Library"};
         for (const QString &zone : zones) {
             if (!known.contains(zone)) {
-                return false; // libraries are hidden
+                return false;
             }
         }
         // Battlefield and graveyard counts are CountExpr's; only the zones it lacks are taken here.
-        if (!zones.contains(QLatin1String("Exile")) && !zones.contains(QLatin1String("Hand"))) {
+        if (!zones.contains(QLatin1String("Exile")) && !zones.contains(QLatin1String("Hand")) &&
+            !zones.contains(QLatin1String("Library"))) {
             return false;
         }
         const QString selector = head.mid(space + 1).trimmed();
         if (selector.contains(QLatin1Char('$'))) {
             return false;
         }
-        // Only your own hand may be counted: an opponent's is hidden.
-        if (zones.contains(QLatin1String("Hand"))) {
+        // Only your own hand or library may be counted: an opponent's is hidden.
+        if (zones.contains(QLatin1String("Hand")) || zones.contains(QLatin1String("Library"))) {
             for (const QString &alternative : selector.split(QLatin1Char(','))) {
                 if (!alternative.contains(QLatin1String("YouOwn")) && !alternative.contains(QLatin1String("YouCtrl"))) {
                     return false;

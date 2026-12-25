@@ -1720,12 +1720,20 @@ void fillCombatRelations(rules::CardFacts &facts,
             const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
             const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
             bool dealt = false;
+            bool dealtOpp = false;
             for (const rules::TurnDamageEvent &event : history->damageEvents) {
-                if (event.recipientPlayerId == youPlayer->getPlayerId() && event.amount > 0 &&
-                    event.source == cardKey) {
-                    dealt = true;
-                    break;
+                if (event.amount <= 0 || event.source != cardKey || event.recipientPlayerId < 0) {
+                    continue;
                 }
+                if (event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealt = true;
+                } else {
+                    dealtOpp = true;
+                }
+            }
+            if (dealtOpp || !history->damageTruncated) {
+                facts.dealtDamageToOppKnown = true;
+                facts.dealtDamageToOpp = dealtOpp;
             }
             if (dealt || !history->damageTruncated) {
                 facts.dealtDamageToYouKnown = true;
@@ -3305,8 +3313,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
-            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense in
-            // face->loyalty, which reads as 0 here.
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense
+            // in face->loyalty, which reads as 0 here.
             if (bool loyaltyOk = false; true) {
                 const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
                 const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
@@ -3471,6 +3479,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
                     facts.tributeDeclinedKnown = true;
                     facts.tributeDeclined = card->isTributeDeclined();
+                    facts.hasDevouredKnown = card->getDevoured().has_value();
+                    facts.hasDevoured = card->getDevoured().has_value() && !card->getDevoured()->isEmpty();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
