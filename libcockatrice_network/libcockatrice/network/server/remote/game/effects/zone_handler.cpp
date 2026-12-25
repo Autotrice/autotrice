@@ -343,7 +343,10 @@ private:
 class ExileLinkEffect : public PlannedEffect
 {
 public:
-    ExileLinkEffect(Server_Game *_game, Server_Card *_host, Server_Card *_card) : game(_game), host(_host), card(_card)
+    /// @p _haunt makes a KW-HAUNT link instead: the exiled card haunts @p _host (it never returns when the host
+    /// leaves; the link simply ends), and the `HauntedBy` selector reads it.
+    ExileLinkEffect(Server_Game *_game, Server_Card *_host, Server_Card *_card, bool _haunt = false)
+        : game(_game), host(_host), card(_card), haunt(_haunt)
     {
     }
 
@@ -373,11 +376,19 @@ public:
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
         entry.sourceZoneChanges = host->getZoneChanges();
-        entry.exileLink = true;
-        entry.exileOnMoved = true;
-        entry.remembers = true;
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
+        if (haunt) {
+            // KW-HAUNT: the link ends with either card. exileOnMoved drops it when the exiled card leaves exile;
+            // hostZoneChanges drops it once the haunted creature leaves the battlefield, as for UntilHostLeavesPlay.
+            entry.hauntLink = true;
+            entry.hostZoneChanges = host->getZoneChanges();
+            entry.exileOnMoved = true;
+        } else {
+            entry.exileLink = true;
+            entry.exileOnMoved = true;
+            entry.remembers = true;
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -390,6 +401,7 @@ private:
     Server_Game *game;
     Server_Card *host;
     Server_Card *card;
+    bool haunt;
 };
 
 /// R1b: links every card in @p cards (other than the host itself) to the source permanent once they are exiled.
@@ -1702,6 +1714,11 @@ public:
         if (!stackZones.isEmpty()) {
             return stackZones;
         }
+        // KW-HAUNT: a Haunting link targets the creature to haunt, on the battlefield; the card it exiles is
+        // Defined$, not a target.
+        if (link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")) {
+            return {ZoneNames::TABLE};
+        }
         // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
         // resolve then refused it ("is not in a graveyard") after the prompt had closed.
         // ZONE-EXILE-TARGET: an exile-origin link picks from exile only, for the same reason.
@@ -1723,7 +1740,11 @@ public:
                       Response_ValidTargets &out) const override
     {
         const QStringList stackZones = stackLinkZones(link);
-        const QString origin = originZone(link);
+        // KW-HAUNT: the creature a Haunting link haunts is on the battlefield, whatever zone the exiled card came
+        // from.
+        const QString origin = link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")
+                                   ? QString(ZoneNames::TABLE)
+                                   : originZone(link);
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
         const bool allowX = ctx.svars && ctx.svars->contains(QStringLiteral("X")) &&
                             rules::CountExpr::parseAmount(QStringLiteral("X"), *ctx.svars).isSupported();
@@ -2430,6 +2451,10 @@ public:
                                : (ownTwoZone || otherTwoZonePick) ? ownTwoZoneZone
                                                                   : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        if (spec.haunting) {
+            // KW-HAUNT: the targets are the haunt hosts; the card Defined$ names is the one exiled.
+            return planHaunting(spec, ctx, origin, destination, out);
+        }
         // Q2c: `ExileFaceDown$ True` is read by the hand pick (planChosen), the library search (planLibrarySearch)
         // and the named top card (planLibraryRemembered); any other move stays manual rather than exiling face up.
         if (spec.exileFaceDown &&
@@ -5350,6 +5375,60 @@ private:
         if (spec.imprint && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             imprint(ctx, ctx.sourcePermanent, cards, out, spec.imprintLast);
+        }
+        return {};
+    }
+
+    /// KW-HAUNT: `Haunting$ True` on a targeted ChangeZone moves the card `Defined$` names (the haunted card's last
+    /// known object, in a graveyard) to exile and links it to the creatures this link targets. The targets are the
+    /// haunt hosts only: they are never moved.
+    static QString planHaunting(const rules::ZoneMoveSpec &spec,
+                                const EffectPlanContext &ctx,
+                                const QString &origin,
+                                const QString &destination,
+                                EffectPlan &out)
+    {
+        if (!ctx.targeted) {
+            return QStringLiteral("this Haunting move needs a target creature; resolve it by hand");
+        }
+        if (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
+            return QStringLiteral("this Haunting move is only resolved from a graveyard to exile; resolve it by hand");
+        }
+        // The card that set the trigger off: once it has left the graveyard again, nothing happens (CR 400.7).
+        const TriggerEventRecord *event =
+            ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+        Server_Card *moved = event ? event->newCardPtr() : nullptr;
+        Server_CardZone *movedZone = moved ? moved->getZone() : nullptr;
+        if (!movedZone || movedZone->getName() != QLatin1String(ZoneNames::GRAVE)) {
+            return {};
+        }
+        QList<Server_Card *> hosts;
+        for (const EffectTarget &each : ctx.targets) {
+            if (!each.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            hosts.append(each.card);
+        }
+        if (hosts.isEmpty()) {
+            return {}; // no creature to haunt: the card stays in the graveyard
+        }
+        QList<EffectTarget> named;
+        if (const QString reason =
+                definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, origin, named);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : named) {
+            if (!each.card || !each.controller) {
+                return QStringLiteral("can't find the card this effect exiles; resolve it by hand");
+            }
+            if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, 0, out);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (Server_Card *host : hosts) {
+                out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, host, each.card, true));
+            }
         }
         return {};
     }

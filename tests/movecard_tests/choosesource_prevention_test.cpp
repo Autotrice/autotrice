@@ -106,6 +106,22 @@ const char *kScripts[][2] = {
                     "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict+RedSource | "
                     "ValidTarget$ You | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
                     "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // t8-801: the Deflecting Palm shape: the prevented damage is dealt to the chosen source's controller instead.
+    {"reflector", "Name:Test Reflector\nManaCost:R W\nTypes:Instant\n"
+                  "A:SP$ ChooseSource | Choices$ Card,Emblem | SubAbility$ DBShield\n"
+                  "SVar:DBShield:DB$ Effect | Name$ Test Reflector Shield | ReplacementEffects$ RPrevent\n"
+                  "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
+                  "ValidTarget$ You | ReplaceWith$ Reflect | PreventionEffect$ True | Description$ Prevent it.\n"
+                  "SVar:Reflect:DB$ DealDamage | Defined$ ChosenCardController | DamageSource$ EffectSource | "
+                  "NumDmg$ X | SubAbility$ Exile\n"
+                  "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+                  "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
+                "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
+                "IsDamage$ True | ReplaceWith$ ReduceLoss | Description$ Damage can't reduce you below 1.\n"
+                "SVar:ReduceLoss:DB$ ReplaceEffect | VarName$ Amount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$Amount/LimitMax.Difference\n"
+                "SVar:Difference:Count$YourLifeTotal/Minus.1\n"},
     // Not once only: every damage from the chosen source to you this turn is prevented.
     {"plainsentinel", "Name:Test Plain Sentinel\nManaCost:W\nTypes:Instant\n"
                       "A:SP$ ChooseSource | Defined$ You | Choices$ Card | SubAbility$ DBShield\n"
@@ -123,6 +139,8 @@ std::string makeDeck()
     deck.addCard("Test Red Sentinel", "main");
     deck.addCard("Test Blue Bolt", "main");
     deck.addCard("Test Plain Sentinel", "main");
+    deck.addCard("Test Reflector", "main");
+    deck.addCard("Test Worship", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -325,6 +343,57 @@ TEST_F(ChoosesourcePreventionTest, ChosenSourceDamagePreventedOnceOnlyAndUndone)
     GameEventStorage u3;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, u3), Response::RespOk);
     EXPECT_EQ(game->preventShieldOf(0, -1, nullptr), 0);
+}
+
+TEST_F(ChoosesourcePreventionTest, ReflectingShieldDealsThePreventedDamageToTheSourcesControllerAndUndoes)
+{
+    startGame();
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *reflector = put(players[0], "Test Reflector", ZoneNames::STACK);
+    ASSERT_TRUE(bolt && reflector);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reflector, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
+    ASSERT_GT(game->preventShieldOf(0, -1, bolt), 0);
+
+    ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40); // prevented
+    EXPECT_EQ(life(players[1]), 37); // the bolt's controller takes that much
+    EXPECT_EQ(game->preventShieldOf(0, -1, bolt), 0);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage u1;
+    ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u1), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_GT(game->preventShieldOf(0, -1, bolt), 0);
+}
+
+// The reflected damage is damage: a LifeReduced damage floor (Worship) on the source's controller limits it.
+TEST_F(ChoosesourcePreventionTest, ReflectedDamageIsLimitedByADamageFloor)
+{
+    startGame();
+    put(players[1], "Test Worship", ZoneNames::TABLE);
+    GameEventStorage setup;
+    players[1]->changeLife(-38, setup); // 40 -> 2
+    ASSERT_EQ(life(players[1]), 2);
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *reflector = put(players[0], "Test Reflector", ZoneNames::STACK);
+    ASSERT_TRUE(bolt && reflector);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reflector, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
+    ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 1) << "3 reflected damage from 2 life stops at the floor";
 }
 
 TEST_F(ChoosesourcePreventionTest, ChosenSourceThatMovedIsAnotherObject)

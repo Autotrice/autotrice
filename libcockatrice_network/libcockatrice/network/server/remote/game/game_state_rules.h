@@ -8,7 +8,7 @@
 /// apart from the effects and the moments: undoing one that left those alone, such as an arrow, must not put back what
 /// they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
-///   nextMomentId (a kept mana record can outlive a rewind, so a number must not come twice),
+///   nextMomentId, lastCombatSerial (a kept mana record can outlive a rewind, so a number must not come twice),
 ///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
 ///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
 ///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
@@ -372,7 +372,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
-           rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
+           rsame(a.exiledWith, b.exiledWith) && rsame(a.hauntLink, b.hauntLink) && rsame(a.melded, b.melded) &&
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
@@ -400,7 +400,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventCombatOnly, b.preventCombatOnly) && rsame(a.preventSpent, b.preventSpent) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) && rsame(a.preventReflect, b.preventReflect) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
@@ -552,8 +552,8 @@ struct RuleFields
     }
     static auto prompts(auto &r)
     {
-        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatAdvance,
-                        r.enterPrompts);
+        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatSerial,
+                        r.combatAdvance, r.enterPrompts);
     }
     static auto turn(auto &r)
     {
@@ -568,7 +568,7 @@ struct RuleFields
     static auto effects(auto &r)
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths);
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects);
     }
     static auto moments(auto &r)
     {

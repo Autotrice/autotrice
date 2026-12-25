@@ -194,7 +194,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // included) is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
-                                spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty();
+                                spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty() ||
+                                !spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty;
         // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
         // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
         // a face-down token or a token without a script: the handler refuses those at resolve.)

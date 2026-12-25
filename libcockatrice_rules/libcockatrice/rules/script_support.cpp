@@ -2834,7 +2834,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
-            !triggeredCounterForm && !triggeredSourceForm) {
+            !triggeredCounterForm && !triggeredSourceForm && !removesPlayerCounters(ability)) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             const DefinedSpec defined = DefinedSpec::parse(value);
             reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
@@ -2872,13 +2872,17 @@ void checkParams(const ScriptAbility &ability,
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             // AUX-PLAYER-TARGET: a player-only ValidTgts$ beside a Defined$ the handler acts on is read as an actor,
             // not a second subject. THIS-DEFINED: Pump's ThisDefinedAndTgts$ Self covers a Defined$ Self beside its
-            // targets (the handler appends the source).
+            // targets (the handler appends the source). KW-HAUNT: a Haunting ChangeZone's Defined$ is the card that
+            // is exiled while ValidTgts$ names the creatures it haunts.
             const bool sourceCoveredByThisDefined =
                 ability.api == QLatin1String("Pump") && defined.kind == DefinedSpec::Self &&
                 ability.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+            const bool hauntingDefined = ability.api == QLatin1String("ChangeZone") &&
+                                         ability.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True") &&
+                                         defined.kind == DefinedSpec::TriggeredNew;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
-                !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined &&
+                !definedBesidePlayerTarget(ability) && !sourceCoveredByThisDefined && !hauntingDefined &&
                 (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
@@ -3145,8 +3149,10 @@ void checkParams(const ScriptAbility &ability,
             const bool chosenForm = playerChosen && ability.has(QStringLiteral("Choices")) &&
                                     (PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenPlayer ||
                                      PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenAndYou);
+            // Final Act: `RemoveCounter | Defined$ Opponent` takes player counters off each opponent.
+            const bool playerCountersForm = removesPlayerCounters(ability);
             if (DefinedSpec::parse(who).kind != DefinedSpec::Self && !triggeredForm && !triggeredSourceForm &&
-                !resolverForm && !pickedForm && !chosenForm) {
+                !playerCountersForm && !resolverForm && !pickedForm && !chosenForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -7345,9 +7351,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it, but these handlers
         // look for the card on the battlefield and would refuse every time.
-        const bool battlefieldOnly = ability.api == QLatin1String("Animate") ||
-                                     ability.api == QLatin1String("GainControl") ||
-                                     ability.api == QLatin1String("PutCounter");
+        // Animate reads the spell too: the buff is kept on the stack spell and follows it onto the battlefield.
+        const bool battlefieldOnly =
+            ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("PutCounter");
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell && !battlefieldOnly;
         // Dies / Sacrificed: the card is in the graveyard when the trigger resolves, so a link that takes it from the
         // battlefield is refused every time.
@@ -9295,6 +9301,21 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
             if (!ok || amount < 1) {
                 entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
+            }
+        } else if (entry.family == QLatin1String("Haunt")) {
+            // KW-HAUNT: CardScript::parse expands `K:Haunt:<SVar>` on a creature into the entry / haunt-host
+            // triggers running <SVar> and the exile link, judged by the `T:` and effect checks. A spell's Haunt stays
+            // manual (it needs a "put into a graveyard after resolving" trigger), and a missing SVar is not expanded.
+            entry.recognised = true;
+            const QString svar = line.trimmed().section(QLatin1Char(':'), 1, 1).trimmed();
+            const bool creature =
+                face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
+            if (face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"))) {
+                entry.reasons.append(QStringLiteral("keyword:Haunt.spell"));
+            } else if (!creature) {
+                entry.reasons.append(QStringLiteral("keyword:Haunt.shape"));
+            } else if (svar.isEmpty() || !face.svars.contains(svar)) {
+                entry.reasons.append(QStringLiteral("keyword:Haunt.svar"));
             }
         } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
                    entry.family == QLatin1String("Extort")) {
