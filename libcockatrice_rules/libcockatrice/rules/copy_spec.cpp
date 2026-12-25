@@ -403,7 +403,14 @@ struct Parser
                 selfSvar = it.key();
             }
         }
-        if (spec.api != CopySpec::Api::CopyPermanent ||
+        // Another SVar that runs this one through SubAbility$ is an indirect link the server does not unpick.
+        bool indirect = false;
+        for (auto it = svars.cbegin(); it != svars.cend() && !selfSvar.isEmpty(); ++it) {
+            indirect = indirect || (it.key() != selfSvar &&
+                                    ScriptAbility::parse(it.value()).param(QStringLiteral("SubAbility")).trimmed() ==
+                                        selfSvar);
+        }
+        if (spec.api != CopySpec::Api::CopyPermanent || indirect ||
             line.param(QStringLiteral("DoesntHaveThisAbility")).trimmed() != kTrue || selfSvar.isEmpty() ||
             !spec.grantedAbility.isEmpty() || line.has(QStringLiteral("AddTriggers")) ||
             line.has(QStringLiteral("AddAbilities")) || line.has(QStringLiteral("AddSVars"))) {

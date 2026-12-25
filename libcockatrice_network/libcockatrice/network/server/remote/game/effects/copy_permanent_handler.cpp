@@ -80,7 +80,13 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
-    if (!mods.grantedAbility.isEmpty()) {
+    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
+    bool grantsLine = false;
+    for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        grantsLine = grantsLine || (!item.startsWith(QLatin1String("Without:")) &&
+                                    !item.startsWith(QLatin1String("Loyalty:")));
+    }
+    if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
     }
     if (!mods.addTypes.isEmpty()) {
@@ -456,20 +462,6 @@ public:
         countersAmount = _amount;
     }
 
-    /// `SetLoyalty$ N`: a token whose copied face is a planeswalker enters with N loyalty counters (its starting
-    /// loyalty is N, not the printed one). The counters go on through the board's counter lines like WithCountersType$
-    /// ones.
-    void armStartLoyalty(Server_Game *_game,
-                         const rules::CardScriptLibrary *_library,
-                         const QList<Server_Player *> &_players,
-                         int _loyalty)
-    {
-        game = _game;
-        library = _library;
-        players = _players;
-        startLoyalty = _loyalty;
-    }
-
     [[nodiscard]] QList<Server_Card *> madeTokens() const override
     {
         return made;
@@ -508,20 +500,6 @@ public:
                 if (counters > 0) {
                     (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
                                                          counters);
-                }
-            }
-            if (game && library && startLoyalty > 0) {
-                const rules::CardFace *face = serverrules::printedFaceOf(*library, token);
-                const QStringList faceTypes =
-                    face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
-                if (faceTypes.contains(QStringLiteral("Planeswalker"))) {
-                    const QString loyalty = QStringLiteral("loyalty");
-                    const int counters = effectsupport::replacedCounterCount(
-                        *library, players, token, caster, loyalty, startLoyalty, caster, enteringWith(game, token));
-                    if (counters > 0) {
-                        (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, loyalty,
-                                                             counters);
-                    }
                 }
             }
             undoStep.createdTokenIds.append(token->getId());
@@ -613,7 +591,6 @@ private:
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
     QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
     int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
-    int startLoyalty = 0;                              ///< armStartLoyalty: `SetLoyalty$`
     QStringList removeKeywords;                        ///< armKeywordRemoval: `RemoveKeywords$`
 };
 
@@ -927,9 +904,6 @@ void appendTokens(const rules::CopySpec &spec,
     const QString source = ctx.spell ? ctx.spell->getName() : QString();
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
-    }
-    if (spec.setsLoyalty) {
-        effect->armStartLoyalty(ctx.game, ctx.library, ctx.players, spec.setLoyalty);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
     if (!spec.removeKeywords.isEmpty()) {

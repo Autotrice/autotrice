@@ -275,6 +275,11 @@ TEST_F(CopyTest, SupportCheck)
                     .contains(QStringLiteral("param:CopyPermanent.DoesntHaveThisAbility")));
     EXPECT_TRUE(reasons(svars.value("Other").toUtf8().constData(), svars)
                     .contains(QStringLiteral("param:CopyPermanent.DoesntHaveThisAbility")));
+    // A copy line reached only through another SVar's SubAbility$ is not removed by the face edit: stays manual.
+    const QMap<QString, QString> chained{{"Outer", "DB$ Draw | SubAbility$ Inner"},
+                                         {"Inner", "DB$ CopyPermanent | Defined$ Self | DoesntHaveThisAbility$ True"}};
+    EXPECT_TRUE(reasons(chained.value("Inner").toUtf8().constData(), chained)
+                    .contains(QStringLiteral("param:CopyPermanent.DoesntHaveThisAbility")));
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | NonLegendary$ True | SetLoyalty$ 1", {}).isEmpty());
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Self | SetLoyalty$ X", {}).isEmpty());
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Self | SetLoyalty$ 0", {}).isEmpty());
@@ -306,6 +311,21 @@ TEST_F(CopyTest, TokenCopyLacksTheAbilityThatMadeIt)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Twin"), 1);
 }
 
+TEST_F(CopyTest, TokenCopyNoteDoesNotClaimAGrantedAbility)
+{
+    startGame();
+    Server_Card *twin = put(players[0], "Test Twin", ZoneNames::TABLE);
+    ASSERT_NE(twin, nullptr);
+    Server_Card *trigger = players[0]->getZones().value(ZoneNames::STACK)->getCards().value(0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card != twin) {
+            EXPECT_FALSE(card->getAnnotation().contains(QStringLiteral("has this ability"))) << "note";
+        }
+    }
+}
+
 TEST_F(CopyTest, TokenCopyStartsWithTheSetLoyalty)
 {
     startGame();
@@ -314,11 +334,13 @@ TEST_F(CopyTest, TokenCopyStartsWithTheSetLoyalty)
     ASSERT_NE(walker, nullptr);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], walker, cast), Response::RespOk) << refusalOf(cast).toStdString();
+    game->applyEnterReplacements(cast);
     game->offerTriggers(cast);
     Server_Card *trigger = players[0]->getZones().value(ZoneNames::STACK)->getCards().value(0);
     ASSERT_NE(trigger, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->applyEnterReplacements(ges); // the entering token's starting loyalty is added once, here
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Walker"), 2);
     Server_Card *token = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
