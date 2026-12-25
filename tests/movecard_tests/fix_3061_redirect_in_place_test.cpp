@@ -84,6 +84,13 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
+    {"grove", "Name:Test Grove\nTypes:Land\n"},
+    {"wheel", "Name:Test Wheel\nManaCost:G W\nTypes:Enchantment\nR:Event$ Moved | ActiveZones$ Battlefield | "
+              "Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy Player.EnchantedBy | ReplaceWith$ "
+              "Reveal\nSVar:Reveal:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ "
+              "ReplacedCard | LibraryPosition$ -1 | Reveal$ True | Shuffle$ False\n"},
+    {"thorns", "Name:Test Thorns\nManaCost:4 G G\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Artifact | "
+               "SubAbility$ DBLand\nSVar:DBLand:DB$ Destroy | ValidTgts$ Land\n"},
     {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\nR:Event$ Moved | ActiveZones$ Battlefield | "
              "Destination$ Graveyard | ValidCard$ Card | ReplaceWith$ Exile\nSVar:Exile:DB$ ChangeZone | Hidden$ "
              "True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
@@ -296,13 +303,16 @@ protected:
         return lines;
     }
 
-    void cast(const QString &name, Server_Card *target = nullptr)
+    void cast(const QString &name, Server_Card *target = nullptr, Server_Card *secondTarget = nullptr)
     {
         GameEventStorage ges;
         spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         if (target) {
             ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        }
+        if (secondTarget) {
+            ASSERT_EQ(arrow(players[0], spell, secondTarget), Response::RespOk);
         }
         before = snapshot();
         ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -426,6 +436,46 @@ TEST_F(RedirectInPlaceTest, ARedirectedSacrificeIsFollowedByTheDiscard)
         EXPECT_EQ(opponent->getLifeTotal(), life - 4);
     }
     ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
+}
+
+/// Rain of Thorns against a player enchanted by Wheel of Sun and Moon: each destroyed card goes to the bottom of the
+/// library with its own effect, so the first one is no longer the last card there.
+TEST_F(RedirectInPlaceTest, TwoEffectsEachPutACardOnTheBottomOfOneLibrary)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Test Wheel", ZoneNames::TABLE);
+    ASSERT_NE(wheel, nullptr);
+    wheel->setEnchantedPlayerId(players[1]->getPlayerId());
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(cast("Test Thorns", rock, grove));
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(names(players[1], ZoneNames::TABLE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::DECK).mid(names(players[1], ZoneNames::DECK).size() - 2),
+              (QStringList{"Test Rock", "Test Grove"}));
+    ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
+}
+
+/// The library still holds other cards of that name: only the card that was put there counts.
+TEST_F(RedirectInPlaceTest, UndoIsRefusedOnceACardHasLeftTheLibrary)
+{
+    startGame();
+    Server_Card *wheel = put(players[0], "Test Wheel", ZoneNames::TABLE);
+    ASSERT_NE(wheel, nullptr);
+    wheel->setEnchantedPlayerId(players[1]->getPlayerId());
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(cast("Test Thorns", rock, grove));
+    Server_CardZone *deck = players[1]->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(int(deck->getCards().indexOf(rock))); // the library addresses cards by position
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, deck, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
+    ASSERT_GT(count(players[1], ZoneNames::DECK, "Test Rock"), 0);
+    const QStringList after = snapshot();
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), after);
 }
 
 } // namespace
