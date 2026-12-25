@@ -853,11 +853,20 @@ private:
     /// The full game state as diffable lines: every card of every zone (ServerInfo_Card is the same view the
     /// reconnect snapshot serialises), player counters, the mana pool, and the omniscient snapshot minus its player list
     /// (stack order, combat, prompt, statics, phase). Library order is kept apart: a shuffle is not undoable.
+    /// An undo history entry as far as the check for a pushed-out resolve needs it.
+    struct HistoryEntry
+    {
+        int id;
+        bool step;    ///< a server step: not counted toward the history's limit
+        bool resolve; ///< a spell, combat damage or a state-based action: what "last resolve" can name
+        QString label;
+    };
     struct Dump
     {
         QStringList lines;
         QStringList order;    ///< library positions
         QStringList triggerLines; ///< lines with trigger-offer ids replaced by their source (xfail redo-trigger-id only)
+        QList<HistoryEntry> history; ///< oldest first
     };
 
     /// Protobuf text format flattened to one "path.field: value" line per scalar, so a diff names the field.
@@ -929,6 +938,12 @@ private:
             d.lines << f;
             d.triggerLines << f;
         }
+        for (const ServerInfo_ResolveHistoryEntry &e : snap.resolve_history()) {
+            d.history.append({int(e.id()), e.is_step(),
+                              e.kind() != ServerInfo_ResolveHistoryEntry::ACTION &&
+                                  e.kind() != ServerInfo_ResolveHistoryEntry::STEP,
+                              QString::fromStdString(e.label())});
+        }
         snap.clear_player_list();
         snap.clear_seconds_elapsed();
         snap.clear_local_player_id();
@@ -992,6 +1007,45 @@ private:
         l.replace(field, QStringLiteral("\\1: "));
         return l;
     }
+    /// @p pre without its last resolve when the probed command pushed that resolve out of the full history, so that no
+    /// undo can name it again. The ids must prove it: the history drops its oldest entry first and ids only go up, so
+    /// the resolve has to be gone already in @p post (before the undo), older than all that is left there and in
+    /// @p got, with the history at its limit. Anything else stays in, and is reported when @p got lacks it.
+    Dump withoutPushedOutResolve(const Dump &pre, const Dump &post, const Dump &got)
+    {
+        constexpr int limit = 50; // Server_Game::MAX_UNDO_ENTRIES, steps not counted
+        const QLatin1String lastResolve("game last_resolve_");
+        const auto last = std::find_if(pre.history.crbegin(), pre.history.crend(),
+                                       [](const HistoryEntry &e) { return e.resolve; });
+        if (last == pre.history.crend() || post.history.isEmpty() || got.history.isEmpty()) {
+            return pre;
+        }
+        const auto actions =
+            std::count_if(post.history.cbegin(), post.history.cend(), [](const HistoryEntry &e) { return !e.step; });
+        const auto newer = [&last](const HistoryEntry &e) { return e.id > last->id; };
+        const bool pushedOut = actions == limit && std::all_of(post.history.cbegin(), post.history.cend(), newer) &&
+                               std::all_of(got.history.cbegin(), got.history.cend(), newer);
+        const bool namesOne = std::any_of(got.lines.cbegin(), got.lines.cend(), [&lastResolve](const QString &l) {
+            return l.startsWith(lastResolve);
+        });
+        if (!pushedOut || namesOne) {
+            return pre;
+        }
+        commandLog << QString("PROBE NOTE the full history (%1 actions) pushed out the last resolve %2 (id %3, oldest "
+                              "left is id %4): not expected back")
+                          .arg(actions)
+                          .arg(last->label)
+                          .arg(last->id)
+                          .arg(post.history.first().id);
+        Dump out = pre;
+        for (QStringList *lines : {&out.lines, &out.triggerLines}) {
+            lines->erase(std::remove_if(lines->begin(), lines->end(),
+                                        [&lastResolve](const QString &l) { return l.startsWith(lastResolve); }),
+                         lines->end());
+        }
+        return out;
+    }
+
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         // A history at its cap (Server_Game::MAX_UNDO_ENTRIES, 50 non-step entries) drops its oldest entry when the probed
@@ -1007,17 +1061,10 @@ private:
         // The cap is reached when the probed command pushes the history past 50 between the two dumps, not only when the
         // earlier dump was already full: an undo of a resolve that pushed 2 records onto 49 cannot bring back the evicted one.
         if (historyActions(want) >= 50 || historyActions(want) + newHistoryRecords > 50) {
-            // The evicted entry can have been the only resolve left: then no last resolve is named either. A different
-            // last resolve is still a mismatch.
-            const QLatin1String lastResolve("game last_resolve_");
-            const bool lastResolveEvicted =
-                std::none_of(got.lines.cbegin(), got.lines.cend(),
-                             [&lastResolve](const QString &l) { return l.startsWith(lastResolve); });
-            const auto noHistory = [&](const QStringList &in) {
+            const auto noHistory = [](const QStringList &in) {
                 QStringList out;
                 for (const QString &l : in) {
-                    if (!l.startsWith(QLatin1String("game resolve_history ")) &&
-                        !(lastResolveEvicted && l.startsWith(lastResolve))) {
+                    if (!l.startsWith(QLatin1String("game resolve_history "))) {
                         out << l;
                     }
                 }
@@ -1203,7 +1250,8 @@ private:
                 return;
             }
         }
-        const QString undone = compareDumps(pre, dumpState(), !usedRng);
+        const Dump afterUndo = dumpState();
+        const QString undone = compareDumps(withoutPushedOutResolve(pre, post, afterUndo), afterUndo, !usedRng);
         newHistoryRecords = 0; // only the undo-to-pre comparison spans the probed command's new records
         if (!undone.isEmpty()) {
             if (lastIdOnly) {
