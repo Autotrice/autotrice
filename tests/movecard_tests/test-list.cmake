@@ -950,6 +950,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
   t8_757_changezoneall_abilitycount_test
+  t8_779_changezone_allowlist_singletons_test
   train_t8_758_animate_keys_test
   train_t8_783_bid_life_test
   twisted_fates_test

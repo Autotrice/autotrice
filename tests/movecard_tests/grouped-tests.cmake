@@ -369,6 +369,7 @@ set(MOVECARD_GROUPED_TESTS
     storm_test
     suspend_prereq_test
     suspend_test
+    t8_779_changezone_allowlist_singletons_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test

@@ -2362,8 +2362,9 @@ void checkParams(const ScriptAbility &ability,
             static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
                                               QStringLiteral("Graveyard"),   QStringLiteral("Exile"),
                                               QStringLiteral("Command"),     QStringLiteral("Stack")};
-            bool known = true;
-            for (const QString &part : ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QStringList parts = ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            bool known = !parts.isEmpty();
+            for (const QString &part : parts) {
                 known = known && zones.contains(part.trimmed(), Qt::CaseInsensitive);
             }
             if (known) {

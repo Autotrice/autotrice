@@ -75,22 +75,38 @@ QString forgeZoneName(const QString &zoneName)
 /// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
-    const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
-    if (value.isEmpty()) {
-        return zoneName == QLatin1String(ZoneNames::TABLE);
+    const QString declared = ability.param(QStringLiteral("ActivationZone")).trimmed();
+    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from; without
+    // ActivationZone$ the base zone is the battlefield.
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
+    if (declared.isEmpty() && (zoneName == QLatin1String(ZoneNames::TABLE))) {
+        return true;
+    }
+    if (declared.isEmpty() && extra.isEmpty()) {
+        return false;
     }
     const QString here = forgeZoneName(zoneName);
     if (here.isEmpty()) {
         return false;
     }
-    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from.
-    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
-    for (const QString &part : (value + QLatin1Char(',') + extra).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    const QString value = declared.isEmpty() ? extra : declared + QLatin1Char(',') + extra;
+    for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
     return false;
+}
+
+/// The zones an ability may be activated from, for the refusal notice.
+QString activationZoneText(const rules::ScriptAbility &ability)
+{
+    QString text = ability.param(QStringLiteral("ActivationZone")).trimmed().toLower();
+    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed().toLower();
+    if (text.isEmpty()) {
+        text = QStringLiteral("the battlefield");
+    }
+    return extra.isEmpty() ? text : text + QLatin1Char(',') + extra;
 }
 
 AbilityActivation refused(AbilityActivation result, const QString &reason, bool unsupported)
@@ -629,9 +645,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(
             result,
             QStringLiteral("%1 can only be activated from %2")
-                .arg(source->getName(), ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
-                                            ? QStringLiteral("the battlefield")
-                                            : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+                .arg(source->getName(), activationZoneText(ability)),
             false);
     }
     if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
