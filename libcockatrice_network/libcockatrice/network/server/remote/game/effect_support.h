@@ -778,9 +778,9 @@ int nextOpponentLeftOf(const QList<Server_Player *> &players, const Server_Playe
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
-/// `ControlledBy ChoosingPlayer` (the caster: a Charm with another Chooser$ is refused by the support check, so it never
-/// reaches here) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers; left
-/// unknown when it carries no readable memory).
+/// `ControlledBy ChoosingPlayer` (the caster: a Charm with another Chooser$ is refused by the support check, so it
+/// never reaches here) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers;
+/// left unknown when it carries no readable memory).
 void applyTargetPlayerRefFacts(rules::CardFacts &facts,
                                const QList<Server_Player *> &players,
                                const Server_Player *caster,
