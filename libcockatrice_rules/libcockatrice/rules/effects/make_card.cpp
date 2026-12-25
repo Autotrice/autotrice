@@ -79,10 +79,16 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     const bool namedByChoice = !ability.has(QStringLiteral("Name")) &&
                                ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard") &&
                                ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
-    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice) {
+    // `DefinedName$ Remembered`: a duplicate of each card an earlier link of the same resolve remembered (Replicating
+    // Terror's sacrificed creatures). The chain check (checkChain) wants a remembering producer; the server names the
+    // cards from the resolve's remembered set and refuses when it holds none. RememberMade$ stays manual.
+    const bool namedByMemory = !ability.has(QStringLiteral("Name")) &&
+                               ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered") &&
+                               ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice && !namedByMemory) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
-    if (!namedByTrigger && !namedByChoice &&
+    if (!namedByTrigger && !namedByChoice && !namedByMemory &&
         (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
