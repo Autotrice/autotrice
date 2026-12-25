@@ -1951,7 +1951,8 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
             return std::nullopt;
         }
         int count = 0;
-        const auto byDefender = board.turnHistory->attackedOpponentsByPlayer.value(view->id);
+        // Only attacks aimed at the player itself count, not at a planeswalker or battle of theirs (CR 508.3a).
+        const auto byDefender = board.turnHistory->attackedDirectlyByPlayer.value(view->id);
         for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
             count += (it.key() != view->id && !it.value().isEmpty()) ? 1 : 0;
         }

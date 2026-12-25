@@ -1181,7 +1181,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.triggeredSpellManaSpent = total;
             board.triggeredSpellManaColors = colors;
             // CostPayer ran for this cast (it recorded the mana), so the kick count is an answer too.
-            board.triggeredSpellKicked = cast->getTimesKicked();
+            if (cast->getTimesKicked() >= 0) {
+                board.triggeredSpellKicked = cast->getTimesKicked();
+            }
         }
         // REPLICATE: the times the cast spell's replicate cost was paid (CostPayer recorded it); unknown for a manual
         // cast.

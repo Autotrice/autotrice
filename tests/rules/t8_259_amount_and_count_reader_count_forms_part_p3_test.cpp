@@ -28,8 +28,10 @@ TEST(T8259CountFormsP3, ControllerOpponentsAttackedReadsThatPlayersHistory)
     auto history = std::make_shared<TurnHistory>();
     board.turnHistory = history;
     EXPECT_EQ(expr.evaluate(board), 0);
-    history->attackedOpponentsByPlayer[3][1].insert({1, 0});
-    history->attackedOpponentsByPlayer[3][2].insert({2, 0});
-    history->attackedOpponentsByPlayer[3][3].insert({3, 0}); // itself never counts
+    history->attackedDirectlyByPlayer[3][1].insert({1, 0});
+    history->attackedDirectlyByPlayer[3][2].insert({2, 0});
+    history->attackedDirectlyByPlayer[3][3].insert({3, 0}); // itself never counts
+    // Attacking only a planeswalker or battle of player 4 is recorded in the broad map, not the direct one.
+    history->attackedOpponentsByPlayer[3][4].insert({4, 0});
     EXPECT_EQ(expr.evaluate(board), 2);
 }
