@@ -1459,179 +1459,218 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     return result;
 }
 
+std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &trigger)
+{
+    if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
+        return std::nullopt;
+    }
+    ScriptAbility effect = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    // `DB$ RepeatEach | RepeatCards$ X | RepeatSubAbility$ <ManaReflected>`: the reflected mana once per card of X.
+    ScriptAbility repeat;
+    if (effect.isValid() && effect.api == QLatin1String("RepeatEach") && effect.kind != QLatin1String("Mode")) {
+        const ScriptAbility inner =
+            ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+        if (!inner.isValid() || inner.api != QLatin1String("ManaReflected") ||
+            inner.has(QStringLiteral("SubAbility")) || !effect.has(QStringLiteral("RepeatCards"))) {
+            return std::nullopt;
+        }
+        repeat = effect;
+        effect = inner;
+    }
+    const bool reflected = effect.api == QLatin1String("ManaReflected");
+    if (!effect.isValid() || (effect.api != QLatin1String("Mana") && !reflected) ||
+        effect.kind == QLatin1String("Mode")) {
+        return std::nullopt; // an effect that is not mana (damage, counters) is not a bonus
+    }
+    ManaBonus bonus;
+    static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static", "Produced"};
+    for (const auto &param : trigger.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first) && param.first != QLatin1String("CheckDefinedPlayer")) {
+            bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
+        }
+    }
+    const QString triggerProduced = trigger.param(QStringLiteral("Produced")).trimmed();
+    if (triggerProduced == QLatin1String("Chosen") || triggerProduced == QLatin1String("ChosenColor")) {
+        bonus.producedChosen = true; // only when the tap added the source's chosen colour
+    } else if (!triggerProduced.isEmpty()) {
+        bool letters = true;
+        for (const QChar c : triggerProduced) {
+            letters = letters && kSymbols.contains(c);
+        }
+        if (letters) {
+            bonus.producedMatch = triggerProduced;
+        } else {
+            bonus.unsupported << QStringLiteral("produced:") + triggerProduced;
+        }
+    }
+    const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
+    if (trigger.has(QStringLiteral("Activator")) && activator != QLatin1String("You")) {
+        bonus.unsupported << QStringLiteral("activator:") + activator;
+    }
+    bonus.activatorYou = activator == QLatin1String("You");
+    if (trigger.has(QStringLiteral("TriggerZones"))) {
+        const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+        if (zones == QLatin1String("Command")) {
+            bonus.commandZone = true; // a vanguard or plane's trigger, applied only while it sits there
+        } else if (zones != QLatin1String("Battlefield")) {
+            bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:TriggerZones"));
+        }
+    }
+    // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
+    // only while it holds, and the server judges it on the board at tap time.
+    bonus.gate = StaticCondition::parseParams(trigger);
+    if (!bonus.gate.isSupported()) {
+        bonus.unsupported += bonus.gate.reasons;
+    } else if (bonus.gate.conditional) {
+        bonus.unsupported += bonus.gate.unmeasurable(face.svars);
+    }
+    if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+        const QString text = trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed();
+        TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+        if (eventparams::designationCondition(text, designation)) {
+            bonus.checkDefinedPlayer = text;
+        } else {
+            bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:CheckDefinedPlayer"));
+        }
+    }
+    bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
+    for (const QString &part : bonus.valid.unsupported) {
+        bonus.unsupported << QStringLiteral("valid:") + part;
+    }
+    if (reflected) {
+        // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$
+        // You` is that player only when the trigger is limited to its controller's taps.
+        static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
+        for (const auto &param : effect.params) {
+            if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
+                bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + param.first);
+            }
+        }
+        if (effect.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Produced")) {
+            bonus.unsupported << QStringLiteral("reflect:") + effect.param(QStringLiteral("ReflectProperty")).trimmed();
+        }
+        const QString kind = effect.param(QStringLiteral("ColorOrType")).trimmed();
+        if (kind != QLatin1String("Type") && kind != QLatin1String("Color")) {
+            bonus.unsupported << QStringLiteral("reflect-kind:") + kind;
+        }
+        const QString defined = effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
+        // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
+        if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
+            !(defined == QLatin1String("You") &&
+              (bonus.activatorYou || everyAlternativeYouCtrl(trigger.param(QStringLiteral("ValidCard")))))) {
+            bonus.unsupported << QStringLiteral("defined:") + defined;
+        }
+        bonus.reflectProduced = true;
+        bonus.reflectType = kind == QLatin1String("Type");
+        if (repeat.isValid()) {
+            static const QSet<QString> repeatAllowed = {"RepeatCards", "RepeatSubAbility"};
+            for (const auto &param : repeat.params) {
+                if (!isIgnoredParam(param.first) && !repeatAllowed.contains(param.first)) {
+                    bonus.unsupported << attributedParamReason(repeat.api, QStringLiteral("param:") + param.first);
+                }
+            }
+            QString cards = repeat.param(QStringLiteral("RepeatCards")).trimmed();
+            const QString exclusion = QStringLiteral("+!TriggeredCard");
+            // Only a single selector's `+!TriggeredCard` property is read; the exclusion is one flag for the whole
+            // selector, and the server has no triggered-card scope for any other spelling of the negation.
+            if (!cards.contains(QLatin1Char(','))) {
+                const int at = cards.indexOf(exclusion);
+                if (at > 0) {
+                    cards.remove(at, exclusion.size());
+                    bonus.repeatExcludesTapped = true;
+                }
+            }
+            if (cards.contains(QLatin1String("!TriggeredCard"))) {
+                bonus.unsupported << QStringLiteral("valid:") + cards;
+            }
+            bonus.repeatEach = true;
+            bonus.repeatSelector = ValidSelector::parse(cards);
+            for (const QString &part : bonus.repeatSelector.unsupported) {
+                bonus.unsupported << QStringLiteral("valid:") + part;
+            }
+        }
+        return bonus;
+    }
+    ManaAbility parsed;
+    parseProduced(effect, face.svars, parsed);
+    bonus.unsupported += parsed.unsupported;
+    if (parsed.chosenColor && parsed.unsupported.isEmpty()) {
+        // `DB$ Mana | Produced$ Chosen` (Utopia Sprawl): one mana of the trigger source's chosen colour.
+        bonus.chosenColor = true;
+    } else if (parsed.unsupported.isEmpty()) {
+        // `Produced$ Any` / `Combo Any`: mana of colours the player picks at tap time (BONUS-PICK).
+        const bool anyColors = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
+                               !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
+                               !parsed.doublePool && parsed.amount >= 1 && parsed.fixed.isEmpty();
+        if (anyColors) {
+            bonus.anyColor = true;
+            bonus.anyColorAmount = parsed.amount;
+        } else if (parsed.counted && !parsed.choose && !parsed.fixed.isEmpty()) {
+            // `Produced$ G | Amount$ X`: the server repeats the fixed letters X times, counted at tap time.
+            bonus.counted = true;
+            bonus.count = parsed.count;
+        } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
+            bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
+        }
+    }
+    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
+        if (effect.has(key)) {
+            bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + key);
+        }
+    }
+    bonus.fixed = parsed.fixed;
+    return bonus;
+}
+
 QList<ManaBonus> manaBonuses(const CardFace &face)
 {
     QList<ManaBonus> result;
     for (int triggerIndex = 0; triggerIndex < face.triggers.size(); ++triggerIndex) {
-        const ScriptAbility &trigger = face.triggers[triggerIndex];
-        if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
-            continue;
+        if (std::optional<ManaBonus> bonus = manaBonusOf(face, face.triggers[triggerIndex])) {
+            bonus->triggerIndex = triggerIndex;
+            result.append(*bonus);
         }
-        ScriptAbility effect =
-            ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
-        // `DB$ RepeatEach | RepeatCards$ X | RepeatSubAbility$ <ManaReflected>`: the reflected mana once per card of X.
-        ScriptAbility repeat;
-        if (effect.isValid() && effect.api == QLatin1String("RepeatEach") && effect.kind != QLatin1String("Mode")) {
-            const ScriptAbility inner =
-                ScriptAbility::parse(face.svars.value(effect.param(QStringLiteral("RepeatSubAbility")).trimmed()));
-            if (!inner.isValid() || inner.api != QLatin1String("ManaReflected") ||
-                inner.has(QStringLiteral("SubAbility")) || !effect.has(QStringLiteral("RepeatCards"))) {
-                continue;
-            }
-            repeat = effect;
-            effect = inner;
-        }
-        const bool reflected = effect.api == QLatin1String("ManaReflected");
-        if (!effect.isValid() || (effect.api != QLatin1String("Mana") && !reflected) ||
-            effect.kind == QLatin1String("Mode")) {
-            continue; // an effect that is not mana (damage, counters) is not a bonus
-        }
-        ManaBonus bonus;
-        bonus.triggerIndex = triggerIndex;
-        static const QSet<QString> allowed = {"ValidCard",    "Activator", "Execute",
-                                              "TriggerZones", "Static",    "Produced"};
-        for (const auto &param : trigger.params) {
-            if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-                !StaticCondition::isGateKey(param.first) && param.first != QLatin1String("CheckDefinedPlayer")) {
-                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:") + param.first);
-            }
-        }
-        const QString triggerProduced = trigger.param(QStringLiteral("Produced")).trimmed();
-        if (triggerProduced == QLatin1String("Chosen") || triggerProduced == QLatin1String("ChosenColor")) {
-            bonus.producedChosen = true; // only when the tap added the source's chosen colour
-        } else if (!triggerProduced.isEmpty()) {
-            bool letters = true;
-            for (const QChar c : triggerProduced) {
-                letters = letters && kSymbols.contains(c);
-            }
-            if (letters) {
-                bonus.producedMatch = triggerProduced;
-            } else {
-                bonus.unsupported << QStringLiteral("produced:") + triggerProduced;
-            }
-        }
-        const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
-        if (trigger.has(QStringLiteral("Activator")) && activator != QLatin1String("You")) {
-            bonus.unsupported << QStringLiteral("activator:") + activator;
-        }
-        bonus.activatorYou = activator == QLatin1String("You");
-        if (trigger.has(QStringLiteral("TriggerZones"))) {
-            const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-            if (zones == QLatin1String("Command")) {
-                bonus.commandZone = true; // a vanguard or plane's trigger, applied only while it sits there
-            } else if (zones != QLatin1String("Battlefield")) {
-                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:TriggerZones"));
-            }
-        }
-        // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
-        // only while it holds, and the server judges it on the board at tap time.
-        bonus.gate = StaticCondition::parseParams(trigger);
-        if (!bonus.gate.isSupported()) {
-            bonus.unsupported += bonus.gate.reasons;
-        } else if (bonus.gate.conditional) {
-            bonus.unsupported += bonus.gate.unmeasurable(face.svars);
-        }
-        if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
-            const QString text = trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed();
-            TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
-            if (eventparams::designationCondition(text, designation)) {
-                bonus.checkDefinedPlayer = text;
-            } else {
-                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:CheckDefinedPlayer"));
-            }
-        }
-        bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
-        for (const QString &part : bonus.valid.unsupported) {
-            bonus.unsupported << QStringLiteral("valid:") + part;
-        }
-        if (reflected) {
-            // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$
-            // You` is that player only when the trigger is limited to its controller's taps.
-            static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
-            for (const auto &param : effect.params) {
-                if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
-                    bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + param.first);
-                }
-            }
-            if (effect.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Produced")) {
-                bonus.unsupported << QStringLiteral("reflect:") +
-                                         effect.param(QStringLiteral("ReflectProperty")).trimmed();
-            }
-            const QString kind = effect.param(QStringLiteral("ColorOrType")).trimmed();
-            if (kind != QLatin1String("Type") && kind != QLatin1String("Color")) {
-                bonus.unsupported << QStringLiteral("reflect-kind:") + kind;
-            }
-            const QString defined =
-                effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
-            // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
-            if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
-                !(defined == QLatin1String("You") &&
-                  (bonus.activatorYou || everyAlternativeYouCtrl(trigger.param(QStringLiteral("ValidCard")))))) {
-                bonus.unsupported << QStringLiteral("defined:") + defined;
-            }
-            bonus.reflectProduced = true;
-            bonus.reflectType = kind == QLatin1String("Type");
-            if (repeat.isValid()) {
-                static const QSet<QString> repeatAllowed = {"RepeatCards", "RepeatSubAbility"};
-                for (const auto &param : repeat.params) {
-                    if (!isIgnoredParam(param.first) && !repeatAllowed.contains(param.first)) {
-                        bonus.unsupported << attributedParamReason(repeat.api, QStringLiteral("param:") + param.first);
-                    }
-                }
-                QString cards = repeat.param(QStringLiteral("RepeatCards")).trimmed();
-                const QString exclusion = QStringLiteral("+!TriggeredCard");
-                // Only a single selector's `+!TriggeredCard` property is read; the exclusion is one flag for the whole
-                // selector, and the server has no triggered-card scope for any other spelling of the negation.
-                if (!cards.contains(QLatin1Char(','))) {
-                    const int at = cards.indexOf(exclusion);
-                    if (at > 0) {
-                        cards.remove(at, exclusion.size());
-                        bonus.repeatExcludesTapped = true;
-                    }
-                }
-                if (cards.contains(QLatin1String("!TriggeredCard"))) {
-                    bonus.unsupported << QStringLiteral("valid:") + cards;
-                }
-                bonus.repeatEach = true;
-                bonus.repeatSelector = ValidSelector::parse(cards);
-                for (const QString &part : bonus.repeatSelector.unsupported) {
-                    bonus.unsupported << QStringLiteral("valid:") + part;
-                }
-            }
-            result.append(bonus);
-            continue;
-        }
-        ManaAbility parsed;
-        parseProduced(effect, face.svars, parsed);
-        bonus.unsupported += parsed.unsupported;
-        if (parsed.chosenColor && parsed.unsupported.isEmpty()) {
-            // `DB$ Mana | Produced$ Chosen` (Utopia Sprawl): one mana of the trigger source's chosen colour.
-            bonus.chosenColor = true;
-        } else if (parsed.unsupported.isEmpty()) {
-            // `Produced$ Any` / `Combo Any`: mana of colours the player picks at tap time (BONUS-PICK).
-            const bool anyColors = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
-                                   !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
-                                   !parsed.doublePool && parsed.amount >= 1 && parsed.fixed.isEmpty();
-            if (anyColors) {
-                bonus.anyColor = true;
-                bonus.anyColorAmount = parsed.amount;
-            } else if (parsed.counted && !parsed.choose && !parsed.fixed.isEmpty()) {
-                // `Produced$ G | Amount$ X`: the server repeats the fixed letters X times, counted at tap time.
-                bonus.counted = true;
-                bonus.count = parsed.count;
-            } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
-                bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
-            }
-        }
-        for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
-            if (effect.has(key)) {
-                bonus.unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + key);
-            }
-        }
-        bonus.fixed = parsed.fixed;
-        result.append(bonus);
     }
     return result;
+}
+
+std::optional<ManaBonus> effectManaBonusOf(const CardFace &face, const ScriptAbility &trigger)
+{
+    std::optional<ManaBonus> bonus = manaBonusOf(face, trigger);
+    if (!bonus) {
+        return bonus;
+    }
+    // Only fixed letters or any-colour mana, judged from the tapped permanent alone: the Effect's memory, chosen
+    // colour, gates and board counts are not read for a line an Effect holds.
+    if (bonus->reflectProduced || bonus->chosenColor || bonus->counted || bonus->producedChosen ||
+        bonus->gate.conditional || !bonus->checkDefinedPlayer.isEmpty() || bonus->commandZone) {
+        bonus->unsupported << QStringLiteral("effect-hosted:form");
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard"));
+    for (const char *word : {"Remembered", "Imprinted", "Chosen", "Self", "EnchantedBy", "EquippedBy", "AttachedBy"}) {
+        if (valid.contains(QLatin1String(word))) {
+            bonus->unsupported << QStringLiteral("effect-hosted:valid:") + valid;
+            break;
+        }
+    }
+    // The mana path gives the mana to the player who tapped, so the script must name that player.
+    const ScriptAbility effect =
+        ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    static const QSet<QString> effectAllowed = {"Produced", "Amount", "Defined"};
+    for (const auto &param : effect.params) {
+        if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
+            bonus->unsupported << attributedParamReason(effect.api, QStringLiteral("param:") + param.first);
+        }
+    }
+    const QString defined = effect.param(QStringLiteral("Defined")).trimmed();
+    const bool tapper = defined == QLatin1String("TriggeredActivator") ||
+                        defined == QLatin1String("TriggeredCardController") ||
+                        (bonus->activatorYou && (defined.isEmpty() || defined == QLatin1String("You")));
+    if (!tapper) {
+        bonus->unsupported << QStringLiteral("defined:") + (defined.isEmpty() ? QStringLiteral("You") : defined);
+    }
+    return bonus;
 }
 
 QString colorIdentity(const CardScript &script)

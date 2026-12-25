@@ -66,10 +66,10 @@ set(MOVECARD_STANDARD_TESTS
   blight_test
   blitz_test
   blocking_selector_test
+  braids_sacrifice_server_test
   branch_conditionsvar_test
   branch_phasing_rest_test
   branch_test
-  braids_sacrifice_server_test
   cant_block_by_shapes_test
   cant_change_life_test
   cant_prevent_damage_test
@@ -747,6 +747,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
+  t8_735_trig_mana_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -901,6 +902,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_576_impending_test
   train_t8_577_bestow_cast_as_an_aura_test
   train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
+  train_t8_576_impending_test
   train_t8_574_cast_as_the_back_face_disturb_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
   train_t8_581_optional_untap_and_split_second_test
@@ -968,6 +970,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test
+  t8_690_other_replacement_effects_test
   t8_685_zone_parameters_on_effects_test
   t8_689_damage_and_life_replacements_test
   train_t8_695_doubled_triggers_test
