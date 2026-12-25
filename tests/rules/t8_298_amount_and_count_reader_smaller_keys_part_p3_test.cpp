@@ -30,7 +30,6 @@ QStringList reasonsOf(const QString &body, const QString &types = QStringLiteral
 }
 } // namespace
 
-
 TEST(T8_298_AmountReader, LoseLifeWithStrayNumCards)
 {
     EXPECT_CLEAN(reasonsOf(QStringLiteral("A:AB$ LoseLife | Cost$ T | Defined$ Player.Opponent | LifeAmount$ 3 | "
@@ -61,12 +60,12 @@ TEST(T8_298_AmountReader, DealDamageRememberAmountOtherValueStaysManual)
 
 TEST(T8_298_AmountReader, SacrificeStrictAmount)
 {
-    EXPECT_CLEAN(reasonsOf(QStringLiteral(
-                               "A:SP$ Sacrifice | SacValid$ Food | Defined$ You | Amount$ 2 | Optional$ True | "
-                               "StrictAmount$ True | RememberSacrificed$ True | SubAbility$ DBCleanup\n"
-                               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"),
-                           QStringLiteral("Sorcery")),
-                 0);
+    EXPECT_CLEAN(
+        reasonsOf(QStringLiteral("A:SP$ Sacrifice | SacValid$ Food | Defined$ You | Amount$ 2 | Optional$ True | "
+                                 "StrictAmount$ True | RememberSacrificed$ True | SubAbility$ DBCleanup\n"
+                                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"),
+                  QStringLiteral("Sorcery")),
+        0);
 }
 
 TEST(T8_298_AmountReader, SacrificeStrictAmountOtherValueStaysManual)

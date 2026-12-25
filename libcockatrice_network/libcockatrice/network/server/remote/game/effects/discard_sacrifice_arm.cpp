@@ -148,8 +148,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         !discard && link.has(validKey) && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     // StrictAmount$ True: exactly Amount$ permanents or none (Giant Opportunity's "you may sacrifice two Foods"). With
     // fewer matching permanents than that the sacrifice does nothing; an Optional$ one is first asked as a yes/no.
-    const bool strictAmount =
-        !discard && link.param(QStringLiteral("StrictAmount")).trimmed() == QLatin1String("True");
+    const bool strictAmount = !discard && link.param(QStringLiteral("StrictAmount")).trimmed() == QLatin1String("True");
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
