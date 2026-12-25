@@ -522,6 +522,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource: the prevented damage is dealt by the Effect's card to the controller of the chosen
+        /// source (Deflecting Palm).
+        bool reflectsToSourceController = false;
         /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
         /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
         int shieldAmount = 0;
