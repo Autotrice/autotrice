@@ -101,6 +101,14 @@ const char *kScripts[][2] = {
      "SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Remembered$Amount\n"},
+    {"bard", "Name:Test Bard\nManaCost:1\nTypes:Creature Dwarf\nPT:1/1\n"
+             "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 2 | "
+             "Condition$ EnduringStory\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | Condition$ EnduringStory\n"},
+    {"charm", "Name:Test Charm\nManaCost:1\nTypes:Enchantment\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+              "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"surge", "Name:Test Surge\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 5 | SubAbility$ DBMore\n"
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 1 | Condition$ EnduringStory | ConditionLifeTotal$ You | "
@@ -317,6 +325,32 @@ protected:
                   Response::RespOk);
     }
 
+    void recompute()
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        ges.sendToGame(game);
+    }
+
+    /// Plays a fresh Test Charm and returns how many times its enters trigger was offered.
+    int charmOffers(Server_Player *player)
+    {
+        const auto offers = [player] {
+            int n = 0;
+            for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+                n += card->isOfferedTrigger() ? card->getOfferCount() : 0;
+            }
+            return n;
+        };
+        const int before = offers();
+        Server_Card *charm = put(player, "Test Charm", ZoneNames::HAND);
+        EXPECT_NE(charm, nullptr);
+        if (charm) {
+            EXPECT_EQ(playFromHand(player, charm), Response::RespOk);
+        }
+        return offers() - before;
+    }
+
     /// The enters trigger of a Balin-shaped creature, resolved after the other permanents have left.
     void resolveLoremaster(int artifacts, bool expectStory)
     {
@@ -497,6 +531,52 @@ TEST_F(StoriedLatchTest, ALifeGateBesideTheStoryIsReadAfterTheEarlierGain)
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(lifeOf(players[0]), 46) << "a latched story does not settle the life total the first step changes";
+}
+
+TEST_F(StoriedLatchTest, AContinuousStaticReadsTheLatch)
+{
+    startGame();
+    Server_Card *bard = put(players[0], "Test Bard", ZoneNames::TABLE);
+    Server_Card *rocks[2] = {put(players[0], "Test Rock", ZoneNames::TABLE),
+                             put(players[0], "Test Rock", ZoneNames::TABLE)};
+    Server_Card *king = put(players[0], "Test King", ZoneNames::HAND);
+    ASSERT_NE(bard, nullptr);
+    ASSERT_NE(king, nullptr);
+    recompute();
+    EXPECT_EQ(bard->getPT(), QStringLiteral("1/1")) << "never latched";
+
+    ASSERT_EQ(playFromHand(players[0], king), Response::RespOk);
+    EXPECT_EQ(bard->getPT(), QStringLiteral("3/3"));
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(bard->getPT(), QStringLiteral("1/1")) << "the undo takes the latch and the bonus back";
+
+    ASSERT_EQ(playFromHand(players[0], king), Response::RespOk);
+    leave(players[0], rocks[0]);
+    leave(players[0], rocks[1]);
+    recompute();
+    EXPECT_EQ(bard->getPT(), QStringLiteral("3/3")) << "latched: the board no longer proves it";
+    // A card that arrives now has no bonus to keep: only the latch can give it one.
+    Server_Card *later = put(players[0], "Test Bard", ZoneNames::TABLE);
+    ASSERT_NE(later, nullptr);
+    recompute();
+    EXPECT_EQ(later->getPT(), QStringLiteral("3/3")) << "latched";
+}
+
+TEST_F(StoriedLatchTest, ThePanharmoniconGateReadsTheLatch)
+{
+    startGame();
+    put(players[0], "Test Doubler", ZoneNames::TABLE);
+    EXPECT_EQ(charmOffers(players[0]), 1) << "never latched: not doubled";
+    Server_Card *rocks[3] = {put(players[0], "Test Rock", ZoneNames::TABLE),
+                             put(players[0], "Test Rock", ZoneNames::TABLE),
+                             put(players[0], "Test Rock", ZoneNames::TABLE)};
+    GameEventStorage ges;
+    game->applyAdvisorySbas(ges);
+    for (Server_Card *rock : rocks) {
+        leave(players[0], rock);
+    }
+    recompute();
+    EXPECT_EQ(charmOffers(players[0]), 2) << "latched: doubled with nothing left to prove it";
 }
 
 TEST_F(StoriedLatchTest, LoremasterTriggerDealsDamageAfterTheBoardShrank)
