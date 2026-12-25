@@ -519,7 +519,7 @@ inline bool selectorSurvivesMove(const QString &selector)
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
                        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }

@@ -8034,6 +8034,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
             }
+        } else if (entry.family == QLatin1String("RepeatedCost")) {
+            // PSEUDO-KICKER: written by CardScript::parse; the cost is paid with the cast (CostPayer).
+            entry.recognised = true;
+            if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:RepeatedCost.cost"));
+            }
         } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
             // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
             // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
