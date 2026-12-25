@@ -170,6 +170,11 @@ plannedTokenFacts(const rules::CardScriptLibrary &library,
                   const QString &chosenType = {},   ///< `TokenTypes$ ChosenType`: the creature type the token gets
                   const QString &chosenColor = {}); ///< `TokenColors$ ChosenColor`: the colour letter it gets
 
+/// The cards the spell @p spell (on the stack) targets, from its arrows (`TargetedByTarget$`); each carries
+/// offBattlefield when it is not on the battlefield. Unset when @p spell is not on the stack.
+std::optional<QList<rules::CardFacts>>
+spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster);
+
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
 /// resolve X and SVar amounts here through @p ctx.
