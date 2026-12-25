@@ -587,6 +587,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3232_phyresis_outbreak_test
   repeat_starting_with_test
   repeat_until_test
+  t8_698_loop_replan_test
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
