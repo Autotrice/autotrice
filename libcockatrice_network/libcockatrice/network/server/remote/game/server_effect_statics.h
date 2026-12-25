@@ -128,9 +128,9 @@ struct EffectStatic
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
-    /// #3083: the last known information of a copy of a spell that made this effect (CR 707.10a: the copy stops
-    /// existing once it has resolved). In no zone's card list; effectSourceCard returns it once the copy is gone.
-    /// Null for every other source. Not part of an entry's identity.
+    /// #3083, #3403: the last known information of a copy of a spell, or of a token whose ability made this effect (both
+    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source is
+    /// gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
     std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
