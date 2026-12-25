@@ -1,0 +1,278 @@
+{
+    "cards": [
+        "Tamiyo, the Moon Sage",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Forest",
+        "Swamp"
+    ],
+    "name": "tamiyo-the-moon-sage-undo-mismatch-4ff8fefd",
+    "origin": "found by sim_runner --probe-card \"Tamiyo, the Moon Sage\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Tamiyo, the Moon Sage did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_histo)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Tamiyo, the Moon Sage",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Tamiyo, the Moon Sage"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 57
+    },
+    "steps": [
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 2,
+                "w": 3
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "resolve"
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Tamiyo, the Moon Sage"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Tamiyo, the Moon Sage",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Tamiyo, the Moon Sage#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Tamiyo, the Moon Sage"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        },
+        {
+            "card": "Tamiyo, the Moon Sage#2",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 8
+        }
+    ],
+    "xfail": "4ff8fefd undo_mismatch (Tamiyo, the Moon Sage): undo probe: undo-resolve of Tamiyo, the Moon Sage did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+}

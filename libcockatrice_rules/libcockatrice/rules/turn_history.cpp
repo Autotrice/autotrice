@@ -2,11 +2,26 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "turn_history.h"
 
+#include <QSet>
+#include <algorithm>
+
 namespace rules
 {
 
 namespace
 {
+/// Whether @p keyword (`Cycling`, `Cycling:1`) is one of the words an activation records (TurnActivation::kinds).
+bool isActivationKind(const QString &keyword)
+{
+    static const QStringList kinds = {
+        QStringLiteral("Boast"),          QStringLiteral("CountersRemovedToPayGE2"),
+        QStringLiteral("Cycling"),        QStringLiteral("Exhaust"),
+        QStringLiteral("Loyalty"),        QStringLiteral("ManaAbility"),
+        QStringLiteral("PowerUp"),        QStringLiteral("SacrificedToPay"),
+        QStringLiteral("TapCost"),        QStringLiteral("XCost")};
+    return kinds.contains(keyword.section(QLatin1Char(':'), 0, 0).section(QLatin1Char(' '), 0, 0).trimmed());
+}
+
 /// Overlays the trigger objects a resolve is about onto one stored move snapshot, so `TriggeredCard` and kin answer
 /// there as they do on live facts. An unknown card identity leaves the property unanswerable rather than guessing.
 void overlayTriggeredObjects(CardFacts &facts, quintptr card, const TriggeredObjectIds &objects)
@@ -55,6 +70,35 @@ void TurnHistory::addCast(const TurnCast &cast)
             it->truncated = true;
         } else {
             it->casts.append(cast);
+        }
+    }
+}
+
+void TurnHistory::carryDamageDealers(const TurnHistory &previous)
+{
+    damageDoneEarlierBy = previous.damageDoneEarlierBy;
+    combatDamageDoneEarlierBy = previous.combatDamageDoneEarlierBy;
+    damageEarlierTruncated = previous.damageEarlierTruncated || previous.damageTruncated;
+    for (auto it = previous.damageDoneBy.cbegin(); it != previous.damageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            damageDoneEarlierBy.insert(it.key());
+        }
+    }
+    for (auto it = previous.combatDamageDoneBy.cbegin(); it != previous.combatDamageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            combatDamageDoneEarlierBy.insert(it.key());
+        }
+    }
+}
+
+void TurnHistory::setCastKicks(int playerId, quintptr card, int timesKicked)
+{
+    for (auto it = casts.rbegin(); it != casts.rend(); ++it) {
+        if (it->casterId == playerId && it->card == card) {
+            it->spell.card.kickedKnown = timesKicked >= 0;
+            it->spell.card.kicked = timesKicked > 0;
+            it->spell.card.timesKicked = std::max(0, timesKicked);
+            return;
         }
     }
 }
@@ -327,15 +371,21 @@ std::optional<int> TurnHistory::countCastsSinceLastTurn(const SpellFilter &filte
 
 std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, int viewerId) const
 {
+    const QStringList words = selector.keywordsRead();
+    const bool kindsOnly = std::all_of(words.cbegin(), words.cend(), isActivationKind);
     int total = 0;
     for (const TurnActivation &activation : activations) {
         CardFacts facts = activation.facts;
         facts.youControl = activation.playerId == viewerId;
         facts.zoneName = activation.fromZone;
-        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector.
-        if (!activation.kinds.isEmpty()) {
+        // The ability's own words (Loyalty, Cycling, ...) are read like ability words by the selector. #2846: they say
+        // what was activated, so the card's own words of that sort go (a card that only has cycling was not cycled by
+        // its other abilities); its other keywords stay.
+        facts.keywords.removeIf(isActivationKind);
+        facts.keywords += activation.kinds;
+        if (kindsOnly) {
             facts.keywordsKnown = true;
-            facts.keywords += activation.kinds;
+            facts.keywordsIncomplete = false;
         }
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {
@@ -422,6 +472,30 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, i
         return std::nullopt;
     }
     return total;
+}
+
+std::optional<int> TurnHistory::countSacrificedTypes(int viewerId) const
+{
+    static const QStringList coreTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                          "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+    QSet<QString> seen;
+    for (const TurnSacrifice &sac : sacrifices) {
+        if (sac.playerId != viewerId) {
+            continue;
+        }
+        if (!sac.facts.typesKnown) {
+            return std::nullopt;
+        }
+        for (const QString &word : sac.facts.types) {
+            if (coreTypes.contains(word)) {
+                seen.insert(word);
+            }
+        }
+    }
+    if (sacrificesTruncated) {
+        return std::nullopt;
+    }
+    return static_cast<int>(seen.size());
 }
 
 void TurnHistory::addNonCombatDamage(const TurnDamage &damage)

@@ -52,25 +52,24 @@ TEST(T8_089ConditionDefined, ImmediateTriggerWithoutConditionDefinedCountsTheBat
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
 }
 
-TEST(T8_089ConditionDefined, ImmediateTriggerReadsSelfAndParentTarget)
+TEST(T8_089ConditionDefined, ImmediateTriggerReadsSelfButNotWhoControlsItAfterAnEarlierStep)
 {
-    // Yes Man, Personal Securitron: after the target opponent gains control, `Self` is the source permanent and
-    // `Card.ControlledBy ParentTarget` names that opponent.
+    // Yes Man, Personal Securitron: `Self` is the source permanent, but who controls it is read before the target
+    // opponent has gained control, so the condition stays manual.
     const auto svars = chain("DB$ Draw | NumCards$ 2");
     const QStringList reasons =
         reasonsFor("DB$ ImmediateTrigger | ConditionDefined$ Self | ConditionPresent$ Card.ControlledBy ParentTarget | "
                    "Execute$ Go",
                    svars);
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
-    EXPECT_FALSE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ConditionPresent")))
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ConditionPresent")))
         << reasons.join(",").toStdString();
 }
 
-TEST(T8_089ConditionDefined, ImmediateTriggerAcceptsTheSharedForms)
+TEST(T8_089ConditionDefined, ImmediateTriggerAcceptsTheFormsItsHandlerReads)
 {
     const auto svars = chain("DB$ Draw | NumCards$ 1");
-    for (const char *form : {"RememberedCard", "ChosenCard", "TriggeredCard", "TriggeredCardLKICopy", "Sacrificed",
-                             "Discarded", "Imprinted", "Targeted"}) {
+    for (const char *form : {"Self", "RememberedCard", "ChosenCard", "Sacrificed", "Imprinted"}) {
         const QByteArray line =
             QByteArray("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ") + form + " | ConditionPresent$ Card";
         EXPECT_FALSE(reasonsFor(line.constData(), svars).contains(kImmediateDefined)) << form;
@@ -83,6 +82,11 @@ TEST(T8_089ConditionDefined, ImmediateTriggerRefusesFormsNothingReads)
     EXPECT_TRUE(
         reasonsFor("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ Bogus | ConditionPresent$ Card", svars)
             .contains(kImmediateDefined));
+    for (const char *form : {"TriggeredCard", "TriggeredCardLKICopy", "Discarded", "Targeted"}) {
+        const QByteArray line =
+            QByteArray("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ") + form + " | ConditionPresent$ Card";
+        EXPECT_TRUE(reasonsFor(line.constData(), svars).contains(kImmediateDefined)) << form;
+    }
     // ImprintedController names no cards the resolve can hand over.
     EXPECT_TRUE(reasonsFor("DB$ ImmediateTrigger | Execute$ Go | ConditionDefined$ ImprintedController | "
                            "ConditionPresent$ Card",

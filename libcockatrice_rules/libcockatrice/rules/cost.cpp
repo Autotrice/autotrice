@@ -3,6 +3,7 @@
 #include "cost.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -178,6 +179,42 @@ int ManaCost::coloredCount(QChar color) const
     return n;
 }
 
+QList<int> ManaCost::xColorSplit(const QList<int> &spent, int xPaid) const
+{
+    const QString order = QStringLiteral("WUBRGC");
+    if (!valid || noCost || xCount() <= 0 || xPaid < 0 || spent.size() != order.size()) {
+        return {};
+    }
+    int fixed = genericAmount();
+    for (const ManaShard &shard : shards) {
+        if (shard.kind != ManaShard::X && shard.kind != ManaShard::Generic && shard.kind != ManaShard::Colored) {
+            return {};
+        }
+        fixed += shard.kind == ManaShard::Colored ? 1 : 0;
+    }
+    const int xTotal = xCount() * xPaid;
+    int total = 0;
+    for (int n : spent) {
+        total += n;
+    }
+    if (total != fixed + xTotal) {
+        return {};
+    }
+    QList<int> split;
+    int sum = 0;
+    for (int i = 0; i < order.size(); ++i) {
+        const int extra = spent.at(i) - coloredCount(order.at(i));
+        const int lower = std::max(0, extra - genericAmount());
+        const int upper = std::min(xTotal, extra);
+        if (extra < 0 || lower != upper) {
+            return {};
+        }
+        split.append(lower);
+        sum += lower;
+    }
+    return sum <= xTotal ? split : QList<int>();
+}
+
 Cost Cost::parse(const QString &text)
 {
     Cost cost;
@@ -270,6 +307,35 @@ std::optional<int> CostPart::loyaltyDelta() const
 bool CostPart::isLoyaltyX() const
 {
     return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
+}
+
+bool CostPart::isCountersAll() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && amountText.trimmed() == QLatin1String("All") && own &&
+           !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
+}
+
+bool Cost::hasLoyaltyCost() const
+{
+    for (const CostPart &p : parts) {
+        // A third argument naming another permanent would not be the source's own loyalty.
+        const bool own = p.description.isEmpty() || p.description == QLatin1String("CARDNAME") ||
+                         p.description == QLatin1String("NICKNAME");
+        if (own && p.selector == QLatin1String("LOYALTY") &&
+            (p.kind == QLatin1String("AddCounter") || p.kind == QLatin1String("SubCounter"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isLoyaltyAbility(const ScriptAbility &line)
+{
+    return line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+               0 ||
+           Cost::parse(line.param(QStringLiteral("Cost"))).hasLoyaltyCost();
 }
 
 bool Cost::hasLoyaltyX() const
@@ -393,6 +459,8 @@ QStringList Cost::unsupportedReasons() const
             continue; // v1
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+        } else if (p.isCountersAll()) {
+            continue; // CostPayer removes every counter of the type from the source and records how many
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

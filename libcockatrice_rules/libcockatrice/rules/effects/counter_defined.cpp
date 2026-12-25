@@ -19,6 +19,8 @@
 //  - `CounterType$ EachFromSource | EachFromSource$ <card>`: as many counters of each kind as that card has (its last
 //    known counters once it has left).
 //  - `CounterType$ ExistingCounter | EachExistingCounter$ True`: one counter of each kind the subject already has.
+//  - `CounterNumPerDefined$ X`: each subject gets its own amount, X worked out with that subject as the source
+//    (`Count$CardToughness`, `Count$CardNumColors`). One plain counter kind; no other amount or pick form.
 //  - `ChoiceTitle$`: the text of the Choices$ question.
 //  - `RememberCards$ True | RememberPut$ True`: the permanents the counters go on are remembered for the later links of
 //    the resolve (`Defined$ Remembered`); RememberPut$ only those that actually got counters.
@@ -28,6 +30,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -42,6 +45,29 @@ bool isListOfKinds(const ScriptAbility &ability)
     return ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
 }
 
+/// `CounterTypes$ A,ChosenFromList | TypeList$ X,Y`: one counter of A and one of a kind the caster picks from the
+/// list. Read only when the list is a plain set of card counter kinds and ChosenFromList appears once.
+bool chosenFromListReadable(const ScriptAbility &ability)
+{
+    const QStringList fixed = ability.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','));
+    int chosen = 0;
+    for (const QString &k : fixed) {
+        chosen += k.trimmed() == QLatin1String("ChosenFromList") ? 1 : 0;
+    }
+    if (chosen != 1 || !ability.has(QStringLiteral("TypeList"))) {
+        return false;
+    }
+    for (const QString &k : ability.param(QStringLiteral("TypeList")).split(QLatin1Char(','))) {
+        const QString t = k.trimmed();
+        if (t.isEmpty() || t == QLatin1String("Any") || t == QLatin1String("All") ||
+            t == QLatin1String("ExistingCounter") || t == QLatin1String("ChosenFromList") ||
+            !playerCounterName(t).isEmpty()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// E4: `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
 bool targetsPlayerForCounters(const ScriptAbility &ability)
 {
@@ -53,14 +79,41 @@ bool targetsPlayerForCounters(const ScriptAbility &ability)
     return spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported();
 }
 
+/// `CounterType$ ExistingCounter` without `EachExistingCounter$`, on one target: the caster picks one kind the target
+/// already has, and it gets more of that kind. Any other counter source or multi-subject form is not this one.
+bool picksExistingKind(const ScriptAbility &ability)
+{
+    if (ability.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("ExistingCounter") ||
+        !ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    for (const char *other : {"EachExistingCounter", "Choices", "CounterTypes", "EachFromSource", "Defined", "Adapt",
+                              "Monstrosity", "Bolster", "UpTo", "DividedAsYouChoose", "TargetMin", "TargetMax",
+                              "CounterNumPerDefined", "UniqueType", "RandomType", "RememberCards", "RememberPut"}) {
+        if (ability.has(QString::fromLatin1(other))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "CounterType",   "CounterNum",     "Defined",         "ValidTgts",           "Subtract",
-        "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
-        "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
-        "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
+    static const QSet<QString> allowed = {"CounterType",     "CounterNum",
+                                          "Defined",         "ValidTgts",
+                                          "Subtract",        "TargetMin",
+                                          "TargetMax",       "Adapt",
+                                          "Monstrosity",     "Choices",
+                                          "Bolster",         "CounterTypes",
+                                          "TypeList",        "EachFromSource",
+                                          "ChoiceTitle",     "RememberCards",
+                                          "RememberPut",     "ChoiceAmount",
+                                          "MinChoiceAmount", "DividedAsYouChoose",
+                                          "DividedUpTo",     "UpTo",
+                                          "MaxFromEffect",   "ChoiceOptional",
+                                          "RememberAmount",  "EachExistingCounter",
+                                          "Chooser",         "CounterNumPerDefined",
+                                          "UniqueType",      "RandomType"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -87,7 +140,27 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.%1-with-CounterType").arg(key));
         }
     }
+    if (ability.has(QStringLiteral("CounterNumPerDefined"))) {
+        // Forge reads the amount per defined object; it replaces CounterNum$ and fits only a plain single kind.
+        const QString per = ability.param(QStringLiteral("CounterNumPerDefined")).trimmed();
+        bool perInt = false;
+        per.toInt(&perInt);
+        if (!perInt && !(svars && CountExpr::parseAmount(per, *svars).isSupported())) {
+            reasons.append(QStringLiteral("expr:PutCounter.CounterNumPerDefined"));
+        }
+        if (ability.has(QStringLiteral("CounterNum")) || adapt || monstrosity || bolster ||
+            ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("CounterTypes")) ||
+            ability.has(QStringLiteral("EachFromSource")) || ability.has(QStringLiteral("EachExistingCounter")) ||
+            ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("DividedAsYouChoose")) ||
+            isListOfKinds(ability) || !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty()) {
+            reasons.append(QStringLiteral("param:PutCounter.CounterNumPerDefined-with-form"));
+        }
+    }
     const bool kindSet = ability.has(QStringLiteral("CounterTypes"));
+    if (ability.has(QStringLiteral("TypeList")) &&
+        !(kindSet && ability.param(QStringLiteral("CounterTypes")).contains(QLatin1String("ChosenFromList")))) {
+        reasons.append(QStringLiteral("param:PutCounter.TypeList"));
+    }
     const bool fromSource = ability.has(QStringLiteral("EachFromSource"));
     // COUNTERS-EXISTING: `CounterType$ ExistingCounter | EachExistingCounter$ True` puts one counter of every kind
     // already on the subject. The subject gives the kinds, so a fixed kind, a pick or a second counter source is
@@ -100,7 +173,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         for (const QString &kind : ability.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
             const QString k = kind.trimmed();
             if (k.isEmpty() || k == QLatin1String("Any") || k == QLatin1String("All") ||
-                k == QLatin1String("ExistingCounter") || k == QLatin1String("ChosenFromList") ||
+                k == QLatin1String("ExistingCounter") ||
+                (k == QLatin1String("ChosenFromList") && !chosenFromListReadable(ability)) ||
                 !playerCounterName(k).isEmpty()) {
                 reasons.append(QStringLiteral("counter:PutCounter.type"));
                 break;
@@ -128,10 +202,22 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.EachExistingCounter-with-form"));
         }
     }
+    // RANDOM-UNIQUE-TYPE: `UniqueType$ True | RandomType$ True | CounterType$ A,B,C` puts one counter of a kind picked
+    // at random from the list that the subject does not hold yet. Only the pair, on a plain list, is read.
+    if (ability.has(QStringLiteral("UniqueType")) || ability.has(QStringLiteral("RandomType"))) {
+        const bool pair = ability.param(QStringLiteral("UniqueType")).trimmed() == QLatin1String("True") &&
+                          ability.param(QStringLiteral("RandomType")).trimmed() == QLatin1String("True");
+        if (!pair || !isListOfKinds(ability) || adapt || monstrosity || bolster || kindSet || fromSource ||
+            eachExisting || ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("UpTo")) ||
+            ability.has(QStringLiteral("DividedAsYouChoose"))) {
+            reasons.append(QStringLiteral("param:PutCounter.UniqueType"));
+        }
+    }
     if (ability.has(QStringLiteral("ChoiceTitle")) && !ability.has(QStringLiteral("Choices"))) {
         reasons.append(QStringLiteral("param:PutCounter.ChoiceTitle"));
     }
-    if (!adapt && !monstrosity && !bolster && !kindSet && !fromSource && !eachExisting) {
+    const bool existingPick = picksExistingKind(ability);
+    if (!adapt && !monstrosity && !bolster && !kindSet && !fromSource && !eachExisting && !existingPick) {
         const QStringList kinds = ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
         for (const QString &kind : kinds) {
             const QString k = kind.trimmed();
@@ -163,15 +249,27 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     if (targeted) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
-        if (spec.players != TargetSpec::None && !(onPlayers && !spec.hasCards && spec.isSupported())) {
+        // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
+        // one more of each player counter kind they hold (the handler reads the player's own counters).
+        const bool existingOnEither =
+            eachExisting && spec.hasCards && spec.isSupported() && spec.players != TargetSpec::None &&
+            ability.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter");
+        const bool pickOnEither = existingPick && spec.isSupported();
+        if (spec.players != TargetSpec::None && !existingOnEither && !pickOnEither &&
+            !(onPlayers && !spec.hasCards && spec.isSupported())) {
             reasons.append(QStringLiteral("valid:Player"));
         }
     }
     const bool choices = ability.has(QStringLiteral("Choices"));
     if (choices) {
         // Defined$ ChosenCard is the set the pick chose (Haphazard Bombardment), not a second subject.
-        if (targeted || (ability.has(QStringLiteral("Defined")) &&
-                         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard"))) {
+        // A chosen-player Defined$ only names who places the counters (script_support.cpp judges that an earlier link
+        // chose the player), so it is not a second subject either.
+        const bool namesChosenPlayer =
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+        if (targeted ||
+            (ability.has(QStringLiteral("Defined")) &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
         }
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
@@ -211,6 +309,12 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
          ability.has(QStringLiteral("ChoiceOptional"))) &&
         !choices) {
         reasons.append(QStringLiteral("param:PutCounter.ChoiceAmount"));
+    }
+    if (ability.has(QStringLiteral("DividedUpTo")) &&
+        (ability.param(QStringLiteral("DividedUpTo")).trimmed() != QLatin1String("True") || !divided || choices ||
+         !targeted || ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(',')))) {
+        // The "up to" split is read on a targeted divided put of one kind (the caster picks each target's share).
+        reasons.append(QStringLiteral("param:PutCounter.DividedUpTo"));
     }
     if (divided && choices && ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','))) {
         // The split names one kind; a list would need a share for each kind.
@@ -309,7 +413,10 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("UpTo")) ||
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
-               ability.has(QStringLiteral("EachExistingCounter")) || targetsPlayerForCounters(ability);
+               ability.has(QStringLiteral("EachExistingCounter")) ||
+               ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||
+               ability.has(QStringLiteral("RandomType")) || targetsPlayerForCounters(ability) ||
+               picksExistingKind(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }

@@ -16,6 +16,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "exiled_with.h"
 #include "vote_expand.h"
 
@@ -284,8 +285,21 @@ public:
                 spec.options.removeAll(chosen);
             }
             if (spec.options.isEmpty()) {
+                if (ctx.remembered) {
+                    // #2806: an empty name tells the later links none was chosen this time, so they don't fall back
+                    // to the name still stored on the permanent.
+                    ctx.remembered->plannedChosenName = QString();
+                }
                 return {};
             }
+        }
+        // ACTING-PLAYER: `ValidTgts$ Player`: the player the link targets answers the prompt.
+        if (spec.targetedChooser && isName) {
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                return QStringLiteral("the player who names the card is not a single chosen target; choose by hand");
+            }
+            spec.chooserId = targeted.first()->getPlayerId();
         }
         QString value;
         const bool randomName = isName && spec.random;
@@ -1278,6 +1292,15 @@ public:
                                 pool.append(card);
                             }
                         }
+                        if (ctx.plannedDrawn) {
+                            // PROMPT-AFTER: cards an earlier Draw link of this plan will have put in the hand when
+                            // this link runs (a Cost$ Draw), still on top of the library while the plan is made.
+                            for (Server_Card *card : ctx.plannedDrawn->value(passChooser)) {
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
+                            }
+                        }
                         continue;
                     }
                     if (zoneName == QLatin1String("Sideboard")) {
@@ -1370,6 +1393,12 @@ public:
                     facts.ownerId = card->getOwnerPlayerId();
                     facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
                 }
+                if (ctx.plannedDrawn && ctx.plannedDrawn->value(player).contains(card)) {
+                    // A card an earlier Draw link will draw: it is in the hand, drawn this turn, once that link runs.
+                    facts.offBattlefield = true;
+                    facts.drawnKnown = true;
+                    facts.drawnThisTurn = true;
+                }
                 // t8-590: `Card.ExiledWithSource` names the cards the source exiled that are still in exile.
                 if (readsExiledWithSource) {
                     if (!exiledWithLoaded) {
@@ -1460,14 +1489,23 @@ public:
                     o.playerId = holder->getPlayerId();
                     o.zoneName = card->getZone()->getName();
                     o.cardId = card->getId();
-                    if (card->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
+                    const bool plannedIntoHand = ctx.plannedDrawn && ctx.plannedDrawn->value(holder).contains(card);
+                    if (plannedIntoHand) {
+                        o.zoneName = ZoneNames::HAND; // it will be in the hand when the prompt is answered
+                    } else if (card->getZone()->getType() == ServerInfo_Zone::HiddenZone) {
                         // the prompt looks cards up in a hidden library by position
                         o.cardId = card->getZone()->getCards().indexOf(const_cast<Server_Card *>(card));
                     }
                     prompt.options.append(o);
                 }
+                // A question naming cards an earlier Draw link will draw shows them: closing it unanswered must
+                // still draw them.
+                const bool showsDraw = ctx.plannedDrawn && std::any_of(from.cbegin(), from.cend(), [&](Server_Card *c) {
+                                           auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                                           return ctx.plannedDrawn->value(holder).contains(c);
+                                       });
                 QStringList keys;
-                if (!ctx.ask(prompt, keys)) {
+                if (!(showsDraw ? ctx.askRevealingDraw : ctx.ask)(prompt, keys)) {
                     return false;
                 }
                 QList<Server_Card *> answered;
@@ -1787,7 +1825,53 @@ void applyValue(Server_Card *card,
     undoSteps.append(step);
 }
 
+/// `Cleanup | ClearNamedCard$ True`: forgets the name this permanent chose (the "Chosen:" line goes with it) and keeps
+/// the names it has already chosen for EXCLUDE-CHOSEN. One undo step restores the name and the annotation.
+class ClearNameEffect : public PlannedEffect
+{
+public:
+    explicit ClearNameEffect(Server_Card *_card) : card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card->getZone();
+        Server_Player *controller = zone ? dynamic_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->getChosenName().isEmpty()) {
+            return;
+        }
+        const QString oldName = card->getChosenName();
+        const QString oldAnnotation = card->getAnnotation();
+        card->setChosenName(QString());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWith(oldAnnotation, card->chosenSummary()));
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kType, card->getChosenType());
+        step.data.insert(kColor, card->getChosenColor());
+        step.data.insert(kName, oldName);
+        step.data.insert(kNames, card->getChosenNames());
+        step.data.insert(kBeforeNote, oldAnnotation);
+        step.data.insert(kAfter, card->chosenSummary());
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *card;
+};
+
 } // namespace
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeClearNameEffect(Server_Card *source)
+{
+    return std::make_shared<ClearNameEffect>(source);
+}
 
 void effecthandlers::applyChoice(Server_Card *card,
                                  Server_Player *controller,

@@ -15,6 +15,7 @@
 #include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
+#include "../zone_move_spec.h"
 
 namespace rules
 {
@@ -26,6 +27,19 @@ bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
            !ability.has(QStringLiteral("ValidTgts")) &&
            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") &&
            (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
+}
+
+bool digExilesEveryLookedCard(const ScriptAbility &ability)
+{
+    QString filter = ability.param(QStringLiteral("ChangeValid")).trimmed();
+    if (filter.isEmpty()) {
+        filter = ability.param(QStringLiteral("ChangeType")).trimmed();
+    }
+    return ability.api == QLatin1String("Dig") &&
+           ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") &&
+           (filter.isEmpty() || filter == QLatin1String("Card")) &&
+           ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") &&
+           ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True");
 }
 
 bool scryAsksEachPlayer(const ScriptAbility &ability)
@@ -42,6 +56,13 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
 
 namespace
 {
+
+/// The `Attacking$` value of a Dig that enters the picked creature attacking the trigger's defending player (or a
+/// planeswalker they control). The server and script_support read the same literal.
+QString digAttackingDefenderForm()
+{
+    return QStringLiteral("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+}
 
 /// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
 constexpr int kMaxLook = 20;
@@ -158,10 +179,13 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ExileFaceDown",
                                           "ExileWithCounters",
                                           "DestZone2Optional",
+                                          "RandomChange",
                                           "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
+                                          "StaticEffect",
                                           "WithMayLook",
+                                          "StaticEffect",
                                           "ForceRevealToController",
                                           "ForceRevealToChoser",
                                           "Imprint",
@@ -215,7 +239,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
         digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggerAmount() ||
         digNum.usesTriggeredCard()) {
-        checkCount(ability, QStringLiteral("DigNum"), reasons);
+        // A RepeatEach pass writes its computed count here as a plain number, 0 included.
+        bool isCount = false;
+        const int count = ability.param(QStringLiteral("DigNum")).trimmed().toInt(&isCount);
+        if (!digExilesEveryLookedCard(ability) || !isCount || count < 0) {
+            checkCount(ability, QStringLiteral("DigNum"), reasons);
+        }
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
     // number, or an amount the server computes (X, Count$...), says how many.
@@ -317,9 +346,22 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // the source is a spell (no permanent to keep them on).
     flag(QStringLiteral("Imprint"), true);
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
-    flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Hans
+    // Eriksson) enters attacking the player the trigger's event defended; script_support judges the trigger scope.
+    if (ability.param(QStringLiteral("Attacking")).trimmed() == digAttackingDefenderForm()) {
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
+    } else {
+        flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
+    }
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
+    // RandomChange$ True: the taken cards are drawn at random instead of picked (a Dig of one set of cards only).
+    flag(QStringLiteral("RandomChange"),
+         ability.api == QLatin1String("Dig") &&
+             ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") &&
+             ability.param(QStringLiteral("ChangeNum")).trimmed() != QLatin1String("Any"));
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
     flag(QStringLiteral("FromBottom"), true);
     // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the
@@ -349,6 +391,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
     flag(QStringLiteral("NoLooking"), true);
     flag(QStringLiteral("RevealOptional"), true);
+    // T8-467: `StaticEffect$ <SVar>` is a permanent continuous change on the cards put onto the battlefield (Arbiter
+    // of the Ideal's added Enchantment type). The server applies it through ChangeZone's planStaticEffectBuff.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        static const QMap<QString, QString> noSvars;
+        (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
+                                                  svars ? *svars : noSvars, staticReasons);
+        for (const QString &reason : staticReasons) {
+            reasons.append(QString(reason).replace(QLatin1String("ChangeZone."), QLatin1String("Dig.")));
+        }
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:Dig.StaticEffect"));
+        }
+    }
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
         bool counterOk = true;
@@ -360,6 +416,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             counterType.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
             counterType.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0) {
             reasons.append(QStringLiteral("param:Dig.WithCounters"));
+        }
+    }
+    // DIG-STATIC: `StaticEffect$ <SVar>` is a lasting change the picked cards get as they enter the battlefield
+    // (the server's planStaticEffectBuff); on any other destination the cards have nothing to carry it.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        if (svars) { // without the face's SVars the line can't be read yet; the SVar-aware check reads it
+            (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(), *svars,
+                                                      staticReasons);
+        }
+        if (destination != QLatin1String("Battlefield") || !staticReasons.isEmpty() ||
+            ability.has(QStringLiteral("StaticEffectCheckSVar")) ||
+            ability.has(QStringLiteral("StaticEffectSVarCompare"))) {
+            reasons.append(QStringLiteral("param:Dig.StaticEffect"));
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
@@ -385,7 +455,12 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     asDig.api = QStringLiteral("Dig");
     asDig.params.clear();
     for (const auto &pair : ability.params) {
-        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone")) {
+        // T8-293: `ChooseAmount$ 1` is how many of the picked cards go to ChosenZone$; the literal 1 is the one-card
+        // form, read only with ChosenZone$ (the resolver ignores ChooseAmount$ and takes up to one per kind otherwise).
+        const bool oneChosen = pair.first == QLatin1String("ChooseAmount") &&
+                               pair.second.trimmed() == QLatin1String("1") && ability.has(QStringLiteral("ChosenZone"));
+        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") &&
+            pair.first != QLatin1String("ChosenZone") && !oneChosen) {
             asDig.params.append(pair);
         }
     }
@@ -405,6 +480,18 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     if (ability.has(QStringLiteral("SourceZone")) &&
         ability.param(QStringLiteral("SourceZone")).trimmed() != QLatin1String("Library")) {
         refuse(QStringLiteral("param:DigMultiple.SourceZone"));
+    }
+    // ChosenZone$ names where one of the chosen cards goes (the others go to DestinationZone$); the resolver reads it
+    // beside the one-card ChooseAmount$ only, and not with a library destination (no position to place it at).
+    if (ability.has(QStringLiteral("ChosenZone"))) {
+        const QString zone = ability.param(QStringLiteral("ChosenZone")).trimmed();
+        static const QSet<QString> chosenTo = {"Hand", "Graveyard", "Exile", "Battlefield"};
+        if (!chosenTo.contains(zone) || !ability.has(QStringLiteral("ChooseAmount"))) {
+            refuse(QStringLiteral("param:DigMultiple.ChosenZone"));
+        }
+    }
+    if (ability.has(QStringLiteral("RandomChange"))) {
+        refuse(QStringLiteral("param:DigMultiple.RandomChange"));
     }
     for (const QString &key : {QStringLiteral("ChangeNum"), QStringLiteral("LibraryPosition2")}) {
         if (ability.has(key)) {
@@ -449,7 +536,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     };
     dig.checkWithSvars = checkDig;
     dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
-    dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
+    dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
     digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {

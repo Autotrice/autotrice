@@ -29,6 +29,7 @@ struct PlayerFacts
     bool controlsEnchanted = false;      ///< `Player.EnchantedController`
     bool isRemembered = false;           ///< `Player.IsRemembered`
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+    bool isChosen = false;               ///< `Player.Chosen`: the player the watcher chose
     bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
 };
 
@@ -74,6 +75,9 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Opponent.Active")) {
         base = QStringLiteral("Opponent");
         activeValue = 1;
+    } else if (base == QLatin1String("Opponent.!Active")) {
+        base = QStringLiteral("Opponent");
+        activeValue = -1;
     }
     for (const QString &raw : parts) {
         const QString qualifier = raw.trimmed();
@@ -111,6 +115,11 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Player.CardOwner") && words == PlayerWords::Phase) {
         // Only the phase's matcher fills the card-owner fact (a delayed trigger's carried card).
         out = TriggerSpec::PlayerFilter::CardOwner;
+    } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
+               words != PlayerWords::Base && words != PlayerWords::Phase) {
+        // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
+        // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
+        return false;
     } else if (words == PlayerWords::Base ||
                (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
@@ -122,6 +131,8 @@ inline bool playerFilter(const QString &text,
         out = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (base == QLatin1String("Player.EnchantedController")) {
         out = TriggerSpec::PlayerFilter::EnchantedController;
+    } else if (base == QLatin1String("Player.Chosen") && words == PlayerWords::Phase) {
+        out = TriggerSpec::PlayerFilter::Chosen;
     } else if (base == QLatin1String("Player.IsRemembered") || base == QLatin1String("Player.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::Remembered;
     } else if (base == QLatin1String("Player.controlsCard.IsRemembered") ||
@@ -164,6 +175,8 @@ playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &f
             return facts.isRemembered;
         case TriggerSpec::PlayerFilter::ControlsRememberedCard:
             return facts.controlsRememberedCard;
+        case TriggerSpec::PlayerFilter::Chosen:
+            return facts.isChosen;
         case TriggerSpec::PlayerFilter::CardOwner:
             return facts.isCardOwner;
     }
@@ -449,7 +462,9 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
 /// it keeps a reason until the facts are filled (#2426).
-inline QStringList unfilledCombatProps(const ValidSelector &selector)
+/// @p goadFilled: the caller judges facts that carry `IsGoaded` from the server's goad fill: battlefield attackers
+/// (Attacks, AttackersDeclared), and damage sources (DamageDone), whose goad buffs and statics are read the same way.
+inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
 {
     static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
                                            QStringLiteral("enlistedThisCombat"),
@@ -460,6 +475,11 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
         QString token = raw.trimmed();
         if (token.startsWith(QLatin1Char('!'))) {
             token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        // `goadFilled`: the caller's facts carry `IsGoaded` (a damage source's facts do, from the goad buffs and
+        // statics).
+        if (goadFilled && token == QLatin1String("IsGoaded")) {
+            continue;
         }
         if (unfilled.contains(token) && !out.contains(token)) {
             out.append(token);
@@ -472,14 +492,14 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector)
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
 /// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
 /// is named too, after the unreadable ones.
-inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
+inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out, bool goadFilled = false)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
     QStringList parts = selector.unsupported;
-    parts.append(unfilledCombatProps(selector));
+    parts.append(unfilledCombatProps(selector, goadFilled));
     for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {

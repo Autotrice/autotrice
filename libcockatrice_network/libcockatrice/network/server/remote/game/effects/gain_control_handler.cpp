@@ -227,7 +227,9 @@ public:
         ce.controllerId = takerId;
         ce.kind = ControlEffect::Kind::Resolution;
         ce.baselineControllerId = holderId;
-        if (untilEndOfTurn) {
+        if (untilEndOfCombat) {
+            ce.duration = serverrules::Duration::endOfCombat();
+        } else if (untilEndOfTurn) {
             ce.duration = endsAtPlayerTurn >= 0
                               ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
                               : serverrules::Duration();
@@ -309,6 +311,10 @@ public:
     {
         endsAtPlayerTurn = playerId;
     }
+    void setUntilEndOfCombat()
+    {
+        untilEndOfCombat = true;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
@@ -318,6 +324,7 @@ private:
     bool reattached = false;
     QVariantList reattachedChildren;
     int endsAtPlayerTurn = -1;
+    bool untilEndOfCombat = false;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -496,7 +503,8 @@ public:
                 return reason;
             }
         }
-        if (ctx.targeted) {
+        // A Remembered pair with no ValidTgts$ of its own ignores what an earlier link of the chain targeted.
+        if (ctx.targeted && !spec.validTgts.isEmpty()) {
             subjects.append(ctx.targets);
         }
         if (!ctx.caster) {
@@ -508,7 +516,7 @@ public:
         Server_Card *cards[2] = {subjects[0].card, subjects[1].card};
         Server_Player *holders[2] = {subjects[0].controller, subjects[1].controller};
         for (int i = 0; i < 2; ++i) {
-            if (!holders[i] || cards[i]->getParentCard() || cards[i]->isOfferedTrigger()) {
+            if (!holders[i] || cards[i]->isOfferedTrigger()) {
                 return {};
             }
             Server_CardZone *table = tableOf(holders[i]);
@@ -563,10 +571,19 @@ public:
             }
         }
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[1], holders[0], cards[0], false, false,
-                                                               QStringList(), sourceName));
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
-                                                               QStringList(), sourceName));
+        // An attached Aura / Equipment changes hands with its permanent unattached (CR 303.4e, 301.5d); undo is refused
+        // only once the attachments differ from those recorded here, as in the single-card take.
+        for (int i = 0; i < 2; ++i) {
+            auto effect = std::make_shared<GainControlEffect>(ctx.game, holders[1 - i], holders[i], cards[i], false,
+                                                              false, QStringList(), sourceName);
+            if (cards[i]->getParentCard()) {
+                effect->setReattached();
+            }
+            for (Server_Card *child : cards[i]->getAttachedCards()) {
+                effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
+            out.effects.append(effect);
+        }
         if (spec.rememberExchanged && ctx.remembered) {
             // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
             ctx.remembered->produced = true;
@@ -711,6 +728,8 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
                 // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
@@ -946,6 +965,7 @@ public:
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
         const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
+        const bool untilEndOfCombat = spec.duration == rules::ControlSpec::Duration::UntilEndOfCombat;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -1000,7 +1020,7 @@ public:
             bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
                 hasTimedOrWhileSourceResolution(ctx.game, card, &entryIsWhileSource, &entryTurnBound) &&
-                (entryTurnBound || untilNextTurnEnd ||
+                (entryTurnBound || untilNextTurnEnd || untilEndOfCombat ||
                  (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
@@ -1011,6 +1031,9 @@ public:
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
                                                               ctx.spell ? ctx.spell->getName() : QString());
+            if (untilEndOfCombat) {
+                effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
+            }
             if (untilNextTurnEnd) {
                 if (!ctx.caster) {
                     return QStringLiteral("the player whose turn ends this is not known here; change control by hand");

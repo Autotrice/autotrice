@@ -23,12 +23,59 @@ bool isColorWord(const QString &word)
     return words.contains(word);
 }
 
-/// `ManaSpent <op><N>` (a literal compare only; `GTX` and the like stay unsupported) and `Kicked`: props of a cast
+/// `ManaSpent <op><N>` (a literal) or `ManaSpent <op><SVar>` (`LTX`, `GTX`, ...) and `Kicked`: props of a cast
 /// spell the server knows once its cost is paid.
 bool isCostProp(const QString &prop)
 {
-    static const QRegularExpression spent(QStringLiteral("^ManaSpent (GE|GT|LE|LT|EQ|NE)\\d+$"));
+    static const QRegularExpression spent(
+        QStringLiteral("^ManaSpent (GE|GT|LE|LT|EQ|NE)(\\d+|[A-Za-z][A-Za-z0-9_]*)$"));
     return prop == QLatin1String("Kicked") || spent.match(prop).hasMatch();
+}
+
+/// Parses `ManaSpent <op><rhs>`: @p out gets the operator and, for a literal, the number; @p xVar is the SVar name
+/// for a variable compare (`LTX` -> "X"), empty for a literal. False for any other prop.
+bool parseCostProp(const QString &prop, ConditionCompare &out, QString &xVar)
+{
+    xVar.clear();
+    static const QRegularExpression spent(
+        QStringLiteral("^ManaSpent (GE|GT|LE|LT|EQ|NE)(\\d+|[A-Za-z][A-Za-z0-9_]*)$"));
+    const QRegularExpressionMatch match = spent.match(prop);
+    if (!match.hasMatch()) {
+        return false;
+    }
+    const QString op = match.captured(1);
+    if (op == QLatin1String("GE")) {
+        out.op = ConditionCompare::GE;
+    } else if (op == QLatin1String("GT")) {
+        out.op = ConditionCompare::GT;
+    } else if (op == QLatin1String("LE")) {
+        out.op = ConditionCompare::LE;
+    } else if (op == QLatin1String("LT")) {
+        out.op = ConditionCompare::LT;
+    } else if (op == QLatin1String("EQ")) {
+        out.op = ConditionCompare::EQ;
+    } else {
+        out.op = ConditionCompare::NE;
+    }
+    const QString rhs = match.captured(2);
+    bool ok = false;
+    const int number = rhs.toInt(&ok);
+    if (ok) {
+        out.value = number;
+    } else {
+        out.value = 0;
+        xVar = rhs;
+    }
+    out.operandSVar.clear();
+    return true;
+}
+
+/// The SVar a `ManaSpent <op><SVar>` prop compares with, empty when the prop is absent or a literal compare.
+QString costPropVar(const QString &prop)
+{
+    ConditionCompare compare;
+    QString xVar;
+    return parseCostProp(prop, compare, xVar) ? xVar : QString();
 }
 
 /// CS8 mana provenance: `ManaFromTreasure|Artifact|Creature[_N]` (at least N mana, default 1, from a permanent of that
@@ -112,9 +159,17 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
             return spell.timesKicked > 0 ? Match::Yes : Match::No;
         }
         ConditionCompare compare;
-        if (!parseLiteralCompare(prop.mid(10), compare)) {
+        QString xVar;
+        if (!parseCostProp(prop, compare, xVar)) {
             reportGap("trigger:spell-cost-unknown", prop);
             return Match::Unknown;
+        }
+        if (!xVar.isEmpty()) {
+            if (!spell.card.xValue) {
+                reportGap("trigger:spell-cost-unknown", prop);
+                return Match::Unknown;
+            }
+            compare.value = *spell.card.xValue;
         }
         return compare.test(spell.manaSpent, compare.value) ? Match::Yes : Match::No;
     }
@@ -211,6 +266,25 @@ bool readsUnrecordedAltCostKind(const QString &raw)
 
 } // namespace
 
+Match manaFromPropMatches(const QString &prop,
+                          const SpentProvenance &spent,
+                          bool hostKnown,
+                          int hostId,
+                          int hostZoneChanges)
+{
+    int atLeast = 1;
+    const int origin = provenanceProp(prop, atLeast);
+    if (origin == -1) {
+        reportGap(QStringLiteral("trigger:spell-provenance-unknown"), prop);
+        return Match::Unknown;
+    }
+    if (origin == -2) {
+        return hostKnown ? spent.atLeastFromSource(hostId, hostZoneChanges, atLeast) : Match::Unknown;
+    }
+    // Treasure = bit 0, Artifact = 1, Creature = 2 in ManaOrigin.
+    return spent.atLeastFrom(origin, atLeast);
+}
+
 SpellFilter SpellFilter::parse(const QString &text, bool allowX)
 {
     SpellFilter filter;
@@ -224,7 +298,10 @@ SpellFilter SpellFilter::parse(const QString &text, bool allowX)
                 if (readsUnrecordedAltCostKind(prop)) {
                     filter.unsupported.append(prop);
                 }
-                if (isSourceProp(prop)) {
+                if (prop.startsWith(QLatin1String("IsTargeting "))) {
+                    alt.targeting = true;
+                    rest.append(prop);
+                } else if (isSourceProp(prop)) {
                     alt.throughSource = true;
                 } else {
                     (isColorProp(prop) ? alt.colorProps : rest).append(prop);
@@ -239,6 +316,28 @@ SpellFilter SpellFilter::parse(const QString &text, bool allowX)
         filter.alternatives.append(alt);
     }
     return filter;
+}
+
+Match SpellFilter::matchAlternative(const Alternative &alt, const SpellFacts &spell)
+{
+    Match m = alt.selector.matches(spell.card);
+    if (alt.throughSource) {
+        if (!spell.sourceKnown) {
+            reportGap(QStringLiteral("trigger:spell-source-unknown"), QStringLiteral("MayPlaySource"));
+            m = m == Match::No ? Match::No : Match::Unknown;
+        } else if (!spell.throughSource) {
+            m = Match::No;
+        }
+    }
+    for (const QString &prop : alt.colorProps) {
+        const Match c = colorMatch(spell, prop);
+        if (m == Match::No || c == Match::No) {
+            m = Match::No;
+        } else if (m == Match::Unknown || c == Match::Unknown) {
+            m = Match::Unknown;
+        }
+    }
+    return m;
 }
 
 Match SpellFilter::matches(const SpellFacts &spell) const
@@ -259,26 +358,55 @@ QList<Match> SpellFilter::matchesEach(const SpellFacts &spell) const
 {
     QList<Match> out;
     for (const Alternative &alt : alternatives) {
-        Match m = alt.selector.matches(spell.card);
-        if (alt.throughSource) {
-            if (!spell.sourceKnown) {
-                reportGap(QStringLiteral("trigger:spell-source-unknown"), QStringLiteral("MayPlaySource"));
-                m = m == Match::No ? Match::No : Match::Unknown;
-            } else if (!spell.throughSource) {
-                m = Match::No;
-            }
-        }
-        for (const QString &prop : alt.colorProps) {
-            const Match c = colorMatch(spell, prop);
-            if (m == Match::No || c == Match::No) {
-                m = Match::No;
-            } else if (m == Match::Unknown || c == Match::Unknown) {
-                m = Match::Unknown;
-            }
-        }
-        out.append(m);
+        out.append(matchAlternative(alt, spell));
     }
     return out;
+}
+
+bool SpellFilter::usesTargeting() const
+{
+    for (const Alternative &alt : alternatives) {
+        if (alt.targeting) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Match SpellFilter::matchesNonTargeting(const SpellFacts &spell) const
+{
+    Match result = Match::No;
+    for (const Alternative &alt : alternatives) {
+        if (alt.targeting) {
+            continue;
+        }
+        const Match m = matchAlternative(alt, spell);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+Match SpellFilter::matchesTargeting(const SpellFacts &spell) const
+{
+    Match result = Match::No;
+    for (const Alternative &alt : alternatives) {
+        if (!alt.targeting) {
+            continue;
+        }
+        const Match m = matchAlternative(alt, spell);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
 }
 
 bool SpellFilter::usesSource() const
@@ -297,21 +425,45 @@ bool SpellFilter::usesX() const
         if (alt.selector.usesX()) {
             return true;
         }
+        for (const QString &prop : alt.colorProps) {
+            if (!costPropVar(prop).isEmpty()) {
+                return true;
+            }
+        }
     }
     return false;
+}
+
+QList<ValidSelector> SpellFilter::selectors() const
+{
+    QList<ValidSelector> out;
+    for (const Alternative &alt : alternatives) {
+        out.append(alt.selector);
+    }
+    return out;
 }
 
 QString SpellFilter::xVar() const
 {
     QString name;
-    for (const Alternative &alt : alternatives) {
-        if (!alt.selector.usesX()) {
-            continue;
+    const auto take = [&name](const QString &var) {
+        if (var.isEmpty()) {
+            return true;
         }
         if (name.isEmpty()) {
-            name = alt.selector.xVar;
-        } else if (name != alt.selector.xVar) {
+            name = var;
+            return true;
+        }
+        return name == var;
+    };
+    for (const Alternative &alt : alternatives) {
+        if (alt.selector.usesX() && !take(alt.selector.xVar)) {
             return {}; // one value can be bound per spell; two names cannot share it
+        }
+        for (const QString &prop : alt.colorProps) {
+            if (!take(costPropVar(prop))) {
+                return {};
+            }
         }
     }
     return name;
@@ -327,6 +479,12 @@ QStringList SpellFilter::unreadableX(const QMap<QString, QString> &svars) const
     for (const Alternative &alt : alternatives) {
         if (alt.selector.usesX() && !CountExpr::parseAmount(alt.selector.xVar, svars).isSupported()) {
             out.append(QStringLiteral("x:") + alt.selector.xVar);
+        }
+        for (const QString &prop : alt.colorProps) {
+            const QString var = costPropVar(prop);
+            if (!var.isEmpty() && !CountExpr::parseAmount(var, svars).isSupported()) {
+                out.append(QStringLiteral("x:") + var);
+            }
         }
     }
     out.removeDuplicates();
@@ -402,6 +560,10 @@ bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &cont
             tapCost = prop == QLatin1String("hasTapCost") ? 1 : -1;
         } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("OppCtrl")) {
             controller = prop == QLatin1String("YouCtrl") ? 1 : -1;
+        } else if (isProvenanceProp(prop)) {
+            if (!spec.activationManaFrom.contains(prop)) {
+                spec.activationManaFrom.append(prop);
+            }
         } else {
             valid = false;
         }
@@ -538,7 +700,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         if (ok) {
             spec.spellAbilityFilter = SpellFilter::parse(cardParts.join(QLatin1Char(',')));
             spec.hasSpellAbilityFilter = true;
-            // `ManaSpent` / `Kicked` are known once the cost is paid: the trigger is judged on that event instead.
+            // `ManaSpent` / `Kicked` / `ManaFrom*` are known once the cost is paid: judged on that event instead.
             static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent |ManaFrom)"));
             spec.needsCostFacts = costProp.match(cardParts.join(QLatin1Char(','))).hasMatch();
             // The paid event carries no target, and a TargetsValid$ trigger waits for one: the two cannot meet. A
@@ -584,21 +746,23 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.OrderDuplicates"));
     }
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
-    if (who.isEmpty() || who == QLatin1String("Player")) {
+    if (who.isEmpty()) {
         spec.activator = TriggerSpec::PlayerFilter::Any;
-    } else if (who == QLatin1String("You")) {
-        spec.activator = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
-               who == QLatin1String("Player.Other")) {
-        spec.activator = TriggerSpec::PlayerFilter::Opponent;
-    } else if (who == QLatin1String("Player.Active")) {
-        // The caster has the turn; read against the turn player when the offer is made.
-        spec.activatorActive = true;
-    } else if (who == QLatin1String("Player.EnchantedBy")) {
-        // The watcher is an Aura: the caster is the player it enchants.
-        spec.activatorEnchantedBy = true;
     } else {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+        int active = 0;
+        bool notRemembered = false;
+        if (!eventparams::playerFilter(who, spec.activator, &active, nullptr, eventparams::PlayerWords::Event,
+                                       &notRemembered)) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+        } else {
+            // `Player.Active` / `.!Active`: read against the turn player when the offer is made.
+            spec.activatorActive = active > 0;
+            spec.activatorNotActive = active < 0;
+            spec.activatorNotRemembered = notRemembered;
+            // The watcher is an Aura: the caster is the player it enchants.
+            spec.activatorEnchantedBy = spec.activator == TriggerSpec::PlayerFilter::EnchantedPlayer;
+        }
     }
     if (trigger.has(QStringLiteral("ActivatorThisTurnCastEach"))) {
         // Each ValidCard$ alternative is counted on its own (Alania: first instant, first sorcery or first Otter);
@@ -714,6 +878,11 @@ void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     if (anySpell && !spellParts.isEmpty()) {
         spec.spellAbilityFilter = SpellFilter::parse(spellParts.join(QLatin1Char(',')));
         spec.hasSpellAbilityFilter = true;
+        // Mana provenance / cost props are known only once the spell's cost is paid.
+        static const QRegularExpression costProp(QStringLiteral("[.+](Kicked|ManaSpent |ManaFrom)"));
+        if (costProp.match(spellParts.join(QLatin1Char(','))).hasMatch()) {
+            spec.needsCostFacts = true;
+        }
         if (!spec.spellAbilityFilter.isSupported()) {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
         }

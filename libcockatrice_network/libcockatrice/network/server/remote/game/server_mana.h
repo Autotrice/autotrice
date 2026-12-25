@@ -159,12 +159,22 @@ struct ManaRecord
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool mutateRecorded =
         false; ///< PayCost: the payment marked the spell as a mutating cast; undoing it clears the mark
-    bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
-    bool evokeRecorded = false;    ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
-    bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
-    bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
-    bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
-    bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
+    bool overloadRecorded = false;  ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
+    bool evokeRecorded = false;     ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
+    bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
+    bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
+    bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
+    bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
+    bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
+    bool blitzRecorded = false;     ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
+    /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
+    /// `faceBefore` (the face it was cast as) back.
+    bool faceRecorded = false;
+    QString faceBefore;
+    bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
+    bool exileRecorded =
+        false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -187,6 +197,15 @@ struct ManaRecord
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
+    /// PayCost (KW-SADDLE): what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
+    /// ids); undoing the payment puts it back.
+    struct SaddlerBefore
+    {
+        int cardId = -1;
+        int epoch = -1;
+        QList<int> mountIds;
+    };
+    QList<SaddlerBefore> saddlersBefore;
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
                                ///< them and drops the ability token
     /// PayCost (KW-NINJUTSU): the payment returned attacker `ninjaCardId` of `player` to hand; undoing it puts the
@@ -206,6 +225,12 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
+    bool counterAllRecorded = false;
+    int counterAllSourceId = -1;
+    QString counterAllType;
+    int counterAllRemoved = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -380,7 +405,11 @@ public:
     static int counterIdFor(const Server_Player *player, QChar letter);
 
     /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
-    static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
+    static QString undo(Server_Game *game,
+                        Server_Player *player,
+                        const ManaRecord &record,
+                        GameEventStorage &ges,
+                        bool checkOnly = false);
 
 private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
@@ -471,6 +500,9 @@ struct CostPayResult
     QString reason;
     rules::PaymentPlan plan; ///< planned from the board (and the requested taps) on this call
     int commanderTax = 0;
+    /// the spend is the printed mana cost as written (no conversion, modifier, tax, convoke, kicker or alternative
+    /// cost), so Count$xColorPaid may split X by colour
+    bool spendMatchesPrintedCost = false;
     bool costMayChange = false; ///< a cost change the server can't compute is about (cost keyword, SetCost, conditional
                                 ///< or unreadable Reduce/RaiseCost); auto-pay is off
     QList<CostAdjustment> adjustments; ///< Reduce/RaiseCost statics applied; `plan.effectiveCost` includes them
@@ -488,14 +520,24 @@ struct CostPayResult
     int giftValue = -1;
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
+    bool replicateCharged =
+        false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
+    int replicatesValue = 0;
+    bool repeatedCostCharged =
+        false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
+    int repeatedCostValue = 0;
     bool buybackCharged = false;
-    bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
-    bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
-    bool evokeCharged = false;    ///< altCharged, and the alternative cost is an Evoke cost
-    bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
-    bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
-    bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
-    bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
+    bool mutateCharged = false;    ///< altCharged, and the alternative cost is a Mutate cost
+    bool overloadCharged = false;  ///< altCharged, and the alternative cost is an Overload cost
+    bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
+    bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
+    bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
+    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
+    bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
+    bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
+    bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost
+    bool blitzCharged = false;     ///< altCharged, and the alternative cost is a Blitz cost
+    QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
@@ -547,6 +589,9 @@ public:
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
     static rules::ManaConversion
     unlessConversion(Server_Game *game, const rules::CardScriptLibrary *library, Server_Player *payer);
+    /// Tells the players when @p spell, cast by an effect without paying its mana cost, still costs mana because of a
+    /// minimum (Trinisphere) or an increase (Thalia): the effect charged nothing, so they pay it by hand.
+    void noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const;
     /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
     /// All six pool counters as a ManaPool, restricted mana included.

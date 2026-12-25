@@ -1,0 +1,109 @@
+{
+  "name": "issue-2918-pattern-matcher-finds-itself",
+  "origin": "#2918: Pattern Matcher enters with no other creature; its library search for 'a card with the same name as another creature you control' must find nothing, not another Pattern Matcher",
+  "cards": [
+    "Pattern Matcher",
+    "Island"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Pattern Matcher"
+      ],
+      "battlefield": [
+        "Island",
+        "Island",
+        "Island",
+        "Island"
+      ],
+      "library_top": [
+        "Pattern Matcher",
+        "Forest",
+        "Forest"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Pattern Matcher",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Pattern Matcher",
+      "from": "stack",
+      "payment": {
+        "u": 4
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Pattern Matcher",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Pattern Matcher"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Pattern Matcher",
+      "expect": {
+        "zones": {
+          "A.hand": []
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "options": [
+        0
+      ],
+      "expect": {
+        "zones": {
+          "A.hand": []
+        }
+      }
+    }
+  ],
+  "xfail": "#2918: the search counts Pattern Matcher itself as 'another creature you control' and puts the library's Pattern Matcher into the hand"
+}

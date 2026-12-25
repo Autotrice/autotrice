@@ -74,8 +74,7 @@ TEST(ActingPlayerReaderSmallerKeysP2, DelayedTriggerOptionalDeciderYouIsRead)
         "Execute$ AddMana | OptionalDecider$ You | TriggerDescription$ At the beginning of your next main phase, "
         "you may add mana.\n"
         "SVar:AddMana:DB$ Mana | Produced$ C | Amount$ 1\n"));
-    EXPECT_FALSE(anyContains(reasons, QStringLiteral("DelayedTrigger.OptionalDecider")))
-        << reasons.join(", ").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 TEST(ActingPlayerReaderSmallerKeysP2, DealDamageOptionalDeciderTargetedControllerIsRead)
@@ -95,4 +94,21 @@ TEST(ActingPlayerReaderSmallerKeysP2, DealDamageOptionalDeciderOtherPlayersStayR
         faceReasons(QStringLiteral("Name:Sample\nManaCost:B\nTypes:Sorcery\n"
                                    "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | OptionalDecider$ Opponent\n"));
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("DealDamage.OptionalDecider")));
+}
+
+TEST(ActingPlayerReaderSmallerKeysP2, GrantedDelayedTriggerOptionalDeciderYouIsRead)
+{
+    // Breathkeeper Seraph: the granted death trigger creates a delayed return the controller may decline.
+    const QStringList reasons = faceReasons(QStringLiteral(
+        "Name:Breathkeeper Seraph\nManaCost:4 W W\nTypes:Creature Angel\nPT:4/4\nK:Flying\nK:Soulbond\n"
+        "S:Mode$ Continuous | Affected$ Creature.PairedWith,Creature.Self+Paired | AddTrigger$ DeathTrigger | "
+        "AddSVar$ DelayedReturn,TrigReturn | Description$ Paired creatures have a death trigger.\n"
+        "SVar:DeathTrigger:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+        "Execute$ DelayedReturn | TriggerDescription$ When this creature dies, you may return it.\n"
+        "SVar:DelayedReturn:DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+        "OptionalDecider$ You | Execute$ TrigReturn | RememberObjects$ TriggeredNewCardLKICopy | "
+        "TriggerDescription$ You may return it at the beginning of your next upkeep.\n"
+        "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | "
+        "Destination$ Battlefield\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }

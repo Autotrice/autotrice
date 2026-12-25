@@ -188,6 +188,11 @@ public:
      * Passing a null ges creates counters silently (only valid before the game state is sent).
      */
     void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
+    /// Takes back registerCommander (the undo of an AlterAttribute that made @p card a commander): clears the
+    /// designation, deletes its tax counter and every opponent's damage counter for it.
+    void unregisterCommander(Server_Card *card, GameEventStorage *ges);
+    /// Deletes the counter @p counterId and forgets every commander link to it (what cmdDelCounter does).
+    void removeCounterById(int counterId, GameEventStorage *ges);
     void noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
     const QList<const Server_Card *> &getCommanders() const

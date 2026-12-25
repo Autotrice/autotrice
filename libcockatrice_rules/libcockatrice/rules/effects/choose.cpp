@@ -182,6 +182,18 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         if (spec.excludeChosen && (spec.open || spec.random || link.kind != QLatin1String("AB"))) {
             spec.reasons.append(QStringLiteral("choose:name-excludechosen"));
         }
+        // ACTING-PLAYER: `ValidTgts$ Player` ("target player chooses a card name"): the targeted player answers the
+        // prompt, like `Defined$ Targeted`. A card target, a target count or a second chooser stays manual.
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
+                !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("TargetMin")) &&
+                !link.has(QStringLiteral("TargetMax"))) {
+                spec.targetedChooser = true;
+            } else {
+                spec.reasons.append(QStringLiteral("choose:name-validtgts"));
+            }
+        }
         if (spec.open) {
             spec.validCards = link.has(QStringLiteral("ValidCards"))
                                   ? link.param(QStringLiteral("ValidCards")).trimmed()
@@ -229,7 +241,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // Several colours stored (or a pick nobody sees) are fine only for an Animate to read; both together are not
         // a form the server knows.
         const bool unread = !svars || !readOnlyByAnimate(link, *svars);
-        if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
+        // A colour the game rolls alone (`Random$ True`, Gem Bazaar) is one stored colour like any other: the server
+        // draws it with its own RNG (ChooseEffect) and every reader sees the same single colour.
+        if ((spec.anyNumber && spec.random) || (spec.anyNumber && unread)) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
         // Only the source's own colours are read (Opulent Clomper); every other colour source stays manual. The
@@ -481,8 +495,8 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
-        "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
-        "ExcludeChosen", "ValidDescription", "SelectPrompt"};
+        "Defined",       "ChooseFromList",   "AtRandom",     "ValidCards", "ChooseFromDefinedCards",
+        "ExcludeChosen", "ValidDescription", "SelectPrompt", "ValidTgts",  "TgtPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
@@ -741,6 +755,11 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     out.present = true;
     out.svar = parts.value(2).trimmed();
     out.link = link;
+    // A chained SubAbility$ (Riptide Replicator: ChooseColor, then ChooseType) is a second choice the enter paths do
+    // not ask: the card stays manual rather than entering with half its choices missing.
+    if (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        out.unsupported.append(QStringLiteral("etbchoose:subability"));
+    }
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
     }
@@ -769,6 +788,10 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
     if (link.has(QStringLiteral("AtRandom"))) {
         out.unsupported.append(QStringLiteral("etbchoose:name-atrandom"));
+    }
+    // A random colour is drawn by the game, which neither enter path does: entering would ask the controller.
+    if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+        out.unsupported.append(QStringLiteral("etbchoose:color-random"));
     }
     // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {

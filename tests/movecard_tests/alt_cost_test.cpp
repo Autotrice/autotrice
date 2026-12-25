@@ -119,7 +119,10 @@ const char *kScripts[][2] = {
              "Card.Self | ValidPlayer$ You | Cost$ 0 | EffectZone$ All | CheckSVar$ X | SVarCompare$ EQ0\n"
              "SVar:X:Count$YouCastThisGame\nA:SP$ Draw | NumCards$ 1\n"},
     {"oddly", "Name:Test Odd\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
-              "All | Cost$ 0 | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
+              "All | Cost$ 0 | Bogus$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
+    {"rhox",
+     "Name:Test Rhox\nManaCost:2 G G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ "
+     "All | Cost$ G | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
@@ -170,14 +173,37 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",        "Test Night",
-                             "Test Odd",         "Test Kick",         "Test Blue Card",   "Test Sac",
-                             "Test Return",      "Test Reveal Alt",   "Force of Vigor",   "Fierce Guardianship",
-                             "Deadly Rollick",   "Force of Negation", "Invigorate",       "Refreshing Rain",
-                             "Massacre",         "Test Stack Alt",    "Test Shoal",       "Test Blue Two",
-                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",    "Test Sneak",
-                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter", "Test Storm",
-                             "Test Once",        "Test Once"}) {
+    for (const char *name : {"Test Rhox",
+                             "Test Bear",
+                             "Test Deluge",
+                             "Test Life",
+                             "Test Night",
+                             "Test Odd",
+                             "Test Kick",
+                             "Test Blue Card",
+                             "Test Sac",
+                             "Test Return",
+                             "Test Reveal Alt",
+                             "Force of Vigor",
+                             "Fierce Guardianship",
+                             "Deadly Rollick",
+                             "Force of Negation",
+                             "Invigorate",
+                             "Refreshing Rain",
+                             "Massacre",
+                             "Test Stack Alt",
+                             "Test Shoal",
+                             "Test Blue Two",
+                             "Test Grave Alt",
+                             "Test Harmonize",
+                             "Test Reprieve",
+                             "Test Sneak",
+                             "Test Sneak Spell",
+                             "Test Scout",
+                             "Skyshroud Cutter",
+                             "Test Storm",
+                             "Test Once",
+                             "Test Once"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1137,7 +1163,69 @@ TEST_F(AltCostTest, UnreadableStaticStaysManual)
     GameEventStorage ges;
     Paid paid = pay(p, spell, ges, Pay{.alt = true});
     EXPECT_FALSE(paid.response.paid());
-    EXPECT_TRUE(paid.hasIssueContaining("param:ManaRestriction"));
+    EXPECT_TRUE(paid.hasIssueContaining("param:Bogus"));
+}
+
+TEST_F(AltCostTest, ManaRestrictionOnTheAlternativeCostRefusesAForestAndFloatingMana)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Rhox", p);
+    // The alternative cost is read (no "unreadable" issue) but its mana may come only from Treasures.
+    Server_Card *forest = put(p, "Forest");
+    ASSERT_NE(forest, nullptr);
+    GameEventStorage ges;
+    Paid viaForest = pay(p, spell, ges, Pay{.alt = true, .hasPayment = true, .g = 1, .sources = {forest->getId()}});
+    EXPECT_FALSE(viaForest.response.paid()) << viaForest.response.DebugString();
+    EXPECT_FALSE(viaForest.hasIssueContaining("unreadable"));
+    EXPECT_FALSE(forest->getTapped());
+    setPool(p, "g", 1);
+    GameEventStorage ges2;
+    Paid viaPool = pay(p, spell, ges2, Pay{.alt = true});
+    EXPECT_FALSE(viaPool.response.paid()) << viaPool.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 1);
+}
+
+TEST_F(AltCostTest, ManaRestrictionAcceptsFloatingManaRecordedAsFromATreasure)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Rhox", p);
+    // A Treasure was sacrificed for {G} beforehand: the pool holds that mana with its recorded origin.
+    setPool(p, "g", 1);
+    rules::ProvenanceLot lot;
+    lot.type = rules::ManaPool::indexOf(QLatin1Char('G'));
+    lot.count = 1;
+    lot.facts = rules::ManaOrigin::Treasure | rules::ManaOrigin::Artifact;
+    p->restrictedMana().addProvenance(lot);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 0);
+}
+
+TEST_F(AltCostTest, ManaRestrictionRefusesAManualPoolPaymentOfMixedFloatingMana)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Rhox", p);
+    // One {G} from a Treasure and one from a Forest: only the Treasure's may pay, so two can't be spent.
+    setPool(p, "g", 2);
+    rules::ProvenanceLot lot;
+    lot.type = rules::ManaPool::indexOf(QLatin1Char('G'));
+    lot.count = 1;
+    lot.facts = rules::ManaOrigin::Treasure | rules::ManaOrigin::Artifact;
+    p->restrictedMana().addProvenance(lot);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true, .hasPayment = true, .g = 2});
+    EXPECT_FALSE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 2);
+    GameEventStorage ges2;
+    Paid ok = pay(p, spell, ges2, Pay{.alt = true, .hasPayment = true, .g = 1});
+    EXPECT_TRUE(ok.response.paid()) << ok.response.DebugString();
+    // The Treasure's lot was the one spent: the leftover {G} has no Treasure lot left, so it can't pay a second time.
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_TRUE(p->restrictedMana().provenance().isEmpty());
 }
 
 TEST_F(AltCostTest, KickerStillAddsToTheAlternativeCost)
@@ -1226,7 +1314,7 @@ TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Odd"), QString(), odd));
     ASSERT_EQ(odd.alt_costs_size(), 1);
     EXPECT_FALSE(odd.alt_costs(0).automated());
-    EXPECT_NE(odd.alt_costs(0).reason().find("ManaRestriction"), std::string::npos) << odd.alt_costs(0).reason();
+    EXPECT_NE(odd.alt_costs(0).reason().find("Bogus"), std::string::npos) << odd.alt_costs(0).reason();
 
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Reveal Alt"), QString(), tap));
     ASSERT_EQ(tap.alt_costs_size(), 1);
