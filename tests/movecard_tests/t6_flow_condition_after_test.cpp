@@ -304,7 +304,7 @@ TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesReadsTheTargetAsItWas)
 {
     // T8-643: "was dealt damage this turn" is gone once the card leaves, so the gate is measured at plan time, before
     // the Destroy runs (CR 608.2h), instead of by a guard that would read the graveyard card.
-    EXPECT_FALSE(reasonsOf("Test Breaker").contains(QStringLiteral("condition:after-destroy")))
+    EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty())
         << reasonsOf("Test Breaker").join(' ').toStdString();
 }
 

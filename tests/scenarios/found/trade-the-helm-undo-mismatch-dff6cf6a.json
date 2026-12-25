@@ -1,0 +1,247 @@
+{
+    "cards": [
+        "Trade the Helm",
+        "Plains",
+        "Island",
+        "Forest",
+        "Grizzly Bears",
+        "Mountain",
+        "Swamp"
+    ],
+    "name": "trade-the-helm-undo-mismatch-dff6cf6a",
+    "origin": "found by sim_runner --probe-card \"Trade the Helm\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Trade the Helm did not restore the state:\n  + (extra) A.table#44 goo.gle/debugproto  id: 44 name: \"Grizzly Bears\" x: 54 y: 0 tappe)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears",
+                {
+                    "name": "Trade the Helm",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Trade the Helm"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 27
+    },
+    "steps": [
+        {
+            "card": "Trade the Helm",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Trade the Helm",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Trade the Helm",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Trade the Helm",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 4
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Trade the Helm",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "dff6cf6a undo_mismatch (Trade the Helm): undo probe: undo-resolve of Trade the Helm did not restore the state: + (extra) A.table id: name: \"Trade the Helm\" x: y: tapped: false pt: \"/\" ..."
+}

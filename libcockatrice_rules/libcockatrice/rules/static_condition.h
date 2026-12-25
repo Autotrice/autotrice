@@ -27,9 +27,11 @@ struct ConditionCompare
         LT,
         EQ,
         NE,
+        Mod, ///< `M<m><r>` (`M21` odd, `M20` even): the left side leaves remainder r when divided by m
     };
     Op op = GE;
-    int value = 1;       ///< the literal operand (Forge's default is GE1)
+    int value = 1;       ///< the literal operand (Forge's default is GE1); the remainder for Mod
+    int modulus = 0;     ///< the divisor of a Mod compare
     QString operandSVar; ///< non-empty when the operand is an SVar name or a count expression (`GTY`,
                          ///< `Count$OppGreatestLifeTotal`); the caller supplies its value
 
@@ -50,6 +52,7 @@ struct StaticConditionCounts
     std::optional<int> presentOperand;    ///< the SVar named by PresentCompare$, when it names one
     std::optional<Match> secondPresence;  ///< whether the IsPresent2$ condition holds
     std::optional<bool> named;            ///< whether the `Condition$ <name>` holds, when it can be told
+    std::optional<bool> phase;            ///< whether the game is in one of the `Phases$` phases, when it can be told
 };
 
 /**
@@ -96,6 +99,9 @@ struct StaticCondition
     /// graveyard, they are the monarch, 5 or less life, they have the city's blessing, it is night), plus `Revolt`,
     /// `Bargain` and `Foretold` (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
+    /// `Phases$ <name>[,<name>...]` on a Continuous static: the phases the static applies in, each a name
+    /// (`End of Turn`, `Main1`, ...) or an `A->B` range. Empty for none.
+    QStringList phases;
     /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
     /// land that entered), not for the trigger's host, so the evaluator reads that card as the source.
     bool eventCardSource = false;
@@ -107,6 +113,8 @@ struct StaticCondition
 
     /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
     static bool isGateKey(const QString &key);
+    /// As above for a reader of Continuous lines: also `Phases$`, which parseParams reads on those lines only.
+    static bool isGateKey(const QString &key, const ScriptAbility &ability);
 
     /// `Kicked <n>` (`n` >= 1): how many times the spell must have been kicked for the condition to hold; 0 when
     /// @p name is not that form. A cast flag: the kick count is fixed when the spell is cast.

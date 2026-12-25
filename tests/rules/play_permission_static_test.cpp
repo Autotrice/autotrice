@@ -212,7 +212,13 @@ TEST(PlayPermissionStatic, MayPlayWithFlashIsReadForAListedPermissionOnly)
     const PlayPermissionStatic priceOnly =
         permission("Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Hand | MayPlay$ True | "
                    "MayPlayWithFlash$ True | MayPlayDontGrantZonePermissions$ True");
-    EXPECT_TRUE(priceOnly.reasons.contains(QStringLiteral("mayplay:flash-cost-only")));
+    // t8-328: the flash on a price-only line is read straight from the line by the server, so it is no longer refused.
+    EXPECT_FALSE(priceOnly.reasons.contains(QStringLiteral("mayplay:flash-cost-only")));
+    EXPECT_TRUE(priceOnly.costOnly);
+    // A hand-only line that is not marked price-only still has nothing to carry its flash.
+    const PlayPermissionStatic handOnly = permission("Mode$ Continuous | Affected$ Card.nonLand+YouOwn | AffectedZone$ "
+                                                     "Hand | MayPlay$ True | MayPlayWithFlash$ True");
+    EXPECT_TRUE(handOnly.reasons.contains(QStringLiteral("mayplay:flash-cost-only")));
 
     const PlayPermissionStatic odd = permission("Mode$ Continuous | Affected$ Card.IsRemembered | "
                                                 "AffectedZone$ Exile | MayPlay$ True | MayPlayWithFlash$ Maybe");

@@ -38,8 +38,9 @@ QString apiName(CopySpec::Api api)
 /// of the spec and not by the copy itself.
 bool isAbilityLevel(const QString &key)
 {
+    // ActivationZone$ is read by the activation command (the zone the card is activated from: Embalm, Eternalize).
     static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate",   "Secondary"};
+                                       "Planeswalker", "Ultimate",   "Secondary",    "ActivationZone"};
     return keys.contains(key);
 }
 
@@ -113,6 +114,7 @@ struct Parser
         static const QSet<QString> permanent = {"NumCopies",
                                                 "TokenTapped",
                                                 "TokenAttacking",
+                                                "TokenBlocking",
                                                 "PumpKeywords",
                                                 "AddTypes",
                                                 "SetPower",
@@ -139,7 +141,9 @@ struct Parser
                                                 "Choices",
                                                 "WithCountersType",
                                                 "WithCountersAmount",
-                                                "AtEOTTrig"};
+                                                "AtEOTTrig",
+                                                "AtEOTCondition",
+                                                "MustAttackPlayer"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
                                             "AddTypes",         "SetPower",        "SetToughness",
                                             "AddKeywords",      "NonLegendary",    "SetColor",
@@ -149,9 +153,9 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
-            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
-            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
-            "SetColor",       "CopyForEachCanTarget"};
+            "Amount",         "MayChooseTarget",      "TargetType",    "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",      "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget", "DefinedTarget", "CantCopy"};
         if (common.contains(key)) {
             return true;
         }
@@ -746,6 +750,11 @@ struct Parser
             if (spec.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
             }
+        } else if (key == QLatin1String("AtEOTCondition")) {
+            spec.atEotCondition = TokenEffect::endStepConditionFromSVar(value, &svars);
+            if (spec.atEotCondition == TokenEffect::EndStepCondition::Unsupported) {
+                refuse(QStringLiteral("param:%1.AtEOTCondition").arg(api));
+            }
         } else if (key == QLatin1String("AtEOTTrig")) {
             // The token itself gets "At the beginning of the end step, sacrifice/exile this": a repeating trigger
             // that follows its controller, unlike AtEOT$'s one-shot duty bound to the creator. Other values
@@ -757,6 +766,11 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("CantCopy")) {
+            // "This ability can't be copied": a flag on the line itself. The copy handler leaves such a line out of
+            // the stack objects it copies (copy_spell_handler); the line's own resolve is unchanged.
+            bool flag = false;
+            boolFlag(key, value, flag);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
         } else if (key == QLatin1String("RememberNewCard")) {
@@ -815,6 +829,33 @@ struct Parser
                 }
             } else {
                 boolFlag(key, value, spec.attacking);
+            }
+        } else if (key == QLatin1String("MustAttackPlayer")) {
+            // Only the player a RepeatEach pass is on: repeat_each.cpp rewrites `Remembered` to `RepeatEachPlayer`
+            // and instantiate() appends the player's id. Anything else (a bare `Remembered` outside a pass) is manual.
+            if (!value.startsWith(QLatin1String("RepeatEachPlayer"))) {
+                refuse(QStringLiteral("value:%1.MustAttackPlayer").arg(api));
+            } else {
+                spec.mustAttackPlayer = true;
+                const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                if (colon >= 0) {
+                    bool ok = false;
+                    const int id = value.mid(colon + 1).toInt(&ok);
+                    if (!ok) {
+                        refuse(QStringLiteral("value:%1.MustAttackPlayer").arg(api));
+                    } else {
+                        spec.mustAttackPlayerId = id;
+                    }
+                }
+            }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The card the new tokens block, as a card reference (`Imprinted` for Mirror Match's pass attacker).
+            // `True` has no card to block, so it is refused rather than read as a block of something arbitrary.
+            if (value.isEmpty() || value == QLatin1String("True") || value == QLatin1String("False")) {
+                refuse(QStringLiteral("value:%1.TokenBlocking").arg(api));
+            } else {
+                spec.blocking = true;
+                spec.blockingDefined = value;
             }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
@@ -911,6 +952,14 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("DefinedTarget")) {
+            // The copy is aimed at the ability's own source. Every other form (a chosen or per-opponent object)
+            // stays manual.
+            if (value == QLatin1String("Self")) {
+                spec.definedTargetSelf = true;
+            } else {
+                refuse(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
+            }
         } else if (key == QLatin1String("CopyForEachCanTarget")) {
             spec.copyForEachCanTarget = value;
             validOf(value, spec.copyForEachSelector);
@@ -1064,6 +1113,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
+        if (key == QLatin1String(kTokensReadAfterLoop) && out.api == Api::CopyPermanent) {
+            out.tokensReadAfterLoop = true;
+            continue;
+        }
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
@@ -1096,7 +1149,8 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
+        out.tokensReadLater =
+            out.tokensReadAfterLoop || tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }

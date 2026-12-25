@@ -18,6 +18,9 @@ namespace rules
 /// writes `RepeatEachPlayer:<player id>` into each iteration's links.
 /// Not a Forge name on purpose: Forge's own `Defined$ RememberedPlayer` outside a RepeatEach has no player to resolve.
 constexpr const char *kRememberedPlayer = "RepeatEachPlayer";
+/// Written by RepeatEachPlan::instantiate() on an Effect link of a `NextTurnForEachPlayer$` loop: the player whose next
+/// turn the effect lasts through (it does nothing before that turn begins).
+constexpr const char *kStartsOnTurnOf = "__StartsOnTurnOf";
 
 /// `Defined$` value naming the controller of the card a RepeatEach over cards is on (`RememberedController`). The
 /// plan writes it into the chain; RepeatEachPlan::instantiateCard() turns it into `RepeatEachPlayer:<controller id>`.
@@ -131,6 +134,8 @@ struct RepeatEachPlan
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
+    /// `NextTurnForEachPlayer$ True`: each pass's Effect links carry `__StartsOnTurnOf$ <player id>` (instantiate()).
+    bool nextTurnForEachPlayer = false;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
     /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
     /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.

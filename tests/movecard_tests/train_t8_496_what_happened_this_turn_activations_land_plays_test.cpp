@@ -138,6 +138,11 @@ const char *kScripts[][2] = {
     {"targeting_rock", "Name:Test Targeting Rock\nManaCost:1\nTypes:Artifact\n"
                        "A:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBLife\n"
                        "SVar:DBLife:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n"},
+    // Hears every ability put on a stack or activated, mana abilities too.
+    {"cast_watcher", "Name:Test Cast Watcher\nManaCost:1\nTypes:Artifact\n"
+                     "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Card | TriggerZones$ Battlefield | "
+                     "Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // Twinning Glass's line: a Play pool over the hand that shares a name with a spell cast this turn.
     {"glass", "Name:Test Glass\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Play | Cost$ 0 | Valid$ Card.nonLand+sharesNameWith ThisTurnCast | ValidZone$ Hand | "
@@ -161,7 +166,8 @@ std::string makeDeck()
                              "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land",
                              "Test Mana Walker",
                              "Test Bare Mana Walker", "Test Bare Walker", "Test Flying Cycler", "Test Flying Cycler",
-                             "Test Loyalty Watcher", "Test Needle", "Test Targeting Rock"}) {
+                             "Test Loyalty Watcher", "Test Needle", "Test Targeting Rock",
+                             "Test Cast Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -605,6 +611,40 @@ TEST_F(WhatHappenedThisTurnTest, ANonManaAbilityBanForbidsAManaLineThatTargets)
     EXPECT_NE(activate(players[0], rock, 0, true), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
     EXPECT_FALSE(rock->getTapped());
+}
+
+// CR 605.1a: a Mana line that targets is no mana ability, so it is an activated ability like any other.
+TEST_F(WhatHappenedThisTurnTest, AManaLineThatTargetsIsAnActivation)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Cast Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *rock = place(players[0], "Test Targeting Rock", ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_EQ(activate(players[0], rock, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cast Watcher");
+    }
+    EXPECT_EQ(heard, 1) << "Mode$ AbilityCast hears it";
+}
+
+// A mana ability is noted once, by the tap-for-mana path.
+TEST_F(WhatHappenedThisTurnTest, ATappedManaAbilityIsNotedOnce)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Cast Watcher", ZoneNames::TABLE), nullptr);
+    Server_Card *land = place(players[0], "Test Cycling Land", ZoneNames::TABLE);
+    ASSERT_NE(land, nullptr);
+    EXPECT_NE(activate(players[0], land, 0, true), Response::RespOk) << "a mana ability is tapped for mana";
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 0);
+    ASSERT_EQ(tapForMana(players[0], land), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 1);
+    int heard = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        heard += card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cast Watcher");
+    }
+    EXPECT_EQ(heard, 1);
 }
 
 TEST_F(WhatHappenedThisTurnTest, ATakenBackActivationLeavesTheRecord)

@@ -55,13 +55,14 @@ TEST(T5StaticCantMisc, CantPayLifeKeepsWhatTheServerCannotJudgeManual)
 {
     // The server only refuses life payments on cost paths it prices; a cause or a cost flag it cannot tell stays
     // manual.
-    for (const char *line :
-         {"Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Triggered | ForCost$ True",
-          "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | ForCost$ False",
-          "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | Bogus$ True",
-          "Mode$ CantPayLife | ValidPlayer$ Player.IsRemembered | ValidCause$ Spell | ForCost$ True"}) {
+    for (const char *line : {"Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Triggered | ForCost$ True",
+                             "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | ForCost$ False",
+                             "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | Bogus$ True"}) {
         EXPECT_FALSE(LifeStatic::parse(ScriptAbility::parse(QString::fromLatin1(line))).supported()) << line;
     }
+    // Only an Effect remembers players: the same line printed on a card stays manual.
+    EXPECT_TRUE(
+        supportOf("S:Mode$ CantPayLife | ValidPlayer$ Player.IsRemembered | ValidCause$ Spell | ForCost$ True").vetoed);
 }
 
 TEST(T5StaticCantMisc, CantBeBeamedUpHasNothingToProhibit)

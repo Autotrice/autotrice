@@ -540,7 +540,10 @@ TEST(WardCostsParseTest, TheWardFormsAreReadAsPayableParts)
     const rules::UnlessSpec blight =
         rules::UnlessSpec::parse(rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ Blight<2>")));
     EXPECT_EQ(blight.paymentLinks(2).first().api, QStringLiteral("Blight"));
-    for (const char *cost : {"Waterbend<4>", "CollectEvidence<4>", "AddCounterYou<5/POISON>", "Discard<1/Card>:2",
+    const rules::UnlessSpec evidence = rules::UnlessSpec::parse(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ CollectEvidence<4>")));
+    EXPECT_TRUE(evidence.isSupported() && evidence.hasPart && !evidence.hasMana);
+    for (const char *cost : {"Waterbend<4>", "CollectEvidence<X>", "AddCounterYou<5/POISON>", "Discard<1/Card>:2",
                              "PayLife<X/life equal to power>"}) {
         const rules::UnlessSpec spec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));

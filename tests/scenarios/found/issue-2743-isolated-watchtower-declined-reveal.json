@@ -1,0 +1,89 @@
+{
+  "name": "issue-2743-isolated-watchtower-declined-reveal",
+  "origin": "#2743: Isolated Watchtower scries, then A declines to reveal the top card (a basic land): the land stays in the library and nothing is left pending",
+  "cards": [
+    "Isolated Watchtower",
+    "Island",
+    "Forest",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        "Isolated Watchtower",
+        "Island",
+        "Island"
+      ],
+      "library_top": [
+        "Forest",
+        "Mountain",
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Isolated Watchtower",
+      "index": 1,
+      "pay_cost": true
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Isolated Watchtower",
+      "expect": {
+        "prompt": {
+          "kind": "PICK_CARDS"
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "options": []
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "options": [
+        1
+      ],
+      "expect": {
+        "offers": [],
+        "zones": {
+          "A.battlefield": [
+            "Isolated Watchtower",
+            "Island",
+            "Island"
+          ],
+          "A.stack": []
+        }
+      }
+    }
+  ]
+}

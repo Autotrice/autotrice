@@ -116,6 +116,19 @@ const char *kScripts[][2] = {
      "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile\n"
      "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered+Artifact | MayPlay$ True | "
      "MayPlayLimit$ 2\n"},
+    {"tax", "Name:Test Tax\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+            "Hidden$ True | ChangeType$ Artifact.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | "
+            "SubAbility$ DBEffect\n"
+            "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay,STRaise | RememberObjects$ Remembered "
+            "| ForgetOnMoved$ Exile\n"
+            "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile | Affected$ Card.IsRemembered | MayPlay$ True\n"
+            "SVar:STRaise:Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
+            "AffectedZone$ Exile | Type$ Spell | Amount$ 2\n"},
+    {"prowler", "Name:Test Prowler\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/4\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ AffectedX | Activator$ You\n"
+                "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
+    {"typer", "Name:Test Typer\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddType$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:2\nTypes:Enchantment\n"
@@ -170,7 +183,8 @@ std::string makeDeck()
 std::string makeLimitDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gather Two", "Test Keeper", "Test Free Grant", "Test Alt Owner"}) {
+    for (const char *name : {"Test Gather Two", "Test Tax", "Test Prowler", "Test Typer", "Test Keeper",
+                             "Test Free Grant", "Test Alt Owner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -618,6 +632,58 @@ TEST_F(MayPlayLimitTest, AnEffectsFreePermissionWaivesTheManaCost)
     Server_Card *trinket = put(players[0], "Test Trinket", ZoneNames::EXILE);
     moveFrom(players[0], ZoneNames::EXILE, trinket, ZoneNames::STACK);
     EXPECT_EQ(costOf(players[0], trinket), "0");
+}
+
+// A raise on the remembered card cast through the permission (Soul Partition, Zero) is paid on the stack.
+TEST_F(MayPlayLimitTest, CastingTheExiledCardThroughItsPermissionCostsMore)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    put(p, "Test Trinket", ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, put(p, "Test Tax", ZoneNames::STACK), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // A copy that was never exiled pays its printed cost.
+    EXPECT_EQ(costOf(p, put(p, "Test Trinket", ZoneNames::STACK)), "1");
+
+    Server_Card *exiled = p->getZones().value(ZoneNames::EXILE)->getCards().first();
+    // The cast command itself, which notes the permission the card is cast through.
+    GameCommand command;
+    Command_MoveCard *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(p->getPlayerId());
+    move->set_start_zone(ZoneNames::EXILE);
+    move->set_target_player_id(p->getPlayerId());
+    move->set_target_zone(ZoneNames::STACK);
+    move->mutable_cards_to_move()->add_card()->set_card_id(exiled->getId());
+    ResponseContainer rc(0);
+    GameEventStorage cast;
+    ASSERT_EQ(p->processGameCommand(command, rc, cast), Response::RespOk);
+    EXPECT_EQ(costOf(p, exiled), "3");
+}
+
+// Cemetery Prowler: a spell costs {1} less for each card type it shares with the cards exiled with the source.
+TEST_F(MayPlayLimitTest, ASharedTypeWithAnExiledCardReducesTheCost)
+{
+    startGameWith(makeLimitDeck());
+    Server_Player *p = players[0];
+    Server_Card *prowler = put(p, "Test Prowler", ZoneNames::TABLE);
+    Server_Card *exiled = put(p, "Test Trinket", ZoneNames::EXILE);
+    Server_Card *spell = put(p, "Test Trinket", ZoneNames::STACK);
+    EXPECT_EQ(costOf(p, spell), "1");
+
+    EffectStatic record;
+    record.controllerId = record.sourcePlayerId = p->getPlayerId();
+    record.sourceCard = prowler;
+    record.sourceCardId = prowler->getId();
+    record.sourceZoneChanges = prowler->getZoneChanges();
+    record.exiledWith = true;
+    record.duration = serverrules::Duration::permanent();
+    record.remembered = {
+        {exiled, exiled->getId(), QString::fromLatin1(ZoneNames::EXILE), exiled->getZoneChanges(), exiled, true}};
+    game->addEffectStatic(record);
+    EXPECT_EQ(costOf(p, spell), "0");
+    // A type-changing static makes printed types unreliable: the reduction is left to the player.
+    put(p, "Test Typer", ZoneNames::TABLE);
+    EXPECT_EQ(costOf(p, spell), "1");
 }
 
 // MAYPLAY-ALT: a static hosted by another player still prices the cast it permits (`MayPlayPlayer$`).

@@ -158,7 +158,7 @@ TEST(T5StaticMayplayTest, ValidSAReadsAPlainSpellAndARunningCastMode)
     EXPECT_FALSE(names(blitz.reasons, "mayplay:valid-sa")) << joined(blitz.reasons).toStdString();
     EXPECT_EQ(blitz.castMode, QStringLiteral("Blitz"));
 
-    for (const char *mode : {"Spell.Mutate", "Spell.Bestow", "Spell.Warp"}) {
+    for (const char *mode : {"Spell.Mutate", "Spell.Bestow"}) {
         const QByteArray text = (QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | "
                                                 "MayPlay$ True | ValidSA$ ") +
                                  QLatin1String(mode))

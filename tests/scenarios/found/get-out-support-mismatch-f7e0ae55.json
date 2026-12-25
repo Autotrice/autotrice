@@ -1,0 +1,179 @@
+{
+    "cards": [
+        "Get Out",
+        "Mountain",
+        "Grizzly Bears",
+        "Swamp",
+        "Forest",
+        "Lightning Bolt",
+        "Island",
+        "Plains"
+    ],
+    "name": "get-out-support-mismatch-f7e0ae55",
+    "origin": "found by sim_runner --probe-card \"Get Out\" --policy alt --seed 1: support_mismatch (RESOLVE_REFUSED: Get Out code 11: can't tell which targets are legal (Creature.YouOwn,Enchantment.YouOwn); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Get Out"
+            ],
+            "library_top": [
+                "Island",
+                "Get Out",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Island",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "A"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Get Out",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                1
+            ]
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Get Out",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 2
+            }
+        },
+        {
+            "card": "Get Out",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ]
+}

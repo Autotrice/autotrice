@@ -268,11 +268,15 @@ TEST_F(ZoneAllTest, SupportCheck)
                   "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature.OppCtrl")), QStringList{});
-    // SACRIFICE-PARAMS: Defined$ Self / Enchanted / Equipped and Controller$ You are read.
+    // SACRIFICE-PARAMS: Defined$ Self / Enchanted / Equipped and Controller$ You are read; Defined$ Targeted beside a
+    // card ValidTgts$ names the same subject (its controller sacrifices it), and DelayTriggerRememberedLKI is the
+    // delayed trigger's carried cards, which DefinedSpec reads as Remembered.
     for (const char *ok :
          {"SP$ SacrificeAll | Defined$ Self", "SP$ SacrificeAll | Defined$ Self | Controller$ You",
           "SP$ SacrificeAll | Defined$ Enchanted", "SP$ SacrificeAll | ValidCards$ Creature | Controller$ You",
           "SP$ SacrificeAll | ValidCards$ Creature | SacMessage$ a creature",
+          "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
+          "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",
           "DB$ Sacrifice | SacValid$ Creature | SacMessage$ a creature",
           "DB$ Sacrifice | SacValid$ Creature | ConditionPresent$ Card.cmcLE3 | ConditionCompare$ GE1"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;

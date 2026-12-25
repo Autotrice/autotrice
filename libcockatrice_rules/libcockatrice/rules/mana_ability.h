@@ -38,6 +38,7 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
+    bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
     bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
     bool restricted = false;   ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
@@ -64,6 +65,9 @@ struct ManaAbility
     /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
+    /// `ActivationZone$ Hand` / `Graveyard` with a cost that exiles the card itself from that zone (Spirit Guides):
+    /// `Hand` or `Graveyard`. Empty: a battlefield ability.
+    QString activationZone;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
@@ -194,6 +198,11 @@ struct GrantedManaLine
     const CardFace *grantor = nullptr;
 };
 
+/// The reasons the activate path can't run the chain of @p line, a granted activated ability whose SVars are on
+/// @p grantor. A Mana line that is no mana ability is judged as the stack resolves it, like a printed one.
+/// @p remembers says the host keeps cards the chain can read (an Effect's emblem).
+QStringList checkGrantedChain(const CardFace &grantor, const ScriptAbility &line, bool remembers = false);
+
 /// One granted line as a ManaAbility whose `source` is @p key. A rider (`SubAbility$`) or an activation condition is
 /// reported unsupported: both read the grantor's SVars at tap time and the mana path reads the permanent's own face.
 ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key);
@@ -296,6 +305,13 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
+    /// `DB$ RepeatEach | RepeatCards$ <valid> | RepeatSubAbility$ <ManaReflected>` (Sasaya's Essence): the reflected
+    /// mana is added once for each battlefield card matching @c repeatSelector (read against the tapped permanent as
+    /// `TriggeredCard`), instead of once. @c repeatExcludesTapped is the `+!TriggeredCard` part: the tapped permanent
+    /// itself is not counted.
+    bool repeatEach = false;
+    ValidSelector repeatSelector;
+    bool repeatExcludesTapped = false;
     /// `Produced$ Any` / `Combo Any`: `anyColorAmount` mana of colours (WUBRG) the tapping player picks. `fixed` is
     /// then empty.
     bool anyColor = false;

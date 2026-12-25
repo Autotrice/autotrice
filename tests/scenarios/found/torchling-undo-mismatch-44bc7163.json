@@ -1,0 +1,174 @@
+{
+    "cards": [
+        "Island",
+        "Torchling",
+        "Mountain",
+        "Swamp",
+        "Lightning Bolt",
+        "Plains",
+        "Forest"
+    ],
+    "name": "torchling-undo-mismatch-44bc7163",
+    "origin": "found by sim_runner --probe-card \"Torchling\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Torchling did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history controlle)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Torchling",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Torchling"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Mountain",
+                "Island",
+                "Forest",
+                "Plains",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Forest"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 64,
+        "steps": 34
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Torchling",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Torchling"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Mountain#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#4",
+            "do": "tap_for_mana",
+            "index": 0
+        }
+    ],
+    "xfail": "44bc7163 undo_mismatch (Kiora, Master of the Depths): undo probe: undo-resolve of Kiora, Master of the Depths did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+}

@@ -47,9 +47,8 @@ TEST(T8_634Selectors, GoadedAttackerTriggersAreReadable)
         return TriggerSpec::parse(ScriptAbility::parse(QLatin1String(params)));
     };
     EXPECT_TRUE(spec("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
-    // AttackersDeclared (Kang, Suspicious Captain) stays manual: its matcher is not judged against the goad facts.
-    EXPECT_EQ(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported,
-              QStringList{QStringLiteral("valid:IsGoaded")});
+    // AttackersDeclared (Kang, Suspicious Captain, t8-696): each declared attacker's facts carry the goad fill.
+    EXPECT_TRUE(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
     // A trigger on an object that may have left the battlefield keeps the reason: no fact reads a departed card.
     EXPECT_EQ(spec("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.IsGoaded | "
                    "Execute$ X")

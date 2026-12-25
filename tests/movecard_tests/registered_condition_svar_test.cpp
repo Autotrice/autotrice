@@ -1,10 +1,12 @@
 /** @file registered_condition_svar_test.cpp
  *  @brief A registered family link gated by ConditionCheckSVar$ resolves only when the count holds: the third
- *         resolution of an ability this turn adds mana, the second does not. Made-up cards.
+ *         resolution of an ability this turn adds mana, the second does not. A "you may" whose condition already
+ *         fails is not asked (#2744). Made-up cards.
  *  @ingroup Tests
  */
 
 #include "game/effect_support.h"
+#include "game/effects/guarded_effect.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -13,6 +15,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -37,10 +40,12 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -111,10 +116,12 @@ public:
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                reasons += event.GetExtension(Event_GameLogNotice::ext).reason() + "; ";
             }
         }
     }
     QList<int> notices;
+    std::string reasons; // why anything was refused
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -142,12 +149,62 @@ const char *kScripts[][2] = {
              "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ 4 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3 | "
              "OrOtherConditionSVarCompare$ GE5\n"
              "SVar:X:Count$ResolvedThisTurn\n"},
+    // Soulbright Flamekin's chain (its pump aimed at itself): on the third resolution you may add eight red mana.
+    {"flamekin", "Name:Test Flamekin\nManaCost:1 R\nTypes:Creature Elemental Shaman\nPT:2/1\n"
+                 "A:AB$ Pump | Cost$ 0 | Defined$ Self | KW$ Trample | SubAbility$ SoulbrightMana\n"
+                 "SVar:SoulbrightMana:DB$ Mana | Produced$ R R R R R R R R | ConditionCheckSVar$ SoulbrightNum | "
+                 "ConditionSVarCompare$ EQ3 | Optional$ True\n"
+                 "SVar:SoulbrightNum:Count$ResolvedThisTurn\n"},
+    // Bounty of the Luxa's chain, as an activated ability.
+    {"luxa", "Name:Test Luxa\nManaCost:2 G U\nTypes:Enchantment\n"
+             "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ FLOOD | CounterNum$ All | RememberRemoved$ True | "
+             "SubAbility$ DBPutCounter\n"
+             "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | "
+             "CounterType$ FLOOD | CounterNum$ 1 | SubAbility$ DBDraw\n"
+             "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ DBGetMana\n"
+             "SVar:DBGetMana:DB$ Mana | Produced$ C G U | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Count$RememberedSize\n"},
+    {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
+    // Court of Vantress's upkeep: a copy of the target as the monarch, otherwise the Court becomes one.
+    {"court", "Name:Test Court\nManaCost:2 U U\nTypes:Enchantment\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigClone\n"
+              "SVar:TrigClone:DB$ Clone | Optional$ True | GainThisAbility$ True | AddSVars$ TrigClone | "
+              "ValidTgts$ Artifact.Other,Enchantment.Other | TargetMin$ 0 | TargetMax$ 1 | ConditionCheckSVar$ X | "
+              "ConditionSVarCompare$ LT1 | SubAbility$ DBCopy\n"
+              "SVar:DBCopy:DB$ CopyPermanent | Optional$ True | Defined$ Targeted | ConditionCheckSVar$ X | "
+              "ConditionSVarCompare$ GE1\n"
+              "SVar:X:Count$Monarch.1.0\n"},
+    // Mistbreath Elder's upkeep: whether it may return itself depends on what its first part returned.
+    {"elder", "Name:Test Elder\nManaCost:G\nTypes:Creature Frog\nPT:2/2\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigBounce\n"
+              "SVar:TrigBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | "
+              "ChangeType$ Creature.StrictlyOther+YouCtrl | ChangeNum$ 1 | Mandatory$ True | Hidden$ True | "
+              "RememberChanged$ True | SubAbility$ DBPutCounter\n"
+              "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+              "ConditionCheckSVar$ X | SubAbility$ DBChangeZone\n"
+              "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Optional$ True | "
+              "ConditionCheckSVar$ X | ConditionSVarCompare$ LE0 | SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+              "SVar:X:Remembered$Amount\n"},
+    // "If you control an artifact, you may draw", behind a life gain that can't change it.
+    {"sage", "Name:Test Sage\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+             "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+             "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionPresent$ Artifact.YouCtrl\n"},
+    // The same count behind the life gain that decides it.
+    {"healer", "Name:Test Healer\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ GE41\n"
+               "SVar:X:Count$YourLifeTotal\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Pony", "main");
+    for (const char *name : {"Test Pony", "Test Flamekin", "Test Luxa", "Test Relic", "Test Court", "Test Elder",
+                             "Test Sage", "Test Healer"}) {
+        deck.addCard(name, "main");
+    }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -370,9 +427,71 @@ protected:
         ASSERT_EQ(resolveCmd(players[0], stack.last()), Response::RespOk);
     }
 
+    int mana(char letter) const
+    {
+        return players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char(letter)))->getCount();
+    }
+
     int red() const
     {
-        return players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('R')))->getCount();
+        return mana('R');
+    }
+
+    /// The pending question's text; empty when nothing is asked.
+    QString question() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->spec.text : QString();
+    }
+
+    int onTable(const QString &name) const
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            count += card->getName() == name ? 1 : 0;
+        }
+        return count;
+    }
+
+    /// Player 0's upkeep begins; returns its one offered trigger.
+    Server_Card *upkeepOffer()
+    {
+        game->setActivePhase(1);
+        const QList<Server_Card *> made = offers(players[0]);
+        EXPECT_EQ(made.size(), 1);
+        return made.value(0);
+    }
+
+    /// The Court's upkeep trigger, aimed at the Relic, starts to resolve.
+    void courtUpkeep(bool monarch)
+    {
+        startGame();
+        ASSERT_NE(watcher("Test Court"), nullptr);
+        Server_Card *relic = watcher("Test Relic");
+        ASSERT_NE(relic, nullptr);
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[monarch ? 0 : 1]->getPlayerId(), ges);
+        Server_Card *offer = upkeepOffer();
+        ASSERT_NE(offer, nullptr);
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(offer->getId());
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(relic->getId());
+        GameEventStorage arrowGes;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+        ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    }
+
+    /// Answers the pending yes/no question.
+    Response::ResponseCode answer(bool yes)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        cmd->add_option(yes ? 0 : 1);
+        return send(players[0], command);
     }
 };
 
@@ -414,12 +533,190 @@ TEST_F(RegisteredConditionTest, TheOrOtherCompareRunsTheLinkToo)
     EXPECT_EQ(red(), 4);
 }
 
+TEST_F(RegisteredConditionTest, OnlyTheThirdFlamekinResolutionAddsTheMana)
+{
+    startGame();
+    Server_Card *flamekin = watcher("Test Flamekin");
+    ASSERT_NE(flamekin, nullptr);
+    // #2744: the other resolutions don't ask.
+    for (int i = 1; i <= 4; ++i) {
+        activate(flamekin);
+        resolveAbility();
+        EXPECT_EQ(game->getPendingResolve() != nullptr, i == 3) << i;
+        if (game->getPendingResolve()) {
+            ASSERT_EQ(answer(true), Response::RespOk) << i;
+        }
+        ASSERT_EQ(game->getPendingResolve(), nullptr) << i;
+        EXPECT_EQ(red(), i >= 3 ? 8 : 0) << i;
+        if (i == 3) {
+            // Undone, the third resolution is again the one that asks.
+            ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+            ASSERT_EQ(red(), 0);
+            resolveAbility();
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+            EXPECT_EQ(red(), 8);
+        }
+    }
+}
+
+TEST_F(RegisteredConditionTest, TheFlamekinManaCanBeDeclined)
+{
+    startGame();
+    Server_Card *flamekin = watcher("Test Flamekin");
+    ASSERT_NE(flamekin, nullptr);
+    for (int i = 1; i <= 3; ++i) {
+        activate(flamekin);
+        resolveAbility();
+        EXPECT_EQ(game->getPendingResolve() != nullptr, i == 3) << "only the third resolution asks: " << i;
+        if (game->getPendingResolve()) {
+            ASSERT_EQ(answer(false), Response::RespOk) << i;
+        }
+        EXPECT_EQ(red(), 0) << i;
+    }
+}
+
+TEST_F(RegisteredConditionTest, TheMonarchsCourtAsksOnlyAboutTheCopy)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(true));
+    EXPECT_TRUE(question().contains("CopyPermanent")) << question().toStdString();
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(onTable("Test Relic"), 2);
+    EXPECT_EQ(onTable("Test Court"), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(onTable("Test Relic"), 1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, WithoutTheCrownTheCourtAsksOnlyAboutBecomingACopy)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(false));
+    EXPECT_TRUE(question().contains("Clone")) << question().toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // Declined: the copy is not offered after it.
+    ASSERT_EQ(answer(false), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(onTable("Test Relic"), 1);
+    EXPECT_EQ(onTable("Test Court"), 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, AConditionOnWhatAnEarlierPartReturnedIsStillAskedFirst)
+{
+    startGame();
+    ASSERT_NE(watcher("Test Elder"), nullptr);
+    ASSERT_NE(watcher("Test Sage"), nullptr);
+    Server_Card *offer = upkeepOffer();
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    EXPECT_TRUE(question().contains("ChangeZone")) << question().toStdString();
+    // Yes, and then the Sage as the creature to return: the Elder stays, as another creature went back.
+    for (int i = 0; i < 3 && game->getPendingResolve(); ++i) {
+        ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(onTable("Test Sage"), 0);
+    EXPECT_EQ(onTable("Test Elder"), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(onTable("Test Sage"), 1);
+    EXPECT_EQ(onTable("Test Elder"), 1);
+}
+
+TEST_F(RegisteredConditionTest, APresenceConditionThatFailsAsksNothing)
+{
+    startGame();
+    Server_Card *sage = watcher("Test Sage");
+    ASSERT_NE(sage, nullptr);
+    const int before = life(players[0]);
+    const auto hand = [&]() { return int(zone(players[0], ZoneNames::HAND)->getCards().size()); };
+    activate(sage);
+    resolveAbility();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(life(players[0]), before + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+    ASSERT_NE(watcher("Test Relic"), nullptr);
+    const int cards = hand();
+    resolveAbility();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "with an artifact the draw is offered";
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(hand(), cards + 1);
+}
+
+TEST_F(RegisteredConditionTest, ACountAnEarlierPartChangesIsStillAskedAbout)
+{
+    startGame();
+    Server_Card *healer = watcher("Test Healer");
+    ASSERT_NE(healer, nullptr);
+    ASSERT_EQ(life(players[0]), 40); // one short until the ability's own life gain
+    const int cards = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    activate(healer);
+    resolveAbility();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(life(players[0]), 41);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), cards);
+}
+
+TEST_F(RegisteredConditionTest, LuxaDrawsWithoutCountersAndAddsManaWithThem)
+{
+    startGame();
+    Server_Card *luxa = watcher("Test Luxa");
+    ASSERT_NE(luxa, nullptr);
+    const auto flood = [&]() {
+        int count = 0;
+        for (const int each : luxa->getCounters()) {
+            count += each;
+        }
+        return count;
+    };
+    const auto hand = [&]() { return int(zone(players[0], ZoneNames::HAND)->getCards().size()); };
+    const int before = hand();
+    // No counter was removed: one goes on and a card is drawn, no mana.
+    activate(luxa);
+    resolveAbility();
+    EXPECT_EQ(flood(), 1);
+    EXPECT_EQ(hand(), before + 1);
+    EXPECT_EQ(mana('C') + mana('G') + mana('U'), 0);
+    // The counter is removed: mana only, no new counter and no card.
+    activate(luxa);
+    resolveAbility();
+    EXPECT_EQ(flood(), 0);
+    EXPECT_EQ(hand(), before + 1);
+    EXPECT_EQ(mana('C'), 1);
+    EXPECT_EQ(mana('G'), 1);
+    EXPECT_EQ(mana('U'), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(flood(), 1);
+    EXPECT_EQ(mana('C') + mana('G') + mana('U'), 0);
+}
+
 TEST_F(RegisteredConditionTest, TheFaceIsSupported)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[1][1]));
     for (const rules::AbilitySupport &ability : rules::checkSupport(script.faces.first()).abilities) {
         EXPECT_TRUE(ability.supported) << ability.reasons.join(",").toStdString();
     }
+}
+
+TEST(CountSettled, APlayerPropertyBeyondTheLandOnesIsNotSettledByAnEarlierLink)
+{
+    const EffectPlanContext ctx;
+    const QList<rules::ScriptAbility> earlier = {rules::ScriptAbility::parse("DB$ LoseLife | LifeAmount$ 1")};
+    EXPECT_FALSE(guardedeffect::countSettled("PlayerCountOpponents$HasPropertyLostLifeThisTurn", earlier, ctx));
+}
+
+TEST(CountSettled, WhatAnEarlierUnlessCostPaysIsNotSettled)
+{
+    const EffectPlanContext ctx;
+    const QList<rules::ScriptAbility> earlier = {
+        rules::ScriptAbility::parse("DB$ Draw | NumCards$ 1 | UnlessCost$ PayLife<2> | UnlessPayer$ You")};
+    EXPECT_FALSE(guardedeffect::countSettled("Count$YourLifeTotal", earlier, ctx));
 }
 
 } // namespace
