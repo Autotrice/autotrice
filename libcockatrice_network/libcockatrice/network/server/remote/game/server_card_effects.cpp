@@ -7865,12 +7865,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     cantFizzle || (each.api == QLatin1String("ExchangeControl") &&
                                    each.param(QStringLiteral("CantFizzle")).trimmed() == QLatin1String("True"));
             }
+            // Its drawn target is gone: the exchange finds nothing to swap (no new target is asked) and the rest runs.
+            const bool targetsVanishedCantFizzle = cantFizzle && arrows.isEmpty() && card->getVanishedTargets() > 0;
             if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
                 !anyChosen && !allRandom && !cantFizzle) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
-            } else if (((pickContext && arrows.isEmpty()) || anyChosen || (arrows.isEmpty() && allRandom)) &&
+            } else if (((pickContext && arrows.isEmpty() && !targetsVanishedCantFizzle) || anyChosen ||
+                        (arrows.isEmpty() && allRandom)) &&
                        !hasStackTargetLink) {
                 // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm
                 // mode needs targets (the mode is only known now, so no arrow could have been drawn): the controller
@@ -11662,8 +11665,16 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("%1 changes where cards go; resolve it by hand")
                         .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
                 }
-                leaving.insert(sourcePermanent);
-                leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
+                if (guardCheckSvar || guardGate) {
+                    // The sacrifice runs only if its condition reads true when the step is reached, so a later link
+                    // can't be planned as if the permanent had left.
+                    if (linkIndex + 1 < int(supportedLinks.size())) {
+                        return dependsOn;
+                    }
+                } else {
+                    leaving.insert(sourcePermanent);
+                    leavingTo.insert(sourcePermanent, ZoneNames::GRAVE);
+                }
             }
             int pickAmount = 0;
             if (randomLink) {
@@ -11709,6 +11720,12 @@ QString runResolveSegment(SegmentContext &seg,
                 pickPlayers, pickAmount, sourcePermanent ? sourcePermanent->getId() : -1,
                 sourcePermanent ? sourcePermanent->getZoneChanges() : 0, nameOf(card), caster->getPlayerId(),
                 leaveRunner);
+            if (guardCheckSvar || guardGate) {
+                // The late pick carries the link's condition, read when its step is reached (flushGuard).
+                pendingGuard.from = int(steps.size());
+                pendingGuard.label = QStringLiteral("the %1 step").arg(api);
+                pendingGuard.reader = sharedGuard;
+            }
             steps.append(late);
             if (discardLink && !randomLink) {
                 // #3109: a later count finds these hands empty of what they hold now and of what the plan draws.
