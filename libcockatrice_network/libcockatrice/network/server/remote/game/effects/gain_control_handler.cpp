@@ -227,7 +227,9 @@ public:
         ce.controllerId = takerId;
         ce.kind = ControlEffect::Kind::Resolution;
         ce.baselineControllerId = holderId;
-        if (untilEndOfTurn) {
+        if (untilEndOfCombat) {
+            ce.duration = serverrules::Duration::endOfCombat();
+        } else if (untilEndOfTurn) {
             ce.duration = endsAtPlayerTurn >= 0
                               ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
                               : serverrules::Duration();
@@ -309,6 +311,10 @@ public:
     {
         endsAtPlayerTurn = playerId;
     }
+    void setUntilEndOfCombat()
+    {
+        untilEndOfCombat = true;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
@@ -318,6 +324,7 @@ private:
     bool reattached = false;
     QVariantList reattachedChildren;
     int endsAtPlayerTurn = -1;
+    bool untilEndOfCombat = false;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -958,6 +965,7 @@ public:
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
         const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
+        const bool untilEndOfCombat = spec.duration == rules::ControlSpec::Duration::UntilEndOfCombat;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -1012,7 +1020,7 @@ public:
             bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
                 hasTimedOrWhileSourceResolution(ctx.game, card, &entryIsWhileSource, &entryTurnBound) &&
-                (entryTurnBound || untilNextTurnEnd ||
+                (entryTurnBound || untilNextTurnEnd || untilEndOfCombat ||
                  (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
@@ -1023,6 +1031,9 @@ public:
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
                                                               ctx.spell ? ctx.spell->getName() : QString());
+            if (untilEndOfCombat) {
+                effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
+            }
             if (untilNextTurnEnd) {
                 if (!ctx.caster) {
                     return QStringLiteral("the player whose turn ends this is not known here; change control by hand");
