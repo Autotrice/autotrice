@@ -964,7 +964,8 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
         if (!literal || least < 1 || ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
             ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
             ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
-            ability.has(QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
+            ability.has(
+                QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
             reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
         }
     }

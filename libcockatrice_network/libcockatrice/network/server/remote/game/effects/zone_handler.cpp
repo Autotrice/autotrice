@@ -4419,7 +4419,8 @@ private:
                                                 [&](const Server_Card *card) { return ctx.isLeaving(card); }),
                                  candidates.end());
             }
-            // A card whose mana value can't be read is left out of the pick; known cards that already reach N still pay.
+            // A card whose mana value can't be read is left out of the pick; known cards that already reach N still
+            // pay.
             int available = 0;
             const Server_Card *unreadable = nullptr;
             QList<Server_Card *> readable;
