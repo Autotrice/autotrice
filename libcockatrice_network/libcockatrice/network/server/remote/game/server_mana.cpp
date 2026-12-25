@@ -3783,6 +3783,8 @@ rules::BoardView costBoard(Server_Game *game,
     }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - 1;
+    // buildBoard may already have listed the opponents (automated games); list each once.
+    board.opponentIds.clear();
     for (const Server_Player *other : players) {
         if (other != controller) {
             board.opponentIds.append(other->getPlayerId());
