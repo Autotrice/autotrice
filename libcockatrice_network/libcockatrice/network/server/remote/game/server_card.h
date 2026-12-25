@@ -2166,8 +2166,8 @@ public:
     {
         return offeredAbility;
     }
-    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count (LKI,
-    /// CR 400.7) stays, instead of the source's count now.
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
+    /// (LKI, CR 400.7) stays, instead of the source's count now.
     void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredAbility = index;
@@ -2393,8 +2393,8 @@ public:
     {
         offeredEvent.sourceSa = card;
     }
-    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count (LKI,
-    /// CR 400.7) stays, instead of the source's count now.
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
+    /// (LKI, CR 400.7) stays, instead of the source's count now.
     void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredTrigger = index;
