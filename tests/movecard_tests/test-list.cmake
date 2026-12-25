@@ -897,6 +897,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_563_optional_non_mana_extra_cost_teamwork_test
   t8_572_plot_special_action_from_hand_free_cast_test
   train_t8_570_spectacle_and_web_slinging_surge_is_built_test
+  train_t8_571_freerunning_and_the_combat_damage_source_recor_test
   train_t8_576_impending_test
   train_t8_577_bestow_cast_as_an_aura_test
   train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
@@ -947,6 +948,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  t8_681_voting_test
   train_t8_648_untap_replacements_that_remove_counters_test
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test

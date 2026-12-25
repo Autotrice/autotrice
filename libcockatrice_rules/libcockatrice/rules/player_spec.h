@@ -83,6 +83,11 @@ struct PlayerSpec
         /// `TriggeredTargets`: every player a DamageAll / DamageDoneOnce trigger's damage went to (the plural record
         /// list), e.g. Dig's "each of those opponents".
         TriggeredTargets,
+        /// `TriggeredOpponentVotedSame` / `TriggeredOpponentVotedDiff`: the trigger controller's opponents who voted
+        /// for a choice the controller also voted for (Same) or for none the controller voted for (Diff) in the vote a
+        /// Vote trigger is about. Several players (possibly none).
+        TriggeredOpponentVotedSame,
+        TriggeredOpponentVotedDiff,
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
