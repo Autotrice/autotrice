@@ -459,4 +459,24 @@ TEST_F(T8306StaticJumpStartOutlivesItsSourceTest, APreviewOfThePriceMarksNothing
     EXPECT_FALSE(spell->getExileInsteadOfGrave()) << "the mark waits for the payment to go through";
 }
 
+TEST_F(T8306StaticJumpStartOutlivesItsSourceTest, UndoingThePaymentClearsTheMark)
+{
+    startGame();
+    Server_Card *dragon = put(players[0], "Yard Dragon");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *card = put(players[0], "Test Spell", ZoneNames::GRAVE);
+    ASSERT_TRUE(dragon && bear && card);
+    Server_Card *spell = castFromGrave(players[0], card);
+    ASSERT_NE(spell, nullptr);
+    addPool(players[0], "g", 4);
+    const Paid paid = pay(players[0], spell, false);
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    const int bearOption = optionOf(bear);
+    ASSERT_GE(bearOption, 0);
+    ASSERT_EQ(answer(players[0], {bearOption}), Response::RespOk);
+    ASSERT_TRUE(spell->getExileInsteadOfGrave());
+    ASSERT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave()) << "the undone payment takes its exile mark back";
+}
+
 } // namespace
