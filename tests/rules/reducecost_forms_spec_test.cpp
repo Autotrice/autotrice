@@ -168,8 +168,12 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
     EXPECT_TRUE(
         effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2")
             .isEmpty());
+    // #3434 reads a count of your own library; an unrestricted one stays manual.
+    EXPECT_TRUE(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
+                              {{"X", "Count$ValidLibrary Dragon.YouOwn"}})
+                    .isEmpty());
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
-                            {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
+                            {{"X", "Count$ValidLibrary Dragon"}}),
               QStringList{"static:ReduceCost:amount:X"});
 }
 
