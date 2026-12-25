@@ -104,6 +104,10 @@ struct CombatRestriction
         /// hidden keyword: `attacker` / `blocker` can't attack / block unless enough other creatures do (`can't attack
         /// alone`, `unless at least two other creatures attack`, `unless a creature with greater power also attacks`)
         NeedsCompanions,
+        HasteAttack,     ///< CanAttackIfHaste: `attacker` can attack as though it had haste (summoning sick or not)
+        BlockTapped,     ///< BlockTapped: tapped `attacker` (the subject; ValidCard$) can block as though untapped
+        ReachBlock,      ///< CanBlockIfReach: `blocker` can block `attacker` as though it had reach
+        PlayerMustAttack ///< PlayerMustAttack: the players `attacker` names must attack with a creature if able
     };
 
     enum DefenderBit
@@ -178,6 +182,12 @@ struct CombatRestriction
     static constexpr const char *HandSizeX = "Count$ValidHand Card.YouOwn";
 
     Kind kind = None;
+    /// CanAttackIfHaste `ValidTarget$ Opponent,Planeswalker.OppCtrl`: the haste holds only against what the static's
+    /// controller's opponents own (the attacked player is not the controller).
+    bool hasteOpponentsOnly = false;
+    /// CanAttackDefender `ValidAttacked$ Player.attackedYouTheirLastTurn`: applies only against a player who attacked
+    /// the static's controller during their own last turn.
+    bool defenderAttackedYouLastTurn = false;
     /// DECLARES-COMBAT: who declares the affected players' attackers / blockers (kind Declares).
     DeclaresCombat declares;
     /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
