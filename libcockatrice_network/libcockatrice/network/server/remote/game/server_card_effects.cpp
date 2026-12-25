@@ -11156,8 +11156,23 @@ QString runResolveSegment(SegmentContext &seg,
                 !reason.isEmpty()) {
                 return reason;
             }
+            const int sign = api == QLatin1String("GainLife") ? 1 : -1;
+            // "You gain life equal to the damage dealt this way": a spell's own `Count$TotalDamageDoneByThisTurn`
+            // after a damage link is the damage that link has dealt by the time this step runs (zero while planning).
+            bool readsOwnDamage = false;
+            if (!card->isOfferedTrigger() && handlerContext.svars &&
+                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
+                    QLatin1String("Count$TotalDamageDoneByThisTurn")) {
+                for (int earlier = 0; earlier < linkIndex; ++earlier) {
+                    const QString &earlierApi = supportedLinks.at(earlier).api;
+                    readsOwnDamage = readsOwnDamage || earlierApi == QLatin1String("DealDamage") ||
+                                     earlierApi == QLatin1String("DamageAll");
+                }
+            }
             int amount = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+            // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
+            if (!readsOwnDamage &&
+                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
@@ -11168,8 +11183,8 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
             }
-            const int sign = api == QLatin1String("GainLife") ? 1 : -1;
             steps.append({Step::Life, affected, sign * amount});
+            steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
             steps.last().lateAmount = guardedeffect::afterEnteringReader(
                 supportedLinks, linkIndex, QStringLiteral("LifeAmount"), sign, handlerContext);
             steps.last().guardLabel = QStringLiteral("the %1 step").arg(api);
@@ -13164,7 +13179,12 @@ QString runResolveSegment(SegmentContext &seg,
         auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
         damageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
+    int damageDealtSoFar = 0; // what this spell has dealt, for a later link that counts it (amountIsDamageDealt)
+    for (const auto &prior : seg.priorDealt) {
+        damageDealtSoFar += prior.second;
+    }
     auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+        damageDealtSoFar += amount;
         if (damageSource && damageSourceController != -1 && victim) {
             damageEvents.append(effectsupport::damageEvent(library, damageSource, damageSourceController, victim,
                                                            victimCard, false, false, amount));
@@ -13291,7 +13311,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 unreadable = verdict == guardedeffect::Verdict::Unreadable;
             }
-            if (!unreadable && step.lateAmount) {
+            if (step.amountIsDamageDealt != 0) {
+                step.amount = step.amountIsDamageDealt * damageDealtSoFar;
+            } else if (!unreadable && step.lateAmount) {
                 int now = 0;
                 unreadable = !step.lateAmount(ges, now);
                 step.amount = now;

@@ -134,6 +134,11 @@ const char *kScripts[][2] = {
     {"hex", "Name:Hexed Red\nManaCost:1 R\nTypes:Creature Bear\nPT:1/1\nK:Hexproof\n"},
     {"rally", "Name:Test Rally\nManaCost:1 R W\nTypes:Instant\nA:SP$ Untap | ValidTgts$ Creature | Radiance$ True | "
               "SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ ParentTarget | Radiance$ True | NumAtt$ +2\n"},
+    {"shield", "Name:Test Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | "
+               "Radiance$ True | Amount$ 2\n"},
+    {"flame", "Name:Test Flame\nManaCost:R W\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | "
+              "Radiance$ True | NumDmg$ 1 | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | "
+              "LifeAmount$ Y\nSVar:Y:Count$TotalDamageDoneByThisTurn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -141,8 +146,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name :
-             {"Red Bear", "Red Green Ogre", "Green Elk", "Blue Drake", "Test Surge", "Hexed Red", "Test Rally"}) {
+        for (const char *name : {"Red Bear", "Red Green Ogre", "Green Elk", "Blue Drake", "Test Surge", "Hexed Red",
+                                 "Test Rally", "Test Ward", "Test Flame"}) {
             deck.addCard(name, "main");
         }
     }
@@ -480,6 +485,47 @@ TEST_F(RadianceTest, UntapAndPumpSubAbilityBothReachTheSpreadSet)
         }
     }
     EXPECT_EQ(pumped, (QSet<int>{red->getId(), redGreen->getId()}));
+}
+
+TEST_F(RadianceTest, PreventDamageShieldsEveryCreatureTheSpreadReaches)
+{
+    startGame();
+    Server_Card *red = place(players[0], "Red Bear", ZoneNames::TABLE);
+    Server_Card *redGreen = place(players[1], "Red Green Ogre", ZoneNames::TABLE);
+    Server_Card *blue = place(players[1], "Blue Drake", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Ward", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, red), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    QSet<int> shielded;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.preventAmount == 2) {
+            shielded.insert(buff.targetCardId);
+        }
+    }
+    EXPECT_EQ(shielded, (QSet<int>{red->getId(), redGreen->getId()}));
+    EXPECT_FALSE(shielded.contains(blue->getId()));
+}
+
+TEST_F(RadianceTest, LifeEqualToTheDamageDealtCountsEverySpreadCreature)
+{
+    startGame();
+    Server_Card *red = place(players[0], "Red Bear", ZoneNames::TABLE);
+    Server_Card *redGreen = place(players[1], "Red Green Ogre", ZoneNames::TABLE);
+    Server_Card *blue = place(players[1], "Blue Drake", ZoneNames::TABLE);
+    const int life = players[0]->getLifeTotal();
+    Server_Card *spell = place(players[0], "Test Flame", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, red), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(red->getDamage(), 1);
+    EXPECT_EQ(redGreen->getDamage(), 1);
+    EXPECT_EQ(blue->getDamage(), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
 }
 
 } // namespace
