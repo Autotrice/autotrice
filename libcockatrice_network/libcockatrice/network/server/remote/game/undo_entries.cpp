@@ -228,6 +228,9 @@ void flushCommandWork(Server_Game *game, State &state)
     if (madeOwnRecord(game, state) || promptMakesRecord(game)) {
         return;
     }
+    if (state.forgetting) {
+        return;
+    }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
     state.commandFlushed = true;
     closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden, state.outerCard);
@@ -285,18 +288,22 @@ void Scope::finish(bool keep)
     open = false;
     State &state = game->undoState();
     if (child) {
-        if (keep && !madeOwnRecord(game, state)) {
+        if (keep && !state.forgetting && !madeOwnRecord(game, state)) {
             closeChainSegment(game, state, label, actorId, false);
         }
         return;
     }
     state.scopeDepth = 0;
-    if (keep && !madeOwnRecord(game, state)) {
+    if (keep && !state.forgetting && !madeOwnRecord(game, state)) {
         closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
                           card);
     }
     releaseChain(game, state);
     before.reset();
+    if (state.forgetting) {
+        state.forgetting = false;
+        game->clearResolveHistory(); // what was recorded since, before the command was done
+    }
 }
 
 void closeSegment(Server_Game *game)
@@ -310,7 +317,7 @@ void closeSegment(Server_Game *game)
 void closeStep(Server_Game *game, const QString &label)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor || madeOwnRecord(game, state)) {
+    if (state.scopeDepth == 0 || !state.cursor || state.forgetting || madeOwnRecord(game, state)) {
         return;
     }
     flushCommandWork(game, state);
@@ -365,6 +372,13 @@ bool commandMadeResolve(Server_Game *game)
 {
     const State &state = game->undoState();
     return state.scopeDepth > 0 && game->getResolvesRecorded() != state.chainResolves;
+}
+
+void forgetHistory(Server_Game *game)
+{
+    game->clearResolveHistory();
+    State &state = game->undoState();
+    state.forgetting = state.scopeDepth > 0;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

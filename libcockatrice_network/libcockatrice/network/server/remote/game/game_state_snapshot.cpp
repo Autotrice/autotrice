@@ -144,6 +144,15 @@ void Access::restoreZone(Server_CardZone &zone, const CardZoneState &state)
     zone.staticLookAtTopCard = state.staticLookAtTopCard;
 }
 
+/// Whether @p target is a player of @p game, found by address alone: a saved target may be deleted by now.
+static bool isPlayer(const Server_Game *game, const Server_ArrowTarget *target)
+{
+    const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
+    return std::any_of(all.cbegin(), all.cend(), [target](const Server_AbstractPlayer *player) {
+        return static_cast<const Server_ArrowTarget *>(player) == target;
+    });
+}
+
 PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
 {
     PlayerState state;
@@ -160,6 +169,9 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
         value.id = arrow->getId();
         value.startCard = arrow->getStartCard();
         value.targetItem = arrow->getTargetItem();
+        if (!isPlayer(player.getGame(), value.targetItem)) {
+            value.targetCard = static_cast<Server_Card *>(value.targetItem);
+        }
         value.arrowColor = arrow->getColor();
         value.phaseCreated = arrow->getPhaseCreated();
         value.phaseDeleted = arrow->getPhaseDeleted();
@@ -484,12 +496,12 @@ bool writeBack(Server_Game *game,
         // An arrow with an end that is gone for good is not drawn again.
         QList<ArrowValue> arrows;
         for (ArrowValue arrow : std::as_const(*delta.arrows)) {
-            const bool atPlayer = std::any_of(all.cbegin(), all.cend(), [&arrow](Server_AbstractPlayer *player) {
-                return static_cast<Server_ArrowTarget *>(player) == arrow.targetItem;
-            });
             arrow.startCard = nowAtPlace(arrow.startCard);
-            if (!atPlayer) {
-                arrow.targetItem = nowAtPlace(static_cast<Server_Card *>(arrow.targetItem));
+            if (arrow.targetCard) {
+                arrow.targetCard = nowAtPlace(arrow.targetCard);
+                arrow.targetItem = arrow.targetCard;
+            } else if (!isPlayer(game, arrow.targetItem)) {
+                continue; // that player left
             }
             if (arrow.startCard && arrow.targetItem) {
                 arrows.append(arrow);
@@ -710,7 +722,7 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
     for (const PlayerDelta &player : std::as_const(delta.players)) {
         for (const ArrowValue &arrow : player.arrows.value_or(QList<ArrowValue>())) {
             notePlace(arrow.startCard);
-            notePlace(qobject_cast<const Server_Card *>(arrow.targetItem));
+            notePlace(arrow.targetCard);
         }
     }
     if (!(before.game == after.game)) {
@@ -757,8 +769,8 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
     for (const PlayerDelta &player : players) {
         for (const ArrowValue &arrow : player.arrows.value_or(QList<ArrowValue>())) {
             out.insert(arrow.startCard);
-            if (const auto *target = qobject_cast<const Server_Card *>(arrow.targetItem)) {
-                out.insert(target);
+            if (arrow.targetCard) {
+                out.insert(arrow.targetCard);
             }
         }
     }
