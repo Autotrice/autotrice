@@ -2502,8 +2502,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 return r;
             }
             bonusPicks.removeFirst();
-            replaced = manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount,
-                                                    colorIndex);
+            replaced =
+                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
         }
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);

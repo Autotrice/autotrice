@@ -90,9 +90,10 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"twin", "Name:Test Twin\nTypes:Artifact Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
-    {"pulse", "Name:Test Pulse\nTypes:Enchantment\n"
-              "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny\n"
-              "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
+    {"pulse",
+     "Name:Test Pulse\nTypes:Enchantment\n"
+     "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny\n"
+     "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
 };
 
 std::string makeDeck()
@@ -104,7 +105,7 @@ std::string makeDeck()
     for (int i = 0; i < 12; ++i) {
         deck.addCard("Forest", "main");
         deck.addCard("Plains", "main");
-            }
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -228,8 +229,8 @@ protected:
         return n;
     }
 
-    static Response::ResponseCode tap(Server_Player *player, const Server_Card *card, const char *color = nullptr,
-                                      Response *out = nullptr)
+    static Response::ResponseCode
+    tap(Server_Player *player, const Server_Card *card, const char *color = nullptr, Response *out = nullptr)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card->getId());
