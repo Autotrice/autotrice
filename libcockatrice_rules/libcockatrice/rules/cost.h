@@ -64,7 +64,9 @@ struct ManaCost
     /// Count$xColorPaid: how much of X each type (WUBRGC order) paid, from the mana spent on a spell with this printed
     /// cost. Empty when the split is not certain: the spend must equal the printed cost exactly (a tax, kicker,
     /// reduction, alternative cost or colour conversion changes the total or leaves a colour short) and the generic
-    /// part must not be able to absorb any of it.
+    /// part must not be able to absorb any of it. The caller must also know that no conversion (CR 609.4b), cost
+    /// modifier, convoke or other payment change re-typed or re-priced the spend: totals and per-colour counts cannot
+    /// reveal an offsetting tax and reduction, or converted mana paying a printed shard.
     [[nodiscard]] QList<int> xColorSplit(const QList<int> &spent, int xPaid) const;
     [[nodiscard]] bool isEmpty() const
     {

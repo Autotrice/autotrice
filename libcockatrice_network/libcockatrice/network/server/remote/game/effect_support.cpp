@@ -995,9 +995,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
     if (ctx.spell && ctx.library && board.manaSpent && board.xPaid && !ctx.spell->getManaSpent().isEmpty() &&
-        !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
-        // Count$xColorPaid: the part of X each type of mana paid. Only settled when the spend matches the printed cost
-        // exactly (no tax, kicker, reduction or alternative cost) and the generic part cannot absorb it.
+        ctx.spell->getSpendMatchesPrintedCost() && ctx.spell->getAltCostPaid() == 0 &&
+        ctx.spell->getTimesKicked() <= 0 && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+        // Count$xColorPaid: the part of X each type of mana paid. Only settled when the server saw the spend match the
+        // printed cost exactly (no conversion, tax, modifier, convoke, kicker or alternative cost) and the generic part
+        // cannot absorb it.
         const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell);
         if (face) {
             const QList<int> split = rules::ManaCost::parse(face->manaCost).xColorSplit(*board.manaSpent, *board.xPaid);
