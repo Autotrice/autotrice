@@ -212,8 +212,25 @@ public:
     {
     }
 
+    /// The source is the card an earlier link of this resolve targeted and may hand to another player (Aura Graft):
+    /// it is found on whichever battlefield it stands on when this step runs.
+    void followSource()
+    {
+        sourceMayMove = true;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (sourceMayMove) {
+            Server_CardZone *zone = source->getZone();
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return; // it left the battlefield
+            }
+            controller = qobject_cast<Server_Player *>(zone->getPlayer());
+            if (!controller) {
+                return;
+            }
+        }
         if (!hostController) {
             // ATTACH-NONSPELL: a host an earlier link moved; it must be on a battlefield by now, else nothing happens.
             Server_CardZone *zone = host->getZone();
@@ -270,6 +287,7 @@ private:
     Server_Card *source;
     Server_Card *host;
     Server_Player *hostController;
+    bool sourceMayMove = false;
 };
 
 /// KW-RECONFIGURE: an activated `AB$ Unattach | Defined$ Self`: the source permanent comes off its host. Undo puts it
@@ -914,6 +932,122 @@ public:
         return {};
     }
 
+    /// ATTACH-CHOICES: every Aura `Object$` names on the target moves to one chosen permanent with the target's
+    /// controller. An Aura that can't enchant the chosen permanent stays where it is (CR 701.3b); a permanent none
+    /// of them can enchant is not offered.
+    QString planMoveAllChoice(const rules::ScriptAbility &link,
+                              const EffectPlanContext &ctx,
+                              const Server_Player *chooser,
+                              const QString &choices,
+                              EffectPlan &out) const
+    {
+        const rules::ValidSelector selector = rules::ValidSelector::parse(choices);
+        if (!ctx.library || !selector.unsupported.isEmpty()) {
+            return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(choices);
+        }
+        Server_Player *side = ctx.targetController;
+        Server_CardZone *table = side ? side->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!ctx.targetCard || !table || ctx.targetCard->getZone() != table) {
+            return QStringLiteral("this ability needs a permanent as its target");
+        }
+        // `Object$ Valid Aura.AttachedTo Targeted`, the only object form the support check lets through here: the
+        // Auras on the target, whoever controls them.
+        const rules::ValidSelector aura = rules::ValidSelector::parse(QStringLiteral("Aura"));
+        QList<EffectTarget> objects;
+        for (Server_Card *card : ctx.targetCard->getAttachedCards()) {
+            auto *owner = qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr);
+            if (!owner || card->getFaceDown()) {
+                return QStringLiteral("something face down is attached to it; attach by hand");
+            }
+            const rules::Match match = aura.matches(
+                serverrules::factsOf(*ctx.library, card, owner == ctx.caster,
+                                     ctx.sourcePermanent && card == ctx.sourcePermanent, false));
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is an Aura; attach by hand").arg(nameOf(card));
+            }
+            if (match == rules::Match::Yes) {
+                EffectTarget object;
+                object.card = card;
+                object.controller = owner;
+                objects.append(object);
+            }
+        }
+        if (objects.isEmpty()) {
+            return {}; // no Auras on it: nothing moves
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a permanent to move the Auras to");
+        QHash<QString, Server_Card *> hosts;
+        QHash<QString, QList<EffectTarget>> movers;
+        for (Server_Card *card : table->getCards()) {
+            if (card == ctx.targetCard || card->getParentCard() || card->isOfferedTrigger() || card->getFaceDown() ||
+                (ctx.isLeaving && ctx.isLeaving(card))) {
+                continue;
+            }
+            const rules::Match match = selector.matches(
+                serverrules::factsOf(*ctx.library, card, side == ctx.caster,
+                                     ctx.sourcePermanent && card == ctx.sourcePermanent, false));
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is %2; attach it by hand").arg(nameOf(card), choices);
+            }
+            if (match != rules::Match::Yes) {
+                continue;
+            }
+            QList<EffectTarget> legal;
+            for (const EffectTarget &object : objects) {
+                bool unsure = false;
+                const QString blocked = attachBlocked(ctx, object.card, card, side == ctx.caster, unsure);
+                if (unsure) {
+                    return blocked;
+                }
+                if (blocked.isEmpty() && object.card != card) {
+                    legal.append(object);
+                }
+            }
+            if (legal.isEmpty()) {
+                continue;
+            }
+            PromptOption o;
+            o.key = QStringLiteral("c%1:%2").arg(side->getPlayerId()).arg(card->getId());
+            o.label = nameOf(card);
+            o.playerId = side->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+            hosts.insert(o.key, card);
+            movers.insert(o.key, legal);
+        }
+        if (prompt.options.size() > kMaxChoices) {
+            return QStringLiteral("too many permanents to choose from; attach by hand");
+        }
+        if (prompt.options.isEmpty()) {
+            return {}; // nothing legal to choose: the Auras stay
+        }
+        QString chosenKey = prompt.options.first().key;
+        if (prompt.options.size() > 1) {
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            chosenKey = keys.first();
+        }
+        Server_Card *host = hosts.value(chosenKey);
+        if (!host) {
+            return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
+        }
+        for (const EffectTarget &object : movers.value(chosenKey)) {
+            out.effects.append(std::make_shared<EquipEffect>(object.controller, object.card, host, side));
+            if (remembersAttached(link, ctx)) {
+                rememberAttached(ctx, object.card);
+            }
+        }
+        return {};
+    }
+
     /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
     /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only
     /// `Defined$` the host is fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current
@@ -935,6 +1069,10 @@ public:
             return {}; // asked: the resolver reports the question
         }
         const QString valid = link.param(QStringLiteral("Choices"));
+        static const QString kSharesControllerWithTarget = QStringLiteral(".sharesControllerWith Targeted");
+        if (valid.endsWith(kSharesControllerWithTarget)) {
+            return planMoveAllChoice(link, ctx, chooser, valid.chopped(kSharesControllerWithTarget.size()), out);
+        }
         // ATTACH-CHOICES: `Choices$ <sel>.sharesControllerWith AttachedBy Targeted` (Simic Guildmage) is the plain
         // selector plus "same controller as the card the target is attached to": the reference is judged here, from
         // the fixed card's host, not by ValidSelector (which has no facts for it).
@@ -1116,7 +1254,11 @@ public:
                 rememberAttached(ctx, chosen.card);
             }
         } else {
-            out.effects.append(std::make_shared<EquipEffect>(fixedController, fixed, chosen.card, chosen.controller));
+            auto attach = std::make_shared<EquipEffect>(fixedController, fixed, chosen.card, chosen.controller);
+            if (link.param(QStringLiteral("Object")).trimmed() == QLatin1String("ParentTarget")) {
+                attach->followSource();
+            }
+            out.effects.append(attach);
             if (remembersAttached(link, ctx) && fixed->getParentCard() != chosen.card &&
                 !(ctx.isLeaving && ctx.isLeaving(fixed))) {
                 rememberAttached(ctx, fixed);
