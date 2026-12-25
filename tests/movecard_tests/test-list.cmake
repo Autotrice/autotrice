@@ -870,6 +870,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_583_emerge_and_offering_sacrifice_a_creature_to_test
   train_t8_584_assist_test
+  train_t8_551_activate_from_graveyard_exiling_itself_scaveng_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_306_static_jump_start_outlives_its_source_test

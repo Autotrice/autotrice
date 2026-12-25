@@ -1364,6 +1364,35 @@ CardScript CardScript::parse(const QString &text)
             }
         }
     }
+    // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
+    // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
+    // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
+    // CopySpec has no `SetManaCost$ None` yet.
+    for (CardFace &face : script.faces) {
+        if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
+            continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
+        }
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Scavenge")) {
+                continue;
+            }
+            const QString cost = keyword.mid(colon + 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            if (face.svars.contains(QStringLiteral("ScavengeX"))) {
+                continue; // a second line would read the first one's SVar; leave it for checkKeywords
+            }
+            face.svars.insert(QStringLiteral("ScavengeX"), QStringLiteral("Exiled$CardPower"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ PutCounter | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
+                               "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
+                    .arg(cost)));
+        }
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked

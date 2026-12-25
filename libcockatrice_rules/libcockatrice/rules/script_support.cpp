@@ -8451,6 +8451,26 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
+        } else if (entry.family == QLatin1String("Scavenge")) {
+            // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
+            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
+            // Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a).
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
+                         !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|')) &&
+                         !parts.last().contains(QLatin1Char('<'));
+            if (shape && entry.family == QLatin1String("Scavenge")) {
+                int sameKind = 0;
+                for (const QString &other : face.keywords) {
+                    sameKind += other.split(QLatin1Char(':'))[0].trimmed() == entry.family ? 1 : 0;
+                }
+                shape =
+                    sameKind == 1 && face.svars.value(QStringLiteral("ScavengeX")) == QLatin1String("Exiled$CardPower");
+            }
+            if (!shape) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;

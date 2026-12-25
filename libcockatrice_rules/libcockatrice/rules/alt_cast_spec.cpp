@@ -623,7 +623,11 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     }
     // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
     // channel cards, Gideon's Memorial): the source pays for itself.
-    if (allowSelf && (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard) &&
+    // `ExileFromGrave<1/CARDNAME>` (Scavenge, Embalm, Eternalize): the card exiles itself from the graveyard it is
+    // activated from.
+    if (allowSelf &&
+        (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
+         pick.kind == AltCostPick::ExileFromGrave) &&
         selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
