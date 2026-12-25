@@ -189,6 +189,14 @@ public:
                 }
                 subjects.append(each);
             }
+        } else if (const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+                   !defined.isEmpty() && defined != QLatin1String("Self")) {
+            // `Defined$ Valid Creature.attacking`: every matching creature, reselected one after the other.
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
         } else {
             Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {

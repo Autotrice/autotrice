@@ -187,7 +187,8 @@ struct Parser
         // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
-                                            "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard"};
+                                            "Remembered", "RememberedLKI", "Imprinted",     "ChosenCard",
+                                            "TopOfLibrary"};
         // T5A-COPY-SUBJECT: the subject forms the two APIs share (Enchanted, Exiled/ExiledWith, Valid <selector>
         // and Triggered*LKICopy) are read through the shared DefinedSpec reader instead of one list per API. A
         // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
