@@ -1063,7 +1063,9 @@ bool parseHasAbilityProp(const QString &prop, QString &spec)
            spec == QLatin1String("Activated.!hasTapCost") ||
            // `Activated.otherAbility`: an activated ability other than the one whose gate asks. The facts count
            // granted abilities too, so they keep that answer apart (CardFacts::hasOtherActivatedAbility).
-           spec == QLatin1String("Activated.otherAbility");
+           spec == QLatin1String("Activated.otherAbility") ||
+           // `Activated.Exhaust`: an exhaust ability (Sala, Deck Boss).
+           spec == QLatin1String("Activated.Exhaust");
 }
 
 /// T6U-CAST-FLAGS: Forge's indexed kicker test `kicked <n>` (the n-th kicker was paid). The server records only how
@@ -3556,6 +3558,10 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
         case PlayerSpec::Kind::Opponents:
             return youOrOpponent(true);
         case PlayerSpec::Kind::Each:
+            // `attacking Player`: attacking a player, not a planeswalker or battle (read when the attack is known).
+            if (card.attacking && card.combat.attackingPlayerKnown) {
+                return card.combat.attackingPlayer ? Match::Yes : Match::No;
+            }
             return card.attacking ? Match::Yes : Match::No;
         case PlayerSpec::Kind::ChosenPlayer:
             return single(card.ownedBy.chosen);
@@ -3664,6 +3670,9 @@ Match matchHasAbility(const QString &spec, const CardFacts &card)
 {
     if (spec == QLatin1String("Activated.otherAbility")) {
         return card.hasOtherActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
+    }
+    if (spec == QLatin1String("Activated.Exhaust")) {
+        return card.hasExhaustAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;
     }
     if (spec == QLatin1String("Activated")) {
         return card.hasActivatedAbility ? Match::Yes : card.activatedAbilitiesKnown ? Match::No : Match::Unknown;

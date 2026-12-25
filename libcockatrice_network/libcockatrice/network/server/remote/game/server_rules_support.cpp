@@ -2215,6 +2215,7 @@ rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
     abilities.askingLines = facts.hasActivatedAbility && !facts.hasOtherActivatedAbility ? 1 : 0;
     abilities.hasTap = facts.hasTapAbility;
     abilities.hasNonTap = facts.hasNonTapActivatedAbility;
+    abilities.hasExhaust = facts.hasExhaustAbility;
     abilities.activatedKnown = facts.activatedAbilitiesKnown;
     return abilities;
 }
@@ -2461,6 +2462,7 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.hasOtherActivatedAbility = abilities.hasOther;
     facts.hasTapAbility = abilities.hasTap;
     facts.hasNonTapActivatedAbility = abilities.hasNonTap;
+    facts.hasExhaustAbility = abilities.hasExhaust;
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
 }
 
@@ -2742,6 +2744,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
                 facts.combat.attackingDefenderKnown = true;
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
+                facts.combat.attackingPlayerKnown = true;
+                facts.combat.attackingPlayer = attack->defenderCardId < 0;
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
