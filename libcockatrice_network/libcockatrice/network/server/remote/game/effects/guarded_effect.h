@@ -90,16 +90,21 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
     }
     const bool remembersSacrificed =
         remembering && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
+    const bool recordsMemory = std::any_of(link.params.cbegin(), link.params.cend(), [](const auto &pair) {
+        return pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint"));
+    });
     for (const auto &pair : link.params) {
         // H6: `ConditionDefined$ Remembered` after a move onto the battlefield is read where the move left the cards
         if (rememberedGate && pair.first == QLatin1String("ConditionDefined") &&
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
+        // A SubAbility$ is the next link, judged on its own, so a Cleanup that clears the remembered cards does not make
+        // this link read them. A link that records memory itself keeps the text check, except:
         // REFLEX-BOUND: the link after a remembering sacrifice reads its memory; laterLinksAgree holds that link to
         // the guard (rememberedReadersBound), so its text is not something this step reads. This relies on every
         // caller that passes remembering=true also requiring laterLinksAgree for the link.
-        if (remembersSacrificed && pair.first == QLatin1String("SubAbility")) {
+        if (pair.first == QLatin1String("SubAbility") && (remembersSacrificed || !recordsMemory)) {
             continue;
         }
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
@@ -542,7 +547,10 @@ inline std::optional<rules::CardFacts> lastKnownTarget(const EffectPlanContext &
         card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
         return std::nullopt;
     }
-    return serverrules::factsOf(*planning.library, card, planning.targetController == planning.caster);
+    return serverrules::factsOf(
+        *planning.library, card, planning.targetController == planning.caster,
+        planning.sourcePermanent && card == planning.sourcePermanent,
+        planning.sourcePermanent && planning.sourcePermanent->getParentCard() == card);
 }
 
 /// True when @p text reads power or toughness, which static abilities may tie to the board: the guard then brings the
@@ -638,11 +646,20 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
     // are read where the move left them.
     auto remembered = planning.remembered ? std::make_shared<RememberedCards>(*planning.remembered)
                                           : std::shared_ptr<RememberedCards>();
-    return [copy, index, svars, remembered, planning](GameEventStorage &ges) {
+    // CR 608.2h: a gate on the chain's one target reads what it last was on the battlefield once an earlier link has
+    // moved it. The link has no target of its own, so the chain's single target stands in for it.
+    EffectPlanContext named = planning;
+    if (!named.targetCard && named.targets.size() == 1 && named.targets.first().card) {
+        named.targetCard = named.targets.first().card;
+        named.targetController = named.targets.first().controller;
+    }
+    const auto lastKnown = lastKnownTarget(named);
+    return [copy, index, svars, remembered, planning, lastKnown](GameEventStorage &ges) {
         if (planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.targetLastKnown = lastKnown;
         fresh.remembered = remembered.get();
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
