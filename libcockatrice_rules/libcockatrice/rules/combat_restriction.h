@@ -122,6 +122,8 @@ struct CombatRestriction
         RememberedPlayer = 1 << 4,
         /// `MustAttack$ ChosenPlayer`: the player an earlier ChoosePlayer link picked (the Effect stores it).
         ChosenPlayer = 1 << 5,
+        // CantAttack$ only:
+        CardOwner = 1 << 6, ///< `Player.CardOwner`: the player who owns the card the static is on
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.

@@ -38,6 +38,8 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_number.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -794,143 +796,174 @@ QString bonusLetters(Server_Game *game,
             }
         }
     }
+    struct HeldBonus
+    {
+        Server_Player *player;
+        const Server_Card *source; ///< null for an Effect whose source card is gone
+        const rules::CardFace *face;
+        rules::ManaBonus bonus;
+        QString name; ///< what a refusal calls the source
+    };
+    QList<HeldBonus> held;
     for (const BonusHolder &entry : holders) {
-        Server_Player *holder = entry.player;
-        const Server_Card *source = entry.card;
-        const bool fromCommand = entry.commandZone;
-        const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+        const rules::CardFace *face = entry.card->getFaceDown() ? nullptr : serverrules::faceOf(library, entry.card);
         if (!face) {
             continue;
         }
         for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
-            if (bonus.commandZone != fromCommand) {
+            if (bonus.commandZone == entry.commandZone) {
+                held.append({entry.player, entry.card, face, bonus, entry.card->getName()});
+            }
+        }
+    }
+    // The lines an end-of-turn Effect holds (High Tide): one bonus per Effect, so two casts add twice.
+    for (const serverrules::EffectTriggerSource &effect : serverrules::effectTriggerSources(game, library)) {
+        if (effect.delayed) {
+            continue;
+        }
+        for (const QString &name : effect.triggers) {
+            const rules::ScriptAbility line = rules::effectTriggerLine(effect.face->svars.value(name), true);
+            if (line.api != QLatin1String("TapsForMana") ||
+                line.param(QStringLiteral("Static")).trimmed() != QLatin1String("True")) {
                 continue;
             }
-            if (bonus.activatorYou && holder != player) {
+            const std::optional<rules::ManaBonus> bonus = rules::effectManaBonusOf(*effect.face, line);
+            if (!bonus) {
                 continue;
             }
-            const rules::Match match = bonus.valid.matches(serverrules::factsOf(
-                library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
-            if (match == rules::Match::No) {
+            // A source card that is gone (CR 113.7a) still leaves the face: run the line from that.
+            held.append({effect.controller, effect.card, effect.face, *bonus,
+                         effect.card ? effect.card->getName() : effect.sourceName});
+        }
+    }
+    for (const HeldBonus &entry : held) {
+        Server_Player *holder = entry.player;
+        const Server_Card *source = entry.source;
+        const rules::CardFace *face = entry.face;
+        const rules::ManaBonus &bonus = entry.bonus;
+        if (bonus.activatorYou && holder != player) {
+            continue;
+        }
+        const rules::Match match = bonus.valid.matches(serverrules::factsOf(
+            library, tapped, holder == player, source == tapped, source && source->getParentCard() == tapped, source));
+        if (match == rules::Match::No) {
+            continue;
+        }
+        if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+            unreadable = entry.name;
+            continue;
+        }
+        // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
+        // with the tapping player as "you" and the bonus's permanent as the source.
+        if (bonus.gate.conditional) {
+            const rules::Match gate = serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
+            if (gate == rules::Match::No) {
                 continue;
             }
-            if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
-                unreadable = source->getName();
+            if (gate == rules::Match::Unknown) {
+                unreadable = entry.name;
                 continue;
             }
-            // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
-            // with the tapping player as "you" and the bonus's permanent as the source.
-            if (bonus.gate.conditional) {
-                const rules::Match gate =
-                    serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
-                if (gate == rules::Match::No) {
-                    continue;
-                }
-                if (gate == rules::Match::Unknown) {
-                    unreadable = source->getName();
-                    continue;
-                }
+        }
+        if (!bonus.checkDefinedPlayer.isEmpty()) {
+            // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
+            rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
+            if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
+                unreadable = entry.name;
+                continue;
             }
-            if (!bonus.checkDefinedPlayer.isEmpty()) {
-                // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
-                rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
-                if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
-                    unreadable = source->getName();
-                    continue;
-                }
-                const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
-                const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
-                                                                         : Command_SetDesignation::MONARCH);
-                const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
-                if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
-                    continue;
-                }
+            const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
+            const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
+                                                                     : Command_SetDesignation::MONARCH);
+            const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
+            if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
+                continue;
             }
-            if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
-                if (!baseExact) {
-                    unreadable = source->getName(); // which colour the tap makes is still a choice to be made
-                    continue;
-                }
-                const QChar chosen = colorLetter(source->getChosenColor());
-                bool adds = true;
-                if (bonus.producedChosen) {
-                    adds = !chosen.isNull() && baseProduced.contains(chosen);
-                }
-                for (const QChar c : bonus.producedMatch) {
-                    adds = adds && baseProduced.contains(c);
-                }
-                if (!adds) {
-                    continue;
-                }
+        }
+        if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
+            if (!baseExact) {
+                unreadable = entry.name; // which colour the tap makes is still a choice to be made
+                continue;
             }
-            if (bonus.reflectProduced) {
-                int times = 1;
-                if (bonus.repeatEach) {
-                    // RepeatEach: one reflected mana per matching card, read with the tapped permanent as
-                    // `TriggeredCard` ("for each other land you control with the same name").
-                    times = 0;
-                    const serverrules::RefCardsScope refs(nullptr, false, tapped, true);
-                    for (Server_Player *owner : players) {
-                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
-                        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
-                            if (!serverrules::exists(other) || (bonus.repeatExcludesTapped && other == tapped)) {
-                                continue;
-                            }
-                            const rules::Match counted = bonus.repeatSelector.matches(
-                                serverrules::factsOf(library, other, owner == holder, source == other,
-                                                     source->getParentCard() == other, source));
-                            if (counted == rules::Match::Unknown) {
-                                unreadable = source->getName();
-                                times = -1;
-                                break;
-                            }
-                            if (counted == rules::Match::Yes) {
-                                ++times;
-                            }
+            const QChar chosen = source ? colorLetter(source->getChosenColor()) : QChar();
+            bool adds = true;
+            if (bonus.producedChosen) {
+                adds = !chosen.isNull() && baseProduced.contains(chosen);
+            }
+            for (const QChar c : bonus.producedMatch) {
+                adds = adds && baseProduced.contains(c);
+            }
+            if (!adds) {
+                continue;
+            }
+        }
+        if (bonus.reflectProduced) {
+            int times = 1;
+            if (bonus.repeatEach) {
+                // RepeatEach: one reflected mana per matching card, read with the tapped permanent as
+                // `TriggeredCard` ("for each other land you control with the same name").
+                times = 0;
+                const serverrules::RefCardsScope refs(nullptr, false, tapped, true);
+                for (Server_Player *owner : players) {
+                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                    for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
+                        if (!serverrules::exists(other) || (bonus.repeatExcludesTapped && other == tapped)) {
+                            continue;
                         }
-                        if (times < 0) {
+                        const rules::Match counted = bonus.repeatSelector.matches(
+                            serverrules::factsOf(library, other, owner == holder, source == other,
+                                                 source->getParentCard() == other, source));
+                        if (counted == rules::Match::Unknown) {
+                            unreadable = source->getName();
+                            times = -1;
                             break;
+                        }
+                        if (counted == rules::Match::Yes) {
+                            ++times;
                         }
                     }
                     if (times < 0) {
-                        continue;
+                        break;
                     }
                 }
-                for (int i = 0; i < times; ++i) {
-                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
-                }
-                continue;
-            }
-            if (bonus.anyColor) {
-                // The player picks a colour for each mana (BONUS-PICK), in any combination.
-                for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
-                    reflectedKinds.append(kAnyColor);
-                }
-                continue;
-            }
-            if (bonus.chosenColor) {
-                const QChar chosen = colorLetter(source->getChosenColor());
-                if (!chosen.isNull()) {
-                    letters += chosen; // the source chose a colour; nothing chosen adds nothing
-                }
-                continue;
-            }
-            if (bonus.counted) {
-                // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
-                const rules::BoardView board = serverrules::buildBoard(
-                    players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
-                const std::optional<int> count = bonus.count.evaluate(board);
-                if (!count) {
-                    unreadable = source->getName();
+                if (times < 0) {
                     continue;
                 }
-                for (int i = 0; i < *count; ++i) {
-                    letters += bonus.fixed;
-                }
+            }
+            for (int i = 0; i < times; ++i) {
+                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+            }
+            continue;
+        }
+        if (bonus.anyColor) {
+            // The player picks a colour for each mana (BONUS-PICK), in any combination.
+            for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
+                reflectedKinds.append(kAnyColor);
+            }
+            continue;
+        }
+        if (bonus.chosenColor) {
+            const QChar chosen = colorLetter(source->getChosenColor());
+            if (!chosen.isNull()) {
+                letters += chosen; // the source chose a colour; nothing chosen adds nothing
+            }
+            continue;
+        }
+        if (bonus.counted) {
+            // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
+            const rules::BoardView board = serverrules::buildBoard(
+                players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
+            const std::optional<int> count = bonus.count.evaluate(board);
+            if (!count) {
+                unreadable = source->getName();
                 continue;
             }
-            letters += bonus.fixed;
+            for (int i = 0; i < *count; ++i) {
+                letters += bonus.fixed;
+            }
+            continue;
         }
+        letters += bonus.fixed;
     }
     return letters;
 }
@@ -1171,7 +1204,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount)
+                                std::optional<int> amount,
+                                int chosenColor)
 {
     ManaReplacement out;
     out.own = own;
@@ -1188,7 +1222,17 @@ ManaReplacement replaceProduced(Server_Game *game,
     int type = -1;
     int color = -1;
     int only = -1;
-    for (const rules::ReplacementSpec::ManaProduce &line : changes) {
+    bool single = false;
+    for (rules::ReplacementSpec::ManaProduce line : changes) {
+        if (line.chooseAny) {
+            // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
+            if (chosenColor < 0 || chosenColor > 4) {
+                out.needsColor = true;
+                return out;
+            }
+            line.type = chosenColor;
+            single = single || line.singleMana;
+        }
         multiply *= line.amountMultiplier;
         if (line.type < 0 && line.color < 0) {
             continue;
@@ -1219,6 +1263,11 @@ ManaReplacement replaceProduced(Server_Game *game,
     };
     out.own = mapAll(own);
     out.bonus = mapAll(bonus);
+    if (single && out.own.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
+        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
+        out.own = out.own.left(1);
+    }
     return out;
 }
 
@@ -1228,8 +1277,10 @@ bool canReplaceProduced(Server_Game *game,
                         Server_Player *activator,
                         std::optional<int> amount)
 {
-    // Only whether anything would be refused matters: the letters are not used.
-    return replaceProduced(game, library, source, activator, QString(), QString(), amount).refuse.isEmpty();
+    // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
+    // is left out too: the auto-payer sends no colour, so the tap would be refused.
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
 
@@ -1510,10 +1561,23 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     }
     // A mana ability uses no stack: the rider is put on the stack as a trigger token only so the generic resolver can
     // run it, and resolves at once. Nothing else gets priority in between.
-    Server_Card *token = player->createTokenCard(
-        stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0, QString(), true, ges, false,
-        QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
-    token->setActiveFace(source->getActiveFace());
+    // A granted ability's rider is read from the card that granted it, so the token is made as that card's face.
+    QString faceName = source->getName();
+    QString providerId = source->getProviderId();
+    QString activeFace = source->getActiveFace();
+    if (!record.riderFace.isEmpty()) {
+        if (!library.find(record.riderFace)) {
+            checked.riderNote = QStringLiteral("the card that granted its extra effect has no script; do it by hand");
+            return;
+        }
+        faceName = record.riderFace;
+        activeFace = record.riderFace;
+        providerId = QString();
+    }
+    Server_Card *token =
+        player->createTokenCard(stack, {faceName, providerId}, stack->getCards().size(), 0, QString(), true, ges, false,
+                                QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+    token->setActiveFace(activeFace);
     token->setOfferedTriggerSvar(record.riderSvar);
     if (record.xPaid >= 0) {
         token->setXPaid(record.xPaid); // MANA-X-SAC: the rider's `Count$xPaid` is the permanents sacrificed
@@ -1524,6 +1588,13 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     riderEvent.cardController = player->getPlayerId();
     token->setOfferedEvent(riderEvent);
     const int tokenId = token->getId();
+    if (record.riderAsks) {
+        // Mana may be tapped in the middle of paying a cost, so the question waits: the rider stays on the stack for
+        // its controller to resolve, and undoing the mana withdraws it.
+        record.riderTokenId = tokenId;
+        record.offeredTokens.append({player->getPlayerId(), tokenId});
+        return;
+    }
     auto resolved = std::make_shared<ResolveRecord>();
     QString warning;
     const QString reason =
@@ -2521,9 +2592,46 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced =
-            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
-                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+        const QString ownMana = produced.left(produced.size() - bonus.size());
+        manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount);
+        if (replaced.needsColor) {
+            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
+            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
+            const QString answer = bonusPicks.value(0);
+            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
+            if (colorIndex < 0 || colorIndex > 4) {
+                ManaTapResult r;
+                r.status = ManaTapResult::NeedsChoice;
+                for (const QChar c : QStringLiteral("WUBRG")) {
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
+                }
+                r.amount = 1; // one colour is asked, and it is the one consumed
+                r.abilityIndex = abilityIndex;
+                r.abilityKey = isGranted(ability) ? ability.source : QString();
+                r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
+                return r;
+            }
+            bonusPicks.removeFirst();
+            replaced =
+                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
+        }
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }
@@ -2646,6 +2754,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
     }
     record.riderSvar = ability.riderSvar;
+    record.riderFace = ability.riderFace;
+    record.riderAsks = ability.riderAsks;
     record.xCounter = ability.counterCostType.isEmpty() ? ability.xCounter : ability.counterCostType;
     record.xRemoved = xRemoved;
     record.xBefore = xHeld;
@@ -3350,6 +3460,17 @@ QString ManaTapper::undo(
         }
         if (!after.remove(record.lotsAdded)) {
             return QStringLiteral("the mana is no longer in the pool");
+        }
+    }
+    if (record.riderTokenId >= 0) {
+        // What the rider showed can't be taken back with the mana: its resolve has to be undone first.
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        const Server_Card *waiting = stack ? stack->getCard(record.riderTokenId) : nullptr;
+        if (!waiting || !waiting->isOfferedTrigger()) {
+            return QStringLiteral("its extra effect has already resolved; undo that first");
+        }
+        if (record.riderAsked) {
+            return QStringLiteral("its extra effect has shown you cards; finish resolving it first");
         }
     }
     if (checkOnly) {
@@ -4292,7 +4413,13 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (forAbility && !mod.validSpell.isEmpty()) {
-        veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
+        // `ValidSpell$ Activated.Equip`: which ability it names is not read here. A static whose `ValidCard$` rules
+        // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
+        const rules::CardFacts abilityCard =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
+            veto();
+        }
         return;
     }
     if (!mod.affectedZone.isEmpty()) {
@@ -6181,7 +6308,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             } else if (alt.prowl) {
                 // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
-                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true),
+                                          player->getPlayerId());
+            } else if (alt.freerunning) {
+                // KW-FREERUNNING (CR 702.173a): you dealt combat damage to a player this turn with an Assassin or
+                // your commander.
+                holds = rules::freerunningHolds(*game->getTurnHistory(), player->getPlayerId());
             } else if (alt.surge) {
                 // KW-SURGE: an earlier spell was cast this turn by the caster (or a teammate; the server keeps no
                 // teams). The spell being cast is skipped by its identity.
@@ -6224,6 +6356,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                     ? (alt.prowl
                                            ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
                                                             "to a player this turn")
+                                       : alt.freerunning
+                                           ? QStringLiteral("freerunning: you dealt no combat damage to a player this "
+                                                            "turn with an Assassin or a commander")
                                        : alt.mayhem ? QStringLiteral("mayhem: this card wasn't discarded this turn")
                                                     : QStringLiteral("alt-cost: its condition isn't met"))
                                     : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
@@ -7065,6 +7200,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else {
                 costProblems << QStringLiteral("cost:kicker");
             }
+        }
+    }
+    if (spellFace && !spell->isOfferedAbility() && !spell->isOfferedTrigger() && costProblems.isEmpty() &&
+        !request.hasCost) {
+        // ANNOUNCED-COST: each additional cost as often as the caster announced while casting.
+        const QList<rules::AnnouncedCost> announced = rules::announcedCosts(*spellFace);
+        const QList<int> counts = spell->getAnnouncedCounts();
+        if (counts.size() == announced.size()) {
+            for (int i = 0; i < announced.size(); ++i) {
+                if (counts.at(i) > 0) {
+                    cost = cost.plus(announced.at(i).cost, counts.at(i));
+                }
+            }
+        } else if (!request.preview) {
+            result.issues << QStringLiteral("announce how often each additional cost is paid first");
+            costProblems << QStringLiteral("cost:announce");
         }
     }
     if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost && !result.kickCharged) {

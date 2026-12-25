@@ -608,6 +608,8 @@ static bool namesOnePlayer(const PlayerSpec &spec)
         case K::NonTriggeredCardController:
         case K::NonTriggeredCardOwner:
         case K::TriggeredTargets:
+        case K::TriggeredOpponentVotedSame:
+        case K::TriggeredOpponentVotedDiff:
         case K::OppNonTriggeredTarget:
         case K::IsRemembered:
         case K::IsCorrupted:

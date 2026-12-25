@@ -2749,6 +2749,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
     if (mark.abilityIndex >= 0 || mark.triggerIndex >= 0) {
+        if (mark.sourceZoneChanges != -2) {
+            card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+        }
         // CR 113.7a: "can't be copied" is read now, while the source is still the card that made the ability.
         if (const rules::CardScriptLibrary *library =
                 game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr) {

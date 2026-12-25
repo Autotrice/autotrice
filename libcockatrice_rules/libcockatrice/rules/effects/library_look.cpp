@@ -52,8 +52,10 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
         return false;
     }
     const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    // A Vote trigger's lists ("you and each opponent who voted for a choice you voted for may scry 2", Model of Unity):
+    // each of those players answers their own "may".
     return who == QLatin1String("Player") || who == QLatin1String("Opponent") ||
-           who == QLatin1String("Player.Opponent");
+           who == QLatin1String("Player.Opponent") || who.startsWith(QLatin1String("TriggeredOpponentVoted"));
 }
 
 namespace

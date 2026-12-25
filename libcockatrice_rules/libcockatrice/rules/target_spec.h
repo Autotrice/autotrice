@@ -46,6 +46,11 @@ struct TargetSpec
     /// `Any.wasDealtDamageThisTurn`: the targeted player must have been dealt damage this turn (the turn history's
     /// damageTaken). The card side of the term reads marked damage, as `wasDealtDamageThisTurn` always has.
     bool wasDealtDamageThisTurn = false;
+    /// `Player.wasDealtDamageThisTurnBySource` / `Player.wasDealtCombatDamageThisTurnBySource`: the targeted player
+    /// must have been dealt damage (combat damage) this turn by the source itself (the turn history's damage record).
+    /// A plain player term in the same list lifts it.
+    bool dealtDamageBySource = false;
+    bool dealtDamageBySourceCombat = false;
     /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the targeted player must have more life than the source's
     /// controller, read as of activation (Keeper of the Flame). A plain player term in the same list lifts it.
     bool moreLifeThanYou = false;
