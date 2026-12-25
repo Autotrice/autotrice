@@ -3342,6 +3342,57 @@ int replacedMillCount(const rules::CardScriptLibrary &library,
     return int(qMin<qint64>(qint64(count) * multiplier + add, 1000000));
 }
 
+int replacedEventBonus(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
+                       rules::ReplacementSpec::Kind kind,
+                       const Server_Card **unknownReplacer)
+{
+    *unknownReplacer = nullptr;
+    if (!player || players.isEmpty() || !players.first()->getGame()) {
+        return 0;
+    }
+    serverrules::BoardEvalScope evalScope(players.first()->getGame(), library);
+    int add = 0;
+    const Server_Card *unknown = nullptr;
+    for (Server_Player *holder : players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & eventBit) || spec.isInert()) {
+                    continue;
+                }
+                if (spec.kind == kind) {
+                    add += holder == player ? spec.eventBonus : 0; // every such line is about its holder
+                } else if (holder == player ||
+                           r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+                    unknown = unknown ? unknown : permanent;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source :
+         serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if ((spec.events & eventBit) && !spec.isInert()) {
+                unknown = unknown ? unknown : source.card; // an Effect's line is never applied
+            }
+        }
+    }
+    if (unknown) {
+        *unknownReplacer = unknown;
+        return 0;
+    }
+    return qMin(add, 1000);
+}
+
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
 {
     if (!card || !controller || !controller->getGame()) {
