@@ -4401,6 +4401,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listName = head.startsWith(QLatin1String("Targeted")) ? QStringLiteral("Target") : QStringLiteral("You");
         return node;
     }
+    if (head == QLatin1String("PlayerCountRegisteredOpponents$NonCombatDamageDealtThisTurn")) {
+        // Damage your opponents were dealt this turn by anything but combat (Chandra's Incinerator): the total.
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("OppTotal");
+        node->listProp = QStringLiteral("NonCombat");
+        return node;
+    }
     if (head == QLatin1String("PlayerCountPropertyYou$DamageToOppsThisTurn")) {
         node->kind = Node::HistoryDamageTaken; // total damage dealt to your opponents this turn
         node->listName = QStringLiteral("OppTotal");
