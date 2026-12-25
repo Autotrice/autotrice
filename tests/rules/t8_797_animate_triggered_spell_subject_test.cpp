@@ -51,3 +51,10 @@ TEST(T8_797AnimateTriggeredSpellSubject, NonSpellTriggerStillNeedsTheCard)
                        "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCard | Keywords$ Haste\n");
     EXPECT_TRUE(faceReasons(text).contains(QStringLiteral("defined:Animate.TriggeredCard")));
 }
+
+TEST(T8_797AnimateTriggeredSpellSubject, GrantedSunburstStaysManual)
+{
+    // The server applies Sunburst's counters only from a printed keyword, so a granted one is refused.
+    const QStringList reasons = faceReasons(spellTrigger("TriggeredCardLKICopy", "Keywords$ Sunburst"));
+    EXPECT_FALSE(reasons.isEmpty());
+}
