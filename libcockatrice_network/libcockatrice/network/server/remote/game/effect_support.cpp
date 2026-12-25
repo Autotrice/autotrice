@@ -3454,7 +3454,7 @@ int usePreventShields(Server_Game *game,
             break;
         }
         // CHOOSESOURCE-PREVENT: a shield with no victim filter is on any victim; the others sit on their subject.
-        if (buff.preventAmount <= 0 ||
+        if (buff.preventAmount <= 0 || (buff.preventCombatOnly && !game->inCombatDamageStep()) ||
             (!buff.preventAnyVictim && (buff.targetPlayerId != playerId || buff.targetCardId != cardId))) {
             continue;
         }
