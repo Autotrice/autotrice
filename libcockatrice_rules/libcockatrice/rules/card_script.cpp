@@ -1349,6 +1349,9 @@ CardScript CardScript::parse(const QString &text)
     // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
     // CopySpec has no `SetManaCost$ None` yet.
     for (CardFace &face : script.faces) {
+        if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
+            continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
+        }
         for (const QString &keyword : std::as_const(face.keywords)) {
             const int colon = keyword.indexOf(QLatin1Char(':'));
             if (colon < 0 || keyword.left(colon) != QLatin1String("Scavenge")) {

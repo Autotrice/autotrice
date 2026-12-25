@@ -638,11 +638,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
         const Server_Game *game = player->getGame();
         const int phase = game->getActivePhase();
-        bool otherOnStack = false;
-        for (const StackRef &ref : game->getStackOrder()) {
-            otherOnStack |= ref.playerId != player->getPlayerId() || ref.cardId != source->getId();
-        }
-        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+            !game->getStackOrder().isEmpty()) {
             return refused(result,
                            QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
                                .arg(source->getName()),

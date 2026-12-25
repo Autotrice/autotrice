@@ -26,11 +26,9 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -105,6 +103,10 @@ const char *kScripts[][2] = {
     {"cat", "Name:Test Cat\nManaCost:1 W\nTypes:Creature Cat\nPT:1/1\nK:Lifelink\nK:Embalm:W\n"},
     {"dragon", "Name:Test Dragon\nManaCost:3 W W\nTypes:Creature Dragon\nPT:3/3\nK:Flying\nK:Eternalize:2 W W\n"},
     {"striker", "Name:Test Striker\nManaCost:2 U\nTypes:Creature Snake\nPT:1/1\nK:Eternalize:3 U U Discard<1/Card>\n"},
+    {"mycodrax", "Name:Test Mycodrax\nManaCost:1 G G\nTypes:Creature Fungus\nPT:*/*\n"
+                 "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+                 "SVar:X:Count$ValidGraveyard Creature.Other+YouOwn\nK:Scavenge:4 B\n"},
+    {"mangler", "Name:Test Mangler\nManaCost:1 B G\nTypes:Creature Plant\nPT:3/3\nK:Scavenge:B G\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -112,7 +114,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Slither", "Test Cat", "Test Dragon", "Test Striker", "Test Bear"}) {
+    for (const char *name : {"Test Slither", "Test Cat", "Test Dragon", "Test Striker", "Test Mangler", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -272,52 +274,11 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode activateCmd(Server_Player *player, Server_Card *card, int abilityIndex)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
-        cmd->set_card_id(card->getId());
-        cmd->set_zone(ZoneNames::TABLE);
-        cmd->set_ability_index(abilityIndex);
-        cmd->set_pay_cost(true);
-        return send(player, command);
-    }
-
-    static QList<Server_Card *> offers(Server_Player *player)
-    {
-        QList<Server_Card *> result;
-        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
-            if (card->isOfferedTrigger()) {
-                result.append(card);
-            }
-        }
-        return result;
-    }
-
     Response::ResponseCode phaseCmd(Server_Player *player, int newPhase)
     {
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         return send(player, command);
-    }
-
-    Response::ResponseCode nextTurnCmd(Server_Player *player)
-    {
-        GameCommand command;
-        command.MutableExtension(Command_NextTurn::ext);
-        return send(player, command);
-    }
-
-    /// Passes the turn round the table back to player 0 and moves to their upkeep. Each pass halts at the next
-    /// upkeep where a phase trigger is due (even another player's, where ValidPlayer$ You offers nothing), so three
-    /// passes from a just-resolved upkeep land on player 0's next one.
-    void toNextUpkeepOfPlayerZero()
-    {
-        for (int i = 0; i < 3; ++i) {
-            ASSERT_EQ(nextTurnCmd(players[game->getActivePlayer()]), Response::RespOk);
-        }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
-        ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     }
 
     static int countersOf(const Server_Card *card, const char *type)
@@ -326,16 +287,11 @@ protected:
         return id >= 0 ? card->getCounter(id) : 0;
     }
 
-    void undoResolve(Server_Player *player)
+    Response::ResponseCode undoMana()
     {
         GameCommand command;
-        command.MutableExtension(Command_UndoResolve::ext);
-        ASSERT_EQ(send(player, command), Response::RespOk);
-    }
-
-    static bool inZone(Server_Player *player, const char *zoneName, const Server_Card *card)
-    {
-        return zone(player, zoneName)->getCards().contains(const_cast<Server_Card *>(card));
+        command.MutableExtension(Command_UndoMana::ext);
+        return send(players[0], command);
     }
 
     static Server_Card *find(Server_Player *player, const char *zoneName, const QString &name)
@@ -346,40 +302,6 @@ protected:
             }
         }
         return nullptr;
-    }
-
-    /// Resolves the one offered trigger whose source is @p card (the upkeep trigger or its sacrifice).
-    Response::ResponseCode resolveOfferOf(Server_Player *player, const Server_Card *card, bool decline = false)
-    {
-        for (Server_Card *offer : offers(player)) {
-            if (!card || offer->getOfferedTriggerSource() == card) {
-                const Response::ResponseCode code = resolveCmd(player, offer);
-                answerPrompts(player, decline);
-                return code;
-            }
-        }
-        ADD_FAILURE() << "no offer from the card";
-        return Response::RespContextError;
-    }
-
-    /// Answers every question the resolution asks with its first option (yes, then the first candidate), or declines
-    /// the first when @p decline.
-    void answerPrompts(Server_Player *player, bool decline = false)
-    {
-        for (int guard = 0; game->getPendingResolve() && guard < 10; ++guard) {
-            Command_PromptResponse cmd;
-            cmd.set_prompt_id(game->getPendingResolve()->promptId);
-            if (guard == 0 && decline) {
-                cmd.add_option(1); // "No" to the optional exile
-            } else {
-                cmd.add_option(0);
-            }
-            ResponseContainer response(0);
-            GameEventStorage ges;
-            const auto code = player->cmdPromptResponse(cmd, response, ges);
-            EXPECT_EQ(code, Response::RespOk);
-            ges.sendToGame(game);
-        }
     }
 
     /// Moves the first card called @p name from the library to @p to (hand, battlefield or graveyard).
@@ -408,16 +330,6 @@ protected:
                 (void)c->setCount(c->getCount() + n);
             }
         }
-    }
-
-    int poolOf(const char *counter)
-    {
-        for (Server_Counter *c : players[0]->getCounters()) {
-            if (c->getName() == QString::fromLatin1(counter)) {
-                return c->getCount();
-            }
-        }
-        return -1;
     }
 
     Response::ResponseCode activate(Server_Card *card, const char *zoneName, int x = 0, int index = 0)
@@ -532,7 +444,7 @@ TEST_F(GraveCostTest, ScavengeIsRefusedAtInstantSpeedAndPaysNothing)
     EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
     EXPECT_EQ(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Slither")), nullptr);
     EXPECT_EQ(stackTop(), nullptr);
-    // In the main phase it works,.
+    // In the main phase it works.
     mainPhase();
     ASSERT_EQ(activate(slither, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_NE(stackTop(), nullptr);
@@ -546,4 +458,49 @@ TEST(GraveCostParse, ScavengeIsSorcerySpeedFromTheGraveyard)
     EXPECT_EQ(ability.param(QStringLiteral("ActivationZone")), QStringLiteral("Graveyard"));
     EXPECT_TRUE(ability.has(QStringLiteral("SorcerySpeed")));
     EXPECT_TRUE(ability.param(QStringLiteral("Cost")).contains(QLatin1String("ExileFromGrave<1/CARDNAME>")));
+}
+
+TEST(GraveCostParse, ScavengeWithACharacteristicDefiningPowerStaysManual)
+{
+    // CR 604.3: `*` is evaluated in the graveyard too, and the exiled card's record can't say what it was.
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[4][1]));
+    ASSERT_EQ(script.faces.size(), 1);
+    EXPECT_TRUE(script.faces[0].abilities.isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    bool refused = false;
+    for (const auto &line : support.keywordLines) {
+        refused = refused || line.reasons.contains(QStringLiteral("keyword:Scavenge.shape"));
+    }
+    EXPECT_TRUE(refused);
+}
+
+TEST_F(GraveCostTest, ScavengeIsRefusedWithSomethingOnTheStack)
+{
+    startGame();
+    Server_Card *first = take(players[0], QStringLiteral("Test Slither"), ZoneNames::GRAVE);
+    Server_Card *second = take(players[0], QStringLiteral("Test Mangler"), ZoneNames::GRAVE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    const int id = second->getId();
+    mainPhase();
+    ASSERT_EQ(activate(first, ZoneNames::GRAVE), Response::RespOk);
+    addPool("b", 1);
+    addPool("g", 1);
+    EXPECT_NE(activate(second, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
+}
+
+TEST_F(GraveCostTest, ScavengeWithAManaCostCanBeUndone)
+{
+    startGame();
+    Server_Card *mangler = take(players[0], QStringLiteral("Test Mangler"), ZoneNames::GRAVE);
+    ASSERT_NE(mangler, nullptr);
+    mainPhase();
+    addPool("b", 1);
+    addPool("g", 1);
+    ASSERT_EQ(activate(mangler, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_NE(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Mangler")), nullptr);
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    EXPECT_NE(find(players[0], ZoneNames::GRAVE, QStringLiteral("Test Mangler")), nullptr);
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Mangler")), nullptr);
 }
