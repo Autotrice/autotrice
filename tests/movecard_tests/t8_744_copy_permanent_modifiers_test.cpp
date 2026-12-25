@@ -311,6 +311,22 @@ TEST_F(CopyTest, TokenCopyLacksTheAbilityThatMadeIt)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Twin"), 1);
 }
 
+TEST_F(CopyTest, TokenCopyDoesNotTriggerTheRemovedAbility)
+{
+    startGame();
+    Server_Card *twin = put(players[0], "Test Twin", ZoneNames::TABLE);
+    ASSERT_NE(twin, nullptr);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *trigger = stack->getCards().value(0);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Twin"), 2);
+    // The token entered; its copy of the trigger was removed, so nothing is offered for it.
+    game->offerTriggers(ges);
+    EXPECT_EQ(stack->getCards().size(), 0);
+}
+
 TEST_F(CopyTest, TokenCopyNoteDoesNotClaimAGrantedAbility)
 {
     startGame();
