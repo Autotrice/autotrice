@@ -271,9 +271,11 @@ public:
             prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                           : anyCard            ? PromptSpec::PickCards
                                                : PromptSpec::PickPlayer;
-            prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
-            prompt.min =
-                0; // "you may reselect" per creature: none keeps its defender (the resolver's yes / no comes first)
+            prompt.responderId =
+                ctx.caster ? ctx.caster->getPlayerId() : controller->getPlayerId(); // the ability's controller picks
+            // "you may reselect": an Optional$ link lets the controller keep each defender (none picked); a mandatory
+            // one makes them pick. The resolver does not ask a separate yes / no for this link (askedByHandler).
+            prompt.min = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") ? 0 : 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
             for (const DefenderRef &c : candidates) {

@@ -6536,6 +6536,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // SETSTATE-REVEAL: an Optional$ turn-up that reveals first or judges the new face asks in
             // SetStateHandler::plan, after the reveal and the face check (a declined "may" still reveals).
             const bool askedByHandler =
+                link.api == QLatin1String("ChangeCombatants") || // each creature's "may reselect" is its pick
                 (link.api == QLatin1String("SetState") &&
                  (link.has(QStringLiteral("RevealFirst")) || link.has(QStringLiteral("ValidNewFace")))) ||
                 (link.api == QLatin1String("Play") &&
@@ -10262,7 +10263,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards ? QString()
+                    : votedCards                             ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
