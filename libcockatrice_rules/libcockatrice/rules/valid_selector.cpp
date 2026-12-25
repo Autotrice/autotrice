@@ -75,12 +75,17 @@ Match both(Match a, Match b)
 
 /// COMPAT-DAMAGE: `dealtCombatDamageThisTurn` names the combat damage the card dealt this turn, and Forge glues a
 /// recipient selector on with a space (`dealtCombatDamageThisTurn Creature`). Only the creature recipient is read
-/// here; the bare `dealtCombatDamagetoAny` is a state property beside `dealtDamagetoAny`.
-bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature)
+/// here, plus the ` Player` (any player) and ` You` (the resolving player) recipients; the bare
+/// `dealtCombatDamagetoAny` is a state property beside `dealtDamagetoAny`.
+bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature, bool &toPlayer, bool &toYou)
 {
     static const QLatin1String creatureForm("dealtCombatDamageThisTurn Creature");
+    static const QLatin1String playerForm("dealtCombatDamageThisTurn Player");
+    static const QLatin1String youForm("dealtCombatDamageThisTurn You");
     toCreature = prop == creatureForm;
-    return toCreature || prop == QLatin1String("dealtCombatDamageThisTurn");
+    toPlayer = prop == playerForm;
+    toYou = prop == youForm;
+    return toCreature || toPlayer || toYou || prop == QLatin1String("dealtCombatDamageThisTurn");
 }
 
 /// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
@@ -990,6 +995,45 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
     return true;
 }
 
+/// Stands for a comma that belongs to a name (`namedToothy\, Imaginary Friend`, a sentence keyword) while a
+/// selector is split into alternatives.
+constexpr QChar kEscapedComma = QChar(0x1F);
+
+/// SENTENCE-KW: a keyword that is a whole rules sentence starts like this (Musician's `Keywords$ At the beginning of
+/// your upkeep, ...`), and `with` / `without` it names it with its commas.
+constexpr QLatin1String kSentenceKeywordStart("At the beginning of ");
+
+/// Keeps a sentence keyword's commas out of the alternative split: from the sentence to the next `+`. A comma of the
+/// sentence is prose, followed by a space and a lower case word. Any other comma may start another alternative
+/// (`...,Creature`), so the form is refused (false) and that sentence is left as written.
+bool protectSentenceKeywords(QString &text)
+{
+    bool readable = true;
+    const QString marker = QLatin1String("with");
+    for (qsizetype at = text.indexOf(kSentenceKeywordStart); at >= 0;
+         at = text.indexOf(kSentenceKeywordStart, at + 1)) {
+        if (!text.left(at).endsWith(marker) && !text.left(at).endsWith(marker + QLatin1String("out"))) {
+            continue;
+        }
+        QList<qsizetype> commas;
+        bool prose = true;
+        for (qsizetype i = at; i < text.size() && text.at(i) != QLatin1Char('+'); ++i) {
+            if (text.at(i) == QLatin1Char(',')) {
+                commas.append(i);
+                prose = prose && i + 2 < text.size() && text.at(i + 1) == QLatin1Char(' ') && text.at(i + 2).isLower();
+            }
+        }
+        if (!prose) {
+            readable = false;
+            continue;
+        }
+        for (const qsizetype i : std::as_const(commas)) {
+            text[i] = kEscapedComma;
+        }
+    }
+    return readable;
+}
+
 /// `withFlying` / `withoutFlying`: the keyword and whether it is negated. Counter and other
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
@@ -999,6 +1043,14 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
     static const QString enchantPrefix = QStringLiteral("hasKeywordEnchant:");
     static const QString landwalkPrefix = QStringLiteral("hasKeywordLandwalk:");
     negated = false;
+    static const QRegularExpression sentence(QStringLiteral("^with(out)?(") + kSentenceKeywordStart +
+                                             QStringLiteral(".+)$"));
+    const QRegularExpressionMatch whole = sentence.match(prop);
+    if (whole.hasMatch()) {
+        negated = !whole.captured(1).isEmpty();
+        keyword = whole.captured(2).replace(kEscapedComma, QLatin1Char(','));
+        return true;
+    }
     if (prop.startsWith(enchantPrefix) && prop.size() > enchantPrefix.size()) {
         keyword = QStringLiteral("Enchant:") + prop.mid(enchantPrefix.size());
         return true;
@@ -1100,9 +1152,6 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
     }
     return card.keywordsIncomplete ? Match::Unknown : Match::No;
 }
-
-/// Stands for an escaped comma (`\,`) in a card name while a selector is split into alternatives.
-constexpr QChar kEscapedComma = QChar(0x1F);
 
 /// `namedFoo`: the card's name is "Foo". Returns false when @p prop is not that form.
 bool parseNamedProp(const QString &prop, QString &name)
@@ -2002,7 +2051,7 @@ QString castSaSpellProp(const QString &prop)
 /// names them: they are not card properties of their own.
 QString altCostKindWord(const QString &prop)
 {
-    static const QSet<QString> words = {"Mayhem", "Warp", "Prowl", "Sneak", "Spectacle", "Madness"};
+    static const QSet<QString> words = {"Mayhem", "Warp", "Prowl", "Sneak", "Spectacle", "Madness", "Freerunning"};
     return words.contains(prop) ? prop : QString();
 }
 
@@ -2860,8 +2909,8 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "EquippedByTargeted",
         "!EquippedBy", "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf",
         "attacking", "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl",
-        "nonToken", "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked",
-        "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand",
+        "nonToken", "copiedSpell", "nonCopiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token",
+        "kicked", "Kicked", "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand",
         "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile",
         "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou",
         "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost",
@@ -2898,7 +2947,10 @@ ValidSelector ValidSelector::parse(const QString &text,
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
     // name is read, so it does not split the alternatives.
-    const QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    if (!protectSentenceKeywords(unsplit)) {
+        selector.unsupported.append(selector.source);
+    }
     for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
@@ -3046,6 +3098,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomType;
             QString damagedNested;
             bool dealtToCreature = false;
+            bool dealtToPlayer = false;
+            bool dealtToYou = false;
             QString manaColor;
             QString abilitySpec;
             QString controllerControlsSel;
@@ -3067,7 +3121,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    (parseIsTargetingProp(p, isTargetingNested) &&
                     (isTargetingPlayerForm(isTargetingNested) ||
                      ValidSelector::parse(isTargetingNestedText(isTargetingNested)).isSupported())) ||
-                   parseDealtCombatDamageProp(p, dealtToCreature) ||
+                   parseDealtCombatDamageProp(p, dealtToCreature, dealtToPlayer, dealtToYou) ||
                    (parseDamagedByProp(p, damagedNested) &&
                     ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
@@ -4097,10 +4151,18 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                                : toOpp ? card.dealtDamageToOpp
                                        : card.dealtDamageByThisTurn;
             m = !known ? Match::Unknown : dealt ? Match::Yes : Match::No;
-        } else if (bool toCreature = false; parseDealtCombatDamageProp(prop, toCreature)) {
-            // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature.
-            const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown : card.dealtCombatDamageByKnown;
-            const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn : card.dealtCombatDamageByThisTurn;
+        } else if (bool toCreature = false, toPlayer = false, toYou = false;
+                   parseDealtCombatDamageProp(prop, toCreature, toPlayer, toYou)) {
+            // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature,
+            // ` Player` whether it hit any player and ` You` whether it hit the resolving player.
+            const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown
+                                     : toPlayer ? card.dealtCombatDamageToPlayerKnown
+                                     : toYou    ? card.dealtCombatDamageToYouKnown
+                                                : card.dealtCombatDamageByKnown;
+            const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn
+                               : toPlayer ? card.dealtCombatDamageToPlayerThisTurn
+                               : toYou    ? card.dealtCombatDamageToYouThisTurn
+                                          : card.dealtCombatDamageByThisTurn;
             m = !recordKnown ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtCombatDamagetoAny")) {
             m = card.dealtCombatDamageEarlier || (card.dealtCombatDamageByKnown && card.dealtCombatDamageByThisTurn)
@@ -4555,6 +4617,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("copiedSpell")) {
         m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("nonCopiedSpell")) {
+        m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("kicked") || prop == QLatin1String("Kicked")) {
         // Forge spells the same cast flag `Card.kicked` and `Spell.Kicked`.
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;

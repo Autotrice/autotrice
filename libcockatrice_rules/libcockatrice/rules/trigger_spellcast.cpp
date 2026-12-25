@@ -536,7 +536,7 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 
 bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller)
 {
-    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
+    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp", "Ninjutsu"};
     static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
     const int dot = term.indexOf(QLatin1Char('.'));
     const QString base = dot < 0 ? term : term.left(dot);
@@ -738,6 +738,16 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.singleTarget = true;
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
+        }
+    }
+    // #2307: the X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
+    if (trigger.param(QStringLiteral("CheckSVar")).trimmed() == QLatin1String("CastSA>Count$xPaid")) {
+        if (spec.selfOnly && !spec.hasTargetsValid) {
+            spec.needsCostFacts = true;
+            spec.paidXGate = true;
+        } else {
+            // The gate reader drops a trigger-param: reason for CheckSVar$ once it parses, so name the count.
+            spec.unsupported.append(QStringLiteral("count:CastSA>xPaid"));
         }
     }
     // OrderDuplicates$ True: identical triggers from several copies go on the stack in stack order; nothing to judge.

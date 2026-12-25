@@ -309,6 +309,7 @@ EffectRegistry::EffectRegistry()
         add(QStringLiteral("ChangeSpeed"), speed);
     }
     registerDayTimeChecks(*this);
+    registerVoteDoneChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 

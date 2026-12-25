@@ -332,10 +332,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+            targeting +=
+                (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && links.at(i).has(QStringLiteral("ValidTgts")))
+                    ? 1
+                    : 0;
             if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
                 ++destroys;
             } else {
@@ -548,6 +548,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
+        if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
+            !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
+            board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER
+        }
+        if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+            board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST
+        }
         if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
             board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
         }
@@ -682,6 +689,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::CardFacts facts = serverrules::factsOf(
             *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+        // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
+        effectsupport::applySpellChosenType(facts, ctx.remembered);
         if (zone && !onTable) {
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
@@ -988,10 +997,10 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
                 // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+                targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                              links.at(i).has(QStringLiteral("ValidTgts")))
+                                 ? 1
+                                 : 0;
                 writes.add(links.at(i));
             }
             // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the

@@ -203,7 +203,7 @@ public:
     static int idByName(const Server_Player *p, const QString &name)
     {
         for (const Server_Counter *counter : p->getCounters()) {
-            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
                 return counter->getId();
             }
         }
@@ -908,6 +908,20 @@ public:
             if (!ctx.library || !selector.unsupported.isEmpty()) {
                 return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
             }
+            // The support check lets a target stand beside Choices$ only as the player whose permanents are picked.
+            if (link.has(QStringLiteral("ValidTgts"))) {
+                if (!ctx.targeted) {
+                    return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+                }
+                const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+                if (ctx.targets.size() != 1 || !ctx.targets.first().player || ctx.targets.first().card ||
+                    !ctx.targetPlayer) {
+                    return QStringLiteral("this effect needs a targeted player; put the counters on by hand");
+                }
+                if (spec.players == rules::TargetSpec::OpponentsOnly && ctx.targetPlayer == ctx.caster) {
+                    return QStringLiteral("this effect targets an opponent, not you");
+                }
+            }
             // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
             Server_Player *pickChooser = nullptr;
             bool chooserPending = false;
@@ -944,6 +958,8 @@ public:
                                              ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
                     facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
                     facts.controlledByChosenPlayer = ctx.chosenPlayer == p;
+                    facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                    facts.controlledByTarget = ctx.targetPlayer == p;
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
