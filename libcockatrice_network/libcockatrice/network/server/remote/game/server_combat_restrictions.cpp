@@ -710,6 +710,12 @@ bool defenderMatches(Context &ctx,
         if (attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0) {
             return true;
         }
+        if ((restriction.defenderMask & R::CardOwner) != 0 && source) {
+            const int ownerId = source->getOwnerPlayerId() >= 0 ? source->getOwnerPlayerId() : controllerId;
+            if (attack.defenderPlayerId == ownerId) {
+                return true;
+            }
+        }
         if (!effect) {
             return false;
         }
@@ -941,6 +947,49 @@ static bool attackBarredEverywhere(Server_Game *game,
         }
     }
     return any;
+}
+
+/// CR 508.1d (Encore): whether @p token could attack player @p playerId (the player, not a planeswalker or battle) in
+/// this declaration without paying a cost: a creature, not detained, not barred by "can't attack", Defender (unless
+/// ignored), summoning sickness, or a static (CantAttack, OnlyAttackAlone against the other declared attackers, an
+/// AttackCost, which a controller is never required to pay). The static checks run the same pass that judges a
+/// declared attack, with the token's attack on the player in place of its own.
+static bool ableToAttackPlayer(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *token,
+                               int playerId,
+                               const QList<CombatAttack> &attacks)
+{
+    const int activePlayer = game->getActivePlayer();
+    const rules::CardFacts facts = serverrules::factsOf(library, token, true, true);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature")) ||
+        isDetained(game, activePlayer, token)) {
+        return false;
+    }
+    const QStringList keywords = combatKeywordsOf(library, token);
+    if (keywords.contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+        (keywords.contains(QStringLiteral("Defender")) &&
+         !combatIgnoresDefender(game, library, token, activePlayer, playerId)) ||
+        (token->getSummoningSick() && !keywords.contains(QStringLiteral("Haste")) &&
+         !combatAttacksAsThoughHaste(game, library, token, activePlayer, playerId))) {
+        return false;
+    }
+    CombatAttack probe;
+    probe.attackerPlayerId = activePlayer;
+    probe.attackerCardId = token->getId();
+    probe.defenderPlayerId = playerId;
+    probe.defenderCardId = -1;
+    QList<CombatAttack> probed;
+    for (const CombatAttack &attack : attacks) {
+        if (!(attack.attackerPlayerId == activePlayer && attack.attackerCardId == token->getId())) {
+            probed.append(attack);
+        }
+    }
+    probed.append(probe);
+    Context probeCtx{game, library, {}, 0};
+    probeCtx.judge = true; // statics only: no must-attack or goad advice, so no recursion
+    restrictionPass(probeCtx, probed, false);
+    return !probeCtx.attackBarred.contains({activePlayer, token->getId()});
 }
 
 /// The restriction loop behind combatRestrictionIssues (judge off) and blockVerdict (ctx.judge on: only the statics
@@ -1882,6 +1931,40 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         QStringLiteral("%1 is goaded and must attack a player other than its goader if able")
                             .arg(nameOf(goaded)));
             }
+        }
+    }
+
+    // Encore (CR 702.141): a token made for one opponent attacks that player this turn if able. Advisory like goad: the
+    // creature's attack is reported when it goes at anyone else, or when it stays home and could attack the player.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.mustAttackPlayerId < 0 || buff.targetPlayerId != activePlayer || attacks.isEmpty()) {
+            continue;
+        }
+        const Server_Card *token = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        bool playerLeft = true;
+        for (const Server_Player *live : serverrules::livePlayers(game)) {
+            playerLeft = playerLeft && live->getPlayerId() != buff.mustAttackPlayerId;
+        }
+        if (!token || token->getFaceDown() || playerLeft) {
+            continue; // a player who left has no one to attack
+        }
+        const CombatAttack *declared = nullptr;
+        for (const CombatAttack &candidate : attacks) {
+            if (candidate.attackerPlayerId == buff.targetPlayerId && candidate.attackerCardId == buff.targetCardId) {
+                declared = &candidate;
+                break;
+            }
+        }
+        // Only an attack on the player satisfies it (not a planeswalker or battle they control), and only a creature
+        // that could attack the player (CR 508.1d, no cost paid) is held to it, staying home or going elsewhere.
+        const bool satisfied =
+            declared && declared->defenderPlayerId == buff.mustAttackPlayerId && declared->defenderCardId < 0;
+        if (satisfied || (!declared && token->getTapped())) {
+            continue;
+        }
+        if (ableToAttackPlayer(game, library, token, buff.mustAttackPlayerId, attacks)) {
+            ctx.add(buff.targetPlayerId, buff.targetCardId,
+                    QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
         }
     }
 

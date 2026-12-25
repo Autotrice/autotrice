@@ -515,6 +515,17 @@ bool activationHasFlash(Server_Game *game,
     });
 }
 
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::ActivateAsIfHaste, source, [&](const Provider &p) {
+        return cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
 int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
 {
     if (!game->getAutomateCardEffects()) {

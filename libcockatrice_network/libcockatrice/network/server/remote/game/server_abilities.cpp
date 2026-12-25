@@ -364,6 +364,9 @@ void noteActivation(Server_Player *player,
     if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
         kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
     }
+    if (rules::isNinjutsuAbility(ability)) {
+        kinds.append(QStringLiteral("Ninjutsu"));
+    }
     if (restriction.boast) {
         kinds.append(QStringLiteral("Boast"));
     }
@@ -827,7 +830,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
+    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast ||
+        rules::chainReadsActivationCount(ability, face.svars)) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)

@@ -111,6 +111,9 @@ struct BoardView
     /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
     /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
     std::optional<int> timesCostRepeated;
+    /// `Count$AnnouncedNumber.<i>`: the counts the caster announced while casting, in question order; an index past the
+    /// end (not asked, or a manual cast) is unknown, so the amount stays manual.
+    QList<int> announcedCounts;
     /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
@@ -192,6 +195,11 @@ struct BoardView
     /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library; unset outside those.
+    std::optional<int> triggerScryBottom;
+    /// `TriggerCountMax$Result`: the highest result (die plus modifier, CR 706.2) among the dice of the roll a die
+    /// trigger is about; unset outside those triggers.
+    std::optional<int> triggerRollHighest;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.
@@ -211,6 +219,9 @@ struct BoardView
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The opponents who voted for no choice the trigger's controller voted for, in the vote a Vote trigger is about
+    /// (`TriggeredPlayersOpponentVotedDiff$Amount`); unset outside those triggers.
+    std::optional<int> triggerVotedDiffCount;
     /// The players a damage batch's trigger recorded as damaged (`TriggeredPlayersTargets$Amount`); unset elsewhere.
     std::optional<int> triggerTargetPlayersCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
@@ -445,6 +456,9 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
+    /// The controller's own sideboard cards ("outside the game", CR 400.11), for `Count$ValidSideboard <selector>`;
+    /// never another player's. Unset when the server did not list them.
+    std::optional<QList<CardFacts>> yourSideboard;
     /// The targeted player's hand cards, for `Count$ValidHand <sel>.TargetedPlayer...`; listed only when an earlier
     /// link of the same resolve revealed that hand, so an unrevealed hand leaves it unset and the amount manual.
     std::optional<QList<CardFacts>> targetHand;
@@ -523,8 +537,12 @@ public:
     [[nodiscard]] bool usesPlainTriggerAmount() const;
     /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
     [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCountMax$Result`: only a RolledDieOnce trigger carries the highest result of a roll.
+    [[nodiscard]] bool usesTriggerRollHighest() const;
     /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
     [[nodiscard]] bool usesTriggerScryNum() const;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library.
+    [[nodiscard]] bool usesTriggerScryBottom() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`) or
@@ -533,6 +551,8 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads the opponents who voted differently from a Vote trigger's controller.
+    [[nodiscard]] bool usesTriggerVotedDiffCount() const;
     /// The expression reads how many players a damage batch's trigger damaged (`TriggeredPlayersTargets$Amount`).
     [[nodiscard]] bool usesTriggerTargetPlayersCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).

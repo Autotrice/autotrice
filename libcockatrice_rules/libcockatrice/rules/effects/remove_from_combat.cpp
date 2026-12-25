@@ -93,7 +93,17 @@ QStringList checkChangeCombatants(const ScriptAbility &ability, bool playerChose
             reasons.append(QStringLiteral("targets:ChangeCombatants.defined"));
         }
     } else if (defined != QLatin1String("Self")) {
-        reasons.append(QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
+        // A `Valid <selector>` subject names every matching creature on the battlefield; the handler reselects each
+        // attacking one in turn (the shared Defined$ reader, definedresolver::resolveCards).
+        const DefinedSpec named = DefinedSpec::parse(defined);
+        if (named.kind == DefinedSpec::ValidCards) {
+            for (const QString &reason : named.reasons(api, true)) {
+                reasons.append(reason);
+            }
+        } else {
+            reasons.append(
+                QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
+        }
     }
     const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
     if (attacking != QLatin1String("True") && attacking != QLatin1String("Player.OpponentOf CardController")) {

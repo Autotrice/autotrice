@@ -61,6 +61,7 @@
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -2194,6 +2195,12 @@ public:
             return planCraft(link, ctx, out);
         }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
+        // has nothing left to check.
+        if (link.has(QStringLiteral("ValidTgts")) &&
+            link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True")) {
+            spec.unsupported.removeAll(QStringLiteral("zone-param:TargetUnique"));
+        }
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
         if (!spec.libraryPositionExpr.isEmpty()) {
@@ -2357,15 +2364,18 @@ public:
         const bool graveOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
-        // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library), no
-        // DefinedPlayer$ / Chooser$: the hidden zone's cards are shown only to the chooser (planChosen).
-        const bool ownTwoZone =
-            !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
-            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
-            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
-                return zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Graveyard ||
-                       zone == rules::ZoneMoveSpec::Zone::Library;
-            });
+        // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library; or hand and command
+        // zone), no DefinedPlayer$ / Chooser$: the hidden zone's cards are shown only to the chooser (planChosen).
+        const bool ownTwoZone = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
+                                !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
+                                (std::all_of(spec.origins.cbegin(), spec.origins.cend(),
+                                             [](rules::ZoneMoveSpec::Zone zone) {
+                                                 return zone == rules::ZoneMoveSpec::Zone::Hand ||
+                                                        zone == rules::ZoneMoveSpec::Zone::Graveyard ||
+                                                        zone == rules::ZoneMoveSpec::Zone::Library;
+                                             }) ||
+                                 (spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Command)));
         // The zone the pick's pool is read from first: the hand, then the library, then the graveyard.
         const QString ownTwoZoneZone = spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) ? QString(ZoneNames::HAND)
                                        : spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)
@@ -4294,7 +4304,8 @@ private:
         QStringList extraZones;
         for (const auto &[each, name] : {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
                                          std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)}}) {
+                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
+                                         std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)}}) {
             if (spec.origins.contains(each) && name != origin) {
                 extraZones.append(name);
             }
@@ -4357,7 +4368,8 @@ private:
             for (const QString &extraName : std::as_const(extraZones)) {
                 Server_CardZone *extra = p->getZones().value(extraName);
                 for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
-                    if (!cards.contains(card)) {
+                    const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
+                    if (!emblem && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
                     }
@@ -4422,12 +4434,19 @@ private:
                 return reason;
             }
         }
+        // The card whose trigger this is, when it just died: it is the source of its own graveyard pick, so `Other`
+        // leaves it out (CR 400.7: the same object, found by its zone-change count).
+        const Server_Card *triggerSource =
+            ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, card == triggerSource);
             // `ChangeType$ ...ControlledByTargeted`: the holder is the link's player target.
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
+            // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+            facts.targetedCardKnown = ctx.targetCard != nullptr;
+            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
@@ -4684,13 +4703,14 @@ private:
                     std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
                         return zone == rules::ZoneMoveSpec::Zone::Hand ||
                                zone == rules::ZoneMoveSpec::Zone::Graveyard ||
-                               zone == rules::ZoneMoveSpec::Zone::Library;
+                               zone == rules::ZoneMoveSpec::Zone::Library || zone == rules::ZoneMoveSpec::Zone::Command;
                     })) {
                     QStringList zoneNames;
                     for (const auto &[each, name] :
                          {std::pair{rules::ZoneMoveSpec::Zone::Hand, QStringLiteral("hand")},
                           std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QStringLiteral("graveyard")},
-                          std::pair{rules::ZoneMoveSpec::Zone::Library, QStringLiteral("library")}}) {
+                          std::pair{rules::ZoneMoveSpec::Zone::Library, QStringLiteral("library")},
+                          std::pair{rules::ZoneMoveSpec::Zone::Command, QStringLiteral("command zone")}}) {
                         if (spec.origins.contains(each)) {
                             zoneNames.append(name);
                         }
@@ -4722,6 +4742,9 @@ private:
                                    own ? QStringLiteral("your") : QStringLiteral("their"));
                 if (spec.differentNames && most > 1) {
                     prompt.text += QStringLiteral(" (different names)");
+                }
+                if (link.has(QStringLiteral("DifferentCMC"))) {
+                    prompt.text += QStringLiteral(" (different mana values)");
                 }
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
@@ -4764,6 +4787,26 @@ private:
         }
         // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
         // nothing moves; the player picks again.
+        // `DifferentCMC$`, `WithTotalPower$`, `WithTotalCardTypes$`: the picks as one set.
+        rules::SetConstraint constraint;
+        constraint.differentCmcs = link.has(QStringLiteral("DifferentCMC"));
+        constraint.minTotalCardTypes = link.param(QStringLiteral("WithTotalCardTypes")).trimmed().toInt();
+        if (link.has(QStringLiteral("WithTotalPower"))) {
+            int most = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("WithTotalPower"), ctx, &most, QStringLiteral("0"))) {
+                return manual;
+            }
+            constraint.maxTotalPower = most;
+        }
+        if (constraint.differentCmcs || constraint.minTotalCardTypes > 0 || constraint.maxTotalPower) {
+            QList<rules::CardFacts> facts;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                facts.append(serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false));
+            }
+            if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                return bad;
+            }
+        }
         if (spec.differentNames) {
             QSet<QString> names;
             for (const Server_Card *picked : std::as_const(chosen)) {
@@ -5093,6 +5136,9 @@ private:
                 facts.xValue = selectorX;
                 facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
+                // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+                facts.targetedCardKnown = ctx.targetCard != nullptr;
+                facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

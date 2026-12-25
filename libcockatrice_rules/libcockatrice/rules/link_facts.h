@@ -498,6 +498,32 @@ struct Writes
     }
 };
 
+/// #3576: @p link without the "you may" that was answered before its chain was planned, so its `ConditionCheckSVar$`
+/// can be read when the step is reached like that of a link nobody is asked about. A declined link is not in the chain
+/// at all. Unchanged when the link asks later on (a Sacrifice's own pick, a drawer's own "may") or has another gate.
+inline ScriptAbility withoutAnsweredMay(const ScriptAbility &link)
+{
+    if (!link.has(QStringLiteral("ConditionCheckSVar")) ||
+        (link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
+        return link;
+    }
+    const bool targetControllerDecides = dealDamageTargetControllerDecider(link);
+    ScriptAbility out = link;
+    out.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first.startsWith(QLatin1String("Condition")) && pair.first != QLatin1String("ConditionCheckSVar") &&
+            pair.first != QLatin1String("ConditionSVarCompare")) {
+            return link;
+        }
+        if ((pair.first == QLatin1String("Optional") && pair.second.trimmed() == QLatin1String("True")) ||
+            (pair.first == QLatin1String("OptionalDecider") && targetControllerDecides)) {
+            continue;
+        }
+        out.params.append(pair);
+    }
+    return out;
+}
+
 /// Whether the earlier links @p writes disturb what @p reads reads.
 inline bool conflicts(const Reads &reads, const Writes &writes)
 {
@@ -589,9 +615,9 @@ inline bool selectorSurvivesMove(const QString &selector)
 /// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
-    static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
-                       "wasCastFromExile|Adamant)(\\b|[.])"));
+    static const QRegularExpression castFixed(QStringLiteral(
+        "^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|AnnouncedNumber|Foretold|"
+        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
@@ -599,7 +625,8 @@ inline bool castFixedCount(const QString &text)
 /// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
 inline bool eventFixedCount(const QString &text)
 {
-    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$")) ||
+           text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,

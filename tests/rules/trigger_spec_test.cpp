@@ -784,7 +784,8 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
     EXPECT_TRUE(scry.unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
-    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_TRUE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ Bogus | Execute$ X").unsupported.isEmpty());
 
     const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
     EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);

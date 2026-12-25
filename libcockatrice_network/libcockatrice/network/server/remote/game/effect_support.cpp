@@ -536,6 +536,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *triggerSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -771,7 +773,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (player->getZones().value(ZoneNames::GRAVE)) {
             const QList<const Server_Card *> grave = cardsIn(player, ZoneNames::GRAVE);
             for (const Server_Card *card : grave) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
+                // 400.7).
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -857,6 +861,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
+            // `Count$ValidSideboard`: the caster's own cards outside the game. Only the count leaves the server.
+            QList<rules::CardFacts> sideboardFacts;
+            for (const Server_Card *card : cardsIn(player, ZoneNames::SIDEBOARD)) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                sideboardFacts.append(facts);
+            }
+            board.yourSideboard = sideboardFacts;
             if (listLibrary) {
                 // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
                 QList<rules::CardFacts> libraryFacts;
@@ -1225,10 +1238,20 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // TriggerObjectsAttackers$Valid reads the declaration's attackers; $CardPower and $GreatestCardPower read
         // only the attackers the trigger matched.
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
+        if (ctx.spell->getOfferedEventScryBottom() >= 0) {
+            board.triggerScryBottom = ctx.spell->getOfferedEventScryBottom();
+        }
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
+        if (ctx.spell->getOfferedEvent().rollHighest >= 0) {
+            board.triggerRollHighest = ctx.spell->getOfferedEvent().rollHighest;
+        }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
         board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // TriggeredPlayersOpponentVotedDiff$Amount: only a Vote trigger's chain may read it (the support check).
+        board.triggerVotedDiffCount = int(ctx.spell->getOfferedEvent().votedDiff.size());
     }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
@@ -1418,7 +1441,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.targetPlayerGraveyardCards = cards;
         }
         for (const Server_Counter *counter : ctx.targetPlayer->getCounters()) {
-            board.targetPlayerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetPlayerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.targetPlayerCommanderCasts = serverrules::commanderCastCount(ctx.targetPlayer);
         if (board.turnHistory) {
@@ -1435,7 +1458,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
         for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
-            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetedControllerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         if (ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
             QList<rules::CardFacts> cards;
@@ -1521,7 +1544,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     numbers.graveyard = sizeIn(p, ZoneNames::GRAVE);
                 }
                 for (const Server_Counter *counter : p->getCounters()) {
-                    numbers.counters.insert(counter->getName().toLower(), counter->getCount());
+                    numbers.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
                 }
                 view = numbers;
                 return;
@@ -1534,6 +1557,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // t8-742: the number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
+        // last-known information, CR 400.7: a flickered source is a new object). Unset: no faithful value, so unknown.
+        board.chosenNumber = ctx.spell->getOfferedChosenNumber();
+    } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered (static/replacement)
+    } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
+               ctx.spell->getAnnouncedNumber() >= 0) {
+        board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast
+    }
+    if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+        board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST: empty when never asked
     }
     // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
     // resolve remembered, else the ones the source permanent stored.
@@ -2270,11 +2305,11 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 c->setOfferedCantCopy(snap.offeredCantCopy);
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
-                    c->setOfferedAbility(snap.offeredAbility, source);
+                    c->setOfferedAbility(snap.offeredAbility, source, true);
                     // A granted ability keeps the line it runs (grantedAbilityLineOf) in the svar slot.
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                 } else {
-                    c->setOfferedTrigger(snap.offeredTrigger, source);
+                    c->setOfferedTrigger(snap.offeredTrigger, source, true);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                     c->setOfferedEvent(snap.offeredEvent);
                     if (snap.spawnerEventSet) {
@@ -5117,6 +5152,77 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                     out.append(entry);
                 }
             }
+        }
+    }
+    return out;
+}
+
+QList<UntapCounterTake>
+untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
+{
+    QList<UntapCounterTake> out;
+    if (!game->getAutomateCardEffects()) {
+        return out;
+    }
+    auto *active = qobject_cast<Server_Player *>(game->getPlayers().value(activePlayerId, nullptr));
+    Server_CardZone *activeTable =
+        (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!activeTable) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    const auto take = [&](const rules::CardFace &face, const rules::ScriptAbility &line, Server_Player *holderPlayer,
+                          const Server_Card *holder) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+        if (spec.kind != rules::ReplacementSpec::UntapCounterRemoval) {
+            return;
+        }
+        if (spec.untapCounter.condition.conditional &&
+            serverrules::gateConditionHolds(game, library, spec.untapCounter.condition, face, holderPlayer, holder) !=
+                rules::Match::Yes) {
+            return;
+        }
+        for (const Server_Card *card : activeTable->getCards()) {
+            if (!card->getTapped() || card->getFaceDown() || card->getPhasedOut() || card->isOfferedTrigger() ||
+                std::any_of(out.cbegin(), out.cend(),
+                            [card](const UntapCounterTake &t) { return t.cardId == card->getId(); })) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
+                                                                holder->getParentCard() == card, holder);
+            if (spec.untapCounter.validCard.matches(facts) == rules::Match::Yes) {
+                out.append({card->getId(), spec.untapCounter.counterType, spec.untapCounter.amount,
+                            spec.untapCounter.untapIfRemoved});
+            }
+        }
+    };
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->getPhasedOut() || holder->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                take(*face, line, holderPlayer, holder);
+            }
+        }
+    }
+    // A line a Continuous static granted (`AddReplacementEffect$`): the receiver is the card the source names, the
+    // grantor's face holds the SVars.
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (source.effectId >= 0 || !source.face || !source.card || !source.controller ||
+            source.card->getPhasedOut()) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            take(*source.face, line, source.controller, source.card);
         }
     }
     return out;

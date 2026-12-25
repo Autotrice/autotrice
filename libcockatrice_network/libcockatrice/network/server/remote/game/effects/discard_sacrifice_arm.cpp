@@ -146,6 +146,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // rather than as the resolver's yes/no, so declining still lets RememberSacrificed$ remember "nothing".
     const bool optionalPick =
         !discard && link.has(validKey) && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+    // StrictAmount$ True: exactly Amount$ permanents or none (Giant Opportunity's "you may sacrifice two Foods"). With
+    // fewer matching permanents than that the sacrifice does nothing; an Optional$ one is first asked as a yes/no.
+    const bool strictAmount = !discard && link.param(QStringLiteral("StrictAmount")).trimmed() == QLatin1String("True");
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
@@ -433,7 +436,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     if (!discard) {
                         serverrules::fillCombatRelations(pickFacts, c, sourcePermanent, triggerAttacker,
-                                                         handlerContext.game->getCombat(), yours ? p : caster);
+                                                         handlerContext.game->getCombat(), yours ? p : caster,
+                                                         &remembered.cards);
                     }
                     // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                     pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
@@ -505,11 +509,31 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                 }
             }
+            bool strictNone = false;
+            if (strictAmount && !definedMode && amount > 0) {
+                if (int(candidates.size()) < amount) {
+                    strictNone = true;
+                } else if (optionalPick) {
+                    PromptSpec confirm;
+                    confirm.kind = PromptSpec::Confirm;
+                    confirm.responderId = p->getPlayerId();
+                    confirm.text = QStringLiteral("Sacrifice %1 permanent(s)?").arg(amount);
+                    confirm.options.append({QStringLiteral("yes"), QStringLiteral("Sacrifice")});
+                    confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't")});
+                    QStringList answer;
+                    if (!ask(confirm, answer)) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                    strictNone = answer.value(0) != QLatin1String("yes");
+                }
+            }
             if (definedMode) {
                 // every named card is discarded: no amount, no pick
             } else if (wholeHand || unlessTaken) {
                 // nothing more to pick
             } else if (amount == 0 && !anyNumber) {
+                picked.clear();
+            } else if (strictNone) {
                 picked.clear();
             } else if (anyNumber && candidates.isEmpty()) {
                 picked.clear();
@@ -520,14 +544,15 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     picked.swapItemsAt(i, int(rng->rand(i, picked.size() - 1)));
                 }
                 picked = picked.mid(0, amount);
-            } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
+            } else if (anyNumber || candidates.size() > amount ||
+                       (optionalPick && !strictAmount && !candidates.isEmpty())) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;
                 spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
                                    : casterChooses ? caster->getPlayerId()
                                                    : p->getPlayerId();
                 // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
-                spec.min = (optionalPick || anyNumber) ? 0 : amount;
+                spec.min = ((optionalPick && !strictAmount) || anyNumber) ? 0 : amount;
                 spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
                 spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
                             : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)

@@ -30,7 +30,8 @@ TEST(NameCardSpecTest, AFixedListIsOfferedAsTheOptions)
     const ChooseSpec spec = specOf("NameCard | Defined$ You | ChooseFromList$ Alpha One,Beta Two, Gamma; Three");
     EXPECT_TRUE(spec.reasons.isEmpty());
     EXPECT_EQ(spec.kind, ChooseSpec::Name);
-    EXPECT_EQ(spec.options, (QStringList{"Alpha One", "Beta Two", "Gamma; Three"}));
+    // The list is comma separated, so a script writes a name's own comma as a semicolon.
+    EXPECT_EQ(spec.options, (QStringList{"Alpha One", "Beta Two", "Gamma, Three"}));
 }
 
 TEST(NameCardSpecTest, ANameFromAFixedListIsSupported)

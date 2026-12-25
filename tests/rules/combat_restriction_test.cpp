@@ -83,13 +83,13 @@ TEST(CombatRestriction, CantAttackSimple)
     EXPECT_EQ(self.attacker.matches(creature(false)), Match::No);
 }
 
-TEST(CombatRestriction, CantAttackWithDefenderFilterIsUnsupported)
+TEST(CombatRestriction, CantAttackItsOwnerIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.CardOwner | "
                                       "Description$ CARDNAME can't attack its owner.");
     EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
     EXPECT_EQ(r.defender, "Player.CardOwner");
-    EXPECT_FALSE(r.isSupported());
+    EXPECT_TRUE(r.isSupported());
 }
 
 TEST(CombatRestriction, CantAttackDirectionRuleIsUnsupported)

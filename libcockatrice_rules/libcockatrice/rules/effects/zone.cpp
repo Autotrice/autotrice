@@ -750,9 +750,22 @@ bool handOrGravePlayerPick(const ScriptAbility &ability)
            !ability.has(QStringLiteral("Defined"));
 }
 
-/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library`, untargeted and of the caster's own zones: one pick
-/// across both zones (the hidden one shown only to the chooser). `DefinedPlayer$` / `Chooser$` name whose zones they
-/// are and are read by their own paths; `Defined$` leaves the pick to the defined-card paths.
+/// Whether `Origin$` names exactly @p zones, in any order.
+bool originIs(const ScriptAbility &ability, QStringList zones)
+{
+    QStringList written = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : written) {
+        zone = zone.trimmed();
+    }
+    written.sort();
+    zones.sort();
+    return written == zones;
+}
+
+/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library | Hand,Command`, untargeted and of the caster's own
+/// zones: one pick across both zones (the hidden one shown only to the chooser). Of the command zone only commanders
+/// are cards. `DefinedPlayer$` / `Chooser$` name whose zones they are and are read by their own paths; `Defined$`
+/// leaves the pick to the defined-card paths.
 bool ownTwoZonePick(const ScriptAbility &ability)
 {
     if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
@@ -764,21 +777,10 @@ bool ownTwoZonePick(const ScriptAbility &ability)
         zone = zone.trimmed();
     }
     zones.sort();
-    return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
+    return zones == QStringList{QStringLiteral("Command"), QStringLiteral("Hand")} ||
+           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
            zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Library")} ||
            zones == QStringList{QStringLiteral("Hand"), QStringLiteral("Library")};
-}
-
-/// Whether `Origin$` names exactly @p zones, in any order.
-bool originIs(const ScriptAbility &ability, QStringList zones)
-{
-    QStringList written = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
-    for (QString &zone : written) {
-        zone = zone.trimmed();
-    }
-    written.sort();
-    zones.sort();
-    return written == zones;
 }
 
 QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination);
@@ -978,7 +980,10 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "ForgetChanged",
                                           "Unimprint",
                                           "AnyNumber",
-                                          "MinTotalCMC"};
+                                          "MinTotalCMC",
+                                          "DifferentCMC",
+                                          "WithTotalPower",
+                                          "WithTotalCardTypes"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // t8-712: `MinTotalCMC$ N` is a CollectEvidence payment: a literal least total mana value for an exile pick out of
     // the graveyard (planChosen checks the total).
@@ -991,6 +996,33 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
             ability.has(
                 QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
             reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
+        }
+    }
+    // SET-CONSTRAINT: `DifferentCMC$`, `WithTotalPower$` and `WithTotalCardTypes$` shape the pick out of the graveyard
+    // as a whole (planChosen checks the set). A forced, random or per-type pick could have no legal answer or more
+    // than one reading, so it stays manual.
+    const bool wholePick = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+                           !ability.has(QStringLiteral("Mandatory")) && !ability.has(QStringLiteral("AtRandom")) &&
+                           eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
+    for (const char *key : {"DifferentCMC", "WithTotalPower", "WithTotalCardTypes"}) {
+        const QString name = QLatin1String(key);
+        if (!ability.has(name)) {
+            continue;
+        }
+        const QString value = ability.param(name).trimmed();
+        bool readable = false;
+        if (name == QLatin1String("DifferentCMC")) {
+            readable = value == QLatin1String("True");
+        } else if (name == QLatin1String("WithTotalCardTypes")) {
+            readable = value.toInt() >= 1;
+        } else {
+            bool literal = false;
+            const int most = value.toInt(&literal);
+            const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+            readable = literal ? most >= 0 : svars && expr.isSupported() && !expr.usesTargetBeyondController();
+        }
+        if (!wholePick || !readable) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
         }
     }
     // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
@@ -1159,7 +1191,12 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
                                           "AttachedTo",       "Optional",
                                           "NoReveal",         "ForgetOtherRemembered",
                                           "WithCountersType", "WithCountersAmount"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Hand,Command is read only as a pick onto the battlefield (Next of Kin): a commander leaving the command zone any
+    // other way, or with an entry rider, stays manual.
+    static const QSet<QString> commandAllowed = {"Origin",    "Destination",     "ChangeType",   "ChangeTypeDesc",
+                                                 "Mandatory", "RememberChanged", "SelectPrompt", "Hidden"};
+    const bool withCommand = originIs(ability, {QStringLiteral("Command"), QStringLiteral("Hand")});
+    QStringList reasons = checkLinkParams(ability, withCommand ? commandAllowed : allowed, playerChosen, svars);
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     reasons.append(tappedReasons(ability));
@@ -1195,7 +1232,7 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     const bool toLibrary = destination == QLatin1String("Library");
     static const QSet<QString> destinations = {"Hand", "Battlefield", "Library", "Exile"};
-    if (!destinations.contains(destination)) {
+    if (!destinations.contains(destination) || (withCommand && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // A card put into the library lands on the top or bottom; several cards picked need an order or a shuffle.

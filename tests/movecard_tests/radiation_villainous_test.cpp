@@ -19,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -93,6 +94,11 @@ const char *kScripts[][2] = {
     {"fallout2", "Name:Test Fallout Two\nManaCost:2 B\nTypes:Sorcery\n"
                  "A:SP$ Radiation | Defined$ Opponent | Num$ 2\n"},
     {"selfrad", "Name:Test Selfrad\nManaCost:B\nTypes:Sorcery\nA:SP$ Radiation | Num$ 3\n"},
+    // #3594: cards that count rad counters: yours, and everyone's.
+    {"radlife", "Name:Test Radlife\nManaCost:G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ X\n"
+                "SVar:X:Count$YourCountersRAD\n"},
+    {"radcensus", "Name:Test Radcensus\nManaCost:G\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ X\n"
+                  "SVar:X:PlayerCountPlayers$Counters.RAD\n"},
 };
 
 std::string makeDeck()
@@ -105,6 +111,8 @@ std::string makeDeck()
         deck.addCard("Test Fallout", "main");
         deck.addCard("Test Fallout Two", "main");
         deck.addCard("Test Selfrad", "main");
+        deck.addCard("Test Radlife", "main");
+        deck.addCard("Test Radcensus", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -279,6 +287,66 @@ TEST_F(RadiationVillainousTest, RadiationOpponentFormGoesOnEachOpponent)
     EXPECT_EQ(radiation(players[0]), -1);
     EXPECT_EQ(radiation(players[1]), 2);
     EXPECT_EQ(radiation(players[2]), 2);
+}
+
+static int life(const Server_Player *p)
+{
+    return p->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+}
+
+// #3594: the server names the counter "Radiation" and scripts count `RAD`: both are the same counter.
+TEST_F(RadiationVillainousTest, CardsCountTheRadCountersPlayersGotAndUndo)
+{
+    startGame();
+    const int before = life(players[0]);
+    GameEventStorage self;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Selfrad", ZoneNames::STACK), self), Response::RespOk);
+    GameEventStorage opponents;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Fallout", ZoneNames::STACK), opponents), Response::RespOk);
+    ASSERT_EQ(radiation(players[0]), 3);
+    ASSERT_EQ(radiation(players[1]), 2);
+    ASSERT_EQ(radiation(players[2]), 2);
+
+    GameEventStorage mine;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Radlife", ZoneNames::STACK), mine), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3);
+    GameEventStorage everyone;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Radcensus", ZoneNames::STACK), everyone), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3 + 7);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the count over everyone
+    EXPECT_EQ(life(players[0]), before + 3);
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the count of mine
+    EXPECT_EQ(life(players[0]), before);
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the opponents' rad counters
+    EXPECT_EQ(radiation(players[1]), 0);
+
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Radcensus", ZoneNames::STACK), again), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3); // only mine are left to count
+}
+
+TEST_F(RadiationVillainousTest, ACounterMadeByHandAsRadIsTheSameCounter)
+{
+    startGame();
+    Command_CreateCounter create;
+    create.set_counter_name("Rad");
+    create.set_value(1);
+    ResponseContainer rc(0);
+    GameEventStorage made;
+    ASSERT_EQ(players[0]->cmdCreateCounter(create, rc, made), Response::RespOk);
+    const Server_Counter *rad = players[0]->getCounters().last();
+    ASSERT_EQ(rad->getName(), QStringLiteral("Rad"));
+
+    GameEventStorage self;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Selfrad", ZoneNames::STACK), self), Response::RespOk);
+    EXPECT_EQ(rad->getCount(), 4);
+    EXPECT_EQ(radiation(players[0]), -1); // no second counter
+    const int before = life(players[0]);
+    GameEventStorage mine;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Radlife", ZoneNames::STACK), mine), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 4);
 }
 
 } // namespace

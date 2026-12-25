@@ -925,7 +925,11 @@ public:
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
-    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    void notePlayerEvent(rules::TriggerSpec::Event kind,
+                         int playerId,
+                         int amount = -1,
+                         int firstCardInDrawStep = -1,
+                         int scryBottom = -1);
     /// ValidCause$ of a LifeLost event: the controller of the LoseLife spell or ability now resolving, -1 when none.
     /// Set only for the span of that effect (see LifeLossCauseScope).
     int lifeLossCauseController = -1;
@@ -964,6 +968,9 @@ public:
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// Notes the players finishing a vote (Mode$ Vote): @p voters and @p choices are parallel, each voter's id and the
+    /// key of what they voted for (a Choices$ SVar, a card, a player), in voting order.
+    void noteVoteFinished(const QList<int> &voters, const QStringList &choices);
     /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
     /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
     void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
@@ -1086,6 +1093,13 @@ public:
     /// sends the legend rule, zero toughness and unattached Aura notices (server_sba.h, runAdvisorySbas). Does
     /// nothing unless the game automates card effects. @p afterUndo is true for the command that undid a resolve.
     void applyAdvisorySbas(GameEventStorage &ges, bool afterUndo = false);
+    /// #3229: applyAdvisorySbas once more after the server changed the step by itself, so a creature whose bonus ended
+    /// with the step dies now, not with the next command. What dies because the combat ended joins the record of the
+    /// combat damage or resolve before it when that can still be undone, so one undo takes back both.
+    void applySbasAfterStepChange(GameEventStorage &ges);
+    /// True while autoPassSteps runs. What ends with the combat then leaves its state-based actions to the
+    /// applySbasAfterStepChange that follows, where everything that ended in the step change counts together.
+    bool passingSteps = false;
     SbaState &getSbaState();
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
     /// and a card's buffs are dropped when it leaves the battlefield.
@@ -1161,6 +1175,11 @@ public:
     void clearDepartedTriggerBuffs();
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
+    /// #3229: why undoing @p deaths, the state-based actions after a step change, would not bring back every temporary
+    /// effect of @p buffs and @p effects, what ran before them (empty: it does).
+    QString endedForGoodWith(const ResolveRecord &deaths,
+                             const QList<EndOfTurnBuff> &buffs,
+                             const QList<EffectStatic> &effects);
     /// FX-S1: the statics of resolved Effects that last until end of turn (ids only; see EffectStatic). Read by the
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
@@ -1332,7 +1351,7 @@ public:
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
     /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
-    /// back.
+    /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
@@ -1407,10 +1426,15 @@ public:
                       std::function<void()> onStart = {});
     /// Undo of addExtraPhase: removes the entry by id. False, changing nothing, once it has redirected at least once.
     bool removeExtraPhase(int id);
+    /// An extra end step queued after the end step (`AddPhase | AfterPhase$ End of Turn`) begins as the turn is passed:
+    /// the end step is finished, and the step starts again with its triggers and stops. True when it began.
+    bool beginExtraEndStep();
     /// True once the AddPhase entry @p id has redirected at least once, or no longer exists (every copy used):
     /// checkUndo()'s read-only half of removeExtraPhase().
     bool extraPhaseStarted(int id) const;
     int getExtraPhaseQueueSize() const;
+    /// True once the postcombat main phase has been left this turn (an extra combat or main phase after it included).
+    bool hasMainTwoEndedThisTurn() const;
     /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. The next move
     /// into or past it uses a skip (a manual jump past it included). Returns the entry id, for undo.
     int addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span);

@@ -141,6 +141,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenColor.clear();
         chosenName.clear();
         chosenNames.clear();
+        chosenNumber.reset();
+        chosenNumberSecret = false;
         chosenMode.clear();
         chosenPlayerId = -1;
     }
@@ -281,6 +283,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
         splicedCardNames.clear();
         spliceChosen = false;
@@ -288,6 +292,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
         splicedCardNames.clear();
         spliceChosen = false;
@@ -388,6 +394,9 @@ QString CardRulesState::chosenSummary() const
         if (!part.isEmpty()) {
             parts.append(part);
         }
+    }
+    if (chosenNumber && !chosenNumberSecret) {
+        parts.append(QString::number(*chosenNumber));
     }
     return parts.join(QStringLiteral(", "));
 }

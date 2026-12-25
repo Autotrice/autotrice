@@ -128,7 +128,11 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
-        entry->set_zone(ZoneNames::TABLE);
+        // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
+        const QString from = refusal.mana ? ability.param(QStringLiteral("ActivationZone")).trimmed() : QString();
+        entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
+                        : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                                             : ZoneNames::TABLE);
         entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);
