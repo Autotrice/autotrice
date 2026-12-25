@@ -72,10 +72,17 @@ QStringList checkMakeCard(const ScriptAbility &ability,
         !ability.has(QStringLiteral("Name")) && (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard) &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
         ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
-    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger) {
+    // `DefinedName$ ChosenCard`: a duplicate of each card a ChooseCard link of the same face chose (the server reads
+    // the names from the picks of this resolve and refuses when none was made). RememberMade$ stays manual.
+    // The chain check (checkChain) wants the ChooseCard producer, or stored memory.
+    const bool namedByChoice = !ability.has(QStringLiteral("Name")) &&
+                               ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard") &&
+                               ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
-    if (!namedByTrigger && (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
+    if (!namedByTrigger && !namedByChoice &&
+        (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
     if (ability.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
