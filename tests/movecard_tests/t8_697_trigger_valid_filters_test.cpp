@@ -225,7 +225,8 @@ TEST(TriggerValidFilters, SpellStatsAgainstChosenNumberStayManual)
         "SVar:TrigAnim:DB$ Animate | ValidTgts$ Artifact,Creature | Types$ Artifact,Creature | Power$ X | "
         "Toughness$ X\n"
         "SVar:X:Count$ChosenNumber");
-    EXPECT_EQ(r.join(",").toStdString(), "choosenumber:unused,trigger-valid:Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX");
+    EXPECT_EQ(r.join(",").toStdString(),
+              "choosenumber:unused,trigger-valid:Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX");
 }
 
 TEST(TriggerValidFilters, SpellStatsAgainstBoardCountStillTrigger)

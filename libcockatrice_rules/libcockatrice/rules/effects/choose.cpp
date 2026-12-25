@@ -748,10 +748,10 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
     if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
-        static const QSet<QString> allowed = {
-            QStringLiteral("Defined"),    QStringLiteral("Min"),        QStringLiteral("Max"),
-            QStringLiteral("ListTitle"),  QStringLiteral("Secretly"),   QStringLiteral("KeepSecret"),
-            QStringLiteral("AILogic"),    QStringLiteral("SpellDescription")};
+        static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
+                                              QStringLiteral("Max"),      QStringLiteral("ListTitle"),
+                                              QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
+                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
                 return out;

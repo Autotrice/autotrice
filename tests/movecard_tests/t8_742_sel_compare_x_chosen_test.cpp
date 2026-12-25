@@ -30,9 +30,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -147,8 +147,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Comm", "Test Lockbox", "Test Talion", "Test Marvels", "Test Brute", "Test Imp",
-                             "Test Walker"}) {
+    for (const char *name :
+         {"Test Comm", "Test Lockbox", "Test Talion", "Test Marvels", "Test Brute", "Test Imp", "Test Walker"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -512,10 +512,10 @@ TEST_F(ChosenNumberTest, PowerAndToughnessAreComparedWithTheNumber)
     startGame();
     enter(QStringLiteral("Test Talion"));
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    ASSERT_EQ(answer({3}), Response::RespOk);                        // the number 4
+    ASSERT_EQ(answer({3}), Response::RespOk); // the number 4
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Imp")), 0);
-    EXPECT_EQ(cast(players[1], QStringLiteral("Test Brute")), 1);    // toughness 4
-    EXPECT_EQ(cast(players[1], QStringLiteral("Test Walker")), 0);   // no power, mana value 3
+    EXPECT_EQ(cast(players[1], QStringLiteral("Test Brute")), 1);  // toughness 4
+    EXPECT_EQ(cast(players[1], QStringLiteral("Test Walker")), 0); // no power, mana value 3
 }
 
 TEST_F(ChosenNumberTest, UnboundedNumberComparesPrintedLoyaltyAndFeedsX)

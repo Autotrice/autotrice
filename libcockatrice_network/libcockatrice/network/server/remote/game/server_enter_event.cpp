@@ -4588,8 +4588,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         if (spec.numberChoice) {
                             int value = spec.number.min;
                             if (spec.number.unbounded || spec.number.min != spec.number.max) {
-                                const PromptSpec pspec = effecthandlers::enterNumberPrompt(
-                                    spec, controller->getPlayerId(), cardLabel);
+                                const PromptSpec pspec =
+                                    effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), cardLabel);
                                 QStringList keys;
                                 if (!ask(pspec, keys)) {
                                     return false;
@@ -4926,10 +4926,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
         if (plan.chosenNumber) {
-        effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
-                                          undoSteps);
-    }
-    if (plan.chosenPlayerId >= 0) {
+            effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
+                                              undoSteps);
+        }
+        if (plan.chosenPlayerId >= 0) {
             effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
         }
         if (!plan.chosenBranch.isEmpty()) {
