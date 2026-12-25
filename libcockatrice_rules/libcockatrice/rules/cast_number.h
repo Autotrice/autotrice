@@ -22,6 +22,10 @@ std::optional<QPair<int, int>> castNumberRange(const ScriptAbility &ability);
 /// The same for the face's one spell line; empty when it has none or several.
 std::optional<QPair<int, int>> castNumberRange(const CardFace &face);
 
+/// The most often one additional cost may be announced as paid (the Multikicker limit): payment adds the cost that
+/// many times.
+inline constexpr int kMaxAnnouncedPayments = 1000;
+
 struct AnnouncedCost
 {
     QString text; ///< the cost as the script writes it (`1 R`), for the question

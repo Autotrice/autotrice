@@ -2740,12 +2740,12 @@ bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
         const QString cost = rules::announcedCosts(face).at(spell->getAnnouncedCounts().size()).text;
         pending.spec.kind = PromptSpec::PickAmounts;
         pending.spec.min = 0;
-        pending.spec.max = rules::ChooseNumberSpec::kMaxFree;
+        pending.spec.max = rules::kMaxAnnouncedPayments;
         pending.spec.text = QStringLiteral("How many times do you pay %1 for %2?").arg(cost, spell->getName());
         PromptOption option;
         option.key = QStringLiteral("number");
         option.label = QStringLiteral("Number");
-        option.max = rules::ChooseNumberSpec::kMaxFree;
+        option.max = rules::kMaxAnnouncedPayments;
         pending.spec.options.append(option);
     }
     pending.deadline = game->promptDeadline();
@@ -3018,15 +3018,20 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         const serverrules::FaceChoice chosenFace =
             serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell);
         const rules::CardFace *face = chosenFace ? &chosenFace.script->faces[chosenFace.face] : nullptr;
+        QString announced = QStringLiteral("Announced: %1").arg(value);
         if (face && rules::castNumberRange(*face) && spell->getAnnouncedNumber() < 0) {
             spell->setAnnouncedNumber(value);
         } else {
             QList<int> counts = spell->getAnnouncedCounts();
+            const QList<rules::AnnouncedCost> costs = face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
+            if (counts.size() < costs.size()) { // name the cost, so several counts can be told apart
+                announced = QStringLiteral("Announced (%1): %2").arg(costs.at(counts.size()).text).arg(value);
+            }
             counts.append(value);
             spell->setAnnouncedCounts(counts);
         }
         QStringList lines = spell->getAnnotation().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        lines.append(QStringLiteral("Announced: %1").arg(value));
+        lines.append(announced);
         setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
                           lines.join(QLatin1Char('\n')));
         openCastChoice(spell, ges);

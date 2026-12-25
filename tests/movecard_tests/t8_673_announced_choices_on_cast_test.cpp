@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -116,6 +117,8 @@ const char *kScripts[][2] = {
              "SubAbility$ DBDmg\n"
              "SVar:DBDmg:DB$ DealDamage | Defined$ TargetedController | NumDmg$ Y\n"
              "SVar:X:Count$ChosenNumber\nSVar:Y:SVar$X/NMinus.5\n"},
+    {"echo", "Name:Test Echo\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell\n"},
     {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:6/6\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -125,7 +128,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Justice", "Test Fire", "Test Idol", "Test Idol", "Test Idol", "Test Ogre", "Test Bear"}) {
+         {"Test Justice", "Test Fire", "Test Echo", "Test Idol", "Test Idol", "Test Idol", "Test Ogre", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -430,6 +433,17 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// The card called @p name on the stack other than @p except, or nullptr.
+    static Server_Card *onStack(Server_Player *player, const QString &name, const Server_Card *except = nullptr)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card != except && card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     static int countOf(Server_Player *player, const char *zoneName, const QString &name)
     {
         int n = 0;
@@ -459,7 +473,7 @@ TEST_F(T8673AnnouncedChoicesTest, TwoCountsAreAskedShownChargedAndReadByTheEffec
     ASSERT_EQ(amount(p, 1), Response::RespOk); // {1}{G} once
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(spell->getAnnouncedCounts(), (QList<int>{1, 1}));
-    EXPECT_TRUE(spell->getAnnotation().contains("Announced: 1"));
+    EXPECT_TRUE(spell->getAnnotation().contains("Announced (1 R): 1"));
 
     setPool(p, "r", 3);
     setPool(p, "g", 3);
@@ -564,6 +578,132 @@ TEST_F(T8673AnnouncedChoicesTest, ANumberFromTheRangeSplitsTheDamageAndUndoes)
     EXPECT_EQ(foe->getLifeTotal(), life);
 }
 
+TEST_F(T8673AnnouncedChoicesTest, ACopiedSpellKeepsTheAnnouncedNumber)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *foe = players[1];
+    Server_Card *ogre = put(foe, "Test Ogre");
+    Server_Card *spell = cast(p, "Test Fire");
+    ASSERT_EQ(pick(p, 3), Response::RespOk);
+    ASSERT_EQ(arrow(p, spell, ogre), Response::RespOk);
+    ASSERT_NE(cast(p, "Test Echo"), nullptr);
+    Server_Card *echo = onStack(p, "Test Echo");
+    ASSERT_NE(echo, nullptr);
+    ASSERT_EQ(arrow(p, echo, spell), Response::RespOk);
+    GameEventStorage echoed;
+    ASSERT_EQ(resolve(p, echo, echoed), Response::RespOk);
+    Server_Card *copy = onStack(p, "Test Fire", spell);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->getAnnouncedNumber(), 3);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the copy is not asked";
+
+    const int life = foe->getLifeTotal();
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(p, copy, resolved), Response::RespOk);
+    EXPECT_EQ(ogre->getDamage(), 3);
+    EXPECT_EQ(foe->getLifeTotal(), life - 2);
+}
+
+TEST_F(T8673AnnouncedChoicesTest, ACopiedSpellKeepsTheAnnouncedCounts)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *idol = put(players[1], "Test Idol");
+    put(players[1], "Test Idol");
+    Server_Card *spell = cast(p, "Test Justice");
+    ASSERT_EQ(amount(p, 0), Response::RespOk);
+    ASSERT_EQ(amount(p, 1), Response::RespOk);
+    ASSERT_EQ(arrow(p, spell, idol), Response::RespOk);
+    ASSERT_NE(cast(p, "Test Echo"), nullptr);
+    Server_Card *echo = onStack(p, "Test Echo");
+    ASSERT_NE(echo, nullptr);
+    ASSERT_EQ(arrow(p, echo, spell), Response::RespOk);
+    GameEventStorage echoed;
+    ASSERT_EQ(resolve(p, echo, echoed), Response::RespOk);
+    Server_Card *copy = onStack(p, "Test Justice", spell);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->getAnnouncedCounts(), (QList<int>{0, 1}));
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the copy is not asked";
+}
+
+TEST_F(T8673AnnouncedChoicesTest, ALostQuestionIsAskedAgainWhenPaying)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = cast(p, "Test Justice");
+    ASSERT_EQ(amount(p, 1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage closing;
+    game->closePrompt(Event_PromptClosed::CANCELLED, QString(), closing);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+
+    setPool(p, "r", 4);
+    GameEventStorage paying;
+    const Paid paid = pay(p, spell, paying);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("announce")) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "r"), 4);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked again";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    ASSERT_EQ(amount(p, 0), Response::RespOk);
+    EXPECT_EQ(spell->getAnnouncedCounts(), (QList<int>{1, 0})) << "the answered count is kept";
+    GameEventStorage again;
+    EXPECT_TRUE(pay(p, spell, again).response.paid());
+    EXPECT_EQ(pool(p, "r"), 0);
+}
+
+TEST_F(T8673AnnouncedChoicesTest, UnequalCountsChargeAndDestroyByWhichCostWasPaid)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *foe = players[1];
+    Server_Card *first = put(foe, "Test Idol");
+    Server_Card *second = put(foe, "Test Idol");
+    Server_Card *spell = cast(p, "Test Justice");
+    ASSERT_EQ(amount(p, 0), Response::RespOk);
+    ASSERT_EQ(amount(p, 1), Response::RespOk);
+    EXPECT_TRUE(spell->getAnnotation().contains("Announced (1 R): 0")) << spell->getAnnotation().toStdString();
+    EXPECT_TRUE(spell->getAnnotation().contains("Announced (1 G): 1")) << spell->getAnnotation().toStdString();
+    setPool(p, "r", 2);
+    setPool(p, "g", 2);
+    GameEventStorage paying;
+    ASSERT_TRUE(pay(p, spell, paying).response.paid());
+    EXPECT_EQ(pool(p, "r") + pool(p, "g"), 0) << "{1}{R} plus {1}{G}";
+    ASSERT_EQ(arrow(p, spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(p, spell, second), Response::RespOk);
+    const int life = p->getLifeTotal();
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(p, spell, resolved), Response::RespOk);
+    EXPECT_EQ(countOf(foe, ZoneNames::GRAVE, "Test Idol"), 2);
+    EXPECT_EQ(p->getLifeTotal(), life + 1);
+}
+
+TEST_F(T8673AnnouncedChoicesTest, ACountAboveTheLimitIsRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    cast(p, "Test Justice");
+    EXPECT_EQ(amount(p, 1001), Response::RespContextError);
+    EXPECT_EQ(amount(p, 1000), Response::RespOk);
+}
+
+TEST_F(T8673AnnouncedChoicesTest, ANumberSpellIsNotPaidOrResolvedBeforeTheAnswer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = cast(p, "Test Fire");
+    setPool(p, "r", 6);
+    GameEventStorage paying;
+    const Paid paid = pay(p, spell, paying);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("announce")) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "r"), 6);
+    GameEventStorage resolved;
+    EXPECT_NE(resolve(p, spell, resolved), Response::RespOk);
+    EXPECT_EQ(countOf(p, ZoneNames::STACK, "Test Fire"), 1);
+}
+
 TEST_F(T8673AnnouncedChoicesTest, AutomationOffAsksNothing)
 {
     startGame(false, false);
@@ -588,6 +728,29 @@ TEST(T8673AnnouncedChoicesParse, OnlyFormsTheServerCanRunAreAccepted)
           "SP$ DealDamage | AnnounceType$ ChooseNumber | Min$ 6 | Max$ 5 | ValidTgts$ Any | NumDmg$ X",
           "AB$ DealDamage | Cost$ T | AnnounceType$ ChooseNumber | Min$ 0 | Max$ 5 | ValidTgts$ Any | NumDmg$ X"}) {
         EXPECT_FALSE(rules::castNumberRange(face(bad)).has_value()) << bad;
+    }
+}
+
+// A face whose payment already carries a counted cost keeps its `Announce$` refused.
+TEST(T8673AnnouncedChoicesParse, ACountedCostKeywordLeavesTheAnnounceRefused)
+{
+    for (const char *keyword : {"", "K:Kicker:G\n", "K:Multikicker:G\n", "K:Replicate:G\n"}) {
+        QString script = QString::fromLatin1(kScripts[1][1]);
+        script += QLatin1String(keyword);
+        const rules::CardFace face = rules::CardScript::parse(script).faces.at(0);
+        const auto support = rules::checkSupport(face);
+        QStringList reasons = support.vetoReasons;
+        for (const auto &ability : support.abilities) {
+            reasons << ability.reasons;
+        }
+        if (qstrlen(keyword) == 0) {
+            EXPECT_EQ(rules::announcedCosts(face).size(), 2);
+            EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+        } else {
+            EXPECT_TRUE(rules::announcedCosts(face).isEmpty()) << keyword;
+            EXPECT_TRUE(reasons.contains(QStringLiteral("param:Destroy.Announce")))
+                << keyword << ": " << reasons.join(",").toStdString();
+        }
     }
 }
 

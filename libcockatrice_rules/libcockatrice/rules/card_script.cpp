@@ -676,6 +676,19 @@ int announcedRaise(const CardFace &face, const QString &name, const QString &fam
     return plain ? staticIndex : -1;
 }
 
+/// True when @p face already has a keyword paid an announced or chosen number of times (kicker and the like).
+bool hasCountedCost(const CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.startsWith(QLatin1String("Kicker:")) || keyword.startsWith(QLatin1String("Multikicker:")) ||
+            keyword.startsWith(QLatin1String("Replicate:")) || keyword.startsWith(QLatin1String("Squad:")) ||
+            keyword.startsWith(QLatin1String("Offspring:"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// ANNOUNCED-COST: see the call in CardScript::parse.
 void rewriteAnnouncedCosts(CardFace &face)
 {
@@ -687,7 +700,7 @@ void rewriteAnnouncedCosts(CardFace &face)
             ++spells;
         }
     }
-    if (spells != 1) {
+    if (spells != 1 || hasCountedCost(face)) {
         return;
     }
     const QStringList names =
@@ -1244,15 +1257,8 @@ CardScript CardScript::parse(const QString &text)
                 ++spells;
             }
         }
-        bool hasKicker = false;
-        for (const QString &other : std::as_const(face.keywords)) {
-            // The payer announces one count, so a face that already has a counted cost is left alone.
-            hasKicker = hasKicker || other.startsWith(QLatin1String("Kicker:")) ||
-                        other.startsWith(QLatin1String("Multikicker:")) ||
-                        other.startsWith(QLatin1String("Replicate:")) || other.startsWith(QLatin1String("Squad:")) ||
-                        other.startsWith(QLatin1String("Offspring:"));
-        }
-        if (spells != 1 || hasKicker) {
+        // The payer announces one count, so a face that already has a counted cost is left alone.
+        if (spells != 1 || hasCountedCost(face)) {
             continue;
         }
         const QString name = face.abilities[spellIndex].param(QStringLiteral("Announce")).trimmed();
