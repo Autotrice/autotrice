@@ -22,6 +22,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/cost_payment.h>
@@ -232,11 +233,21 @@ struct GameStateSnapshot
     bool restore(Server_Game *game) const;
 };
 
+/// A card that exists only in the after state of a delta, and where it was then. An undo makes a token that is gone
+/// again as a new object under the id it had, so the place finds it when the object itself is gone.
+struct AddedCard
+{
+    QPointer<Server_ArrowTarget> card; ///< a Server_Card; null once deleted, so a reused address can't pass for it
+    ZoneKey zone{-1, QString()};       ///< no zone for a card stashed behind or merged into another
+    int cardId = -1;
+    QString name;
+};
+
 /// The reverse delta between two snapshots: only what changed, as its before-value.
 struct GameStateDelta
 {
     QHash<Server_Card *, Server_CardState> cards; ///< cards that changed, or that exist only in the before state
-    QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
+    QList<AddedCard> added;                       ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
     std::optional<GameScalars> game;           ///< the before-values when they changed

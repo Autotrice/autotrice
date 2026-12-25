@@ -98,6 +98,7 @@ public:
 const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
+    {"doom", "Name:Test Doom\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"watcher", "Name:Test Watcher\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
@@ -113,7 +114,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher"}) {
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher", "Test Doom"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -406,6 +407,38 @@ TEST_F(UndoSnapshotEntriesTest, CreatingATokenRecordsAnEntryAndUndoRemovesTheTok
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), tableBefore);
     expectSame(before);
+}
+
+/// The undo of the spell makes the token again as a new object; the entries below it are about that one now.
+TEST_F(UndoSnapshotEntriesTest, ATokenMadeAgainByAnUndoIsRemovedWhenItsCreationIsUndone)
+{
+    Server_Player *p = active();
+    Server_Card *doom = put(p, "Test Doom", ZoneNames::STACK);
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const int tableBefore = int(table->getCards().size());
+    const int entriesBefore = entries();
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), tableBefore + 1);
+    Server_Card *token = table->getCards().last();
+    token->setTokenTypes(QStringLiteral("Creature Goblin"));
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(p->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(doom->getId());
+    arrow.set_target_player_id(p->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(token->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(run(p, resolveCommand(doom)), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), tableBefore);
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), tableBefore + 1);
+    ASSERT_EQ(undo(p), Response::RespOk) << "the creation of the token";
+    EXPECT_EQ(table->getCards().size(), tableBefore);
+    EXPECT_EQ(entries(), entriesBefore);
 }
 
 TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEachUndoes)

@@ -821,8 +821,6 @@ TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTh
     Server_Card *grower = put(p, "Test Grower");
     ASSERT_NE(grower, nullptr);
     ASSERT_NE(put(p, "Test Watcher A"), nullptr);
-    GameEventStorage enterGes;
-    ASSERT_EQ(enterMany(p, 1, enterGes), Response::RespOk);
 
     const auto counters = [grower]() {
         return grower->getCounter(grower->counterIdForType(QStringLiteral("P1P1")));
@@ -836,10 +834,13 @@ TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTh
         GameEventStorage ges;
         return p->processGameCommand(command, rc, ges);
     };
-    const int hand = handSize();
 
     for (const bool growerFirst : {true, false}) {
         SCOPED_TRACE(growerFirst ? "the counter trigger first" : "the draw trigger first");
+        GameEventStorage enterGes;
+        ASSERT_EQ(enterMany(p, 1, enterGes), Response::RespOk);
+        const int hand = handSize();
+        const int table = zone(p, ZoneNames::TABLE)->getCards().size();
         const QList<Server_Card *> both = offers(p);
         ASSERT_EQ(both.size(), 2);
         ASSERT_EQ(both[0]->getOfferCount(), 1);
@@ -866,8 +867,13 @@ TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTh
         EXPECT_EQ(counters(), 0) << "one undo takes it all back";
         EXPECT_EQ(handSize(), hand);
         EXPECT_EQ(offers(p).size(), 2);
-        GameEventStorage nothing;
-        EXPECT_NE(undoResolve(p, nothing), Response::RespOk) << "the refused request left nothing to undo";
+        // The refused request left no entry of its own: next is the play that set both triggers off. One of the two
+        // offers is a new object since the undo above, and goes with that play all the same.
+        GameEventStorage playGes;
+        ASSERT_EQ(undoResolve(p, playGes), Response::RespOk) << noticeText(playGes).toStdString();
+        EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), table - 1);
+        EXPECT_EQ(handSize(), hand + 1);
+        EXPECT_TRUE(offers(p).isEmpty());
     }
 }
 

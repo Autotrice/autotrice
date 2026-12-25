@@ -447,7 +447,8 @@ TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
 
     GameStateDelta delta = GameStateDelta::diff(before, after);
     EXPECT_FALSE(delta.isEmpty());
-    EXPECT_TRUE(delta.added.contains(token));
+    ASSERT_EQ(delta.added.size(), 1);
+    EXPECT_EQ(delta.added.first().card.data(), token);
     game->snapshotRegistry().hold(&delta, delta.referencedCards());
     ASSERT_TRUE(delta.apply(game));
     EXPECT_EQ(gamedump::firstDifference(dumpBefore, gamedump::dumpState(game)).toStdString(), "");

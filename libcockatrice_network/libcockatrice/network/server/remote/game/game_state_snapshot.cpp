@@ -527,9 +527,20 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         }
     }
     for (auto it = after.cards.constBegin(); it != after.cards.constEnd(); ++it) {
-        if (!before.cards.contains(it.key())) {
-            delta.added.append(it.key());
+        if (before.cards.contains(it.key())) {
+            continue;
         }
+        AddedCard added;
+        added.card = it.key();
+        added.cardId = it.value().id;
+        added.name = it.value().cardRef.name;
+        for (auto zone = after.zones.constBegin(); zone != after.zones.constEnd(); ++zone) {
+            if (zone.value().cards.contains(it.key())) {
+                added.zone = zone.key();
+                break;
+            }
+        }
+        delta.added.append(added);
     }
     for (auto it = before.zones.constBegin(); it != before.zones.constEnd(); ++it) {
         const auto other = after.zones.constFind(it.key());
@@ -596,15 +607,34 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
     return out;
 }
 
+/// The token an undo made again in the place of @p added, whose own object is gone. Null when there is none.
+static Server_Card *madeAgain(const Server_Game *game, const AddedCard &added)
+{
+    const Server_AbstractPlayer *player = game->getPlayers().value(added.zone.first, nullptr);
+    const Server_CardZone *zone = player ? player->getZones().value(added.zone.second, nullptr) : nullptr;
+    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        if (card->getId() == added.cardId && card->getDestroyOnZoneChange() && card->getName() == added.name) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 bool GameStateDelta::apply(Server_Game *game) const
 {
     const QSet<Server_Card *> live = liveCards(game);
-    for (Server_Card *card : added) {
-        if (!live.contains(card)) {
+    QList<Server_Card *> toRetire;
+    for (const AddedCard &each : added) {
+        auto *card = static_cast<Server_Card *>(each.card.data());
+        if (!card || !live.contains(card)) {
+            card = madeAgain(game, each);
+        }
+        if (!card) {
             return false;
         }
+        toRetire.append(card);
     }
-    if (!writeBack(game, cards, zones, players, added)) {
+    if (!writeBack(game, cards, zones, players, toRetire)) {
         return false;
     }
     if (this->game) {
