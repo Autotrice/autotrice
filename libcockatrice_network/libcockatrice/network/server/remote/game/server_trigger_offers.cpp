@@ -619,7 +619,8 @@ void offerTriggers(Server_Game *game,
     QHash<QString, Prepared> prepared;
     auto prepare = [&](const QString &name, const QString &activeFace,
                        const QStringList &withoutSvars = {}) -> const Prepared & {
-        const QString key = name + QLatin1Char('\x1f') + activeFace + QLatin1Char('\x1e') + withoutSvars.join(QLatin1Char(','));
+        const QString key =
+            name + QLatin1Char('\x1f') + activeFace + QLatin1Char('\x1e') + withoutSvars.join(QLatin1Char(','));
         auto it = prepared.find(key);
         if (it != prepared.end()) {
             return it.value();
@@ -1436,8 +1437,9 @@ void offerTriggers(Server_Game *game,
                 !(watcher.granted && watcher.card && watcher.card.data() == event.subject.data())) {
                 continue;
             }
-            const Prepared &prep = watcher.effectId >= 0 || watcher.granted ? watcher.effectPrep
-                                                                            : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
+            const Prepared &prep = watcher.effectId >= 0 || watcher.granted
+                                       ? watcher.effectPrep
+                                       : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
             if (!prep.face) {
                 continue;
             }
@@ -2958,8 +2960,9 @@ void offerTriggers(Server_Game *game,
         QString grantSvar;
         bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
         if (c.ward < 0) {
-            const Prepared &prep =
-                fromEffect || granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
+            const Prepared &prep = fromEffect || granted
+                                       ? watcher.effectPrep
+                                       : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
             // DamageDoneOnce's DamageAmount judges the batch's total, which only the completed offer knows: the
