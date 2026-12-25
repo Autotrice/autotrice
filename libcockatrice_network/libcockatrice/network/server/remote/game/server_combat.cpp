@@ -265,6 +265,14 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     });
                 }
             }
+            // CantHaveKeyword$: no grant of any age brings the keyword back.
+            if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
+                buff.targetCardId == card->getId()) {
+                for (const QString &barred : buff.cantHaveKeywords) {
+                    keywords.removeIf(
+                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
+                }
+            }
         }
     }
     // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60). Suspect carries no timestamp, so under removal

@@ -125,6 +125,9 @@ struct AnimateSpec
     /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
     /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
+    /// `CantHaveKeyword$ A & B` (AnimateAll): the same keywords also can't be gained back while the buff stands
+    /// (EndOfTurnBuff::cantHaveKeywords). Only read when every one is also in `removeKeywords`.
+    QStringList cantHaveKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;

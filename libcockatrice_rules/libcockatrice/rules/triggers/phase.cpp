@@ -265,6 +265,7 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isMonarch = context.turnPlayerIsMonarch;
     facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
     facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isChosen = context.turnPlayerIsChosen;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
     facts.isCardOwner = context.turnPlayerIsCardOwner;

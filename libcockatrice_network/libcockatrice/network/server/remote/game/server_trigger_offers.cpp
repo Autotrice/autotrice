@@ -1654,6 +1654,8 @@ void offerTriggers(Server_Game *game,
                 const Server_Card *host = source ? source->getParentCard() : nullptr;
                 context.turnPlayerIsEnchanted =
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
+                context.turnPlayerIsChosen =
+                    source && event.turnPlayerId >= 0 && source->getChosenPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
                 // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's

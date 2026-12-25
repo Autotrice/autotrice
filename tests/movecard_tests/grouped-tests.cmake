@@ -375,6 +375,7 @@ set(MOVECARD_GROUPED_TESTS
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    train_t8_758_animate_keys_test
     train_t8_783_bid_life_test
     twisted_fates_test
     tap_untap_chosen_test

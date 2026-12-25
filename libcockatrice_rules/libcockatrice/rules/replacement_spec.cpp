@@ -2434,8 +2434,14 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
-    static const QSet<QString> lineKeys = {
-        "Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "NotFirstCardInDrawStep", "Hellbent", "Description"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ActiveZones",
+                                           "ValidPlayer",
+                                           "ReplaceWith",
+                                           "NotFirstCardInDrawStep",
+                                           "Hellbent",
+                                           "Description",
+                                           "FirstExtraCardDrawnThisTurn"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
@@ -2452,6 +2458,13 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
             return false;
         }
         out.hellbent = true;
+    }
+    if (r.has(QStringLiteral("FirstExtraCardDrawnThisTurn"))) {
+        if (r.param(QStringLiteral("FirstExtraCardDrawnThisTurn")).trimmed() != QLatin1String("True") ||
+            out.notFirstInDrawStep) {
+            return false;
+        }
+        out.firstExtra = true;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"Defined", "NumCards", "SubAbility"};
