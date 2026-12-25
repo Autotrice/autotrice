@@ -296,6 +296,16 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("this effect needs the card that granted it (Defined$ OriginalHost), and it is "
                                       "gone; resolve it by hand");
             }
+            if (!spec.selector.source.isEmpty()) {
+                const rules::Match m = filterMatch(spec, ctx, host);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(host), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    return {};
+                }
+            }
             return add(host);
         }
         case Kind::Targeted: {

@@ -63,6 +63,8 @@ struct AnimateSpec
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
     QString defineMemoryForm;
+    /// `ImprintCards$ Remembered`: the animated permanents imprint the cards an earlier link remembered.
+    bool imprintRemembered = false;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
     /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
