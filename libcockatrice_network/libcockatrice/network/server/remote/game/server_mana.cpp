@@ -98,9 +98,9 @@ void applyUpgrades(Server_Game *game,
 }
 
 QList<rules::ManaAbility> everyManaAbilityOf(Server_Game *game,
-                                          const rules::CardScriptLibrary &library,
-                                          const Server_Card *card,
-                                          const rules::CardFace &face)
+                                             const rules::CardScriptLibrary &library,
+                                             const Server_Card *card,
+                                             const rules::CardFace &face)
 {
     const AbilityLoss loss =
         (game && game->getAutomateCardEffects()) ? abilityLossOf(game, library, card) : AbilityLoss{};
@@ -1888,9 +1888,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!ownerProblem.isEmpty()) {
             return refused(ownerProblem, true);
         }
-        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-            library, serverrules::livePlayers(game), card, player, owner, ability.activationZone,
-            QStringLiteral("Exile"));
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
+                                       ability.activationZone, QStringLiteral("Exile"));
         if (verdict.blocker || verdict.redirector) {
             return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
                                .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),

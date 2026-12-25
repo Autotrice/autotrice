@@ -405,8 +405,8 @@ CostShape costShape(const ScriptAbility &ability)
         } else if ((part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("ExileFromGrave")) &&
                    shape.selfExileFrom.isEmpty() && !part.amountIsX && part.amount == 1 && part.targetsSelf() &&
                    ability.api == QLatin1String("Mana")) {
-            shape.selfExileFrom = part.kind == QLatin1String("ExileFromHand") ? QStringLiteral("Hand")
-                                                                              : QStringLiteral("Graveyard");
+            shape.selfExileFrom =
+                part.kind == QLatin1String("ExileFromHand") ? QStringLiteral("Hand") : QStringLiteral("Graveyard");
         } else if ((part.kind == QLatin1String("Exile") || part.kind == QLatin1String("Return")) && !shape.sacSelf &&
                    !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
                    part.targetsSelf()) {
@@ -528,7 +528,8 @@ CostShape costShape(const ScriptAbility &ability)
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
         shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty() && !shape.loyaltyGain &&
-        !shape.loyaltyNoop && !shape.mill && !shape.energy && shape.pickKind.isEmpty() && shape.selfExileFrom.isEmpty()) {
+        !shape.loyaltyNoop && !shape.mill && !shape.energy && shape.pickKind.isEmpty() &&
+        shape.selfExileFrom.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
