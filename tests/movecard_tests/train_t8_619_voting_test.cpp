@@ -63,14 +63,17 @@ TEST(T8_619Voting, ChoicesPickOnOtherSetStateModesStaysRefused)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:SetState.Choices"))) << reasons.join(", ").toStdString();
 }
 
-// Mode$ Vote triggers (Erestor of the Council, Grudge Keeper, Model of Unity) need an event fired when a vote ends
-// and the voted-same / voted-different player sets; neither exists, so the mode stays refused rather than accepted
-// as a trigger that could never fire.
-TEST(T8_619Voting, VoteTriggerStaysRefusedUntilTheServerFiresIt)
+// Grudge Keeper: the server fires Mode$ Vote when a vote ends and keeps who voted differently. Only that trigger has
+// the list, so another trigger that names it stays refused.
+TEST(T8_619Voting, OnlyAVoteTriggerReadsWhoVotedDifferently)
 {
-    const QStringList reasons = faceReasons(
-        QStringLiteral("Name:G\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/1\n"
-                       "T:Mode$ Vote | TriggerZones$ Battlefield | Execute$ TrigLoseLife | List$ OppVotedDiff\n"
-                       "SVar:TrigLoseLife:DB$ LoseLife | Defined$ TriggeredOpponentVotedDiff | LifeAmount$ 2\n"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger:Vote"))) << reasons.join(", ").toStdString();
+    const QString card =
+        QStringLiteral("Name:G\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/1\nT:%1 | Execute$ TrigLoseLife\n"
+                       "SVar:TrigLoseLife:DB$ LoseLife | Defined$ TriggeredOpponentVotedDiff | LifeAmount$ 2\n");
+    const QStringList vote =
+        faceReasons(card.arg(QStringLiteral("Mode$ Vote | TriggerZones$ Battlefield | List$ OppVotedDiff")));
+    EXPECT_TRUE(vote.isEmpty()) << vote.join(", ").toStdString();
+    const QStringList enters = faceReasons(
+        card.arg(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self")));
+    EXPECT_FALSE(enters.isEmpty());
 }
