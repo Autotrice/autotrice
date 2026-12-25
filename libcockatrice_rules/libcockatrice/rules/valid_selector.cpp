@@ -75,7 +75,8 @@ Match both(Match a, Match b)
 
 /// COMPAT-DAMAGE: `dealtCombatDamageThisTurn` names the combat damage the card dealt this turn, and Forge glues a
 /// recipient selector on with a space (`dealtCombatDamageThisTurn Creature`). Only the creature recipient is read
-/// here, plus the ` Player` (any player) and ` You` (the resolving player) recipients; the bare `dealtCombatDamagetoAny` is a state property beside `dealtDamagetoAny`.
+/// here, plus the ` Player` (any player) and ` You` (the resolving player) recipients; the bare
+/// `dealtCombatDamagetoAny` is a state property beside `dealtDamagetoAny`.
 bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature, bool &toPlayer, bool &toYou)
 {
     static const QLatin1String creatureForm("dealtCombatDamageThisTurn Creature");
@@ -4070,11 +4071,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                    parseDealtCombatDamageProp(prop, toCreature, toPlayer, toYou)) {
             // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature,
             // ` Player` whether it hit any player and ` You` whether it hit the resolving player.
-            const bool recordKnown = toCreature  ? card.dealtCombatDamageToCreatureKnown
+            const bool recordKnown = toCreature ? card.dealtCombatDamageToCreatureKnown
                                      : toPlayer ? card.dealtCombatDamageToPlayerKnown
                                      : toYou    ? card.dealtCombatDamageToYouKnown
                                                 : card.dealtCombatDamageByKnown;
-            const bool dealt = toCreature  ? card.dealtCombatDamageToCreatureThisTurn
+            const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn
                                : toPlayer ? card.dealtCombatDamageToPlayerThisTurn
                                : toYou    ? card.dealtCombatDamageToYouThisTurn
                                           : card.dealtCombatDamageByThisTurn;

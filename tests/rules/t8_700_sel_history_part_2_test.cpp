@@ -18,7 +18,8 @@ CardFacts creature()
 
 QStringList reasonsOf(const QString &body)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Rat\nPT:2/2\n") + body + QLatin1Char('\n');
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Rat\nPT:2/2\n") + body + QLatin1Char('\n');
     return checkSupport(CardScript::parse(text).faces[0]).vetoReasons;
 }
 } // namespace
@@ -30,13 +31,15 @@ TEST(T8700SelHistory, CardScriptsAreSupported)
                                          "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | "
                                          "Origin$ Graveyard | Destination$ Battlefield"))
                     .isEmpty());
-    EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ LoseLife | Cost$ B | ValidTgts$ Player.wasDealtDamageThisTurnBySource | "
-                                         "LifeAmount$ 1"))
-                    .isEmpty());
-    EXPECT_TRUE(reasonsOf(QStringLiteral("T:Mode$ Always | TriggerZones$ Battlefield | Execute$ TrigSac\n"
-                                         "SVar:TrigSac:DB$ Sacrifice | SacValid$ Creature.dealtCombatDamageThisTurn You | "
-                                         "Defined$ Player.Opponent"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("A:AB$ LoseLife | Cost$ B | ValidTgts$ Player.wasDealtDamageThisTurnBySource | "
+                                 "LifeAmount$ 1"))
+            .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("T:Mode$ Always | TriggerZones$ Battlefield | Execute$ TrigSac\n"
+                                 "SVar:TrigSac:DB$ Sacrifice | SacValid$ Creature.dealtCombatDamageThisTurn You | "
+                                 "Defined$ Player.Opponent"))
+            .isEmpty());
 }
 
 // Wave of Rats: `Card.Self+dealtCombatDamageThisTurn Player`.
