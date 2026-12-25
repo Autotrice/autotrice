@@ -288,6 +288,11 @@ public:
         for (int id : result.grave) {
             if (moveFromLibrary(player, ges, id, grave, 0)) {
                 movedGrave.append(id);
+                if (game && result.api == QLatin1String("Surveil")) {
+                    if (Server_Card *surveilled = grave->getCard(id)) {
+                        surveilled->setSurveilledEpoch(game->getTurnHistoryEpoch()); // `Card.surveilledThisTurn`
+                    }
+                }
             }
         }
         for (int id : result.hand) {

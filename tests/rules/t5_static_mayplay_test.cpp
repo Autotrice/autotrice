@@ -140,8 +140,8 @@ TEST(T5StaticMayplayTest, ZoneAndEffectZoneListsAreRead)
 
     // One zone the server has no place for keeps its own reason; the readable one beside it is still read.
     const PlayPermissionStatic sideboard =
-        playOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Sideboard,Graveyard | MayPlay$ True");
-    EXPECT_TRUE(names(sideboard.reasons, "mayplay:zone.Sideboard")) << joined(sideboard.reasons).toStdString();
+        playOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Command,Graveyard | MayPlay$ True");
+    EXPECT_TRUE(names(sideboard.reasons, "mayplay:zone.Command")) << joined(sideboard.reasons).toStdString();
     EXPECT_FALSE(names(sideboard.reasons, "mayplay:zone.Graveyard")) << joined(sideboard.reasons).toStdString();
 }
 

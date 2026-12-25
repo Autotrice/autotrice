@@ -274,7 +274,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         }
         for (const QString &word : zoneWords) {
             if (word != QLatin1String("Graveyard") && word != QLatin1String("Exile") &&
-                word != QLatin1String("Library")) {
+                word != QLatin1String("Library") && word != QLatin1String("Sideboard")) {
                 result.reasons.append(QStringLiteral("mayplay:zone.") + word);
             }
         }

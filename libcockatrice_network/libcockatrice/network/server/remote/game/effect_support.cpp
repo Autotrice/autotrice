@@ -2232,6 +2232,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 }
                 const bool blocks =
                     spec.kind == rules::ReplacementSpec::Unsupported ||
+                    // REPL-STUN: only the untap step enforces it; an automated removal of a stun counter refuses.
+                    spec.kind == rules::ReplacementSpec::StunRemovalPrevention ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
@@ -2445,6 +2447,26 @@ EventGateResult eventGate(Server_Game *game,
         gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
     }
     return out;
+}
+
+QString stunRemovalRefusal(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const QList<Server_Player *> &players,
+                           const rules::ScriptAbility &link,
+                           const QString &gapSource)
+{
+    // REPL-STUN: a link whose counter kind is certainly not stun can't remove one.
+    const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+    const bool anyKind = type.isEmpty() || type.contains(QLatin1Char(',')) || type.startsWith(QLatin1String("Any")) ||
+                         type.startsWith(QLatin1String("All")) || type.startsWith(QLatin1String("EACH")) ||
+                         link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True") ||
+                         link.has(QStringLiteral("Choices"));
+    if (!anyKind && Server_Card::normalizeCounterType(type) != QLatin1String("stun")) {
+        return {};
+    }
+    const EventGateResult gate = eventGate(game, library, players, rules::ReplacementSpec::RemoveCounterEvent, nullptr,
+                                           {}, {}, false, false, gapSource, link.api, QStringLiteral("resolve"));
+    return gate.allowed() ? QString() : gate.reason;
 }
 
 namespace
@@ -2996,6 +3018,18 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 if (consider(p, permanent, *face, r, false)) {
                     return verdict;
                 }
+            }
+        }
+    }
+    // A spell leaving the stack (countered, fizzled) is not on the table, so its own self-replacement ("If CARDNAME
+    // would be put into a graveyard from anywhere, exile it instead": Disturb's back face) is read from its face here.
+    // (The replacement index covers only the table and command zone, so its "none" answer does not apply to the stack.)
+    if (affected && origin == QLatin1String("Stack") && !affected->getFaceDown() && affected->getZone()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(affected->getZone()->getPlayer());
+        const rules::CardFace *ownFace = holderPlayer ? faceOf(library, affected) : nullptr;
+        for (const rules::ScriptAbility &r : ownFace ? ownFace->replacements : QList<rules::ScriptAbility>()) {
+            if (consider(holderPlayer, affected, *ownFace, r, false)) {
+                return verdict;
             }
         }
     }
