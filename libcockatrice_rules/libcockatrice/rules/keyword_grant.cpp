@@ -291,7 +291,8 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         }
     }
     const ProtectionSpec spec = ProtectionSpec::parse(keyword);
-    return spec.present && (spec.everything || spec.eachColor || spec.selector.isSupported());
+    return spec.present && (spec.everything || spec.eachColor || spec.dynamic != ProtectionSpec::Dynamic::None ||
+                            spec.selector.isSupported());
 }
 
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported)
