@@ -2534,10 +2534,19 @@ public:
         const bool selfExileCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::TABLE) &&
                                        destination == QLatin1String(ZoneNames::EXILE);
-        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
-                              definedGraveCounters || chosenGraveCounters || triggeredGraveCounters ||
-                              selfGraveCounters || pickCounters || targetedExileCounters || searchCounters) ||
-                            spec.withCountersType.isEmpty())) {
+        // T8-629: a targeted card returned from exile to the battlefield with counters (The Darkness Crystal):
+        // planCards hands them to planFromExile. And a permanent the caster picks on the battlefield, exiled with
+        // counters (The Master, Formed Anew): planPickFromBattlefield hands them to planFromBattlefield.
+        const bool exileReturnCounters =
+            ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE);
+        const bool battlefieldPickCounters =
+            picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
+            destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
+        if (hasCounters &&
+            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
+               chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
+               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -4889,13 +4898,19 @@ private:
             }
         }
         forgetOthers(spec, ctx);
+        // T8-629: counters the picked permanents are exiled with.
+        int counterAmount = 0;
+        if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
+            return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
-            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out);
+            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out,
+                                                           spec.withCountersType, counterAmount);
                 !reason.isEmpty()) {
                 return reason;
             }
