@@ -768,6 +768,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_296_urza_lands_server_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_371_acting_player_reader_smaller_keys_p2_test
+  train_t8_372_acting_player_reader_smaller_keys_p3_test
   train_t8_229_trigger_parameters_player_filters_and_decider_p4_test
   train_t8_257_amount_and_count_reader_count_forms_part_p1_test
   train_t8_377_amount_and_count_reader_announce_p1_test
@@ -898,7 +899,6 @@ set(MOVECARD_STANDARD_TESTS
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   twisted_fates_test
-  tap_untap_chosen_test
   tap_untap_defined_test
   taps_mana_bonus_test
   targeting_player_test

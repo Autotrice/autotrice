@@ -1646,6 +1646,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
                 break;
             }
+            case Kind::TargetedPlayer:
+                // `EffectOwner$ Targeted` on a link with no target of its own (Moonhold's second Effect): the
+                // player the chain's earlier link targeted; the server refuses when none did.
+                ownerWordOk = !hasTarget && noCounts;
+                break;
+            case Kind::IsRemembered:
+            case Kind::RememberedPlayers:
+                // `Player.IsRemembered` (Chandra, Roaring Flame) / bare `Remembered`: the players an earlier link
+                // remembered; checkChain keeps them to chains with such a producer.
+                ownerWordOk = !hasTarget && noCounts;
+                break;
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
                 // belongs to that player, one entry per iteration.
