@@ -1124,6 +1124,14 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                               mostPermanentsFor(spec))) {
                 continue;
             }
+            if (spec.filtered) {
+                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // or an answer that isn't a plain yes, it forbids nothing.
+                if (!played ||
+                    spec.playedFilter.matches(factsOf(*library, played, isController)) != rules::Match::Yes) {
+                    continue;
+                }
+            }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
             } else if (spec.unlimited) {

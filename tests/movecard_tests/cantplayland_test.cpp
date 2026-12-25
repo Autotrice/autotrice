@@ -96,6 +96,9 @@ const char *kScripts[][2] = {
     {"fast", "Name:Test Fast\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"market", "Name:Test Market\nManaCost:1\nTypes:Enchantment\n"
+               "S:Mode$ CantPlayLand | ValidCard$ Land.nonBasic+sharesNameWith NonToken | Description$ x\n"},
+    {"wonder", "Name:Test Wonder\nTypes:Land\n"},
     {"gated", "Name:Test Gated\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE2 | Description$ x\n"},
     {"originlock", "Name:Test Origin Lock\nManaCost:1\nTypes:Enchantment\n"
@@ -108,8 +111,9 @@ std::string makeDeck()
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated",
-                             "Test Origin Lock", "Test Forest", "Test Forest"}) {
+    for (const char *name :
+         {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated", "Test Origin Lock",
+          "Test Forest", "Test Forest", "Test Market", "Test Wonder", "Test Wonder", "Test Wonder"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -295,6 +299,31 @@ TEST_F(CantplaylandTest, NamedFormStaysManualAndChangesNothing)
     startGame();
     put(players[0], "Test Named");
     EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1);
+}
+
+TEST_F(CantplaylandTest, PlayedLandSharingANameWithAPermanentIsForbidden)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    ASSERT_NE(put(players[1], "Test Wonder"), nullptr); // a nontoken permanent named Test Wonder
+    Server_Card *sameName = put(players[0], "Test Wonder", ZoneNames::HAND);
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::HAND);
+    ASSERT_NE(sameName, nullptr);
+    ASSERT_NE(forest, nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), sameName), 0);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), forest), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // no land to judge: nothing is forbidden
+}
+
+TEST_F(CantplaylandTest, SharedNameLandIsAllowedWhenNoPermanentHasItsName)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::HAND);
+    ASSERT_NE(wonder, nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), wonder), 1);
 }
 
 TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)
