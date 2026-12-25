@@ -1639,7 +1639,11 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         player->restrictedMana().addProvenance(lot);
     }
     if (checked.record.lifePaid > 0) {
-        mutators::changeLife(player, ges, -checked.record.lifePaid);
+        {
+            // ValidCause$: life paid as a cost is lost to the paying player's own spell or ability (CR 118.3).
+            const Server_Game::LifeLossCauseScope cause(game, player->getPlayerId());
+            mutators::changeLife(player, ges, -checked.record.lifePaid);
+        }
         // Mode$ PayLife: life paid as a cost, with the amount TriggerCount$LifeAmount reads.
         game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), checked.record.lifePaid);
     }
@@ -1648,7 +1652,11 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
-        mutators::changeLife(player, ges, -checked.record.selfDamage, nullptr, true);
+        {
+            // ValidCause$: damage has no cause (CR 119.3a), whatever effect may be running around this tap.
+            const Server_Game::LifeLossCauseScope noCause(game, -1);
+            mutators::changeLife(player, ges, -checked.record.selfDamage, nullptr, true);
+        }
         if (source) {
             checked.record.offeredTokens += effectsupport::offerDamage(
                 game,
@@ -3132,6 +3140,12 @@ QString ManaTapper::undo(
                 return QStringLiteral("%1's loyalty changed since").arg(record.cardName);
             }
         }
+        if (record.counterAllRecorded) {
+            const Server_Card *source = table ? table->getCard(record.counterAllSourceId) : nullptr;
+            if (!source || source->getCounters().value(source->counterIdForType(record.counterAllType), 0) != 0) {
+                return QStringLiteral("%1's counters changed since").arg(record.cardName);
+            }
+        }
         // MANA-COST-PICK: the cards a Discard/ExileFrom.. cost moved must still be where the cost put them.
         for (const ManaRecord::AltExiled &exiled : record.altExiled) {
             Server_CardZone *from = exiled.discarded && !exiled.redirected
@@ -3356,6 +3370,12 @@ QString ManaTapper::undo(
     }
     if (record.kind == ManaRecord::PayCost && record.crewRecorded) {
         // KW-CREW-COST: the activation is undone as a whole: the crew was untapped above, the ability leaves the stack.
+        Server_CardZone *saddlerTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const ManaRecord::SaddlerBefore &before : record.saddlersBefore) {
+            if (Server_Card *saddler = saddlerTable ? saddlerTable->getCard(before.cardId) : nullptr) {
+                saddler->setSaddlerRecord(before.epoch, before.mountIds);
+            }
+        }
         Server_CardZone *crewStack = player->getZones().value(ZoneNames::STACK, nullptr);
         Server_CardZone *crewGrave = player->getZones().value(ZoneNames::GRAVE, nullptr);
         if (crewStack && crewGrave && crewStack->getCard(record.cardId)) {
@@ -3512,6 +3532,19 @@ QString ManaTapper::undo(
             source->undoLoyaltyAct(record.loyaltyPrevEpoch);
         }
     }
+    if (record.counterAllRecorded && record.kind == ManaRecord::PayCost) {
+        if (table) {
+            if (Server_Card *source = table->getCard(record.counterAllSourceId)) {
+                mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, record.counterAllType,
+                                               record.counterAllRemoved);
+            }
+        }
+        if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
+            if (Server_Card *spell = stack->getCard(record.cardId)) {
+                spell->setCostCountersRemoved(-1);
+            }
+        }
+    }
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
         // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
@@ -3553,6 +3586,7 @@ QString ManaTapper::undo(
                 if (record.manaSpentRecorded) {
                     spell->setManaSpent({});
                     spell->setSpentFrom({});
+                    spell->setSpendMatchesPrintedCost(false);
                 }
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
@@ -6874,6 +6908,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (request.x < 0 || request.x > maxX) {
             return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
         }
+        // `XMin<N>` ("X can't be 0"): the announced X must reach the cost's minimum.
+        if (cost.mana.xCount() > 0 && request.x < cost.xMin) {
+            return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
+        }
         // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount.
         cost = cost.withX(request.x);
         result.xCharged = true;
@@ -7538,6 +7576,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // COST-COUNTERS-REMOVED: `SubCounter<All/TYPE>` takes every counter of the type off the ability's source; how many
+    // is what `SVar$CostCountersRemoved` reads. A source that has left the battlefield is paid by hand (count unknown).
+    Server_Card *counterAllSource = nullptr;
+    QString counterAllType;
+    int counterAllHeld = 0;
+    if (spell->isOfferedAbility() && !request.hasCost) {
+        for (const rules::CostPart &part : cost.parts) {
+            if (!part.isCountersAll()) {
+                continue;
+            }
+            Server_Card *source = spell->getOfferedTriggerSource();
+            Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
+                loyaltyProblem = QStringLiteral("the ability's permanent is not on your battlefield");
+            } else {
+                counterAllSource = source;
+                counterAllType = part.selector;
+                counterAllHeld = source->getCounters().value(source->counterIdForType(part.selector), 0);
+            }
+            break;
+        }
+    }
     bool payNow = false;
     if (request.hasPayment) {
         result.spend.spend = request.payment;
@@ -7765,6 +7825,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         return refusedPayment(
             result, QStringLiteral("the payment leaves mana unspent: don't tap more creatures than the cost needs"));
     }
+    // Count$xColorPaid reads the spend as the printed cost only when nothing re-priced or re-typed it: no conversion
+    // (CR 609.4b), cost modifier, commander tax, convoke / improvise / delve payment (CR 702.51a), kicker or
+    // alternative cost.
+    result.spendMatchesPrintedCost = costProblems.isEmpty() && !result.costMayChange && conversion.isIdentity() &&
+                                     unreadConversions.isEmpty() && changes.modifiers.isEmpty() &&
+                                     result.commanderTax == 0 && convokeCount == 0 && countPicks == 0 &&
+                                     !result.altCharged && !result.kickCharged;
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
         result.altPick = altNeeded;
@@ -7849,7 +7916,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.counterDeltas[id] -= amount;
     }
     if (result.spend.life > 0) {
-        mutators::changeLife(player, *ges, -result.spend.life);
+        {
+            const Server_Game::LifeLossCauseScope cause(game, player->getPlayerId());
+            mutators::changeLife(player, *ges, -result.spend.life);
+        }
         // Mode$ PayLife: life paid as part of the cost, with the amount TriggerCount$LifeAmount reads.
         game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), result.spend.life);
     }
@@ -7875,6 +7945,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
+        spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
         const int manaSpent = result.spend.spend.total() - convokeCount;
         if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {
@@ -7969,6 +8040,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.issues << QStringLiteral("%1 has no loyalty left; put it into the graveyard (state-based action)")
                                  .arg(loyaltySource->getName());
         }
+    }
+    if (counterAllSource) {
+        mutators::setCardCounterByType(*ges, player->getPlayerId(), counterAllSource->getZone(), counterAllSource,
+                                       counterAllType, 0);
+        spell->setCostCountersRemoved(counterAllHeld);
+        record.counterAllRecorded = true;
+        record.counterAllSourceId = counterAllSource->getId();
+        record.counterAllType = counterAllType;
+        record.counterAllRemoved = counterAllHeld;
     }
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;

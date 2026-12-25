@@ -197,6 +197,15 @@ struct ManaRecord
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
+    /// PayCost (KW-SADDLE): what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
+    /// ids); undoing the payment puts it back.
+    struct SaddlerBefore
+    {
+        int cardId = -1;
+        int epoch = -1;
+        QList<int> mountIds;
+    };
+    QList<SaddlerBefore> saddlersBefore;
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
                                ///< them and drops the ability token
     /// PayCost (KW-NINJUTSU): the payment returned attacker `ninjaCardId` of `player` to hand; undoing it puts the
@@ -216,6 +225,12 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
+    bool counterAllRecorded = false;
+    int counterAllSourceId = -1;
+    QString counterAllType;
+    int counterAllRemoved = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -485,6 +500,9 @@ struct CostPayResult
     QString reason;
     rules::PaymentPlan plan; ///< planned from the board (and the requested taps) on this call
     int commanderTax = 0;
+    /// the spend is the printed mana cost as written (no conversion, modifier, tax, convoke, kicker or alternative
+    /// cost), so Count$xColorPaid may split X by colour
+    bool spendMatchesPrintedCost = false;
     bool costMayChange = false; ///< a cost change the server can't compute is about (cost keyword, SetCost, conditional
                                 ///< or unreadable Reduce/RaiseCost); auto-pay is off
     QList<CostAdjustment> adjustments; ///< Reduce/RaiseCost statics applied; `plan.effectiveCost` includes them

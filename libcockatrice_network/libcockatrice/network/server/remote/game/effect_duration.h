@@ -61,6 +61,9 @@ struct Duration
     Kind kind = Kind::EndOfTurn;
     int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn, UntilUpkeep
     int sinceTurn = 0; ///< UntilEndOfPlayerTurn, UntilUpkeep: the number of the turn the effect was made in
+    /// UntilEndOfPlayerTurn: the effect does nothing until @ref playerId's next turn (later than @ref sinceTurn) has
+    /// begun ("during that player's next turn", RepeatEach NextTurnForEachPlayer); it still ends with that turn.
+    bool startsAtPlayerTurn = false;
 
     /// Perpetual: the card object (a Server_Card) the effect stays with.
     QPointer<QObject> card;
@@ -97,6 +100,19 @@ struct Duration
         d.playerId = player;
         d.sinceTurn = madeInTurn;
         return d;
+    }
+    /// During @p player's next turn only: inactive until that turn begins, over as it ends.
+    static Duration duringNextTurnOf(int player, int madeInTurn)
+    {
+        Duration d = untilEndOfTurnOf(player, madeInTurn);
+        d.startsAtPlayerTurn = true;
+        return d;
+    }
+    /// Whether the effect applies at the moment the game is in turn @p turn of @p activePlayer: always, except while
+    /// it waits for its player's next turn.
+    bool appliesAt(int activePlayer, int turn) const
+    {
+        return !startsAtPlayerTurn || (activePlayer == playerId && turn > sinceTurn);
     }
     /// Until @p player's next upkeep begins, made during turn number @p madeInTurn.
     static Duration untilUpkeepOf(int player, int madeInTurn)
@@ -137,9 +153,10 @@ struct Duration
 
     bool operator==(const Duration &o) const
     {
-        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && card == o.card &&
-               sourceKey == o.sourceKey && sourceZoneChanges == o.sourceZoneChanges &&
-               sourceController == o.sourceController && sourceTapped == o.sourceTapped;
+        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn &&
+               startsAtPlayerTurn == o.startsAtPlayerTurn && card == o.card && sourceKey == o.sourceKey &&
+               sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
+               sourceTapped == o.sourceTapped;
     }
     bool operator!=(const Duration &o) const
     {
@@ -175,7 +192,7 @@ inline QVariantMap toVariant(const Duration &d)
         {QStringLiteral("kind"), int(d.kind)},          {QStringLiteral("player"), d.playerId},
         {QStringLiteral("since"), d.sinceTurn},         {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
         {QStringLiteral("srcZc"), d.sourceZoneChanges}, {QStringLiteral("srcCtl"), d.sourceController},
-        {QStringLiteral("srcTapped"), d.sourceTapped}};
+        {QStringLiteral("srcTapped"), d.sourceTapped},  {QStringLiteral("starts"), d.startsAtPlayerTurn}};
 }
 
 /// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
@@ -197,6 +214,7 @@ inline Duration durationFrom(const QVariant &value)
     d.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
     d.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
     d.sourceTapped = m.value(QStringLiteral("srcTapped")).toBool();
+    d.startsAtPlayerTurn = m.value(QStringLiteral("starts")).toBool();
     return d;
 }
 

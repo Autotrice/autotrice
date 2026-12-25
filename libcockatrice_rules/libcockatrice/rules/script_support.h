@@ -107,7 +107,9 @@ struct TriggerScope
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
+    bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasOpponentsAttackedCount =
@@ -332,6 +334,11 @@ struct ActivationRestriction
     /// limitText instead of being refused.
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 } // namespace rules
 

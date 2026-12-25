@@ -331,7 +331,11 @@ struct Writes
             ++targetLinks;
         }
         Facts written;
-        if (api == QLatin1String("NameCard")) {
+        if (api == QLatin1String("BidLife")) {
+            // T8-446: the bidding is asked while the chain is expanded and the marker link changes nothing itself:
+            // the winning bid's chain (BidSubAbility$) is spliced after it and adds its own writes.
+            written.bits = 0;
+        } else if (api == QLatin1String("NameCard")) {
             // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
             written.bits = Other;
         } else if (api == QLatin1String("Draw")) {
@@ -595,7 +599,8 @@ inline bool castFixedCount(const QString &text)
 /// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
 inline bool eventFixedCount(const QString &text)
 {
-    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$")) ||
+           text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,

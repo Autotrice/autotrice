@@ -99,6 +99,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;
@@ -133,6 +136,9 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
+    /// `Count$xColorPaid <C>`: how much of X was paid with each type of mana (`WUBRGC` order). Set only when the
+    /// server could settle the split from the mana spent and the printed cost; unset keeps the amount manual.
+    std::optional<QList<int>> xColorPaid;
     /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
     /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
     std::optional<SpentProvenance> spentFrom;
@@ -146,6 +152,9 @@ struct BoardView
     /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
     std::optional<int> triggeredSpellReplicated;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -183,6 +192,11 @@ struct BoardView
     /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library; unset outside those.
+    std::optional<int> triggerScryBottom;
+    /// `TriggerCountMax$Result`: the highest result (die plus modifier, CR 706.2) among the dice of the roll a die
+    /// trigger is about; unset outside those triggers.
+    std::optional<int> triggerRollHighest;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.
@@ -290,6 +304,8 @@ struct BoardView
     /// and `targetedCard` is it when it was a permanent (`Targeted$...`); the other list is empty.
     bool chainTargetsKnown = false;
     std::optional<CardFacts> spellTargetedCard;
+    /// `TargetedByTarget$`: the cards the chain's targeted spell itself targets; unset when not read.
+    std::optional<QList<CardFacts>> targetedByTargetCards;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
     /// The source card as facts (`Count$CardNumColors`, `Count$ChromaSource.<Color>`); unset when the source isn't
@@ -305,6 +321,8 @@ struct BoardView
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
     std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
+    /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
+    std::optional<QList<int>> rememberedControllerIds;
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
@@ -510,8 +528,12 @@ public:
     [[nodiscard]] bool usesPlainTriggerAmount() const;
     /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
     [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCountMax$Result`: only a RolledDieOnce trigger carries the highest result of a roll.
+    [[nodiscard]] bool usesTriggerRollHighest() const;
     /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
     [[nodiscard]] bool usesTriggerScryNum() const;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library.
+    [[nodiscard]] bool usesTriggerScryBottom() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`) or
