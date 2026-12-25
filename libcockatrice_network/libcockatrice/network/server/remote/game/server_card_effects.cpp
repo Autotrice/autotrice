@@ -1188,6 +1188,35 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.dealtDamageBySource) {
+        // The source itself must have dealt (combat) damage to the player this turn; the damage record names both.
+        // Without the source or the history the answer is Unknown, never a silent No.
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        const Server_Card *damager =
+            targeting && targeting->getOfferedTriggerSource() ? targeting->getOfferedTriggerSource() : targeting;
+        if (!history || !damager) {
+            reason = QStringLiteral("can't read the damage the source dealt this turn; resolve it by hand");
+            return Legality::Unknown;
+        }
+        const auto key = qMakePair(quintptr(damager), damager->getZoneChanges());
+        bool dealt = false;
+        for (const rules::TurnDamageEvent &event : history->damageEvents) {
+            if (event.amount > 0 && event.source == key && event.recipientPlayerId == player->getPlayerId() &&
+                (!spec.dealtDamageBySourceCombat || event.combat)) {
+                dealt = true;
+                break;
+            }
+        }
+        if (!dealt && history->damageTruncated) {
+            reason = QStringLiteral("this turn's damage record is incomplete; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (!dealt) {
+            reason = QStringLiteral("%1 was not dealt damage by the source this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (spec.notTriggeredActivator) {
         // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
         // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
