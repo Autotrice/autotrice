@@ -811,6 +811,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_491_combat_words_inside_card_loops_test
   train_t8_489_counters_on_players_gained_and_lost_test
   t8_133_acting_player_reader_placer_test
+  t8_134_rest_of_misfiled_or_unplaced_rules_in_test
   t8_518_acting_on_several_cards_at_once_test
   t8_602_choices_player_counts_and_mana_value_selectors_test
   train_t8_488_follow_up_when_a_regeneration_shield_is_test
