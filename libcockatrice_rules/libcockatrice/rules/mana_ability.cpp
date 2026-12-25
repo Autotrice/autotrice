@@ -555,9 +555,9 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
 {
     // RollDice only announces the roll: the triggers it makes are kept with the mana action, so undoing the mana
     // withdraws them too.
-    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",   "DealDamage", "PutCounter",
-                                       "RemoveCounter",    "Mill",     "Poison", "Effect",     "DelayedTrigger",
-                                       "ImmediateTrigger", "RollDice"};
+    static const QSet<QString> apis = {"GainLife",         "LoseLife", "Draw",       "DealDamage", "PutCounter",
+                                       "RemoveCounter",    "Mill",     "Poison",     "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger", "RollDice", "ChooseColor"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
@@ -574,6 +574,13 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
             if (link.has(key)) {
                 return false;
             }
+        }
+        // A colour choice asks nobody only when the game rolls it (`Random$ True`, Gem Bazaar's re-roll) for the
+        // permanent's controller; any other pick would need an answer after the mana is already added.
+        if (link.api == QLatin1String("ChooseColor") &&
+            (link.param(QStringLiteral("Random")).trimmed() != QLatin1String("True") ||
+             link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You"))) {
+            return false;
         }
         if (link.api == QLatin1String("RemoveCounter") &&
             (link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
