@@ -56,7 +56,19 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
     bool amountOk = true;
-    const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    if (ability.has(QStringLiteral("Each"))) {
+        // MANA-EACH: `Produced$ Combo G W | Each$ X` is "X {G} or X {W}": X mana of the one colour picked, so Each$ is
+        // the amount. No other shape of it is read (`Each$` beside an `Amount$`, or on anything but a colour combo).
+        const bool plainCombo = tokens.size() > 1 && tokens.first() == QLatin1String("Combo") &&
+                                allSymbols(tokens.mid(1)) && !ability.has(QStringLiteral("Amount"));
+        if (plainCombo) {
+            amountText = ability.param(QStringLiteral("Each")).trimmed();
+            out.singleColor = true;
+        } else {
+            out.unsupported << QStringLiteral("param:Mana.Each");
+        }
+    }
     int amount = amountText.toInt(&amountOk);
     if (out.tapAmountIsX || out.sacAmountIsX) {
         // MANA-X-TAP / MANA-X-SAC: X is how many permanents the cost taps or sacrifices, so the amount must be that
