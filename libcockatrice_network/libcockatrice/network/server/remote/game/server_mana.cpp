@@ -3618,11 +3618,6 @@ QString ManaTapper::undo(
         }
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
             const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
-            QList<EndOfTurnBuff> pruned = it->addedBuffs;
-            for (EndOfTurnBuff &buff : pruned) {
-                buff.targetCardId = ids.value({buff.targetPlayerId, buff.targetCardId}, buff.targetCardId);
-            }
-            game->addEotBuffs(pruned);
             for (auto idIt = ids.cbegin(); idIt != ids.cend(); ++idIt) {
                 restoredIds.insert(idIt.key(), idIt.value());
             }
@@ -5413,13 +5408,6 @@ void applyAltPicks(Server_Game *game,
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
                                                  player->getPlayerId(), card->getId(), attached->isBestowed()});
-            }
-        }
-        // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them
-        // back.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
-                step.addedBuffs.append(buff);
             }
         }
         rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);

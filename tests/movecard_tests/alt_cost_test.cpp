@@ -8,6 +8,7 @@
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -990,6 +991,36 @@ TEST_F(AltCostTest, SacrificeAsksWhichPermanentAndUndoBringsItBack)
     EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+// #3563: the snapshot of the sacrificed creature holds its pump, so the undo gives it back once and not twice.
+TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EndOfTurnBuff pump;
+    pump.targetPlayerId = p->getPlayerId();
+    pump.targetCardId = bear->getId();
+    pump.addPower = 3;
+    pump.addToughness = 3;
+    game->addEotBuffs({pump});
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    ASSERT_EQ(bear->getPT(), "5/5");
+    CAST(spell, "Test Sac", p);
+    pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    ASSERT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+    game->recomputeStatics(ges);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), bear);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(bear->getPT(), "5/5");
 }
 
 TEST_F(AltCostTest, ReturnPaysItsManaAndSendsThePermanentToHand)

@@ -79,12 +79,15 @@ class Server_GameLifecycleStrategy;
 class Server_MatchResultStrategy;
 enum class DutyMoment;
 struct CombatAdvance;
+struct EffectsBeforeDeaths;
 struct EffectStatic;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
+struct LeftEffects;
 struct PendingResolve;
 struct ResolveRecord;
+struct ResolveSnapshotCard;
 struct ResolveUndoStep;
 struct SbaState;
 namespace gaplog
@@ -330,8 +333,6 @@ private:
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
-    static constexpr int UPKEEP_PHASE = 1;
-    static constexpr int END_PHASE = 10;
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
@@ -352,6 +353,9 @@ private:
     void untapActivePlayer();
 
 public:
+    static constexpr int UPKEEP_PHASE = 1;
+    static constexpr int END_PHASE = 10;
+
     /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
     /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
     /// after Command_NextTurn; this keeps that echo from untapping what the untap step kept tapped. It holds only for
@@ -1175,6 +1179,40 @@ public:
     void clearDepartedTriggerBuffs();
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
+    /// #3563: what runs on @p card, or names it or lasts only while it stays, on @p playerId's battlefield now. Null
+    /// when nothing does.
+    std::shared_ptr<const LeftEffects> effectsLeavingWith(const Server_Card *card, int playerId) const;
+    /// A permanent undo put back that is a new object (a token) or has a new id (it was stolen or in a library).
+    struct ReturnedAs
+    {
+        int playerId = -1; ///< what other undo entries still name it by
+        int cardId = -1;
+        quintptr key = 0;
+        int zoneChanges = 0;
+        QPointer<QObject> now; ///< the Server_Card it is now
+        quintptr nowKey = 0;   ///< its address and id, to follow it when it leaves and returns again
+        int nowCardId = -1;
+    };
+    QList<ReturnedAs> returnedAs; ///< oldest first
+    /// Undo put @p card back for @p snap: effects kept with other permanents find it under what it was before.
+    void noteReturned(const ResolveSnapshotCard &snap, Server_Card *card);
+    /// Points what @p buff names besides its own permanent at the cards those are now. The returns before
+    /// @p returnsBefore are older than the names in it: a later token can have the address of one that is gone.
+    void nameReturned(EndOfTurnBuff &buff, int returnsBefore) const;
+    /// The undo of effectsLeavingWith: each snapshot with the card that is back.
+    void restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards);
+    /// The undo of @p step made its tokens again: what names one of them, in a running effect or in the undo history,
+    /// names the new object.
+    void nameTokensAgain(const ResolveUndoStep &step);
+    /// The effects an undo of deaths may have to put back, as they are now.
+    std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
+    /// Notes on @p record each of @p effects, what ran before it, that has ended with it and can run again.
+    void keepEndedEffects(ResolveRecord &record, const QList<EffectStatic> &effects);
+    /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
+    /// actions after the command; settleEffectsOfDeal then keeps them in its record, or makes its undo refuse.
+    void watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before);
+    void settleEffectsOfDeal();
+    std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeal; ///< between those two
     /// #3229: why undoing @p deaths, the state-based actions after a step change, would not bring back every temporary
     /// effect of @p buffs and @p effects, what ran before them (empty: it does).
     QString endedForGoodWith(const ResolveRecord &deaths,
@@ -1354,7 +1392,8 @@ public:
     /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
-    void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
+    /// Undo: a buff that ended runs again, in the order the buffs were made.
+    void putEotBuffBack(const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
     bool heldHopReady() const;
