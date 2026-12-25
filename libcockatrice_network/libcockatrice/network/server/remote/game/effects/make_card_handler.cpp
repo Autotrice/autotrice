@@ -200,6 +200,9 @@ public:
                     chosenNames.append(target.card->getName());
                 }
             }
+            if (why.isEmpty() && chosenNames.isEmpty() && ctx.remembered && ctx.remembered->chosenProduced) {
+                return {}; // the ChooseCard of this resolve picked nothing (CR 609.3): there is nothing to conjure
+            }
             if (!why.isEmpty() || chosenNames.isEmpty()) {
                 const QString reason = why.isEmpty() ? QStringLiteral("no card was chosen for this MakeCard; make the "
                                                                       "duplicate by hand")

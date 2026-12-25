@@ -3932,9 +3932,10 @@ struct ChainFlow
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
     bool remembersPlayers =
-        false;               ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
-    bool choseCard = false;  ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
-    bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
+        false;                 ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+    bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
+    bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -4607,6 +4608,10 @@ void checkChain(const CardFace &face,
         playerChosen = true;
     }
     if (ability.api == QLatin1String("ChooseCard")) {
+        const QString pickAmount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+        const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        flow.choseOneCard = !flow.choseCard && pickAmount == QLatin1String("1") && chooser == QLatin1String("You") &&
+                            !ability.has(QStringLiteral("ChooseEach"));
         flow.choseCard = true;
     }
     if (ability.api == QLatin1String("ChooseColor")) {
@@ -5329,7 +5334,9 @@ void checkChain(const CardFace &face,
         }
     }
     // t8-671: `MakeCard | DefinedName$ ChosenCard` names the cards an earlier ChooseCard link chose.
-    if (ability.api == QLatin1String("MakeCard") && !flow.choseCard && !readsStoredMemory(face) &&
+    // Only a single plain pick of this chain is read: several picks (Amount$ > 1, a computed Amount$, ChooseEach$,
+    // another chooser) name several cards, which the server's MakeCard does not conjure; stored memory is no producer.
+    if (ability.api == QLatin1String("MakeCard") && !flow.choseOneCard &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
