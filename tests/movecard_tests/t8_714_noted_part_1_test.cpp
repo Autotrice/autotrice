@@ -262,8 +262,10 @@ TEST(T8_714NotedSelector, OwnerAndControllerReadTheNotedSet)
     EXPECT_FALSE(ctrl.isSupported());
     // A negated or non-Each form is never read as the plain noted set.
     const auto negated = rules::ValidSelector::parse(QStringLiteral("Card.OwnedBy !Player.NotedForFoes"));
+    EXPECT_FALSE(negated.isSupported());
     EXPECT_NE(negated.matches(ownedBy(1)), rules::Match::Yes);
     const auto opp = rules::ValidSelector::parse(QStringLiteral("Card.OwnedBy Opponent.NotedForFoes"));
+    EXPECT_FALSE(opp.isSupported());
     EXPECT_NE(opp.matches(ownedBy(1)), rules::Match::Yes);
 }
 

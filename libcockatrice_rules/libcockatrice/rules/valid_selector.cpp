@@ -2478,13 +2478,6 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
             return known(facts.rememberedPlayerKnown, facts.controlledByRememberedPlayer);
         case PlayerSpec::Kind::ActivePlayer:
             return known(facts.activePlayerKnown, facts.controlledByActivePlayer);
-        case PlayerSpec::Kind::NotedFor:
-            // The controller is one of the players noted under the name (an unnoted name is nobody).
-            if (!facts.notedPlayersKnown || facts.controllerId < 0 || spec.negated ||
-                spec.base != PlayerSpec::Kind::Each) {
-                return Match::Unknown;
-            }
-            return facts.notedPlayers.value(spec.notedName).contains(facts.controllerId) ? Match::Yes : Match::No;
         case PlayerSpec::Kind::EnchantedPlayer:
             if (!facts.sourceKnown) {
                 return Match::Unknown;

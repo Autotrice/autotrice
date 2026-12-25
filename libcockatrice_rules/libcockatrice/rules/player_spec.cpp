@@ -669,8 +669,10 @@ bool PlayerSpec::namesOwner() const
         case Kind::TriggeredTargets:
         case Kind::TriggeredDefendingPlayer:
         case Kind::ActivePlayer:
-        case Kind::NotedFor:
             return true;
+        case Kind::NotedFor:
+            // Only the plain `Player.NotedFor<name>` form is judged (matchesOwner); a negated or narrowed one is not.
+            return !negated && base == Kind::Each;
         case Kind::Unsupported:
             // H10a: ParentTarget is read as the chain's targeted player.
             return form == QLatin1String("ParentTarget");

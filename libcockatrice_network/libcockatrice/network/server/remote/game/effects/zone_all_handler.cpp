@@ -956,7 +956,7 @@ public:
                 if (ctx.remembered) {
                     for (auto it = ctx.remembered->notedPlanned.cbegin(); it != ctx.remembered->notedPlanned.cend();
                          ++it) {
-                        notes.insert(it.key(), it.value());
+                        notes[it.key()].unite(it.value());
                     }
                 }
                 facts.notedPlayersKnown = true;
