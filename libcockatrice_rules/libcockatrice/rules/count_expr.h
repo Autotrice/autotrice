@@ -202,6 +202,8 @@ struct BoardView
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The players a damage batch's trigger recorded as damaged (`TriggeredPlayersTargets$Amount`); unset elsewhere.
+    std::optional<int> triggerTargetPlayersCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -314,7 +316,7 @@ struct BoardView
     /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
     /// you. Unset when the board cannot say who they were (the amount stays manual).
     std::optional<QList<int>> attackedPlayerIds;
-    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredAttackedTargetId; ///< `DefinedTriggeredAttackedTarget`: the attacked player
     /// `ControlledBy TriggeredAttackingPlayer` in a gate count: the controller of the attackers the declaration made.
     std::optional<int> triggeredAttackerControllerId;
     std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
@@ -518,6 +520,8 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads how many players a damage batch's trigger damaged (`TriggeredPlayersTargets$Amount`).
+    [[nodiscard]] bool usesTriggerTargetPlayersCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     /// `Count$Devotion.Chosen`: the value depends on BoardView::chosenColor.
     [[nodiscard]] bool usesChosenColor() const;

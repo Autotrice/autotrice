@@ -737,6 +737,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_705_static_modifiers_test
+  t8_734_rem_no_producer_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -944,10 +945,15 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_734a_rem_memory_server_test
   t8_746_copyspell_retarget_choices_test
   train_t8_751_exchange_control_forms_test
+  train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
   t8_762_twopiles_test
+  train_t8_761_continuous_zone_words_test
+  t8_757_changezoneall_abilitycount_test
+  train_t8_758_animate_keys_test
+  t8_776_changezone_foretold_test
   train_t8_783_bid_life_test
   twisted_fates_test
   tap_untap_defined_test

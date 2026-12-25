@@ -155,6 +155,7 @@ struct LookTopStatic
         None,
         All,       ///< no Affected$: every player's hand
         Opponents, ///< `Affected$ Card.OppOwn`: the controller's opponents' hands
+        Own,       ///< `Affected$ Card.YouOwn`: only the controller's own hand (Enduring Renewal)
     };
     HandScope handScope = HandScope::None;
     QStringList reasons;

@@ -97,6 +97,7 @@ struct CountExpr::Node
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
+        TriggerTargetPlayersCount,     ///< TriggeredPlayersTargets$Amount: the players a damage batch hit
         Compare,
         Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
         ListProp,
@@ -3319,6 +3320,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
             break;
+        case Node::TriggerTargetPlayersCount:
+            value = board.triggerTargetPlayersCount;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             const std::optional<int> against =
@@ -4489,6 +4493,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // `TriggeredPlayersAttackedTarget$Amount` count Commander Liara Portyr reads, and the
         // `TriggeredPlayersDefenders$Amount` count Custodi Soulcaller reads (the players attacked themselves).
         node->kind = Node::TriggerOpponentsAttackedCount;
+        return node;
+    }
+    if (head == QLatin1String("TriggeredPlayersTargets$Amount")) {
+        // The distinct players a DamageAll / DamageDoneOnce trigger's damage went to (Hordewing Skaab's draw cost).
+        node->kind = Node::TriggerTargetPlayersCount;
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$BeenDealtCombatDamageSinceLastTurn")) {
@@ -6496,6 +6505,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredPlayersDefenders$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredAttacker$")) ||
         trimmed.startsWith(QLatin1String("TriggeredBlocker$")) ||
@@ -6616,6 +6626,10 @@ bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
 }
+bool nodeUsesTriggerTargetPlayersCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerTargetPlayersCount; });
+}
 bool nodeUsesTriggeredCard(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -6724,6 +6738,11 @@ bool CountExpr::usesTriggerAttackerCount() const
 bool CountExpr::usesTriggerOpponentsAttackedCount() const
 {
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
+}
+
+bool CountExpr::usesTriggerTargetPlayersCount() const
+{
+    return root && nodeUsesTriggerTargetPlayersCount(*root);
 }
 
 bool CountExpr::usesChosenColor() const

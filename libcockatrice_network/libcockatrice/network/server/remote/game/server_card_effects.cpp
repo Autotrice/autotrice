@@ -2723,6 +2723,11 @@ bool pausableChain(const rules::CardFace &face,
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
+                    // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
+                    // and that reveal is the pause point's lead-in.
+                    !(step.api == QLatin1String("GenericChoice") ||
+                      (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
+                       links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
                     std::any_of(links.cbegin() + i + 1, links.cend(), [](const rules::ScriptAbility &after) {
                         return after.api != QLatin1String("Cleanup");
                     }))) {
@@ -4718,6 +4723,40 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         int playerId = -1;
         bool bare = false;
     } tempChooser;
+    // REVEAL-THEN-CHOICE: whether @p choice is a GenericChoice that follows a PeekAndReveal of this chain and can be
+    // asked after it ran: every picked branch is a straight run of untargeted, plain links.
+    const auto choiceWaitsForReveal = [&](const rules::ScriptAbility &choice) {
+        if (tempChooser.active || !std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+                return earlier.api == QLatin1String("PeekAndReveal") &&
+                       earlier.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True");
+            })) {
+            return false;
+        }
+        for (const char *unsupported : {"ValidTgts", "FallbackAbility", "NumRandomChoices", "AtRandom", "SetChosenMode",
+                                        "ConditionCheckSVar", "Optional", "UnlessCost"}) {
+            if (choice.has(QString::fromLatin1(unsupported))) {
+                return false;
+            }
+        }
+        const QStringList names = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        if (names.isEmpty() || choice.param(QStringLiteral("Defined")).trimmed().isEmpty()) {
+            return false;
+        }
+        for (const QString &name : names) {
+            QString key = name.trimmed();
+            for (int depthLeft = 8; !key.isEmpty(); --depthLeft) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(expandFace->svars.value(key));
+                if (depthLeft == 0 || !branch.isValid() || branch.has(QStringLiteral("ValidTgts")) ||
+                    !rules::plainBeforePause(branch.api) ||
+                    !rules::checkAbilityLink(branch, playerWasChosen, &expandedSvars, triggerScope, expandedHasTarget)
+                         .isEmpty()) {
+                    return false;
+                }
+                key = branch.param(QStringLiteral("SubAbility")).trimmed();
+            }
+        }
+        return true;
+    };
     auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
@@ -5684,6 +5723,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+        } else if (link.api == QLatin1String("GenericChoice") && linkCheck.isEmpty() && choiceWaitsForReveal(link)) {
+            // REVEAL-THEN-CHOICE: the choosers must see what the earlier PeekAndReveal shows, so the choice is not
+            // asked while the chain is expanded. The link stays in the chain; the resolve runs the links before it,
+            // pauses, and the resumed segment asks the choosers and splices the picked branches in (see the
+            // GenericChoice handler of runResolveSegment).
+            chain.append(link);
+            followSubAbility(link);
+            return;
         } else if (link.api == QLatin1String("GenericChoice") && linkCheck.isEmpty()) {
             // GENERIC-CHOICE: each chooser (the controller, or the players Defined$ names) picks one Choices$ SVar; the
             // picked sub-ability chain is spliced in, once per chooser, exactly as a Charm mode is. Nothing has changed
@@ -10480,6 +10527,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) {
                 shouldPause = hasGate || !handChangedBy.isEmpty() || !boardChangedBy.isEmpty() ||
                               !milledSoFar.isEmpty() || nonLifeStepPlanned;
+            } else if (api == QLatin1String("GenericChoice")) {
+                // REVEAL-THEN-CHOICE: the choosers are asked once the reveal before this link has run.
+                shouldPause = true;
             } else if (api == QLatin1String("Connive") && link.has(QStringLiteral("ConniveStage"))) {
                 shouldPause =
                     true; // CY3: the discard half of a connive whose draw was replaced, asked on the live hand
@@ -11013,6 +11063,72 @@ QString runResolveSegment(SegmentContext &seg,
             guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
+        }
+        if (api == QLatin1String("GenericChoice")) {
+            // REVEAL-THEN-CHOICE: a GenericChoice that follows a PeekAndReveal was left in the chain. The reveal has
+            // run (the segment paused before this link), so each chooser is asked now, one after another, and the
+            // branches they pick replace the link. The choice's own gate was read above on the live board.
+            if (!steps.isEmpty()) {
+                return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
+            }
+            const rules::ScriptAbility choice = link;
+            const QString whoChooses = choice.param(QStringLiteral("Defined")).trimmed();
+            const QList<Server_Player *> choosers =
+                whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
+            if (!definedRefusal.isEmpty()) {
+                return definedRefusal;
+            }
+            const bool tempRemember = choice.has(QStringLiteral("TempRemember"));
+            const QStringList choiceNames = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
+            // it; the choosers after that one have nothing left to decide.
+            const bool gatedOnImprinted = linkGates.at(linkIndex).param(QStringLiteral("ConditionDefined")).trimmed() ==
+                                          QLatin1String("Imprinted");
+            QList<rules::ScriptAbility> spliced;
+            for (Server_Player *chooser : choosers) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.responderId = chooser->getPlayerId();
+                spec.text =
+                    choice.param(QStringLiteral("ChoicePrompt"), QStringLiteral("Choose one for %1").arg(nameOf(card)));
+                for (const QString &name : choiceNames) {
+                    const QString key = name.trimmed();
+                    const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
+                    spec.options.append({key, option.param(QStringLiteral("SpellDescription"), key)});
+                }
+                spec.min = 1;
+                spec.max = 1;
+                QStringList keys;
+                if (spec.options.isEmpty() || !ask(spec, keys)) {
+                    return spec.options.isEmpty()
+                               ? QStringLiteral("this effect's choices can't be read; resolve it by hand")
+                               : prompts.refusal;
+                }
+                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
+                bool spent = false;
+                int links = 0;
+                for (QString key = keys.value(0); !key.isEmpty(); ++links) {
+                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
+                    if (!parsed.isValid() || links >= 8) {
+                        return QStringLiteral("this effect's choices can't be read; resolve it by hand");
+                    }
+                    spent = spent ||
+                            parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
+                            (parsed.api == QLatin1String("ChangeZone") &&
+                             parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
+                    spliced.append(rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember));
+                    key = parsed.param(QStringLiteral("SubAbility")).trimmed();
+                }
+                if (gatedOnImprinted && spent) {
+                    break;
+                }
+            }
+            if (spliced.isEmpty()) {
+                spliced.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+            }
+            spliceAt(linkIndex, spliced, nullptr, 0);
+            --linkIndex; // the loop's ++ lands on the first spliced link
+            continue;
         }
         // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a
         // skipped guard moves nothing, so the tail (planned from the same remembered cards) must not run either

@@ -29,6 +29,7 @@ struct TriggerContext
     bool turnPlayerIsMonarch = false;         ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
+    bool turnPlayerIsChosen = false;          ///< Phase events: the turn player is the one the watcher chose
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
     /// a card a delayed trigger carries.

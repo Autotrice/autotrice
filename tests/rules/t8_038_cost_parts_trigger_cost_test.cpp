@@ -125,11 +125,13 @@ TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
     expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
 }
 
-TEST(T8CostPartsTriggerCost, CounterAndCombatSelectorShapesStayManual)
+TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)
 {
     expectManual(kAttacks, "RemoveAnyCounter<3/QUEST/Permanent/permanents>");
-    expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/permanent other than the triggered "
-                           "attacker or CARDNAME>");
+    // Saw, read since #3456; attached_by_trigger_test pays it. An unknown word beside it still refuses the cost.
+    EXPECT_TRUE(triggerSupported(kAttacks, "AB$ Draw | Cost$ Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/"
+                                           "permanent other than the triggered attacker or CARDNAME>"));
+    expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedParentTarget/another permanent>");
 }
 
 TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersStaysManual)
