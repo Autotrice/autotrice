@@ -58,6 +58,9 @@ struct ZoneMoveSpec
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
+    /// `AttachAfter$ <selector>` (ChangeZone from a library onto the battlefield only): the found card enters, then
+    /// the searcher chooses a host matching the selector and it is attached there. Empty when not given.
+    QString attachAfter;
     /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
     /// when not given.
     QString attachedToPlayer;
@@ -171,8 +174,10 @@ struct ZoneMoveSpec
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     /// `ThisDefinedAndTgts$ Self` (a targeted ChangeZone only): the source of the ability moves together with the
-    /// targets. Any other value, or a move parse() can't extend to the source, is refused.
+    /// targets. Any other value, or a move parse() can't extend to the source, is refused. sourceMovesTooForm says
+    /// which form was read: `Self` (the default) or `ParentTarget` (the parent link's target moves instead).
     bool sourceMovesToo = false;
+    QString sourceMovesTooForm = QStringLiteral("Self");
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |

@@ -57,6 +57,11 @@ QString playSASelector(const QString &part)
     const QString text = part.trimmed();
     const int dot = int(text.indexOf(QLatin1Char('.')));
     const QString base = dot < 0 ? text : text.left(dot);
+    // `SpellAbility.Land`: playing a land is the one non-spell play, so the card must be a land. Any other property
+    // of a bare SpellAbility (an ability kind, not a card fact) is not read.
+    if (base == QLatin1String("SpellAbility")) {
+        return dot >= 0 && text.mid(dot + 1) == QLatin1String("Land") ? QStringLiteral("Card.Land") : QString();
+    }
     if (!bases.contains(base)) {
         return {};
     }
@@ -455,8 +460,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
                 valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
                 valid.contains(QLatin1String("Targeted."));
-            bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
-                       valid.contains(QLatin1String("YouCtrl"));
+            // `Controller$ You`: the caster is the player whose pool is searched (Twinning Glass casts from the
+            // caster's own hand), so the selector needs no YouOwn of its own.
+            const bool casterPool = ability.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            bool own = exiledWith || namesPlayer || exileOnly || casterPool ||
+                       valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -497,7 +505,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const QString amt = ability.param(QStringLiteral("Amount")).trimmed();
         bool ok = false;
         const int n = amt.toInt(&ok);
-        if (amt != QLatin1String("All") && (!ok || n < 1)) {
+        // T8-601: `Amount$ X` is "up to X" cards, X read from an SVar the server can work out (Wand of Wonder's roll).
+        const bool computedX =
+            !ok && svars && svars->contains(amt) && CountExpr::parseAmount(amt, *svars).isSupported();
+        if (amt != QLatin1String("All") && !computedX && (!ok || n < 1)) {
             reasons.append(QStringLiteral("expr:Play.Amount"));
         }
     }

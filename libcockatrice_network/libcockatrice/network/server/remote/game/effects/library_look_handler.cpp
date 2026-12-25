@@ -19,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "exiled_with.h"
 #include "server_response_containers.h"
 
 #include <QHash>
@@ -30,6 +31,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -286,6 +288,11 @@ public:
         for (int id : result.grave) {
             if (moveFromLibrary(player, ges, id, grave, 0)) {
                 movedGrave.append(id);
+                if (game && result.api == QLatin1String("Surveil")) {
+                    if (Server_Card *surveilled = grave->getCard(id)) {
+                        surveilled->setSurveilledEpoch(game->getTurnHistoryEpoch()); // `Card.surveilledThisTurn`
+                    }
+                }
             }
         }
         for (int id : result.hand) {
@@ -736,7 +743,12 @@ public:
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
-        const bool attacking = isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
+        const bool attackingDefender =
+            isDig && link.param(QStringLiteral("Attacking")).trimmed() ==
+                         QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+        const bool attacking =
+            attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
@@ -750,6 +762,36 @@ public:
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
                               QStringLiteral("resolve"));
             return reason;
+        }
+        if (attackingDefender) {
+            // The controller chooses the defending player or a planeswalker they control; only the plain player case
+            // is automated, so a defender with a planeswalker is resolved by hand.
+            const int defendingId =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+            Server_Player *defender = defendingId >= 0 ? findLivePlayer(ctx.game, defendingId) : nullptr;
+            const Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            bool hasPlaneswalker = false;
+            if (table) {
+                if (!ctx.library) {
+                    hasPlaneswalker = true;
+                } else {
+                    for (Server_Card *permanent : table->getCards()) {
+                        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                        if (!facts.typesKnown || facts.types.contains(QStringLiteral("Planeswalker"))) {
+                            hasPlaneswalker = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasPlaneswalker) {
+                const QString reason =
+                    QStringLiteral("the defending player controls a planeswalker, so which it attacks is your choice; "
+                                   "resolve the attack by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
         }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
         // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
@@ -798,6 +840,23 @@ public:
             }
             if (chooserPending) {
                 return {};
+            }
+            // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
+            // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
+            if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = p->getPlayerId();
+                may.text = QStringLiteral("Do you want to %1?").arg(api.toLower());
+                may.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
+                may.options.append({QStringLiteral("no"), QStringLiteral("No")});
+                QStringList mayReply;
+                if (!ctx.ask(may, mayReply)) {
+                    return {};
+                }
+                if (mayReply.value(0) != QLatin1String("yes")) {
+                    continue;
+                }
             }
             // A targeted Dig whose caster picks for the target may not put the target's cards into a hand or onto
             // the battlefield; a Choser$ naming a third player is the script's own intent, and the cards still go to
@@ -929,12 +988,20 @@ public:
                 // Per eligible card, the kinds it surely fits and the kinds it may fit (a DigMultiple's matching).
                 QList<QList<bool>> surelyFits;
                 QList<QList<bool>> mayFit;
+                // SHARES-VALID-REF: a ChangeValid$ that shares with a nested `Valid <selector>` reads that reference
+                // from the board once, not once per looked card.
+                rules::CardFacts selectorRefs;
+                for (const rules::ValidSelector &kind : kinds) {
+                    serverrules::fillSelectorRefFacts(selectorRefs, kind, ctx.game, *ctx.library,
+                                                      ctx.caster ? ctx.caster->getPlayerId() : -1);
+                }
                 for (Server_Card *c : looked) {
                     const bool mine = p == ctx.caster;
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, mine, false);
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
+                    facts.selectorRefs = selectorRefs.selectorRefs;
                     effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
                     // MEMORY-REFS: the resolve's remembered set, as every other zone reader hands it to a
                     // selector (`IsRemembered`).
@@ -1145,7 +1212,18 @@ public:
             int defenderPlayerId = -1;
             if (attacking && !chosen.isEmpty()) {
                 bool pending = false;
-                if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending); !reason.isEmpty()) {
+                if (attackingDefender) {
+                    defenderPlayerId =
+                        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+                    if (defenderPlayerId < 0) {
+                        const QString reason =
+                            QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                } else if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending);
+                           !reason.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
                                       QStringLiteral("resolve"));
                     return reason;
@@ -1231,8 +1309,22 @@ public:
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
                                 : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(
-                std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library, ctx.players));
+            const auto planLook = [&]() -> QString {
+                out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
+                                                                       ctx.library, ctx.players));
+                return {};
+            };
+            // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
+            // `Defined$ ExiledWith` lines (Hideaway's play line) find them. The snapshot and record effects run around
+            // the look, and the records' undo steps belong to the same resolve.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::EXILE)) {
+                if (const QString reason = effecthandlers::planRecordingExile(link, ctx, out, planLook);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                planLook();
+            }
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }

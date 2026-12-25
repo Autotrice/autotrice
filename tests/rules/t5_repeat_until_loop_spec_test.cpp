@@ -94,11 +94,12 @@ TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, RepeatOptionalStaysRefused)
+TEST(RepeatUntilLoopSpec, RepeatOptionalWithoutAStopIsSupported)
 {
+    // T8-514: a pass, then a yes/no question between passes; MaxRepeat caps how many passes are offered.
     const QStringList r =
         reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2", kLosePass);
-    EXPECT_TRUE(r.contains(QStringLiteral("param:Repeat.RepeatOptional"))) << r.join(',').toStdString();
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)
@@ -107,4 +108,33 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)
                                     "RepeatOptionalDecider$ You",
                                     kLosePass);
     EXPECT_TRUE(r.contains(QStringLiteral("param:Repeat.RepeatOptionalDecider"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalNeedsAPassTheResolverCanPauseAfter)
+{
+    // #2900: "again?" is asked on what the pass did. A pass with a coin flip can't be run and paused after.
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatOptional$ True",
+                                    QStringLiteral("SVar:DBFlip:DB$ FlipCoin | Defined$ You\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-pass:FlipCoin"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceStaysManual)
+{
+    // Dance with Calamity's shape: the loop is one arm of a choice, where the resolver doesn't pause.
+    const QStringList r =
+        reasonsOf("GenericChoice | Choices$ DBRepeat,DBLose | Defined$ You",
+                  kLosePass + QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | "
+                                             "RepeatOptional$ True | SpellDescription$ Exile a card.\n"
+                                             "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | "
+                                             "DestinationZone$ Exile\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
+{
+    // The resolver only pauses in a chain that runs straight through, the links after the loop included.
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | SubAbility$ DBFlip",
+                                    kLosePass + QStringLiteral("SVar:DBFlip:DB$ FlipCoin | SubAbility$ DBDraw\n"
+                                                               "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
 }

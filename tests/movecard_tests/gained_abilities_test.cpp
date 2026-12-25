@@ -349,7 +349,8 @@ TEST_F(GainedAbilitiesTest, GainedSecondaryAndColourLinesNoLongerVeto)
                              "Robaran Mercenaries", "Guul Draz Assassin", "Possessed Aven"}) {
         EXPECT_TRUE(vetoOf(name).isEmpty()) << name << ": " << vetoOf(name).join(",").toStdString();
     }
-    EXPECT_FALSE(vetoOf("Dark Impostor").isEmpty()) << "the cards exiled with it are not recorded";
+    EXPECT_TRUE(vetoOf("Dark Impostor").isEmpty())
+        << "the exile record answers the cards exiled with it: " << vetoOf("Dark Impostor").join(",").toStdString();
 }
 
 TEST_F(GainedAbilitiesTest, OozeUsesAnOpponentsGraveyardCreatureAsItsOwnAndUndoes)

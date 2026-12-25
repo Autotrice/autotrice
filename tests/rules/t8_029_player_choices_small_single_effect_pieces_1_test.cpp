@@ -81,6 +81,8 @@ TEST(T8_029PlayerChoices, ChooseNumberByAnotherPlayerStaysManual)
     EXPECT_TRUE(
         numberReasons("DB$ ChooseNumber | Defined$ TargetedAndYou | Min$ 1 | Max$ 3").contains("choosenumber:defined"));
     EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 3").isEmpty());
+    // t8-594: the enchanted permanent's controller is one player, found when the choice is made.
+    EXPECT_TRUE(numberReasons("DB$ ChooseNumber | Defined$ EnchantedController | ChooseAnyNumber$ True").isEmpty());
 }
 
 // choose:name-excludechosen (Garth One-Eye, The Disciple of Nissa): the offered list must drop the names
@@ -148,7 +150,7 @@ TEST(T8_029PlayerChoices, ChooseTypeFromATargetedDeckStaysManual)
 }
 
 // choose:spell-reader: a later link of the spell reads the chosen type/colour/name through a parameter the
-// reader set does not hand it to (Comply, Look at Me I'm the DCI, Prismatic Strands). The mass effects read it now.
+// reader set does not hand it to (Look at Me I'm the DCI). The mass effects read it now, and an Effect keeps it.
 TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
 {
     const QMap<QString, QString> gainControl = {
@@ -162,13 +164,13 @@ TEST(T8_029PlayerChoices, ALaterSpellLinkThatCannotReadTheChoiceStaysManual)
     EXPECT_TRUE(chosenTypeSpellReaderReasons(
                     ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBDmg")), &damageAll)
                     .isEmpty());
-    // The choice must outlive the spell: an Effect reads it after the resolve.
+    // The choice outlives the spell: an Effect keeps it for the lines it hosts (504).
     const QMap<QString, QString> effect = {
         {"DBEffect", "DB$ Effect | ReplacementEffects$ RPrevent"},
         {"RPrevent", "Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidSource$ Card.ChosenColor"}};
     EXPECT_TRUE(chosenTypeSpellReaderReasons(
                     ScriptAbility::parse(QStringLiteral("SP$ ChooseColor | SubAbility$ DBEffect")), &effect)
-                    .contains("choose:spell-reader"));
+                    .isEmpty());
 }
 
 // Standardize: AnimateAll takes `Types$ ChosenType` into its buff, so it is a reader like Animate.

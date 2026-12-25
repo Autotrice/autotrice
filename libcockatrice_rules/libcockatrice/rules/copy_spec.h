@@ -42,6 +42,9 @@ struct CopySpec
         /// Clone `UntilYourNextTurn`: the copy ends as its controller's next turn begins (restored at the turn-start
         /// sweep through the card's temp-copy record).
         UntilYourNextTurn,
+        /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
+        /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
+        UntilFaceDown,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
@@ -65,6 +68,11 @@ struct CopySpec
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
+    /// CopyPermanent `ValidSupportedCopy$ <selector>` + `RandomCopied$ True`: the token copies a card picked at random
+    /// from the card scripts whose front face passes the selector (`Creature.cmcEQX`; a mana value test reads its
+    /// SVar).
+    QString validSupportedCopy;
+    bool randomCopied = false;
     QString definedName; ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
@@ -86,6 +94,10 @@ struct CopySpec
     /// resolves it like a `Defined$` word.
     bool blocking = false;
     QString blockingDefined;
+    /// `TokenAttacking$ Remembered`: the tokens attack the player the RepeatEach pass is on (Myriad). The pass
+    /// rewrites the value to `RepeatEachPlayer` and instantiate() writes the player's id, read here; -1 when the id
+    /// isn't known (the support check) or the link isn't inside a pass.
+    int attackingRememberedPlayerId = -1;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
@@ -126,6 +138,10 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
+    /// `CopyForEachCanTarget$ <selector>`: one copy of the spell per battlefield object the selector names that the
+    /// spell could target, each copy aimed at that one object. Empty when absent.
+    QString copyForEachCanTarget;
+    ValidSelector copyForEachSelector;
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader

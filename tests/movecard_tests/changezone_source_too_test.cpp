@@ -328,17 +328,16 @@ TEST_F(ChangeZoneSourceTooTest, SupportCheckAndSpecRefuseTheSameShapes)
     };
     for (const QString &good : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self"),
                                 QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | TargetMax$ 2"),
+                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ 0"),
+                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                 QStringLiteral("Destination$ Library | Shuffle$ True | ThisDefinedAndTgts$ Self")}) {
         EXPECT_FALSE(refused(base + good)) << good.toStdString();
         EXPECT_EQ(rules::checkAbilityLink(ScriptAbility::parse(base + good)), QStringList{}) << good.toStdString();
     }
-    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ ParentTarget"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ TopOfLibrary"),
-                               QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ 0"),
+    for (const QString &bad : {QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ TopOfLibrary"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMin$ X"),
                                QStringLiteral("Destination$ Hand | ThisDefinedAndTgts$ Self | TargetMax$ X"),
                                QStringLiteral("Destination$ Library | ThisDefinedAndTgts$ Self"),
-                               QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | RememberChanged$ True"),
                                QStringLiteral("Destination$ Exile | ThisDefinedAndTgts$ Self | "
                                               "Duration$ UntilHostLeavesPlay")}) {
         EXPECT_TRUE(refused(base + bad)) << bad.toStdString();
@@ -503,16 +502,19 @@ TEST_F(ChangeZoneSourceTooTest, GraveyardSourceGoneOnlyTheTargetReturns)
     EXPECT_EQ(count(me, ZoneNames::EXILE, "Test Sand"), 1);
 }
 
-// "Up to one target" from the graveyard: with no target the resolver stops before the move, so the source would stay.
-// The whole shape is left to the players.
-TEST_F(ChangeZoneSourceTooTest, UpToOneTargetStaysManual)
+// "Up to one target" from the graveyard: with no target chosen the source still moves (the resolver runs the link
+// for its source alone).
+TEST_F(ChangeZoneSourceTooTest, UpToOneTargetReturnsOnlyTheSource)
 {
     startGame();
     Server_Player *me = players[0];
     Server_Card *squee = put(me, "Test Squee", ZoneNames::GRAVE);
-    EXPECT_EQ(activate(me, squee), nullptr);
-    EXPECT_EQ(count(me, ZoneNames::GRAVE, "Test Squee"), 1);
-    EXPECT_TRUE(me->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+    Server_Card *token = activate(me, squee);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(me, token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Squee"), 1);
+    EXPECT_EQ(count(me, ZoneNames::GRAVE, "Test Squee"), 0);
 }
 
 } // namespace

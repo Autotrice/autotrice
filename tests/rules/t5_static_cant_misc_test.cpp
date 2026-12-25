@@ -122,10 +122,14 @@ TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
     EXPECT_TRUE(attach.contains(QStringLiteral("static:CantAttach:param:CantAttach.ValidCardToTarget")))
         << attach.join(',').toStdString();
 
-    const QStringList activate = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
+    const QStringList activate = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedController | "
                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(activate.contains(QStringLiteral("static:CantBeActivated:param:CantBeActivated.Activator")))
         << activate.join(',').toStdString();
+    // Overwhelming Splendor's own form is read since #3031.
+    const QStringList enchanted = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
+                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
+    EXPECT_TRUE(enchanted.isEmpty()) << enchanted.join(',').toStdString();
 
     const QStringList draw = reasonsOf("S:Mode$ CantDraw | ValidPlayer$ You | EffectZone$ Command | Description$ x");
     EXPECT_TRUE(draw.contains(QStringLiteral("static:CantDraw:zone:Command"))) << draw.join(',').toStdString();

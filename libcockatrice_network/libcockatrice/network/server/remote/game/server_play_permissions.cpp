@@ -103,6 +103,9 @@ QString zoneNameFor(const QString &affectedZone)
     if (affectedZone == QLatin1String("Exile")) {
         return ZoneNames::EXILE;
     }
+    if (affectedZone == QLatin1String("Sideboard")) {
+        return ZoneNames::SIDEBOARD; // "outside the game"
+    }
     return ZoneNames::DECK;
 }
 
@@ -118,6 +121,9 @@ bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString
     if (zoneName == ZoneNames::DECK) {
         return spec.coversZone(QStringLiteral("Library"));
     }
+    if (zoneName == ZoneNames::SIDEBOARD) {
+        return spec.coversZone(QStringLiteral("Sideboard"));
+    }
     return false;
 }
 
@@ -125,15 +131,16 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
 {
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *z = player ? player->getZones().value(zone, nullptr) : nullptr;
-    return z ? z->getCard(cardId) : nullptr;
-}
-
-/// FLASHBACK-GRANT: a granted Flashback costs the card's mana cost; a card without one can't be cast with it (CR
-/// 118.6).
-bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    const rules::CardFace *face = faceOf(library, card);
-    return face && rules::hasPayableManaCost(face->manaCost);
+    if (!z) {
+        return nullptr;
+    }
+    // A hidden zone (library, sideboard) addresses getCard() by position, not id: look the id up by hand.
+    for (Server_Card *card : z->getCards()) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
@@ -236,6 +243,9 @@ void collectCandidates(Server_Game *game,
             if (!z) {
                 continue;
             }
+            if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
+                continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
+            }
             QList<Server_Card *> candidates = z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
@@ -264,7 +274,12 @@ void collectCandidates(Server_Game *game,
                 rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
-                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                facts.offBattlefield = true;   // Permanent must match permanent types, not instants/sorceries
+                facts.exiledByYouKnown = true; // `ExiledByYou`: exiled by an effect the host's controller controlled
+                facts.exiledByYou = zone == ZoneNames::EXILE && card->getExiledByPlayerId() == host->getPlayerId();
+                facts.surveilledKnown = true; // `surveilledThisTurn`
+                facts.surveilledThisTurn =
+                    yours && zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
                 if (effect) {
                     markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
                 }
@@ -295,6 +310,7 @@ void collectCandidates(Server_Game *game,
                 p.ignoreType = spec.ignoreType;
                 p.exileAfter = spec.exileAfter;
                 p.withFlash = spec.withFlash;
+                p.castMode = spec.castMode;
                 if (group > 0) {
                     // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                     // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -484,8 +500,7 @@ void addEffectPermissions(Server_Game *game,
                 // `Card.cmcLTX` with `X:Count$ChosenNumber`: the number this Effect stamped.
                 spec.affected.bindX(*effect.chosenNumber);
             } else {
-                const rules::CountExpr expr =
-                    rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
+                const rules::CountExpr expr = rules::CountExpr::parseAmount(spec.affected.xVar, effect.face->svars);
                 const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
                 if (!x) {
                     continue;
@@ -757,12 +772,9 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (const PlayPermission &p : permissions) {
-        const Server_Card *card = p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty()
-                                      ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
-                                      : nullptr;
-        if (card) {
+        if (const Server_Card *card = findCard(game, p.cardPlayerId, p.zone, p.cardId)) {
             spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
-                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost});
+                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost, p.castMode});
         }
     }
 }
@@ -826,6 +838,61 @@ QString PlayPermissionBook::castAltManaOf(int playerId, const Server_Card *spell
         }
     }
     return {};
+}
+
+QString PlayPermissionBook::castModeOf(int playerId, const Server_Card *spell) const
+{
+    for (const SpendAllowance &a : castSpends) {
+        if (a.playerId == playerId && a.card == spell && !a.castMode.isEmpty()) {
+            return a.castMode;
+        }
+    }
+    // The cast may not have been noted yet (nothing pruned since): judge the outstanding offer the same way.
+    for (const SpendAllowance &a : spendOffers) {
+        const auto *card = qobject_cast<const Server_Card *>(a.card.data());
+        if (a.playerId == playerId && card == spell && !a.castMode.isEmpty() && card->getZone() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::STACK) && card->getCastFromZone() == a.zone &&
+            card->getZoneChanges() == a.zoneChanges + 1) {
+            return a.castMode;
+        }
+    }
+    return {};
+}
+
+bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell) const
+{
+    if (!spell) {
+        return false;
+    }
+    const Server_CardZone *zone = spell->getZone();
+    if (!zone) {
+        return false;
+    }
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        const QString fromZone = spell->getCastFromZone();
+        for (const SpendAllowance &a : castSpends) {
+            if (a.playerId == playerId && a.card == spell && a.zone == fromZone &&
+                spell->getZoneChanges() == a.zoneChanges + 1) {
+                return true;
+            }
+        }
+        // The cast may not have been noted yet (nothing pruned since): judge the outstanding offer the same way.
+        for (const SpendAllowance &a : spendOffers) {
+            if (a.playerId == playerId && a.card == spell && a.zone == fromZone &&
+                spell->getZoneChanges() == a.zoneChanges + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // Cost preview of a card still in its origin zone: a pending offer matches at its current zone-change count.
+    for (const SpendAllowance &a : spendOffers) {
+        if (a.playerId == playerId && a.card == spell && a.zone == zone->getName() &&
+            spell->getZoneChanges() == a.zoneChanges) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
@@ -897,7 +964,7 @@ void PlayPermissionBook::giveBackLimit(const Server_Card *card)
     }
 }
 
-int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
+int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const Server_Card *played)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!library || !game->getAutomateCardEffects()) {
@@ -927,6 +994,14 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
         }
         return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
     };
+    // The most-permanents answer for a `withMostPermanentInPlay` Player$: whether the counted player leads, which
+    // only the board can tell (a tie is not a lead).
+    auto mostPermanentsFor = [&](const rules::LandPlayStatic &spec) -> std::optional<bool> {
+        if (!spec.target.mostPermanents || !limited) {
+            return std::nullopt;
+        }
+        return serverrules::controlsMostPermanents(limited);
+    };
     // A gated static applies only while its condition holds (the board is read only for a gated line).
     auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face, Server_Player *controller,
                               const Server_Card *card) -> bool {
@@ -955,7 +1030,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
             const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked)) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked,
+                              mostPermanentsFor(spec))) {
                 continue;
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
@@ -1030,7 +1106,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
             if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
-                              limitedAttacked)) {
+                              limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
             }
             if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
@@ -1053,8 +1129,21 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone)
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
-                          rememberedPlayer, limitedAttacked)) {
+                          rememberedPlayer, limitedAttacked, mostPermanentsFor(spec))) {
             continue;
+        }
+        if (spec.namedCardOnly) {
+            // The land must carry the name the Effect's spell chose; no card to judge, or no name chosen, never
+            // forbids.
+            if (!played || effect.chosenName.isEmpty()) {
+                continue;
+            }
+            rules::CardFacts facts = factsOf(*library, played, true);
+            facts.sourceChosenKnown = true;
+            facts.sourceChosenName = effect.chosenName;
+            if (spec.namedCard.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
         }
         if (spec.forbids && spec.appliesFrom(fromZone)) {
             forbidden = true;
@@ -1084,6 +1173,18 @@ int endOfCombatEpochFor(Server_Game *game, int playerId)
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
+}
+
+bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const rules::CardFace *face = faceOf(library, card)) {
+        return rules::hasPayableManaCost(face->manaCost);
+    }
+    if (const auto split = splitAwayFromStack(library, card)) {
+        return std::any_of(split->faces.cbegin(), split->faces.cend(),
+                           [](const rules::CardFace &f) { return rules::hasPayableManaCost(f.manaCost); });
+    }
+    return false;
 }
 
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
@@ -1172,7 +1273,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         return price;
     }
     const QString from = spell->getCastFromZone();
-    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK &&
+        from != ZoneNames::SIDEBOARD) {
         return price;
     }
     const QList<Server_Player *> players = livePlayers(game);
@@ -1316,7 +1418,10 @@ void noteCastThroughSources(Server_Game *game,
     const QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
     PlayPermissionBook &book = game->getPlayBook();
     for (const CardToMove &entry : move.cards_to_move().card()) {
-        const Server_Card *card = findCard(game, startId, zone, entry.card_id());
+        // Command_MoveCard addresses a hidden zone (library, sideboard) by position, so go through getCard().
+        Server_AbstractPlayer *startPlayer = game->getPlayer(startId);
+        Server_CardZone *startZone = startPlayer ? startPlayer->getZones().value(zone, nullptr) : nullptr;
+        const Server_Card *card = startZone ? startZone->getCard(entry.card_id()) : nullptr;
         if (!card) {
             continue;
         }
@@ -1350,7 +1455,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-         move.start_zone() == ZoneNames::DECK)) {
+         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD)) {
         noteCastThroughSources(game, *library, playerId, startId, move);
         return check;
     }
@@ -1370,7 +1475,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-        move.start_zone() == ZoneNames::DECK) {
+        move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {
         noteCastThroughSources(game, *library, playerId, startId, move);
     }
     return check;
@@ -1396,11 +1501,13 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             continue;
         }
         const int played = game->noteLandPlayed(playerId);
+        // The ChangesZoneAll batch of this move is a land play: `ValidCause$ LandAbility` and its inversion read it.
+        game->markLandPlayBatch(const_cast<Server_Card *>(card), check.startZone);
         if (game->getAutomateCardEffects()) {
             game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
-                                check.startZone);
+                                check.startZone, QString(), played);
         }
-        const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone));
+        const int most = maxLandPlays(game, playerId, affectedZoneWordOf(check.startZone), card);
         if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);

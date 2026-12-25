@@ -47,6 +47,8 @@ private:
     rules::RestrictedMana restrictedLots;
     /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
     rules::ManaPool persistentMana;
+    /// The part of persistentMana made by CombatMana$ True: it stays only until the end of combat.
+    rules::ManaPool combatMana;
     static constexpr int MAX_MANA_HISTORY = 20;
     /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
     /// the command that made it are kept with it and withdrawn when it is undone.
@@ -143,12 +145,21 @@ public:
     /// Adds (or subtracts when negative, clamped to >= 0) @p delta of PersistentMana$ True mana for @p type.
     void addPersistentMana(int type, int delta);
     /// Deducts up to @p spent from persistentMana (spending non-persistent mana first from @p counterBefore).
-    int takePersistentMana(int type, int spent, int counterBefore);
+    /// @p combatSpent, when given, receives the part that was CombatMana$ True.
+    int takePersistentMana(int type, int spent, int counterBefore, int *combatSpent = nullptr);
     void syncPersistentMana();
     void clearPersistentMana();
     const rules::ManaPool &getPersistentMana() const
     {
         return persistentMana;
+    }
+    /// Adds (or subtracts) the CombatMana$ True part of the kept mana for @p type; never more than persistentMana.
+    void addCombatMana(int type, int delta);
+    /// The combat-bound part of the kept mana is over: it leaves persistentMana (the pool empties after).
+    void endCombatMana();
+    const rules::ManaPool &getCombatMana() const
+    {
+        return combatMana;
     }
     /// True if any mana pool counter exceeds what @p retainedMask and persistentMana retain.
     bool hasManaToEmpty(int retainedMask) const;
@@ -402,6 +413,8 @@ public:
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
+    Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,

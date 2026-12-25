@@ -91,8 +91,18 @@ TEST(T8CostPartsManaCost, OtherPartsStillNameTheirReason)
               QStringList{QStringLiteral("mana-cost:CollectEvidence<X>")});
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T Forage | Produced$ Combo Any | Amount$ 2"),
               QStringList{QStringLiteral("mana-cost:Forage")});
-    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T untapYType<1/Land.OppCtrl/land> | Produced$ G"),
-              QStringList{QStringLiteral("mana-cost:untapYType<1/Land.OppCtrl/land>")});
+}
+
+TEST(T8CostPartsManaCost, UntapYTypeIsAPickOfTappedPermanents)
+{
+    // Benthic Explorers' cost (#2798): untap a tapped land an opponent controls.
+    const ManaAbility ability = abilityOf("AB$ Mana | Cost$ T untapYType<1/Land.OppCtrl/land> | Produced$ G");
+    EXPECT_TRUE(ability.isSupported()) << ability.unsupported.join(',').toStdString();
+    EXPECT_TRUE(ability.tapUntaps);
+    EXPECT_EQ(ability.tapAmount, 1);
+    // A pick whose filter nobody can read is still refused.
+    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T untapYType<1/Land.noSuchFilter/land> | Produced$ G"),
+              QStringList{QStringLiteral("mana-cost:untapYType<1/Land.noSuchFilter/land>")});
 }
 
 TEST(T8CostPartsManaCost, CollectEvidenceIsAGraveyardPickByManaValue)

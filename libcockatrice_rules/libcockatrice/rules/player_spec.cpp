@@ -220,6 +220,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     } else if (prop == QLatin1String("NonTargeted")) {
         // `Player.NonTargeted` (Death by Dragons): every player but the one this link targets.
         spec.kind = K::NotTargetedPlayer;
+    } else if (prop == QLatin1String("NonTargetedController")) {
+        // `NonTargetedController` (Fractured Identity): every player but the target's controller.
+        spec.kind = K::NonTargetedController;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
     } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
@@ -238,6 +241,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
         spec.kind = K::NextPlayerToYourRight;
+    } else if (prop == QLatin1String("NextOpponentToYourLeft")) {
+        spec.kind = K::NextOpponentToYourLeft;
     } else if (prop == QLatin1String("ChoosingPlayer")) {
         spec.kind = K::ChoosingPlayer;
     } else if (prop == QLatin1String("IsCorrupted")) {
@@ -246,6 +251,12 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::AtMaxSpeed;
     } else if (prop == QLatin1String("!MaxSpeed")) {
         spec.kind = K::NotAtMaxSpeed;
+    } else if (prop.startsWith(QLatin1String("NotedFor")) && prop.size() > 8) {
+        spec.kind = K::NotedFor;
+        spec.notedName = prop.mid(8);
+    } else if (prop == QLatin1String("isMonarch")) {
+        // `Player.isMonarch`: M'Baku's "if that player is the monarch" (ConditionPlayerContains$).
+        spec.kind = K::IsMonarch;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (prop == QLatin1String("!EnchantedBy")) {
@@ -263,6 +274,8 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
+    } else if (prop == QLatin1String("TappedLandForManaThisTurn")) {
+        spec.kind = K::TappedLandForManaThisTurn;
     } else if (prop == QLatin1String("attackedBySourceThisTurn")) {
         // Angel of Destiny: `LosesGame | Defined$ Player.attackedBySourceThisTurn` names the players the source
         // (the attacking permanent) attacked this turn; the turn history keeps that record.
@@ -389,6 +402,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         parsed.base = kind;
         spec.kind = parsed.kind;
         spec.selector = parsed.selector;
+        spec.notedName = parsed.notedName;
         spec.base = parsed.base;
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
@@ -404,6 +418,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         if (applyPlayerProperty(form.mid(1), parsed)) {
             spec.kind = parsed.kind;
             spec.selector = parsed.selector;
+            spec.notedName = parsed.notedName;
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;
@@ -609,6 +624,36 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
            kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
            kind == Kind::TriggeredCauseController;
+}
+
+bool PlayerSpec::namesOnePlayer() const
+{
+    if (form.isEmpty() || hasPlayerCompare()) {
+        return false;
+    }
+    // The kinds that always name several players (or none): the same ones the server's shared chooser refuses.
+    switch (kind) {
+        case Kind::Unsupported:
+        case Kind::Each:
+        case Kind::Opponents:
+        case Kind::OppNonTriggeredTarget:
+            return false;
+        default:
+            return true;
+    }
+}
+
+QString PlayerSpec::topOfLibraryPlayer(const QString &defined)
+{
+    const QString value = defined.trimmed();
+    for (const QString &prefix : {QStringLiteral("ValidLibrary Card.TopLibrary+ControlledBy "),
+                                  QStringLiteral("ValidLibrary Card.TopLibrary+OwnedBy ")}) {
+        if (value.startsWith(prefix)) {
+            const QString who = value.mid(prefix.size()).trimmed();
+            return PlayerSpec::parse(who).namesOnePlayer() ? who : QString();
+        }
+    }
+    return {};
 }
 
 bool PlayerSpec::namesOwner() const

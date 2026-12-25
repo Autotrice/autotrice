@@ -1,7 +1,7 @@
 // T5B-API-TURN-STRUCTURE: the turn-structure APIs. EndOfTurn arms an end-step duty, EndCombatPhase ends combat,
 // ReverseTurnOrder flips the turn order, and AddPhase knows the `Beginning` and `End of Turn` phase names.
-// ControlPlayer and ControlSpell need a different seam (redirecting a player's prompts, changing a stack item's
-// controller) and stay manual. Scripts are made-up cards.
+// ControlPlayer needs a different seam (redirecting a player's prompts) and stays manual; ControlSpell is read since
+// T8-494 (taking control of a spell on the stack). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -62,10 +62,11 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
     EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ Bogus").isEmpty());
 }
 
-TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellStayManual)
+TEST(T5ApiTurnStructure, ControlPlayerStaysManualAndControlSpellIsRead)
 {
-    // ControlPlayer would have to redirect every prompt of the controlled player's turn to the master's client;
-    // ControlSpell would have to change a stack item's controller. Neither seam exists yet.
+    // ControlPlayer would have to redirect every prompt of the controlled player's turn to the master's client.
     EXPECT_FALSE(reasonsFor("ControlPlayer | ValidTgts$ Player").isEmpty());
-    EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
+    // T8-494 reads ControlSpell: the spell's controller is the player whose stack zone holds it.
+    EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
+    EXPECT_FALSE(reasonsFor("ControlSpell | Mode$ Gain").isEmpty()) << "no target and no Defined$";
 }

@@ -12,6 +12,7 @@
 #include "guarded_effect.h"
 
 #include <QSet>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -585,6 +586,23 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     };
     /// One count over the cards of this gate's zone set (or the defined cards), with @p selector.
     auto countWith = [&](const rules::ValidSelector &selector, const QString &raw, int &into) -> QString {
+        if (!gate.rememberedPlayerForm.isEmpty()) {
+            // `ConditionPresent$ Player|Opponent|You` over `ConditionDefined$ Remembered`: the players an earlier
+            // link remembered (a PutCounter's RememberPut). Unknown memory refuses, never counts zero.
+            const std::optional<QList<int>> ids = definedresolver::rememberedPlayerIds(ctx);
+            if (!ids) {
+                return manual;
+            }
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(gate.rememberedPlayerForm);
+            for (const int id : *ids) {
+                if (who.kind == rules::PlayerSpec::Kind::Each ||
+                    (who.kind == rules::PlayerSpec::Kind::You && id == ctx.caster->getPlayerId()) ||
+                    (who.kind == rules::PlayerSpec::Kind::Opponents && id != ctx.caster->getPlayerId())) {
+                    ++into;
+                }
+            }
+            return {};
+        }
         rules::ValidSelector sel = selector;
         if (sel.usesX()) { // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
             int x = 0;
@@ -628,7 +646,26 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             // includes the stack is left to the players.
             const QStringList zones = gate.zone.split(QLatin1Char(','));
             if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
-                return manual;
+                // KW-TEAMWORK: `ConditionZone$ Stack | ConditionPresent$ Card.Self+Teamwork` asks the resolving spell
+                // about itself: its own cast flags. Any other Self test over the stack is left to the players.
+                const bool onStack = zones.size() == 1 && ctx.spell && !ctx.spell->isOfferedAbility() &&
+                                     !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
+                                     ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+                if (!onStack || !raw.trimmed().startsWith(QLatin1String("Card.Self"))) {
+                    return manual;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, ctx.spell, true, true);
+                const rules::CardFace *selfFace = serverrules::faceOf(*ctx.library, ctx.spell);
+                const std::optional<bool> teamwork =
+                    rules::teamworkPaid(selfFace ? selfFace->keywords : QStringList(), ctx.spell->getTeamwork());
+                facts.teamworkKnown = teamwork.has_value();
+                facts.teamwork = teamwork.value_or(false);
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return manual;
+                }
+                into = m == rules::Match::Yes ? 1 : 0;
+                return {};
             }
             for (const QString &rawZone : zones) {
                 const QString zoneName = rawZone.trimmed();

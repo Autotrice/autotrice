@@ -66,6 +66,9 @@ struct PanharmoniconStatic
     /// ValidCard$ named `inZoneBattlefield`: a card that already left the battlefield does not count.
     bool watcherOnBattlefield = false;
     ValidSelector validCard;
+    /// ValidCard$ `<selector>.IsRemembered` (taken out of validCard): the watcher must be a card the hosting Effect
+    /// remembers. Only an Effect's static can answer it; a permanent's own line with it covers nothing.
+    bool watcherRemembered = false;
     ValidSelector validCause;
     /// LifeGained: `ValidPlayer$` (whose life gain counts); None when absent.
     ValidSelector::PlayerWord validPlayer = ValidSelector::PlayerWord::None;

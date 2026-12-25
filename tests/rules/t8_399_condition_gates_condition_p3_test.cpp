@@ -1,9 +1,10 @@
 // t8-399 Condition gates (part 3): the shared gate reads `Condition$ Foretold` as a cast flag (the spell was cast
-// after being foretold). `Condition$ Surge` and Paliano's draft-chosen colour stay manual: the server does not price
-// the surge cost and has no draft. Scripts are made-up Forge syntax, except the card shapes the coverage dump listed
+// after being foretold). `Condition$ Surge` is one too (the surge cost was paid). Paliano's draft-chosen colour stays
+// manual: the server has no draft. Scripts are made-up Forge syntax, except the card shapes the coverage dump listed
 // (Poison the Cup, A-Alrund's Epiphany, Crush of Tentacles, Paliano, the High City).
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/script_support.h>
@@ -95,16 +96,14 @@ TEST(T8_399ConditionGatesConditionP3, AlrundsEpiphanyTokenGateIsSupported)
     EXPECT_FALSE(hasReason(s, QStringLiteral("param:Token.Condition")));
 }
 
-TEST(T8_399ConditionGatesConditionP3, SurgeStaysManual)
+TEST(T8_399ConditionGatesConditionP3, SurgeIsACastFlag)
 {
-    // Crush of Tentacles: "If this spell's surge cost was paid, create ...". The server does not price the surge
-    // alternative cost, so nothing can say whether it was paid; the gate refuses rather than guess.
+    // Crush of Tentacles: "If this spell's surge cost was paid, create ...". Surge is a cast flag the server records
+    // on the card when it prices the surge alternative cost, read like Evoked: it is not a named LinkCondition.
+    EXPECT_TRUE(hasSurgedCondition(link("DB$ Token | Condition$ Surge")));
+    EXPECT_FALSE(LinkGate::hasNamedCondition(link("DB$ Token | Condition$ Surge")));
     const LinkGate g = gate("DB$ Token | TokenScript$ u_8_8_octopus | TokenOwner$ You | Condition$ Surge");
-    EXPECT_TRUE(g.present);
-    EXPECT_FALSE(g.isSupported());
-    EXPECT_TRUE(g.reasons.join(' ').contains(QStringLiteral("param:Token.Condition")))
-        << g.reasons.join(' ').toStdString();
-    EXPECT_NE(g.named.named, QStringLiteral("Surge"));
+    EXPECT_FALSE(g.present);
 }
 
 TEST(T8_399ConditionGatesConditionP3, PalianoDraftConditionStaysManual)

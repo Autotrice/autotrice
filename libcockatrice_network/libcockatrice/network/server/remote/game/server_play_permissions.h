@@ -87,6 +87,9 @@ struct PlayPermission
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
     /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
+    /// `ValidSA$ Spell.<mode>`: the permission is only for that cast mode (Blitz, Surge, ...). Empty: any cast. A
+    /// cast through it is priced by the mode's alternative cost, never the normal cost.
+    QString castMode;
     bool withFlash = false; ///< MayPlayWithFlash$ True: a spell cast with it may be cast at instant speed
     int cardZoneChanges =
         -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
@@ -121,6 +124,7 @@ struct SpendAllowance
     bool convert = true;  ///< false: the permission only grants flash timing, no mana conversion
     bool flash = false;   ///< MayPlayWithFlash$: the spell may be cast as though it had flash
     QString altManaCost;  ///< MAYPLAY-ALT: a stored grant's alternative mana cost, kept for the spell it cast
+    QString castMode;     ///< `ValidSA$ Spell.<mode>`: the cast mode the permission is for, kept for the spell it cast
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -195,6 +199,12 @@ public:
     /// MAYPLAY-ALT: the alternative mana cost of the stored grant @p spell was cast by @p playerId through, or empty.
     /// Reads the cast's noted spend first, then the offers still pending (nothing pruned since the cast).
     [[nodiscard]] QString castAltManaOf(int playerId, const Server_Card *spell) const;
+    /// The cast mode (`ValidSA$ Spell.<mode>`) of the grant @p spell was cast by @p playerId through, or empty. Read
+    /// like castAltManaOf.
+    [[nodiscard]] QString castModeOf(int playerId, const Server_Card *spell) const;
+    /// Whether @p spell was cast by @p playerId through a play permission from its origin zone (or is currently
+    /// offered one while still in that zone, for a cost preview). Read like castAltManaOf.
+    [[nodiscard]] bool castPermittedOf(int playerId, const Server_Card *spell) const;
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
@@ -250,8 +260,17 @@ constexpr int kUnlimitedLandPlays = -1;
 /// lifts the limit. @p fromZone is the Forge zone word of the zone the land is played from ("Hand", "Graveyard", ...,
 /// see affectedZoneWordOf) for a `CantPlayLand | Origin$` static: one is counted only when the zone is known and
 /// matches (the notice after a play passes it; the zone-less play state does not). Always 1 with automation off,
-/// where nothing is enforced anyway.
-int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone = QString());
+/// where nothing is enforced anyway. @p played is the land being played, for an Effect's `CantPlayLand | ValidCard$
+/// Card.NamedCard` static: it forbids only the land with the name the Effect's spell chose, and is not counted
+/// without a card.
+int maxLandPlays(Server_Game *game,
+                 int playerId,
+                 const QString &fromZone = QString(),
+                 const Server_Card *played = nullptr);
+
+/// FLASHBACK-GRANT: true when @p card has a payable mana cost for a bare granted Flashback (CR 118.6; for a split
+/// card away from the stack, either half having a payable mana cost suffices per CR 709.4).
+bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.

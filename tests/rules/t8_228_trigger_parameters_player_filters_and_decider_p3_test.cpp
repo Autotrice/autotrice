@@ -204,12 +204,11 @@ TEST(T8_228TriggerPlayers, BecomeMonarchValidPlayerOfRememberedPlayerStaysManual
     EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:BecomeMonarch.ValidPlayer"});
 }
 
-TEST(T8_228TriggerPlayers, CounterAddedOnceValidPlayerStaysManualForPlayerCounters)
+TEST(T8_228TriggerPlayers, CounterAddedOnceValidPlayerIsReadForPlayerCounters)
 {
     // Brotherhood Scribe, Fabrication Module, Territorial Gorger: {E} counters go on the player, and the
-    // CounterAddedOnce event is only noted for card counters, so accepting ValidPlayer$ You here would count a
-    // trigger that never fires.
+    // CounterAddedOnce event is noted for player counters too, so ValidPlayer$ You is judged against who got them.
     const QString line =
         QStringLiteral("Mode$ CounterAddedOnce | ValidPlayer$ You | CounterType$ ENERGY | Execute$ TrigDraw");
-    EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:CounterAddedOnce.ValidPlayer"});
+    EXPECT_EQ(reasonsOf(line), QStringList());
 }

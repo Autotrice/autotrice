@@ -58,12 +58,12 @@ TEST(LibraryCountRefusal, EtbCounterRefusesLibraryCounts)
     EXPECT_FALSE(EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ X | SVarCompare$ GE2:desc.", svars).isValid());
 }
 
-TEST(LibraryCountRefusal, PtStaticRefusesLibraryCounts)
+TEST(LibraryCountRefusal, PtStaticReadsCountsOverItsControllersLibrary)
 {
     const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.YouOwn"}, {"Y", "Count$ValidLibrary Card.YouOwn"}};
     const PtStatic library =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ X"), svars);
-    EXPECT_TRUE(library.reasons.contains("count:ValidLibrary"));
+    EXPECT_FALSE(library.reasons.contains("count:ValidLibrary")); // #3252
     const PtStatic size =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ Y"), svars);
     EXPECT_FALSE(size.reasons.contains("count:ValidLibrary"));

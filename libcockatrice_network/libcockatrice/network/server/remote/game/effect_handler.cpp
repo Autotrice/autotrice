@@ -55,6 +55,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
@@ -75,6 +76,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
+    add(effecthandlers::makeMutateMergeHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());
@@ -109,6 +111,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChangeTextHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
+    add(effecthandlers::makeAttackEnlistHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());

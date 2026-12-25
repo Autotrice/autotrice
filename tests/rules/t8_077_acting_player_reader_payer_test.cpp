@@ -3,6 +3,9 @@
 // cost repeats every part whose payment reads its amount.
 // Scripts are made-up cards.
 
+#include <QDirIterator>
+#include <QFile>
+#include <QSet>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -116,10 +119,9 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsIt
 {
     // A cumulative upkeep cost is owed once per age counter. The server multiplies the part's amount and the mana,
     // so every part whose payment link reads the amount can repeat.
-    for (const char *cost :
-         {"PayLife<1>", "B PayLife<1>", "Sac<1/Creature>", "Sac<1/Land>", "Draw<1/You>", "Discard<1/Card>",
-          "AddCounter<1/M1M1>", "AddCounter<1/P1P1/Creature.OppCtrl/a creature an opponent controls>", "Mill<1>",
-          "PutCardToLibFromSameGrave<2/-1/Card>", "AddMana<1/R>"}) {
+    for (const char *cost : {"PayLife<1>", "B PayLife<1>", "Sac<1/Creature>", "Sac<1/Land>", "Draw<1/You>",
+                             "Discard<1/Card>", "AddCounter<1/M1M1>", "AddCounter<1/M1M1/CARDNAME>", "Mill<1>",
+                             "PutCardToLibFromSameGrave<2/-1/Card>", "AddMana<1/R>"}) {
         const UnlessSpec spec = UnlessSpec::parse(
             ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
                                                 "UnlessPerCounter$ AGE")
@@ -131,7 +133,8 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRepeatsEveryPartWhosePaymentReadsIt
 
 TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
 {
-    // Half a life total is not linear, the source is one card, and one counter of any type is a fixed one.
+    // Half a life total is not linear, the source is one card, and one counter of any type is a fixed one. A counter
+    // on another permanent is read since t8-644 (one pick per payment), so it is not in this list.
     for (const char *cost : {"LifeTotalHalfUp", "Sac<1/CARDNAME>", "RemoveAnyCounter<1/Any/Permanent>",
                              "ExileAnyGrave<1/Card.TriggeredCard>"}) {
         const UnlessSpec spec = UnlessSpec::parse(
@@ -147,4 +150,210 @@ TEST(T8077ActingPlayerReaderPayer, PerCounterRefusesShapesThatCannotRepeat)
                               "DB$ Sacrifice | Defined$ Self | UnlessCost$ PayLife<1> | UnlessPayer$ TriggeredPlayer | "
                               "UnlessPerCounter$ AGE"))
             .isSupported());
+}
+
+// ---- #2783: every payment link must pass its own support check, or a player who chose to pay pays nothing. ----
+
+namespace
+{
+/// The links the server runs for @p spec once somebody paid: a payer other than the caster is named by id (see the
+/// resolve in server_card_effects.cpp).
+QList<ScriptAbility> linksAsPaid(const UnlessSpec &spec)
+{
+    return spec.paymentLinks(spec.payer == UnlessSpec::Payer::You ? -1 : 2);
+}
+
+/// Every reason a payment link of @p spec is refused for, empty when all of them run.
+std::string refusedPayments(const UnlessSpec &spec, const TriggerScope &scope)
+{
+    QStringList refused;
+    for (const ScriptAbility &link : linksAsPaid(spec)) {
+        // GainLife and PutCardToLibFromSameGrave read the player an earlier ChoosePlayer link of the payment picked.
+        const QStringList reasons = checkAbilityLink(link, true, nullptr, scope);
+        if (!reasons.isEmpty()) {
+            refused.append(link.api + QStringLiteral(": ") + reasons.join(QLatin1Char(',')));
+        }
+    }
+    return refused.join(QStringLiteral("; ")).toStdString();
+}
+} // namespace
+
+TEST(T8077ActingPlayerReaderPayer, EveryPaymentLinkPassesItsSupportCheckForEveryPayer)
+{
+    TriggerScope scope;
+    scope.hasTriggeredPlayer = true;
+    scope.hasTriggeredCardController = true;
+    scope.hasTriggeredActivator = true;
+    scope.hasTriggeredSpell = true;
+    scope.hasTriggeredCard = true;
+    scope.hasTriggeredNewCard = true;
+    scope.newCardInGraveyard = true;
+    scope.hasTriggeredSource = true;
+    scope.hasTriggeredSources = true;
+    const char *payers[] = {"You",       "Targeted",           "TriggeredCardController", "TriggeredPlayer",
+                            "Player",    "TriggeredActivator", "Player.Opponent",         "TriggeredCardLKIController",
+                            "Remembered"};
+    const char *costs[] = {"PayLife<2>",
+                           "LifeTotalHalfUp",
+                           "GainLife<1/Player.Opponent>",
+                           "DamageYou<2>",
+                           "PayEnergy<2>",
+                           "Blight<1>",
+                           "ExileAnyGrave<1/Card.TriggeredNewCard>",
+                           "ExiledMoveToGrave<1/Card.OppOwn>",
+                           "ExileFromHand<1/Card>",
+                           "PutCardToLibFromGrave<1/-1/Card>",
+                           "PutCardToLibFromHand<1/0/Card>",
+                           "PutCardToLibFromSameGrave<2/-1/Card>",
+                           "RemoveAnyCounter<1/Any/CARDNAME>",
+                           "RemoveAnyCounter<1/Any/Permanent>",
+                           "Draw<1/You>",
+                           "Draw<1/Player.Activator>",
+                           "Draw<1/Player.TriggeredPlayer>",
+                           "Mill<1>",
+                           "Reveal<1/Creature>",
+                           "tapXType<1/Creature>",
+                           "tapXType<2/Creature;Treasure/creatures and/or Treasures>",
+                           "Sac<1/CARDNAME>",
+                           "Sac<1/Card.TriggeredSource>",
+                           "Sac<2/Artifact;Creature>",
+                           "SubCounter<1/OIL>",
+                           "AddCounter<1/M1M1>",
+                           "AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>",
+                           "AddMana<1/R>",
+                           "Behold<1/Elf>",
+                           "Return<1/CARDNAME>",
+                           "Return<1/Card.TriggeredSource>",
+                           "Return<1/Land>",
+                           "ExileFromGrave<1/CARDNAME>",
+                           "ExileFromGrave<2/Card>",
+                           "Discard<1/Hand>",
+                           "Discard<1/Random>",
+                           "Discard<1/Creature;Land>"};
+    for (const char *cost : costs) {
+        bool someonePays = false;
+        for (const char *payer : payers) {
+            const UnlessSpec spec =
+                UnlessSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Draw | UnlessCost$ %1 | UnlessPayer$ %2")
+                                                           .arg(QLatin1String(cost), QLatin1String(payer))));
+            if (!spec.isSupported()) {
+                continue; // the cost stays manual for this payer: nobody is asked
+            }
+            someonePays = true;
+            EXPECT_FALSE(linksAsPaid(spec).isEmpty()) << cost << " by " << payer;
+            EXPECT_EQ(refusedPayments(spec, scope), std::string()) << cost << " by " << payer;
+        }
+        EXPECT_TRUE(someonePays) << cost;
+    }
+}
+
+TEST(T8077ActingPlayerReaderPayer, ATapPaymentNamesOnePlayer)
+{
+    const auto tap = [](const char *who) {
+        return checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ Tap | Defined$ %1 | CardChoices$ "
+                                                                    "Creature.YouCtrl | AnyNumber$ True | "
+                                                                    "ChoiceAmount$ 1 | ChoiceExactly$ True")
+                                                         .arg(QLatin1String(who))));
+    };
+    EXPECT_TRUE(tap("You").isEmpty());
+    EXPECT_TRUE(tap("RepeatEachPlayer:3").isEmpty());
+    // Several players can't share one pick, and a card is not a player.
+    for (const char *who : {"Opponent", "Player", "Self", "Enchanted"}) {
+        EXPECT_EQ(tap(who), QStringList{QStringLiteral("param:Tap.Defined")}) << who;
+    }
+}
+
+// Real-script census: every non-mana unless cost the support check accepts has payment links it accepts too. Skipped
+// unless FORGE_CARDSFOLDER is set.
+TEST(T8077ActingPlayerReaderPayer, RealScriptPaymentLinksPassTheirSupportCheck)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to read real scripts";
+    }
+    int checked = 0;
+    QDirIterator it(folder, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile file(it.next());
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QString text = QString::fromUtf8(file.readAll());
+        if (!text.contains(QLatin1String("UnlessCost$")) && !text.contains(QLatin1String("Cumulative upkeep")) &&
+            !text.contains(QLatin1String("Cost$"))) {
+            continue;
+        }
+        for (const CardFace &face : CardScript::parse(text).faces) {
+            const auto walk = [&](ScriptAbility link, const TriggerScope &scope) {
+                bool target = false;
+                for (int depth = 0; link.isValid() && depth < 12; ++depth) {
+                    target = target || link.has(QStringLiteral("ValidTgts"));
+                    UnlessSpec spec = UnlessSpec::parse(link, &face.svars);
+                    if (spec.present && spec.hasPart && spec.isSupported() &&
+                        checkAbilityLink(link, true, &face.svars, scope, target).isEmpty()) {
+                        spec.part.amount = qMax(1, spec.part.amount); // worked out by the server when it asks
+                        for (CostPart &each : spec.extraParts) {
+                            each.amount = qMax(1, each.amount);
+                        }
+                        ++checked;
+                        EXPECT_EQ(refusedPayments(spec, scope), std::string())
+                            << face.name.toStdString() << ": " << link.param(QStringLiteral("UnlessCost")).toStdString()
+                            << " by " << spec.payerText.toStdString();
+                    }
+                    link = ScriptAbility::parse(face.svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
+                }
+            };
+            for (const ScriptAbility &ability : face.abilities) {
+                walk(ability, {});
+            }
+            for (const ScriptAbility &trigger : face.triggers) {
+                const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+                walk(UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))),
+                     triggerScopeFor(trigger));
+            }
+        }
+    }
+    EXPECT_GT(checked, 100);
+}
+
+TEST(T8077ActingPlayerReaderPayer, ShelteringAncientAndAborothAreAutomated)
+{
+    const auto upkeep = [](const char *cost) {
+        const FaceSupport s = checkSupport(CardScript::parse(QStringLiteral("Name:Test\nManaCost:1 G\nTypes:Creature\n"
+                                                                            "PT:5/5\nK:Cumulative upkeep:%1\n")
+                                                                 .arg(QLatin1String(cost)))
+                                               .faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(upkeep("AddCounter<1/P1P1/Creature.OppCtrl/creature an opponent controls>:Put a counter."));
+    EXPECT_TRUE(upkeep("AddCounter<1/M1M1>:Put a -1/-1 counter on CARDNAME."));
+}
+
+// The cards of #2783 and #2772, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
+TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAndShelteringAncientAreAutomated)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to read real scripts";
+    }
+    const auto unsupported = [&folder](const char *path) {
+        QStringList out;
+        QFile file(folder + QLatin1Char('/') + QLatin1String(path));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return QStringList{QStringLiteral("missing file")};
+        }
+        for (const AbilitySupport &each :
+             checkSupport(CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]).abilities) {
+            if (!each.supported) {
+                out.append(each.reasons);
+            }
+        }
+        return out;
+    };
+    for (const char *path :
+         {"k/koskun_falls.txt", "p/public_thoroughfare.txt", "c/command_bridge.txt", "s/saheeli_filigree_master.txt",
+          "r/rent_is_due.txt", "c/charismatic_conqueror.txt", "r/reservoir_kraken.txt", "a/aboroth.txt"}) {
+        EXPECT_EQ(unsupported(path).join(QLatin1Char(',')).toStdString(), std::string()) << path;
+    }
+    EXPECT_FALSE(unsupported("s/sheltering_ancient.txt").contains(QStringLiteral("unless:per-counter")));
 }

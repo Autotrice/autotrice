@@ -125,6 +125,7 @@ struct DiscoverResult
     int foundId = -1;
     QString foundName;
     bool cast = false; ///< the found card is cast (onto the stack) rather than put into the hand
+    int amount = 0;    ///< the N discovered for (TriggerCount$Amount of the Discover event)
 };
 
 class DiscoverEffect : public PlannedEffect
@@ -166,6 +167,7 @@ public:
             discovered.kind = rules::TriggerSpec::Event::Discover;
             discovered.controllerId = player->getPlayerId();
             discovered.turnPlayerId = game->getActivePlayer();
+            discovered.eventAmount = result.amount; // TriggerCount$Amount: the N discovered for
             game->noteTriggerEvent(discovered);
         }
         QList<int> rest = result.revealed;
@@ -311,6 +313,7 @@ public:
         }
         DiscoverResult result;
         result.player = player;
+        result.amount = limit;
         if (found) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;

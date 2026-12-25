@@ -126,9 +126,18 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
     EXPECT_FALSE(spec.damageDone.once);
     EXPECT_EQ(spec.turn, TriggerSpec::TurnFilter::YourTurn);
     EXPECT_TRUE(spec.unsupported.isEmpty());
+    // #2944: AtLeastOneInstance$ is compared with each hit. A value that isn't a number, or another mode, is refused.
+    const TriggerSpec instance =
+        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X");
+    EXPECT_TRUE(instance.unsupported.isEmpty()) << instance.unsupported.join(' ').toStdString();
+    EXPECT_EQ(instance.damageDone.amountCompare, QStringLiteral("EQ"));
+    EXPECT_EQ(instance.damageDone.amountOperand, 2);
     EXPECT_EQ(
-        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQX | Execute$ X").unsupported,
         (QStringList{"trigger-param:DamageDealtOnce.AtLeastOneInstance"}));
+    EXPECT_EQ(
+        specOf("Mode$ DamageDoneOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+        (QStringList{"trigger-param:DamageDoneOnce.AtLeastOneInstance"}));
     EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | PlayerTurn$ False | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDealtOnce.Turn"}));
 }

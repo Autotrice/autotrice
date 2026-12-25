@@ -199,8 +199,8 @@ struct DefinedSpec
     /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && kind != StackObject && kind != TopOfLibrary &&
-               kind != BottomOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
+        return kind != Unsupported && kind != StackObject && kind != TopOfLibrary && kind != BottomOfLibrary &&
+               (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
@@ -264,6 +264,24 @@ struct DefinedSpec
     {
         return kind == TriggeredCards || anyPart(&DefinedSpec::usesTriggeredCards);
     }
+    /// TRIGGER-POOL: the form names objects of the event that set the trigger off (`TriggeredCard`,
+    /// `TriggeredAttackers`, `TriggeredCards.<selector>`, ...), which the offer's record keeps. The shared resolver
+    /// reads them; a caller that pools cards from a trigger reads these forms the same way.
+    [[nodiscard]] bool isEventObject() const
+    {
+        switch (kind) {
+            case Triggered:
+            case TriggeredNew:
+            case TriggeredAttacker:
+            case TriggeredBlocker:
+            case TriggeredTarget:
+            case TriggeredSource:
+            case TriggeredCards:
+                return selectorErrors.isEmpty();
+            default:
+                return false;
+        }
+    }
     /// SPAWNER-REF: whether some part reads a Triggered* object of the link's own event (written without the
     /// `Spawner>` qualifier), so that event must supply it. A `Spawner>` part reads the spawning trigger's record,
     /// which the offer carries beside its own.
@@ -318,7 +336,8 @@ private:
         return kind == ValidCards || kind == AllCards || kind == ValidGraveyard || kind == ValidZone ||
                kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
                kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
-               kind == TriggeredSource || kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
+               kind == TriggeredSource || kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
+               kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {
@@ -342,6 +361,33 @@ inline QString playerCounterName(const QString &forgeType)
         return t;
     }
     return {};
+}
+
+/// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.
+inline int topNOfLibraryCount(const QString &word)
+{
+    const QString w = word.trimmed();
+    const QString head = QStringLiteral("Top_");
+    const QString tail = QStringLiteral("_OfLibrary");
+    if (!w.startsWith(head) || !w.endsWith(tail) || w.size() <= head.size() + tail.size()) {
+        return 0;
+    }
+    bool ok = false;
+    const int n = w.mid(head.size(), w.size() - head.size() - tail.size()).toInt(&ok);
+    return ok && n >= 1 && n <= 100 ? n : 0;
+}
+
+/// `ChooseFromDefined$ TopThirdOfLibrary`: a library search limited to the top third (rounded up) of the searched
+/// library. Returns the divisor (3), 0 for any other word.
+inline int topFractionOfLibraryDivisor(const QString &word)
+{
+    return word.trimmed() == QLatin1String("TopThirdOfLibrary") ? 3 : 0;
+}
+
+/// The size of the top slice a `TopThirdOfLibrary` search looks at: @p librarySize divided by the divisor, rounded up.
+inline int topFractionOfLibraryCount(int divisor, int librarySize)
+{
+    return divisor > 0 ? (librarySize + divisor - 1) / divisor : librarySize;
 }
 
 } // namespace rules

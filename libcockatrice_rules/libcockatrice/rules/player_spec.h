@@ -38,6 +38,9 @@ struct PlayerSpec
         /// `NonTargeted`: every player in the game except the player this link targets (Death by Dragons: "each player
         /// other than target player"). The link must take that player target itself (script_support checks it).
         NotTargetedPlayer,
+        /// `NonTargetedController`: every player except the controller of this link's target (Fractured Identity:
+        /// "each player other than its controller"). A targeted player counts as its own controller.
+        NonTargetedController,
         /// `.Chosen,You`: the player an earlier ChoosePlayer picked, then the caster ("you and that player each").
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
@@ -112,6 +115,9 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
+        /// history.
+        TappedLandForManaThisTurn,
         /// `Player.attackedBySourceThisTurn`: the players the ability's source attacked this turn, read from the
         /// turn history (an attacker is recorded by its identity and zone-change count).
         AttackedBySourceThisTurn,
@@ -133,6 +139,9 @@ struct PlayerSpec
         ActivePlayer,
         /// `NextPlayerToYourRight`: the seat to the caster's right (the seat before it in turn order).
         NextPlayerToYourRight,
+        /// `NextOpponentToYourLeft`: the seat to the caster's left (the seat after it in turn order), e.g. the
+        /// player who copies a spell in Barroom Brawl.
+        NextOpponentToYourLeft,
         /// `ChoosingPlayer`: the player making the choice, when the resolve records one; the caster otherwise.
         ChoosingPlayer,
         /// `Player.IsCorrupted` / `Opponent.IsCorrupted`: the players with three or more poison counters.
@@ -140,6 +149,12 @@ struct PlayerSpec
         /// `Player.MaxSpeed` / `Player.!MaxSpeed`: the players at (or not at) the highest speed, 4.
         AtMaxSpeed,
         NotAtMaxSpeed,
+        /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
+        IsMonarch,
+        /// `Player.NotedFor<name>`: the players a Bookkeeping `NoteCards$ Self | NoteCardsFor$ <name>` link noted and a
+        /// `ClearNotedCardsFor$` link has not cleared yet (the game keeps one set per name). The name is @ref
+        /// notedName.
+        NotedFor,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
@@ -162,6 +177,8 @@ struct PlayerSpec
     int rememberedId = -1; ///< RememberedPlayer: the iteration's player id
     /// OpponentOf: the player form whose opponents are named (`Player.OpponentOf TriggeredCardController`).
     QString innerForm;
+    /// NotedFor: the note's name (`Discard` in `Player.NotedForDiscard`).
+    QString notedName;
     /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
     /// RememberedController: `OppNonRememberedController` complements over the opponents only.
     bool opponentsOnly = false;
@@ -221,6 +238,15 @@ struct PlayerSpec
     }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
+    /// True when the form names at most one player an effect can act for: not a form the parser does not know,
+    /// and not one that is always several players (`Player`, `Opponent`, `OppNonTriggeredTarget`). The server's
+    /// shared chooser (defined_choosers.h) refuses the same kinds; whether the one player exists is decided at
+    /// resolve. Effects that act for one player read their `Defined$` through this.
+    bool namesOnePlayer() const;
+    /// `ValidLibrary Card.TopLibrary+ControlledBy <P>` / `...OwnedBy <P>`: a card selector that really names the
+    /// top card of one player's library. Returns the player form <P> (which namesOnePlayer accepts), or an empty
+    /// string for any other `Defined$` value. <P> says whose library the card comes from, not who acts on it.
+    static QString topOfLibraryPlayer(const QString &defined);
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
     bool namesOwner() const;
     /// OWNED-BY: whether the owner the facts name is one of the players this spec names, with the same meaning the
