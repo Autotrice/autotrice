@@ -2060,15 +2060,16 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     // A creature blocking another attacker with a blocking requirement is excused.
                     bool excused = false;
                     for (const CombatAttack &other : attacks) {
-                        excused = excused ||
-                                  (&other != &attack &&
-                                   (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
-                                    mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId})) &&
-                                   other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                        excused =
+                            excused || (&other != &attack &&
+                                        (required.contains({other.attackerPlayerId, other.attackerCardId}) ||
+                                         mustBeBlockedBy.contains({other.attackerPlayerId, other.attackerCardId})) &&
+                                        other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
                     }
-                    anyAble = anyAble ||
-                              (!excused && hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) &&
-                               ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking));
+                    anyAble =
+                        anyAble ||
+                        (!excused && hasPlace(attack, attacker, attack.defenderPlayerId, blocker->getId()) &&
+                         ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking));
                 }
                 violated = violated || (anyAble && !satisfied);
             }
