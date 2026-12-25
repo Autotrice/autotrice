@@ -485,8 +485,8 @@ struct Parser
         for (const QString &staticName : statics) {
             const QString text = svars.value(staticName).trimmed();
             const ScriptAbility parsed = ScriptAbility::parse(text);
-            if (!name.match(staticName).hasMatch() || !svars.contains(staticName) ||
-                text.contains(QLatin1Char('\n')) || !parsed.isValid() || parsed.kind != QLatin1String("Mode")) {
+            if (!name.match(staticName).hasMatch() || !svars.contains(staticName) || text.contains(QLatin1Char('\n')) ||
+                !parsed.isValid() || parsed.kind != QLatin1String("Mode")) {
                 refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
                 continue;
             }

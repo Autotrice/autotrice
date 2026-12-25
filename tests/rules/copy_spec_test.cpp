@@ -599,11 +599,13 @@ TEST(CloneSpec, AddStaticAbilitiesGrantsTheStaticLineToTheCopy)
 {
     // Cephalid Facetaker / Dollhouse of Horrors shape: the copy's face gets the `S:` line and the SVars it names.
     const QMap<QString, QString> svars{
-        {"Unblockable", "Mode$ CantBlockBy | ValidAttacker$ Creature.Self | Description$ This creature can't be blocked."},
+        {"Unblockable",
+         "Mode$ CantBlockBy | ValidAttacker$ Creature.Self | Description$ This creature can't be blocked."},
         {"ConstructBuff", "Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X"},
         {"X", "Count$Valid Construct.YouCtrl"}};
-    const CopySpec clone =
-        parseLine("DB$ Clone | ValidTgts$ Creature.Other | SetPower$ 1 | SetToughness$ 4 | AddStaticAbilities$ Unblockable", svars);
+    const CopySpec clone = parseLine(
+        "DB$ Clone | ValidTgts$ Creature.Other | SetPower$ 1 | SetToughness$ 4 | AddStaticAbilities$ Unblockable",
+        svars);
     EXPECT_TRUE(clone.isSupported()) << clone.unsupported.join(",").toStdString();
     EXPECT_EQ(clone.grantedAbility, QString("S:") + svars.value("Unblockable"));
     const CopySpec token = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ ConstructBuff", svars);
