@@ -130,6 +130,14 @@ const char *kScripts[][2] = {
     {"hunter", "Name:Test Hunter\nManaCost:W\nTypes:Creature Human Warrior\nPT:2/1\n"
                "S:Mode$ CanBlockIfReach | ValidAttacker$ Dragon | ValidBlocker$ Card.Self\n"},
     {"dragon", "Name:Test Dragon\nManaCost:4 R R\nTypes:Creature Dragon\nPT:4/4\nK:Flying\n"},
+    {"seeker", "Name:Test Seeker\nManaCost:3 R\nTypes:Creature Demon\nPT:4/3\n"
+               "S:Mode$ PlayerMustAttack | ValidPlayer$ Opponent\n"},
+    {"fence", "Name:Test Fence\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ CantAttack | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl\n"},
+    {"lord", "Name:Test Lord\nManaCost:4 R R R\nTypes:Creature Human\nPT:7/7\n"
+             "S:Mode$ CanAttackIfHaste | ValidCard$ Card.Self+!ThisTurnEntered\n"},
+    {"vigor", "Name:Test Vigor\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+              "S:Mode$ CanAttackIfHaste | ValidCard$ Creature.EnchantedBy\n"},
 };
 
 std::string makeDeck()
@@ -139,7 +147,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Trove", "Test Siege", "Test Walker", "Test Brute", "Test Wall", "Test Usher",
-                             "Test Hunter", "Test Dragon"}) {
+                             "Test Hunter", "Test Dragon", "Test Seeker", "Test Fence", "Test Fence", "Test Lord", "Test Vigor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -382,6 +390,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackWantsAnAttackerOnTheControllerEvenAfte
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
     put(players[1], "Test Trove");
     game->setActivePhase(5); // declare attackers
     // Declared (so tapped) against the third player: the controller was not attacked, so the creature is reported.
@@ -425,6 +434,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackDoesNotCountAnAttackOnTheControllersBa
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
     put(players[1], "Test Trove");
     Server_Card *siege = put(players[1], "Test Siege");
     game->setActivePhase(5);
@@ -514,4 +524,85 @@ TEST_F(CombatStaticsTest, PlayerMustAttackIsReportedOnEnteringTheDeclareStep)
     game->setActivePhase(5);
     ASSERT_EQ(game->getCombat().getIssues().size(), 1);
     EXPECT_EQ(game->getCombat().getIssues()[0].cardId, bear->getId());
+}
+
+TEST_F(CombatStaticsTest, PlayerMustAttackSkipsASickCreatureHastyOnlyAgainstOthers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Trove");
+    put(players[1], "Test Brute"); // haste against the Trove controller's opponents, not against that player
+    bear->setSummoningSick(true);
+    game->setActivePhase(5);
+    bear->setTapped(true);
+    EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+}
+
+TEST_F(CombatStaticsTest, BarePlayerMustAttackCountsABattleAsSomewhereToAttack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
+    put(players[1], "Test Seeker");
+    put(players[1], "Test Fence");
+    put(players[2], "Test Fence");
+    game->setActivePhase(5);
+    EXPECT_TRUE(issues({}).isEmpty());
+    put(players[1], "Test Siege");
+    const auto result = issues({});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+}
+
+TEST_F(CombatStaticsTest, RedeclaringOntoThePlaneswalkerForgetsTheDirectAttack)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    Server_Card *walker = put(players[0], "Test Walker");
+    Server_Card *bear = put(players[1], "Test Bear");
+    wall->setSummoningSick(false);
+    game->nextTurn();
+    game->setActivePhase(5);
+    bear->setSummoningSick(false);
+    ASSERT_EQ(declare(players[1], bear, 0), Response::RespOk);
+    ASSERT_EQ(declare(players[1], bear, 0, walker), Response::RespOk);
+    game->nextTurn();
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->setActivePhase(5);
+    wall->setTapped(false);
+    EXPECT_NE(declare(players[0], wall, 1), Response::RespOk);
+}
+
+TEST_F(CombatStaticsTest, HasteWithoutEnteringThisTurnStopsForANewArrival)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord");
+    lord->setSummoningSick(true);
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], lord, 1), Response::RespOk);
+    EXPECT_TRUE(sickIssue());
+    game->nextTurn();
+    game->nextTurn();
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    lord->setSummoningSick(true); // as after a change of control
+    lord->setTapped(false);
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], lord, 1), Response::RespOk);
+    EXPECT_FALSE(sickIssue());
+}
+
+TEST_F(CombatStaticsTest, HasteFromAnAuraCoversOnlyTheEnchantedCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *vigor = put(players[0], "Test Vigor");
+    bear->setSummoningSick(true);
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
+    EXPECT_TRUE(sickIssue());
+    vigor->setParentCard(bear);
+    ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
+    EXPECT_FALSE(sickIssue());
 }

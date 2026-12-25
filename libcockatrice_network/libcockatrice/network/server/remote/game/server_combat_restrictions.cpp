@@ -1320,12 +1320,12 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                              !againstSomeDefender([&](int defenderId) {
                                  return combatIgnoresDefender(game, library, candidate, activePlayer, defenderId);
                              })) ||
-                            (!declared && candidate->getSummoningSick() &&
+                            (candidate->getSummoningSick() &&
                              !candidateKeywords.contains(QStringLiteral("Haste")) &&
                              !againstSomeDefender([&](int defenderId) {
                                  return combatAttacksAsThoughHaste(game, library, candidate, activePlayer, defenderId);
                              })) ||
-                            attackBarredEverywhere(game, library, candidate, -1, mustDefender, true)) {
+                            attackBarredEverywhere(game, library, candidate, -1, mustDefender, mustDefender >= 0)) {
                             continue;
                         }
                         ctx.add(activePlayer, candidate->getId(),
