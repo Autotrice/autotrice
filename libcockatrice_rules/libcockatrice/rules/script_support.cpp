@@ -187,7 +187,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "DamageMap"}},
         // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$
         // Player.!IsRemembered or Player.IsRemembered reads it); the server writes it, see server_card_effects.
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen"}},
+        // ChooseSubAbility$ / CantChooseSubAbility$: the branch spliced in right after the pick, or when nobody can be
+        // picked (the server expands it, see server_card_effects), before the link's own SubAbility$.
+        {"ChoosePlayer",
+         {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen", "ChooseSubAbility",
+          "CantChooseSubAbility"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
@@ -5198,6 +5202,26 @@ void checkChain(const CardFace &face,
                 }
                 flow.writes.merge(subFlow.writes);
             }
+        }
+    }
+    if (ability.api == QLatin1String("ChoosePlayer")) {
+        // The server splices ChooseSubAbility$ (a player was picked: it reads ChosenPlayer) or CantChooseSubAbility$
+        // (nobody could be picked) right after the pick, before the link's own SubAbility$; each is checked as a chain.
+        for (const QString &key : {QStringLiteral("ChooseSubAbility"), QStringLiteral("CantChooseSubAbility")}) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            int subTargeted = targeted;
+            bool subChosen = playerChosen || key == QLatin1String("ChooseSubAbility");
+            ChainFlow subFlow = flowAfterLink(flow, ability);
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                       depth + 1, triggerScope);
+            flow.writes.merge(subFlow.writes);
         }
     }
     if (ability.api == QLatin1String("AssignGroup")) {
