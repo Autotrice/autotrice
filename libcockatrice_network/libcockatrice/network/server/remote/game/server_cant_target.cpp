@@ -375,7 +375,14 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
     if (spec.everything) {
         return rules::Match::Yes;
     }
-    if (spec.protections.isEmpty()) {
+    QList<rules::ValidSelector> protections = spec.protections;
+    if (spec.chosenTypeProtection && holder && !holder->getChosenType().trimmed().isEmpty()) {
+        const rules::ValidSelector chosen = rules::ValidSelector::parse(holder->getChosenType().trimmed());
+        if (chosen.unsupported.isEmpty()) {
+            protections.append(chosen);
+        }
+    }
+    if (protections.isEmpty()) {
         return rules::Match::No;
     }
     if (!source) {
@@ -383,7 +390,7 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
     }
     const rules::CardFacts facts = factsOf(library, source, playersOwn, source == holder, false, holder);
     rules::Match result = rules::Match::No;
-    for (const rules::ValidSelector &quality : spec.protections) {
+    for (const rules::ValidSelector &quality : std::as_const(protections)) {
         const rules::Match m = quality.matches(facts);
         if (m == rules::Match::Yes) {
             return m;
@@ -596,6 +603,47 @@ QString cantTargetPlayerRefusal(Server_Game *game,
     }
     const QString keyword = playerKeywordRefusal(game, library, caster, targeting, player);
     return keyword.isEmpty() ? QString() : QStringLiteral("that player can't be targeted: %1").arg(keyword);
+}
+
+SearchRestriction librarySearchRestriction(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const Server_Player *searching,
+                                           const Server_Player *owner,
+                                           int causeControllerId)
+{
+    SearchRestriction result;
+    if (!game || !game->getAutomateCardEffects() || !searching || !owner) {
+        return result;
+    }
+    const auto read = [&](const rules::ScriptAbility &ability, const Server_Card *card, int controllerId) {
+        const rules::LibrarySearchStatic spec = rules::LibrarySearchStatic::parse(ability);
+        if (!spec.supported() || !spec.affects(controllerId == searching->getPlayerId())) {
+            return;
+        }
+        using Kind = rules::LibrarySearchStatic::Kind;
+        if (spec.kind == Kind::TopFourOnly) {
+            result.topOnly = card;
+            result.topOnlyCount = rules::LibrarySearchStatic::topLimit;
+        } else if (spec.kind == Kind::CantSearch ||
+                   (searching->getPlayerId() == causeControllerId && searching == owner)) {
+            result.cantSearch = card;
+        }
+    };
+    const QList<Server_Player *> players = livePlayers(game);
+    for (Server_Player *controller : players) {
+        for (const Server_Card *card : permanentsOf(controller)) {
+            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->statics : decltype(face->statics){}) {
+                read(line, card, controller->getPlayerId());
+            }
+        }
+    }
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.card && entry.controller) {
+            read(entry.ability, entry.card, entry.controller->getPlayerId());
+        }
+    }
+    return result;
 }
 
 } // namespace serverrules
