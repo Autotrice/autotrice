@@ -57,6 +57,7 @@ set(HEADERS
   libcockatrice/rules/restricted_mana.h
   libcockatrice/rules/saga_spec.h
   libcockatrice/rules/script_support.h
+  libcockatrice/rules/set_constraint.h
   libcockatrice/rules/set_state_spec.h
   libcockatrice/rules/spell_ability_selector.h
   libcockatrice/rules/static_condition.h
@@ -205,6 +206,7 @@ add_library(
   libcockatrice/rules/restricted_mana.cpp
   libcockatrice/rules/saga_spec.cpp
   libcockatrice/rules/script_support.cpp
+  libcockatrice/rules/set_constraint.cpp
   libcockatrice/rules/set_state_spec.cpp
   libcockatrice/rules/spell_ability_selector.cpp
   libcockatrice/rules/static_condition.cpp

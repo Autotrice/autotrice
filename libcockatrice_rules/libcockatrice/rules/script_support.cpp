@@ -4437,6 +4437,14 @@ static bool entersChoosingPlayer(const CardFace &face)
     return spec.present && spec.playerChoice && spec.unsupported.isEmpty();
 }
 
+/// The face's permanent names a number as it enters and nothing else on it picks another, so `Count$ChosenNumber`
+/// (and `cmcEQChosen`) on it means the number the permanent kept.
+static bool entersChoosingNumber(const CardFace &face)
+{
+    const EtbChooseSpec spec = EtbChooseSpec::parse(face); // refuses a second ChooseNumber on the face
+    return spec.isReadable() && spec.numberChoice;
+}
+
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
 /// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
 /// (server_mana.cpp, abilityPicked).
@@ -6612,12 +6620,21 @@ void checkTrigger(const CardFace &face,
     // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
     // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
     // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
-    // t8-697: `Count$ChosenNumber` is the number picked as the watcher entered; no permanent keeps that pick yet, so
-    // the cast could never be judged against it and the trigger would silently never be offered.
-    const bool readsChosenNumber =
-        spec.spellFilter.usesX() && face.svars.value(spec.spellFilter.xVar()).contains(QLatin1String("ChosenNumber"));
-    if (spec.spellFilter.usesX() &&
-        ((effectHosted && !delayed) || readsChosenNumber || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
+    // t8-697 / t8-742: `ChosenNumber` is the number the watcher kept as it entered. It is only answerable for a
+    // printed trigger of a face whose enter choice stores it; otherwise the trigger would silently never be offered.
+    bool xUnreadable = false;
+    if (spec.spellFilter.usesX()) {
+        const QString var = spec.spellFilter.xVar();
+        const QString value = face.svars.value(var).trimmed();
+        const bool builtIn = var == QLatin1String("ChosenNumber") && !face.svars.contains(var);
+        if (builtIn || value.contains(QLatin1String("ChosenNumber"))) {
+            xUnreadable = effectHosted || delayed || (!builtIn && value != QLatin1String("Count$ChosenNumber")) ||
+                          !entersChoosingNumber(face);
+        } else {
+            xUnreadable = !spec.spellFilter.unreadableX(face.svars).isEmpty();
+        }
+    }
+    if (spec.spellFilter.usesX() && ((effectHosted && !delayed) || xUnreadable)) {
         const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
         if (!reasons.contains(reason)) {
