@@ -136,9 +136,15 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 
 TEST(ControlSpecGain, UnsupportedValuesGetReasons)
 {
-    const ControlSpec dur = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
+    // Read on a single permanent since #3465 (gain_control_test gives it back), but not on a mass take.
+    const ControlSpec combat =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
+    EXPECT_TRUE(combat.isSupported());
+    EXPECT_EQ(combat.duration, ControlSpec::Duration::UntilEndOfCombat);
+    const ControlSpec dur =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached"));
     EXPECT_FALSE(dur.isSupported());
-    EXPECT_TRUE(dur.reasons.contains("loseControl:EndOfCombat"));
+    EXPECT_TRUE(dur.reasons.contains("loseControl:UntilSourceUnattached"));
     const ControlSpec remembered = ability(QStringLiteral("DB$ GainControl | Defined$ ChosenCard"));
     EXPECT_TRUE(remembered.isSupported());
     const ControlSpec cmc = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature.cmcLEX"));
