@@ -613,8 +613,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("EffectZone") &&
                    reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
             continue; // a reader already named the zone it cannot be hosted from
-        } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) && ability.has(QStringLiteral("AddAbility")) &&
-                   !abilityGrant.abilitiesRun) {
+        } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) &&
+                   ability.has(QStringLiteral("AddAbility")) && !abilityGrant.abilitiesRun) {
             // The AddAbility$ key names the refused grant (whatever order the params come in, whatever zone the grant
             // reads from); a zone the walk hosts is no reason of its own.
             continue;
