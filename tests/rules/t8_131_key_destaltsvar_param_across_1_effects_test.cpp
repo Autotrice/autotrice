@@ -98,3 +98,11 @@ TEST(T8_131KeyDestaltsvarParam, AlternativeNeedsTheSVarChoice)
     EXPECT_TRUE(hasReason("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestAltSVar$ X | ChangeType$ Card",
                           "param:ChangeZone.DestAltSVar", "SVar:X:1\n"));
 }
+
+TEST(T8_131KeyDestaltsvarParam, DefinedLibraryMoveStaysManual)
+{
+    // Only a search picks between the two destinations: a Defined$ library card is not one.
+    EXPECT_TRUE(hasReason("SP$ ChangeZone | Origin$ Library | Defined$ TopOfLibrary | Destination$ Hand | "
+                          "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X",
+                          "param:ChangeZone.DestAltSVar", "SVar:X:1\n"));
+}

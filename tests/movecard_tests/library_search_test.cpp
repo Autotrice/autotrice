@@ -207,13 +207,16 @@ const char *kScripts[][2] = {
     {"altmay", "Name:Test Alt May\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X | ChangeType$ Land.Basic\n"
                "SVar:X:1\n"},
+    {"altdefined", "Name:Test Alt Defined\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                   "Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | Defined$ "
+                   "TopOfLibrary\nSVar:X:1\n"},
 };
 
 std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
 {
     DeckList deck;
     if (altCards) {
-        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
+        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May", "Test Alt Defined"}) {
             deck.addCard(name, "main");
         }
     }
@@ -1675,6 +1678,20 @@ TEST_F(LibrarySearchTest, DestAltSVarPicksTheAlternativeDestination)
     GameEventStorage done2;
     ASSERT_EQ(answer(players[0], pendingId(), {0}, done2), Response::RespOk);
     EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+}
+
+TEST_F(LibrarySearchTest, DestAltSVarOnADefinedLibraryCardStaysManual)
+{
+    altCards = true;
+    startGame();
+    // The Defined$ library move reads no DestAltSVar, so nothing moves and nothing is asked.
+    Server_Card *spell = cast(players[0], "Test Alt Defined");
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    const QList<int> before = ids(deck);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(ids(deck), before);
 }
 
 TEST_F(LibrarySearchTest, DestAltSVarMayAsksTheMover)
