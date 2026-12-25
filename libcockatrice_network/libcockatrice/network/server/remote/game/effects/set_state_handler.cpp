@@ -705,8 +705,7 @@ public:
                     }
                     rules::CardFacts facts;
                     facts.typesKnown = true;
-                    facts.types =
-                        printed->types.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+                    facts.types = printed->types.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
                     facts.youControl = controller == ctx.caster;
                     const rules::Match m = spec.newFaceSelector.matches(facts);
                     if (m == rules::Match::Unknown) {

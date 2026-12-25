@@ -22,8 +22,8 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -262,7 +262,6 @@ protected:
         return send(caster, rcmd);
     }
 
-
     /// Answers the open prompt with option @p index.
     void answer(Server_Player *player, int index)
     {
@@ -295,7 +294,6 @@ protected:
         return wall;
     }
 };
-
 
 TEST_F(RevealFaceTest, TheRevealAndNewFaceKeysAreRead)
 {
