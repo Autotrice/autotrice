@@ -5209,6 +5209,8 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     if (owed <= 0) {
         return;
     }
+    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                      QStringLiteral("a free cast still costs mana"), QStringLiteral("mana"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::COST_PAID);
     notice.set_card_id(spell->getId());
