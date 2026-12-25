@@ -579,6 +579,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::ControlsPermanent:
         // The most of a type, or of a hand size: the same board scan, counting instead of matching.
         case PlayerSpec::Kind::MostOfType:
+            // `controlsCreature_EQX` is "the fewest" only where X is known to be that count (a token's owner).
+            return !PlayerSpec::parse(who).fewest;
         case PlayerSpec::Kind::MostCardsInHand:
         // A counted hand (`HasCardsInHand_Card_EQ0`): the hand is scanned like the board.
         case PlayerSpec::Kind::HandCount:
@@ -4497,6 +4499,13 @@ void checkChain(const CardFace &face,
     }
     QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                                       flow.parentTargets && flow.parentLoneTarget);
+    if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
+        const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
+        if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
+            // Absorb Identity: the copy step can't read a target an earlier link takes off the battlefield.
+            linkReasons.append(QStringLiteral("defined:Clone.%1-moved").arg(copied));
+        }
+    }
     // T8-RADIANCE: a link with no target of its own reads the parent's already-spread set, so it is only read under a
     // parent that carries Radiance$ True too (spreading again from the spread set would reach too far).
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Radiance")) && !flow.parentRadiant &&
@@ -5722,6 +5731,8 @@ void checkChain(const CardFace &face,
             const QString who = ability.param(key).trimmed();
             const PlayerSpec spec = PlayerSpec::parse(who);
             if ((who == QLatin1String("ParentTarget") && targeted == 0) ||
+                (who == QLatin1String("ParentTargetedController") &&
+                 (!flow.parentTargets || !flow.parentLoneTarget)) || // the resolve reads one parent target
                 (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope)) ||
                 spec.kind == PlayerSpec::Kind::OppNonTriggeredTarget) { // several players: the move wants one
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
@@ -6270,6 +6281,14 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    if (const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+        valid.contains(QLatin1String("With Valid"))) {
+        // No trigger filter gets the cards of a `With Valid <selector>` reference.
+        const QString reason = QStringLiteral("trigger-valid:") + valid;
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
     // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
     // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
     // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
@@ -6691,6 +6710,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (!withUnless.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
+    }
+    // SHARES-VALID-REF: only a search's or a look's own filter gets the cards of a `With Valid <selector>` reference.
+    // In a target, a condition or a cost nothing fills them in.
+    for (const char *key : {"ValidTgts", "ConditionPresent", "ConditionPresent2", "Cost"}) {
+        if (withUnless.param(QLatin1String(key)).contains(QLatin1String("With Valid"))) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(withUnless.api, QLatin1String(key)));
+        }
     }
     // C1-5: inside a replacement body the replaced player is a player the planner names; judge the line as if it said
     // You. t5b: the same for the draw's other Replaced* words (the target's player and the source's controller).
@@ -8004,14 +8030,6 @@ bool isIgnoredParam(const QString &key)
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
-}
-
-bool ignoreEffectCostReadable(const QString &text)
-{
-    // The cost is the affected player's option to ignore the static until end of turn; the server never pays it, so
-    // only its shape is judged (a known cost part or mana, no unknown token).
-    const Cost cost = Cost::parse(text.trimmed());
-    return !cost.empty && cost.unknownTokens.isEmpty();
 }
 
 bool staticZoneOk(const ScriptAbility &ability,

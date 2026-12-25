@@ -578,6 +578,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
                         QStringLiteral("DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card");
                 }
             }
+            out.retiresEffect = true; // "the next time": the script has no self-exile tail that says so
         }
     }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the

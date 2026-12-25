@@ -4544,6 +4544,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
     rules->turnHistory->monarchAtTurnStart = getDesignationHolder(Command_SetDesignation::MONARCH);
     rules->turnHistory->combatLog = rules->lastTurnHistory->combatLog;
+    rules->turnHistory->carryDamageDealers(*rules->lastTurnHistory);
     // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
     // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or
     // Nightbound permanent then shows the face for the new state.
@@ -8297,6 +8298,11 @@ QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules:
 QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId)
 {
     return rules->castOffers.take({casterId, spellCardId});
+}
+
+void Server_Game::noteCastKicks(int casterId, const Server_Card *spell, int timesKicked)
+{
+    editTurnHistory().setCastKicks(casterId, reinterpret_cast<quintptr>(spell), timesKicked);
 }
 
 bool Server_Game::forgetLastCast(int playerId)

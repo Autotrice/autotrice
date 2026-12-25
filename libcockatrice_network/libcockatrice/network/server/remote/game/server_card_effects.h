@@ -722,6 +722,11 @@ QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
 /// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
 /// returns the new id of every restored card, keyed by (controller id, card id before it left).
 QString checkLeaveStep(Server_Game *game, const ResolveUndoStep &step);
+
+/// The LeaveBattlefield step @p at of @p steps without the cards a later shuffle step of the same record mixed into
+/// their library: undoing that shuffle first puts them back where the move left them, so checkLeaveStep must not look
+/// for them there yet.
+ResolveUndoStep withoutShuffledAway(const QList<ResolveUndoStep> &steps, int at);
 QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 /// Takes a Damage step's damage back off the card; damage that is gone already is skipped.
 void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);

@@ -598,13 +598,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         allowed.insert(QStringLiteral("UnlessDefender"));
     }
     if (hosted) {
-        // The Continuous part's affected set must be one the server can name; the optional ignore-cost is read as a
-        // rider (its payment is not offered) but an unnameable cost is a reason.
+        // The Continuous part's affected set must be one the server can name. The payment to ignore the static is not
+        // offered, so a line with one is left to the players.
         if (rest.has(QStringLiteral("Affected")) || rest.has(QStringLiteral("AffectedDefined"))) {
             continuousAffectedSelector(rest, result.reasons);
         }
-        if (rest.has(QStringLiteral("IgnoreEffectCost")) &&
-            !ignoreEffectCostReadable(rest.param(QStringLiteral("IgnoreEffectCost")))) {
+        if (rest.has(QStringLiteral("IgnoreEffectCost"))) {
             result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
         }
     }

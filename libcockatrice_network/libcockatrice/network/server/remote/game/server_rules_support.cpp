@@ -2087,9 +2087,9 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
         facts.triggeredCardObject.known = true;
         facts.triggeredCardObject.isObject = objects->triggeredCard == card;
     }
-    if (objects->triggeredAttacker) {
+    if (objects->triggeredAttackerKnown) {
         facts.triggeredAttackerObject.known = true;
-        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker && objects->triggeredAttacker == card;
     }
     if (objects->triggeredNewCard) {
         facts.triggeredNewCardObject.known = true;
@@ -3186,6 +3186,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
+                facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
+                facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
+            }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
                 facts.dealtDamageByKnown = true;
@@ -4247,8 +4253,10 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredCardsKnown,
                                              std::optional<int> xValue,
                                              const QString &producedMana,
-                                             bool producedKnown)
-    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+                                             bool producedKnown,
+                                             bool triggeredAttackerKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker),
+      triggeredAttackerKnown(triggeredAttackerKnown || triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
       triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
       producedKnown(producedKnown), previous(activeTriggeredObjects)
@@ -4579,7 +4587,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId)
+                          int youId,
+                          const Server_Card *source)
 {
     const QStringList refs = selector.shareValidRefs();
     if (refs.isEmpty() || !game || youId < 0) {
@@ -4587,8 +4596,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
     BoardEvalScope scope(game, library);
     for (const QString &ref : refs) {
-        if (facts.selectorRefs.contains(ref)) {
-            continue;
+        if (facts.selectorRefs.contains(ref) || !ref.startsWith(QLatin1String("Valid "))) {
+            continue; // `ValidExile <selector>` isn't filled here: the shares test stays unanswered
         }
         // The nested selector after the `Valid ` / `ValidExile ` word: the cards it matches are the reference set.
         const rules::ValidSelector nested = rules::ValidSelector::parse(ref.section(QLatin1Char(' '), 1));
@@ -4603,8 +4612,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                 if (!exists(each)) {
                     continue;
                 }
-                const rules::CardFacts cf =
-                    buildFacts(library, each, p->getPlayerId() == youId, false, false, nullptr, false, nullptr, false);
+                const rules::CardFacts cf = buildFacts(library, each, p->getPlayerId() == youId, each == source, false,
+                                                       nullptr, false, nullptr, false);
                 if (nested.matches(cf) != rules::Match::Yes) {
                     continue;
                 }
