@@ -620,6 +620,36 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
+// COPY-SPELL: a copy of an ability keeps the original's snapshotted source zone-change count (LKI, CR 400.7 / 707.10),
+// not the source's count now, so "dealt damage by the source" checks stay with the object that made the ability.
+TEST_F(CopySpellTest, CopyOfATriggerKeepsTheOriginalsOfferedSourceZoneChanges)
+{
+    startGame();
+    place(players[0], "Test Gainer", ZoneNames::TABLE);
+    Server_Card *resonator = place(players[0], "Test Resonator", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *trigger = offers(players[0]).first();
+    const int lki = resonator->getZoneChanges() + 5; // as if the trigger's source had changed zones since
+    trigger->setOfferedSourceZoneChanges(lki);
+
+    ASSERT_EQ(activateCmd(players[0], resonator, 0), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, players[0], trigger), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    for (Server_Card *offer : offers(players[0])) {
+        EXPECT_EQ(offer->getOfferedSourceZoneChanges(), lki);
+    }
+}
+
 // COPY-SPELL: a copy of an offered trigger keeps the face it shows. The back face's trigger and the front face's sit
 // at the same index with different effects; the copy must run the back face's, as the original does.
 TEST_F(CopySpellTest, CopyOfATriggerFromAShowingBackFaceKeepsTheFace)

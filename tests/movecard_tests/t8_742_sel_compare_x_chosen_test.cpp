@@ -120,24 +120,28 @@ const char *kScripts[][2] = {
                 "K:ETBReplacement:Other:ChooseNum\n"
                 "SVar:ChooseNum:DB$ ChooseNumber | Secretly$ True | Min$ 1 | Max$ 20 | KeepSecret$ True\n"
                 "T:Mode$ SpellCast | ValidCard$ Card.cmcEQCount$ChosenNumber | TriggerZones$ Battlefield | "
-                "Execute$ TrigDraw\n"
-                "SVar:TrigDraw:DB$ Draw\n"},
+                "ValidActivatingPlayer$ Opponent | Execute$ TrigCopy\n"
+                "SVar:TrigCopy:AB$ CopySpellAbility | Cost$ Mandatory Sac<1/CARDNAME> | "
+                "Defined$ TriggeredSpellAbility | AILogic$ Always | MayChooseTarget$ True\n"},
     {"talion", "Name:Test Talion\nManaCost:2 U B\nTypes:Legendary Creature Faerie Noble\nPT:3/4\n"
                "K:ETBReplacement:Other:ChooseNumber\n"
                "SVar:ChooseNumber:DB$ ChooseNumber | Min$ 1 | Max$ 10 | Defined$ You\n"
                "T:Mode$ SpellCast | ValidCard$ Card.cmcEQChosen,Card.powerEQChosen,Card.toughnessEQChosen | "
-               "ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
-               "SVar:TrigDraw:DB$ Draw\n"},
+               "ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDrain\n"
+               "SVar:TrigDrain:DB$ LoseLife | Defined$ TriggeredActivator | LifeAmount$ 2 | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw\n"},
     {"marvels", "Name:Test Marvels\nManaCost:2 U\nTypes:Legendary Creature Human\nPT:2/2\n"
                 "K:ETBReplacement:Other:ChooseNum\n"
                 "SVar:ChooseNum:DB$ ChooseNumber | Min$ 1\n"
                 "T:Mode$ SpellCast | ValidCard$ Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX | "
                 "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigAnim\n"
-                "SVar:TrigAnim:DB$ Animate | ValidTgts$ Creature | Types$ Artifact,Creature | Power$ X | "
+                "SVar:TrigAnim:DB$ Animate | ValidTgts$ Artifact,Creature | Types$ Artifact,Creature | Power$ X | "
                 "Toughness$ X\n"
                 "SVar:X:Count$ChosenNumber\n"},
     // Power 5, toughness 4, mana value 3.
     {"brute", "Name:Test Brute\nManaCost:2 G\nTypes:Creature Beast\nPT:5/4\n"},
+    // Power 4, toughness 2, mana value 3.
+    {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:4/2\n"},
     // Mana value 2, 1/1.
     {"imp", "Name:Test Imp\nManaCost:1 B\nTypes:Creature Imp\nPT:1/1\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"},
@@ -147,8 +151,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Comm", "Test Lockbox", "Test Talion", "Test Marvels", "Test Brute", "Test Imp", "Test Walker"}) {
+    for (const char *name : {"Test Comm", "Test Lockbox", "Test Talion", "Test Marvels", "Test Brute", "Test Ogre",
+                             "Test Imp", "Test Walker"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -505,6 +509,18 @@ TEST_F(ChosenNumberTest, SecretNumberIsNotPublishedButStillTriggers)
     EXPECT_FALSE(box->getAnnotation().contains(QLatin1Char('3')));
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Imp")), 0);
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Brute")), 1);
+    // The copy trigger sacrifices the Lockbox as its cost, then copies the spell.
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    while (game->getPendingResolve() != nullptr) {
+        ASSERT_EQ(answer({0}), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(box->getId()), nullptr) << "sacrificed";
+    int spells = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        spells += c->getName() == QLatin1String("Test Brute") ? 1 : 0;
+    }
+    EXPECT_EQ(spells, 1) << "the copy, controlled by the Lockbox's controller";
 }
 
 TEST_F(ChosenNumberTest, PowerAndToughnessAreComparedWithTheNumber)
@@ -516,6 +532,12 @@ TEST_F(ChosenNumberTest, PowerAndToughnessAreComparedWithTheNumber)
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Imp")), 0);
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Brute")), 1);  // toughness 4
     EXPECT_EQ(cast(players[1], QStringLiteral("Test Walker")), 0); // no power, mana value 3
+    const int life = players[1]->getLifeTotal();
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
 }
 
 TEST_F(ChosenNumberTest, UnboundedNumberComparesPrintedLoyaltyAndFeedsX)
@@ -534,4 +556,61 @@ TEST_F(ChosenNumberTest, UnboundedNumberComparesPrintedLoyaltyAndFeedsX)
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the target is asked";
     ASSERT_EQ(answer({0}), Response::RespOk);
     EXPECT_EQ(marvels->getPT(), QStringLiteral("4/4"));
+}
+
+TEST_F(ChosenNumberTest, PowerAndToughnessEqualToXAreComparedWithTheNumber)
+{
+    startGame();
+    enter(QStringLiteral("Test Marvels"));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerAmount(4), Response::RespOk);
+    EXPECT_EQ(cast(players[0], QStringLiteral("Test Imp")), 0);
+    EXPECT_EQ(cast(players[0], QStringLiteral("Test Ogre")), 1);  // power 4
+    EXPECT_EQ(cast(players[0], QStringLiteral("Test Brute")), 1); // toughness 4
+}
+
+/// CR 608.2h: Marvels leaves before its trigger resolves; the trigger uses the number it had, not nothing.
+TEST_F(ChosenNumberTest, TriggerUsesTheLastKnownNumberAfterTheSourceLeaves)
+{
+    startGame();
+    Server_Card *marvels = enter(QStringLiteral("Test Marvels"));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerAmount(4), Response::RespOk);
+    Server_Card *brute = place(players[0], QStringLiteral("Test Brute"), ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], QStringLiteral("Test Walker")), 1);
+    ASSERT_EQ(moveCmd(players[0], marvels, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the trigger stays on the stack";
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    while (game->getPendingResolve() != nullptr) {
+        ASSERT_EQ(answer({0}), Response::RespOk);
+    }
+    EXPECT_EQ(brute->getPT(), QStringLiteral("4/4"));
+}
+
+/// CR 400.7: Marvels is flickered and names a new number before its old trigger resolves; the trigger keeps the
+/// number the old object had.
+TEST_F(ChosenNumberTest, TriggerDoesNotReadTheNumberOfAFlickeredSource)
+{
+    startGame();
+    Server_Card *marvels = enter(QStringLiteral("Test Marvels"));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerAmount(4), Response::RespOk);
+    Server_Card *brute = place(players[0], QStringLiteral("Test Brute"), ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], QStringLiteral("Test Walker")), 1);
+    ASSERT_EQ(moveCmd(players[0], marvels, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], marvels, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerAmount(7), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    while (game->getPendingResolve() != nullptr) {
+        ASSERT_EQ(answer({0}), Response::RespOk);
+    }
+    int fours = 0;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_NE(c->getPT(), QStringLiteral("7/7")) << c->getName().toStdString();
+        fours += c->getPT() == QStringLiteral("4/4") ? 1 : 0;
+    }
+    EXPECT_EQ(fours, 1);
+    (void)brute;
 }

@@ -333,6 +333,38 @@ inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap
     return !executeReadsRemembered(link.param(QStringLiteral("Execute")).trimmed(), svars);
 }
 
+/// REFLEX-BOUND: a name or copy step gated only on there being a card in what the resolve remembered, bound to the
+/// guarded step like reflexiveRememberedGate's trigger. It is planned as if the step ran, so only forms that ask nobody
+/// are bound: a `NameCard` from a one name list, and a mandatory `Play` of a copy of the chosen name.
+inline bool boundRememberedStep(const rules::ScriptAbility &link)
+{
+    if (link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered") ||
+        link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card")) {
+        return false;
+    }
+    if (link.api == QLatin1String("NameCard")) {
+        const QString list = link.param(QStringLiteral("ChooseFromList")).trimmed();
+        if (list.isEmpty() || list.contains(QLatin1Char(','))) {
+            return false;
+        }
+    } else if (link.api != QLatin1String("Play") ||
+               link.param(QStringLiteral("CopyFromChosenName")).trimmed() != QLatin1String("True") ||
+               link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("ConditionDefined") || pair.first == QLatin1String("ConditionPresent") ||
+            pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.startsWith(QLatin1String("Remember")) ||
+            pair.first.startsWith(QLatin1String("Imprint")) || pair.second.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// T8-667: true when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
 /// remembers cards too. The resolver runs such a tail under the guard's own verdict (server_card_effects.cpp).
 inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
@@ -385,7 +417,7 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
-        if (cleared || !reflexiveRememberedGate(next, svars)) {
+        if (cleared || (!reflexiveRememberedGate(next, svars) && !boundRememberedStep(next))) {
             return false; // a later link reads or writes the memory without the guard
         }
         bound = true;
@@ -458,8 +490,9 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     // the condition is read before the earlier links ran (Claim Jumper), not a refusal.
     if (remembersCards(links.at(index)) &&
         (!links.at(index).has(QStringLiteral("ConditionCheckSVar")) ||
-         std::any_of(links.cbegin() + index + 1, links.cend(),
-                     [svars](const rules::ScriptAbility &next) { return reflexiveRememberedGate(next, svars); }))) {
+         std::any_of(links.cbegin() + index + 1, links.cend(), [svars](const rules::ScriptAbility &next) {
+             return reflexiveRememberedGate(next, svars) || boundRememberedStep(next);
+         }))) {
         // REFLEX-BOUND: a skipped step remembers nothing, so a later reader planned from its memory would work from a
         // result that never happened; only bound reflexive triggers may read it.
         return rememberedReadersBound(links, index, svars);

@@ -742,10 +742,12 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
+  t8_735_trig_mana_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -896,6 +898,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_563_optional_non_mana_extra_cost_teamwork_test
   t8_572_plot_special_action_from_hand_free_cast_test
   train_t8_570_spectacle_and_web_slinging_surge_is_built_test
+  train_t8_571_freerunning_and_the_combat_damage_source_recor_test
   train_t8_576_impending_test
   train_t8_577_bestow_cast_as_an_aura_test
   train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
@@ -946,6 +949,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  t8_681_voting_test
   train_t8_648_untap_replacements_that_remove_counters_test
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
@@ -1141,6 +1145,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
   t8_140_granted_abilities_small_single_effect_pieces_2_test
   t8_147_key_triggerzones_trigger_zone_across_5_effects_test
+  t8_148_rest_of_misfiled_or_unplaced_rules_in_test
   train_t8_201_choices_spells_and_defined_choosers_test
   t8_204_repeat_loops_and_dice_remaining_options_test
   t8_202_choices_names_colours_types_sources_test

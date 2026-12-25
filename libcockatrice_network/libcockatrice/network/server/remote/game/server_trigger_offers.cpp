@@ -381,6 +381,8 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
     appendUniqueObjects(record.eventTargets, record.eventTargetZoneChanges, extra.eventTargets,
                         extra.eventTargetZoneChanges);
     appendUniquePlayers(record.eventTargetPlayers, extra.eventTargetPlayers);
+    record.votedSame = extra.votedSame;
+    record.votedDiff = extra.votedDiff;
     return record;
 }
 
@@ -2649,6 +2651,32 @@ void offerTriggers(Server_Game *game,
                                        opponentsAttacked});
                     candidates.last().offerController =
                         offerController == watcher.controller ? nullptr : offerController;
+                    if (event.kind == rules::TriggerSpec::Event::Vote) {
+                        // Defined$ TriggeredOpponentVotedSame / Diff: the watcher's opponents who voted for a choice
+                        // its controller also voted for, and those who voted for none it did. Nothing without a vote
+                        // of the controller's own.
+                        const int me = watcher.controller->getPlayerId();
+                        QSet<QString> mine;
+                        for (int v = 0; v < event.voteVoters.size(); ++v) {
+                            if (event.voteVoters.at(v) == me) {
+                                mine.insert(event.voteChoices.at(v));
+                            }
+                        }
+                        if (!mine.isEmpty()) {
+                            for (int v = 0; v < event.voteVoters.size(); ++v) {
+                                const int voter = event.voteVoters.at(v);
+                                if (voter == me) {
+                                    continue;
+                                }
+                                QList<int> &into = mine.contains(event.voteChoices.at(v))
+                                                       ? candidates.last().extraObjects.votedSame
+                                                       : candidates.last().extraObjects.votedDiff;
+                                if (!into.contains(voter)) {
+                                    into.append(voter);
+                                }
+                            }
+                        }
+                    }
                     const int originalCandidate = int(candidates.size()) - 1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
@@ -3484,7 +3512,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
-        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Shuffled,
+        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Vote, Event::Shuffled,
         // T5b handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,

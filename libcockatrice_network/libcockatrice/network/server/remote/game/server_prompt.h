@@ -308,6 +308,9 @@ struct PendingResolve
         /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
         /// index). Asked first; answering it reopens the question for the modes.
         CastExtraCost = 2,
+        /// ANNOUNCED-NUMBER / ANNOUNCED-COST: a number (`AnnounceType$ ChooseNumber`) or how often an additional cost
+        /// is paid (`K:AnnouncedCost`). One question each, asked before the modes.
+        CastNumber = 3,
     } castChoice = NoCastChoice;
 };
 

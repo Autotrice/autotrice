@@ -125,6 +125,7 @@ struct TriggerSpec
         TurnBegin,         ///< a turn began (trigger_mode.cpp)
         Shuffled,          ///< a player shuffled their library (trigger_mode.cpp)
         DayTimeChanges,    ///< day became night or night became day (trigger_mode.cpp)
+        Vote,              ///< the players finished a vote; the offer records who voted with whom (trigger_mode.cpp)
         PhaseIn,           ///< a phased-out permanent phased in (server_phasing.cpp)
         PhaseOut,          ///< a permanent phased out (server_phasing.cpp)
         PhaseOutAll,       ///< one or more permanents phased out together, once per watcher (server_phasing.cpp)

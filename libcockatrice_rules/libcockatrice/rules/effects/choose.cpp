@@ -152,6 +152,11 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
+        // list is comma separated.
+        for (QString &option : spec.options) {
+            option.replace(QLatin1Char(';'), QLatin1Char(','));
+        }
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));
@@ -749,6 +754,23 @@ static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
     }
     if (std::any_of(face.abilities.cbegin(), face.abilities.cend(), picksNumber)) {
         return true;
+    }
+    // The entry SVar run again from another line (a trigger's Execute$, a SubAbility$, ...) would name a second number.
+    const auto reusesSvar = [&svar](const ScriptAbility &a) {
+        return std::any_of(a.params.cbegin(), a.params.cend(), [&svar](const auto &param) {
+            const QStringList names = param.second.split(QLatin1Char(','));
+            return std::any_of(names.cbegin(), names.cend(), [&svar](const QString &n) { return n.trimmed() == svar; });
+        });
+    };
+    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.triggers, &face.statics, &face.replacements}) {
+        if (std::any_of(lines->cbegin(), lines->cend(), reusesSvar)) {
+            return true;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (it.key() != svar && reusesSvar(ScriptAbility::parse(it.value()))) {
+            return true;
+        }
     }
     return false;
 }
