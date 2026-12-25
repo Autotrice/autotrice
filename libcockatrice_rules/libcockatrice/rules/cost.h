@@ -61,6 +61,13 @@ struct ManaCost
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).
     [[nodiscard]] int coloredCount(QChar color) const;
+    /// Count$xColorPaid: how much of X each type (WUBRGC order) paid, from the mana spent on a spell with this printed
+    /// cost. Empty when the split is not certain: the spend must equal the printed cost exactly (a tax, kicker,
+    /// reduction, alternative cost or colour conversion changes the total or leaves a colour short) and the generic
+    /// part must not be able to absorb any of it. The caller must also know that no conversion (CR 609.4b), cost
+    /// modifier, convoke or other payment change re-typed or re-priced the spend: totals and per-colour counts cannot
+    /// reveal an offsetting tax and reduction, or converted mana paying a printed shard.
+    [[nodiscard]] QList<int> xColorSplit(const QList<int> &spent, int xPaid) const;
     [[nodiscard]] bool isEmpty() const
     {
         return shards.isEmpty();
@@ -83,6 +90,9 @@ struct CostPart
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
     [[nodiscard]] bool isLoyaltyX() const;
+    /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
+    /// of the type, and `SVar$CostCountersRemoved` reads how many.
+    [[nodiscard]] bool isCountersAll() const;
 
     [[nodiscard]] bool targetsSelf() const
     {
@@ -145,6 +155,9 @@ struct Cost
 /// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
 /// counted as one and is never a mana ability (CR 605.1a).
 [[nodiscard]] bool isLoyaltyAbility(const ScriptAbility &line);
+
+/// Whether @p line is the ability CardScript::parse expands `K:Ninjutsu:<cost>` into (`Activated.Ninjutsu`).
+[[nodiscard]] bool isNinjutsuAbility(const ScriptAbility &line);
 
 } // namespace rules
 

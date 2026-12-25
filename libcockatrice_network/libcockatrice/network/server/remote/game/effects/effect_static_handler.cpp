@@ -125,6 +125,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.replacements =
         step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
+    entry.faceScript = step.data.value(QStringLiteral("faceScript")).toString();
+    entry.faceName = step.data.value(QStringLiteral("faceName")).toString();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.abilities =
         step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -200,6 +202,12 @@ public:
         mayPlay = _mayPlay;
     }
 
+    /// DRAFT-REMEMBER: the effect remembers the card @p source conjures; it does not exist until that effect has run.
+    void setLateCards(const PlannedEffect *source)
+    {
+        lateSource = source;
+    }
+
     /// CAST-AFFINITY: the keywords a spell cast through one of those permissions has.
     /// `Stackable$ False`: no second identical entry is added.
     void setStackable(bool _stackable)
@@ -237,6 +245,13 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (lateSource) {
+            for (Server_Card *made : lateSource->madeTokens()) {
+                if (made && !cards.contains(made)) {
+                    cards.append(made);
+                }
+            }
+        }
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
             // CE5: with an imprinted set beside it the remembered cards keep to the zone they were taken in (the
@@ -245,6 +260,12 @@ public:
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
+            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty()) {
+                const rules::CardFacts facts = serverrules::factsOf(*library, card, false);
+                if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
+                    entry.rememberedNames.append(facts.name);
+                }
+            }
         }
         for (const Server_Card *card : imprinted) {
             if (const Server_CardZone *zone = card->getZone()) {
@@ -298,6 +319,9 @@ public:
                                                 emblemText, true, ges, false);
             }
         }
+        if (!deduped && entry.spellCopy) {
+            game->keepSpellCopy(entry.spellCopy);
+        }
         if (emblem && !entry.abilities.isEmpty()) {
             entry.emblemCardId = emblem->getId();
             if (entry.remembers || entry.remembersPlayer) {
@@ -326,6 +350,8 @@ public:
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoStep.data.insert(QStringLiteral("deduped"), deduped);
+        undoStep.data.insert(QStringLiteral("faceScript"), entry.faceScript);
+        undoStep.data.insert(QStringLiteral("faceName"), entry.faceName);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("abilities"), entry.abilities.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
@@ -443,6 +469,7 @@ private:
                 g.ignoreType = m.spec.ignoreType;
                 g.exileAfter = m.spec.exileAfter;
                 g.withFlash = m.spec.withFlash;
+                g.laterTurnOnly = m.spec.laterTurn;
                 g.gate = m.gate;
                 if (m.whileControlled) {
                     g.sourceCardId = m.whileControlled->getId();
@@ -453,6 +480,7 @@ private:
                 }
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
+                g.effectHost = const_cast<Server_Card *>(source);
                 out.append(g);
             }
         }
@@ -466,6 +494,7 @@ private:
     QStringList watchedZones;
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
+    const PlannedEffect *lateSource = nullptr; ///< DRAFT-REMEMBER: the effect whose conjured card is remembered
     QStringList castKeywords;
     bool stackable = true;
 };
@@ -484,22 +513,24 @@ public:
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
                              bool _gainsLife = false,
-                             bool _anyVictim = false)
+                             bool _anyVictim = false,
+                             int _amount = 0)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         EndOfTurnBuff shield;
-        // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
-        shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
+        // RX1: a shield on the caster, on the one card the effect imprinted ("damage dealt to that creature"), or an
+        // amount shield's target (a player has no victim card, only victimController).
+        shield.targetPlayerId = (victimController ? victimController : player)->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
         // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
         shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
-        shield.preventAmount = EndOfTurnBuff::kPreventAll;
+        shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
         shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
@@ -526,6 +557,7 @@ private:
     Server_Player *victimController;
     bool gainsLife;
     bool anyVictim;
+    int amount; ///< "the next N damage"; 0 prevents all
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -609,10 +641,22 @@ public:
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
                 if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
-                    const QList<EffectTarget> &named =
-                        link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
-                    if (link.param(QStringLiteral("ImprintCards")).trimmed() != QLatin1String("Targeted") ||
-                        named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
+                    QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                    // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
+                    // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
+                    const QString imprintForm = link.param(QStringLiteral("ImprintCards")).trimmed();
+                    bool imprintRead = imprintForm == QLatin1String("Targeted");
+                    if (!imprintForm.isEmpty() && !imprintRead) {
+                        named.clear();
+                        const rules::DefinedSpec imprintSpec = rules::DefinedSpec::parse(imprintForm);
+                        if (imprintSpec.isSupported() &&
+                            definedresolver::resolveCardsAnywhere(imprintSpec, ctx, named).isEmpty()) {
+                            imprintRead = true; // read: the single named card is the victim
+                        } else {
+                            named.clear();
+                        }
+                    }
+                    if (!imprintRead || named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
                         named.first().card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
                         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
@@ -625,10 +669,27 @@ public:
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                 }
+                if (line.prevention.shieldAmount > 0) {
+                    const EffectTarget target = ctx.targets.value(0);
+                    if (target.card && target.card->getZone() &&
+                        target.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                        victim = target.card;
+                        victimController = qobject_cast<Server_Player *>(victim->getZone()->getPlayer());
+                    } else if (!target.card) {
+                        victimController = target.player;
+                    }
+                    if (ctx.targets.size() != 1 || !victimController) {
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        return QStringLiteral("what this shield protects is not known; apply it by hand");
+                    }
+                }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife, line.prevention.anyTarget));
+                    line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
+                    line.prevention.shieldAmount));
                 return {};
             }
         }
@@ -671,22 +732,72 @@ public:
         // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
         // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
         const EffectStatic *detachedParent = nullptr;
+        std::shared_ptr<Server_Card> spellCopy; // #3083: set when the lines come from a copy of a spell
         if (ctx.spell && ctx.spell->isOfferedTrigger() && rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const int parentId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
             for (const EffectStatic &parent : ctx.game->getEffectStatics()) {
                 if (parent.id == parentId) {
                     source = serverrules::effectSourceCard(ctx.game, parent);
+                    if (source && source == parent.spellCopy.get()) {
+                        spellCopy = parent.spellCopy;
+                    }
                     if (!source && parent.detachedSource && !parent.sourceName.isEmpty()) {
                         detachedParent = &parent;
                     }
                 }
             }
         }
+        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
+        // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
+        EffectStatic departed;
+        if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
+            ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
+            spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
+            departed.detachedSource = true;
+            departed.sourceName = ctx.spell->getName();
+            departed.sourceProviderId = ctx.spell->getProviderId();
+            departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourcePlayerId = ctx.caster->getPlayerId();
+            detachedParent = &departed;
+        }
         if ((!source || !source->getZone() || !source->getZone()->getPlayer()) && !detachedParent) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
         const rules::CardFace *sourceFace = detachedParent ? serverrules::detachedFaceOf(*ctx.library, *detachedParent)
                                                            : serverrules::printedFaceOf(*ctx.library, source);
+        // An MDFC's back face (a planeswalker whose `-7` sends it to the graveyard before this resolves) has lost its
+        // `activeFace` by now, so the printed face falls back to the front one: look for the face of the source's
+        // script that holds the lines this effect names instead, and record it on the entry (CR 114.3).
+        QString recordedScript;
+        QString recordedFace;
+        if (!detachedParent && source && source->getCopyOf().isEmpty() && source->getTokenScript().isEmpty()) {
+            const QStringList names = spec.triggers + spec.statics + spec.replacements + spec.effectAbilities;
+            auto holdsLines = [&](const rules::CardFace &face) {
+                for (const QString &name : names) {
+                    if (face.svars.value(name) != svars->value(name)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            const auto lookup = ctx.library->find(source->getName());
+            if (lookup && lookup.script->faces.size() > 1 && !names.isEmpty()) {
+                const rules::CardFace *chosen = sourceFace && holdsLines(*sourceFace) ? sourceFace : nullptr;
+                if (!chosen) {
+                    for (const rules::CardFace &face : lookup.script->faces) {
+                        if (holdsLines(face)) {
+                            chosen = &face;
+                            break;
+                        }
+                    }
+                }
+                if (chosen) {
+                    sourceFace = chosen;
+                    recordedScript = source->getName();
+                    recordedFace = chosen->name;
+                }
+            }
+        }
         if (!sourceFace) {
             return QStringLiteral("the face this effect comes from is not known; apply it by hand");
         }
@@ -699,6 +810,8 @@ public:
             return QStringLiteral("nobody controls this effect; apply it by hand");
         }
         EffectStatic entry;
+        entry.faceScript = recordedScript;
+        entry.faceName = recordedFace;
         if (detachedParent) {
             entry.detachedSource = true;
             entry.sourceName = detachedParent->sourceName;
@@ -743,6 +856,10 @@ public:
             }
             entry.controllerId = owner->getPlayerId();
         } else if (!spec.ownerWord.isEmpty()) {
+            if (spec.ownerWord == QLatin1String("Player.IsRemembered") && ctx.remembered && ctx.remembered->produced &&
+                ctx.remembered->players.isEmpty()) {
+                return {}; // an earlier link ran and remembered no player (all its damage prevented): nobody gets one
+            }
             // CE7: the owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
             const QString refuse = resolveOwners(spec.ownerWord, ctx, link, owners);
             if (!refuse.isEmpty()) {
@@ -766,6 +883,17 @@ public:
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
             entry.hostZoneChanges = source->getZoneChanges();
+        }
+        // #3083: a copy of a spell stops existing once it has resolved, so its effect keeps what it reads of it.
+        // #3403: so does the effect of a token's ability, unless it is tied to the token (CR 113.7a, 611.2).
+        if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {
+            spellCopy = serverrules::snapshotSpellCopy(source);
+        }
+        if (spellCopy) {
+            entry.spellCopy = spellCopy;
+            entry.sourceCard = source;
+            entry.sourceObject = const_cast<Server_Card *>(source);
+            entry.sourceRecorded = true;
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;
@@ -848,7 +976,11 @@ public:
             return own ? own->getPlayerId() : e.controllerId;
         };
         const auto applyDuration = [&](EffectStatic &e) {
-            if (spec.permanent && !permissionsOnly) {
+            if (spec.startsOnTurnOf >= 0) {
+                // "During that player's next turn": waits for the turn, ends with it (RepeatEach
+                // NextTurnForEachPlayer).
+                e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
+            } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
             } else if (spec.untilNextTurn && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilTurnOf(e.controllerId);
@@ -944,7 +1076,15 @@ public:
         if (targetedPlayerOnly) {
             playerForms.append(QStringLiteral("Targeted"));
         } else {
+            const bool ownTargetsArePlayers = link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
+                                              std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
+                                                          [](const EffectTarget &t) { return t.player && !t.card; });
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
+                // `ParentTarget & Targeted` with a player target: that part names the targeted player.
+                if (part.form == QLatin1String("Targeted") && ownTargetsArePlayers) {
+                    playerForms.append(part.form);
+                    continue;
+                }
                 // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
                 if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
@@ -994,12 +1134,17 @@ public:
                    (fromAbility && zoneName == QLatin1String(ZoneNames::EXILE));
         };
         // FX-S4: which cards the effect remembers (CE5: and which it imprints, by the same forms).
+        const PlannedEffect *lateSource = nullptr; // DRAFT-REMEMBER: a card not made yet
         const auto gather = [&](const QString &form, bool forRemember, QList<Server_Card *> &cards) -> QString {
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(form);
             if (form == QLatin1String("Targeted")) {
                 // No ValidTgts of its own: the parent link's targets (F1).
                 const QList<EffectTarget> &named =
                     link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                if (named.isEmpty() && link.has(QStringLiteral("ValidTgts")) && form != spec.rememberObjects &&
+                    link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    return {}; // `Self & Targeted` with "up to one" and none chosen: the rest of the set stands
+                }
                 if (named.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
                                       {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
@@ -1036,17 +1181,23 @@ public:
                         QStringLiteral("the server can't judge which permanents this effect remembers; apply it "
                                        "by hand"));
                 }
-                const rules::ValidSelector selector = rules::ValidSelector::parse(spec.rememberValid);
+                const rules::ValidSelector selector =
+                    rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
                     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                         if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                             continue;
                         }
-                        const rules::Match m = selector.matches(serverrules::factsOf(
+                        rules::CardFacts facts = serverrules::factsOf(
                             *ctx.library, permanent, p == ctx.caster,
                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                        // `blockedBySource` / `blockingSource` read the combat as it stands when the effect resolves.
+                        serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,
+                                                         ctx.game->getCombat(), ctx.caster,
+                                                         ctx.remembered ? &ctx.remembered->cards : nullptr);
+                        const rules::Match m = selector.matches(facts);
                         if (m == rules::Match::Unknown) {
                             return refuse(QStringLiteral("can't tell whether %1 matches; apply it by hand")
                                               .arg(effecthandlers::nameOf(permanent)));
@@ -1107,12 +1258,15 @@ public:
                 }
             } else if (defined.kind == rules::DefinedSpec::Remembered && defined.selector.source.isEmpty()) {
                 // Remembered, RememberedCard: what an earlier link of this resolve remembered
-                if (!ctx.remembered || !ctx.remembered->produced) {
+                if (forRemember && ctx.remembered && ctx.remembered->conjured) {
+                    lateSource = ctx.remembered->conjured; // the drafted card is made when the plan runs
+                } else if (!ctx.remembered || !ctx.remembered->produced) {
                     return QStringLiteral(
                         "this effect uses cards remembered by another effect, which the server doesn't keep; "
                         "apply it by hand");
+                } else {
+                    cards = ctx.remembered->cards;
                 }
-                cards = ctx.remembered->cards;
             } else {
                 // Any other Defined form the effect may remember (a filtered target or remembered list, the event's
                 // card, the attached host...): the shared Defined reader names the cards, and refuses what it can't
@@ -1161,6 +1315,7 @@ public:
         armEndStep(effect);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);
+        effect->setLateCards(lateSource);
         effect->setCastKeywords(castKeywords);
         effect->setEmblemCard(emblemName, emblemText);
         out.effects.append(effect);

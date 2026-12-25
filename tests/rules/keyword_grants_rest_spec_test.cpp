@@ -76,7 +76,7 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                            {{QStringLiteral("X"), QStringLiteral("Count$NotImplementedExpr")}})
                     .vetoedByStatic);
 
-    // Trailing exceptions, player/noted/dynamic protection, non-basic landwalk selectors, non-mana Sac ward,
+    // Trailing exceptions, noted/dynamic protection, non-basic landwalk selectors, non-mana Sac ward,
     // invalid Toxic, and unimplemented trigger keywords stay refused.
     for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID",
                           "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
@@ -103,10 +103,16 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         const FaceSupport s =
             supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                            .arg(QString::fromLatin1(k)));
-        // Continuous AddKeyword reads these forms since J2a (#1523).
-        const bool readNow = QStringList{"Protection:Card.Black:black:Card.CardUID_HostCardUID",
+        // Continuous AddKeyword reads these forms since J2a (#1523), protection from opponents since #3063, protection
+        // from the holder's own colours and from the colours you control since #3523.
+        const bool readNow = QStringList{"Protection:Player.Opponent:opponents",
+                                         "Protection from cardColors",
+                                         "Protection from colorsYouCtrl",
+                                         "Protection:Card.Black:black:Card.CardUID_HostCardUID",
                                          "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
                                          "Protection:Card.IsRingbearer:Ring-bearers",
+                                         "Protection from cardColors",
+                                         "Protection from colorsYouCtrl",
                                          "Afterlife:1",
                                          "Annihilator:2",
                                          "Flanking",

@@ -239,6 +239,9 @@ bool AbstractServerSocketInterface::initSession()
     Event_ServerIdentification identEvent;
     identEvent.set_server_name(servatrice->getServerName().toStdString());
     identEvent.set_server_version(VERSION_STRING);
+    if (*VERSION_CODENAME) {
+        identEvent.set_server_codename(VERSION_CODENAME);
+    }
     identEvent.set_protocol_version(protocolVersion);
     if (servatrice->getAuthenticationMethod() == Servatrice::AuthenticationSql) {
         // Challenge-response is advertised in every strictness mode: legacy accounts keep

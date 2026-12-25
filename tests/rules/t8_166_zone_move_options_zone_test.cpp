@@ -117,11 +117,14 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsADiscardAndEveryZone)
         EXPECT_EQ(reasons(kDiscard, QString::fromLatin1(header)), memory) << header;
     }
     // Nothing answers these for a loop's pool, whatever the zones.
-    for (const char *valid : {"Card.!IsRemembered", "Card.IsImprinted", "Card.ChosenCard", "Card.IsRemembered,Creature",
+    for (const char *valid : {"Card.!IsRemembered", "Card.IsImprinted", "Card.IsRemembered,Creature",
                               "Card.IsRemembered+inZoneGraveyard"}) {
         EXPECT_EQ(reasons(kDiscard, QStringLiteral("RepeatCards$ ") + QLatin1String(valid) + everywhere), memory)
             << valid;
     }
+    // Sylvan Library: a pool of exactly the chosen cards is the deferred `DefinedCards$ ChosenCard` loop.
+    const RepeatEachPlan chosen = planFor(QStringLiteral("RepeatCards$ Card.ChosenCard | Zone$ Hand"));
+    EXPECT_TRUE(chosen.deferred && chosen.fromChosen) << chosen.reasons.join(",").toStdString();
     const QString all = QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand") + everywhere;
     EXPECT_EQ(reasons(kDiscard, all), QStringList{});
     // The resolver can only tell whose card it is for a planned discard.

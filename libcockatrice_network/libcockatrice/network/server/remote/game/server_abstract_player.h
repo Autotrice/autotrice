@@ -24,6 +24,9 @@ struct AbilityTokenMark
     int triggerIndex = -1;
     /// R6a: the card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
     Server_Card *originalHost = nullptr;
+    /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
+    /// instead of the source's count now. -2 = read the source's current count.
+    int sourceZoneChanges = -2;
 };
 /// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
 /// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.
@@ -304,7 +307,8 @@ public:
                                  bool &revealTopStart,
                                  bool &revealTopTarget,
                                  bool isReversed,
-                                 bool undoingDraw);
+                                 bool undoingDraw,
+                                 bool keepsCounters = false);
 
     virtual void onCardBeingMoved(GameEventStorage &ges,
                                   const MoveCardStruct &cardStruct,

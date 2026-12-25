@@ -6,6 +6,7 @@
 
 #include "game/game_config.h"
 #include "game/server_arrow.h"
+#include "game/server_cant_actions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat_restrictions.h"
@@ -104,6 +105,17 @@ const char *kScripts[][2] = {
     {"noregen", "Name:Test Noregen\nManaCost:1 B\nTypes:Instant\n"
                 "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StNoRegen\n"
                 "SVar:StNoRegen:Mode$ CantRegenerate | ValidCard$ Card.Self\n"},
+    {"nosac", "Name:Test Nosac\nManaCost:1 B\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StNoSac | Duration$ Permanent\n"
+              "SVar:StNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
+    {"heist", "Name:Test Heist\nManaCost:2 R\nTypes:Instant\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | SubAbility$ DBNoSac\n"
+              "SVar:DBNoSac:DB$ Animate | Defined$ Targeted | staticAbilities$ StNoSac | "
+              "Duration$ UntilTheEndOfYourNextTurn\n"
+              "SVar:StNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
+    {"guard", "Name:Test Guard\nManaCost:1 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ GuardNoSac\n"
+              "SVar:GuardNoSac:Mode$ CantSacrifice | ValidCard$ Card.Self | Secondary$ True\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
@@ -113,8 +125,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
-        for (const char *name :
-             {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Shield", "Test Doom"}) {
+        for (const char *name : {"Test Compel", "Test Ward", "Test Strip", "Test Marshal", "Test Noregen", "Test Nosac",
+                                 "Test Heist", "Test Guard", "Test Shield", "Test Doom"}) {
             deck.addCard(name, "main");
         }
     }
@@ -409,6 +421,49 @@ TEST_F(AnimateCombatStaticsTest, GrantedCantRegenerateStopsTheShield)
     shieldThenDestroy();
     EXPECT_EQ(bears(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(bears(players[1], ZoneNames::GRAVE), 1);
+}
+
+TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeProtectsTheReceiverAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    EXPECT_TRUE(serverrules::canSacrifice(bear, false));
+    cast("Test Nosac", bear);
+    EXPECT_FALSE(serverrules::canSacrifice(bear, false));
+    EXPECT_FALSE(serverrules::canSacrifice(bear, true));
+    EXPECT_TRUE(serverrules::canSacrifice(other, false)) << "Self is the receiver only";
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_TRUE(serverrules::canSacrifice(bear, false));
+}
+
+TEST_F(AnimateCombatStaticsTest, ContinuousGrantedCantSacrificeProtectsEachAffectedCreature)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    EXPECT_TRUE(serverrules::canSacrifice(mine, false));
+    Server_Card *guard = put(players[0], "Test Guard");
+    EXPECT_FALSE(serverrules::canSacrifice(mine, false));
+    EXPECT_TRUE(serverrules::canSacrifice(theirs, false)) << "Affected is Creature.YouCtrl";
+    EXPECT_TRUE(serverrules::canSacrifice(guard, false)) << "the enchantment is no creature";
+}
+
+TEST_F(AnimateCombatStaticsTest, GrantedCantSacrificeFollowsAGainControlInTheSameChainInTheSameChain)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    cast("Test Heist", bear);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+    EXPECT_FALSE(serverrules::canSacrifice(bear, false));
+    bear->setFaceDown(true);
+    EXPECT_FALSE(serverrules::canSacrifice(bear, false)) << "a face-down permanent keeps the granted line";
+    bear->setFaceDown(false);
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
+    EXPECT_TRUE(serverrules::canSacrifice(bear, false));
 }
 
 } // namespace

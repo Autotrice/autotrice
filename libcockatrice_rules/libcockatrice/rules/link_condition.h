@@ -171,12 +171,16 @@ struct LinkGate
     /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
     /// only when the selector reads what survives the move (types, colours, names), see lkiSelectorReadable().
     bool lki = false;
+    bool lkiNeedsFacts = false; ///< a RememberedLKI selector the moved card cannot answer
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
     /// ConditionDefined$ Returned: the cards the activated ability's cost returned to hand, read from the facts
     /// recorded when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
     bool returned = false;
+    /// ConditionDefined$ Discarded: the cards the activated ability's discard cost paid, read from the facts recorded
+    /// when it was paid. Kept manual unless the ability's cost records them, like sacrificed.
+    bool discarded = false;
     /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
     /// player in that zone that match the selector. Empty = the battlefield. Ignored when ConditionDefined$ is set,
     /// as in Forge.
@@ -756,17 +760,18 @@ struct LinkGate
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.sacrificed = form == QLatin1String("Sacrificed");
             out.returned = form == QLatin1String("Returned");
+            out.discarded = DefinedSpec::parse(form).kind == DefinedSpec::Kind::DiscardedCards;
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
-            if (out.lki && !lkiSelectorReadable(present)) {
-                out.reasons.append(QStringLiteral("defined:") + form);
-            }
+            // The moved card can no longer answer such a selector: it needs the facts a `Destroy | RememberLKI$`
+            // recorded (the caller checks that one runs first; the resolver refuses a card without them).
+            out.lkiNeedsFacts = out.lki && !lkiSelectorReadable(present);
             if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        if (!out.sacrificed &&
-            !out.returned) { // the paid cards were fixed when the cost was paid: no earlier link changes them
+        if (!out.sacrificed && !out.returned &&
+            !out.discarded) { // the paid cards were fixed when the cost was paid: no earlier link changes them
             out.reads.facts = linkfacts::selectorFacts(present);
         }
         if (out.onBattlefield) {

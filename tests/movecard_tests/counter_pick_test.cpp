@@ -98,18 +98,25 @@ const char *kScripts[][2] = {
               "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2\n"},
     {"stripone", "Name:Test Strip One\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
-    {"mover", "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
+    {"eachtoggle", "Name:Test Each Toggle\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | EachExistingCounter$ True | CounterNum$ 1\n"},
+    {"mover",
+     "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
     {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
-               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | "
+               "CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True "
+               "| CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | "
+               "CounterType$ EachNotOn\n"
                "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                "SVar:X:Remembered$Amount\n"},
-    {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
-                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
+    {"shifter",
+     "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
     {"toggletrig", "Name:Test Toggle Trig\nManaCost:2\nTypes:Artifact\n"
@@ -152,10 +159,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                                  "Test Toggle", "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two",
-                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler",
-                                  "Lavabrink Floodgates"}) {
+    for (const char *name :
+         {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter", "Test Toggle",
+          "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two", "Test Toggle Pick",
+          "Test Toggle Pick", "Test Each Toggle", "Test Counter Doubler", "Lavabrink Floodgates"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -494,7 +501,19 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Convoked | CounterType$ OIL | CounterNum$ 2"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+                    .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | "
+                                                       "EachExistingCounter$ True | CounterType$ OIL | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ False | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | "
+                                                       "RemoveConditionSVar$ X | CounterType$ OIL | CounterNum$ 1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ All | CounterNum$ 1"))
@@ -557,6 +576,32 @@ TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemoveAndRemoveUndoes)
     EXPECT_EQ(countOf(bear2, "oil"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear2, "oil"), 1);
+}
+
+TEST_F(CounterPickTest, AddOrRemoveEachExistingCounterAsksOncePerKindAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "oil", 2);
+    setCounter(players[1], bear, "p1p1", 1);
+    Server_Card *spell = put(players[0], "Test Each Toggle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 2);
+    GameEventStorage mid;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0}, mid), Response::RespOk); // first kind: put on
+    const Event_PromptRequest second = requestOf(mid);
+    ASSERT_EQ(second.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], second.prompt().prompt_id(), {1}, done), Response::RespOk); // second kind: remove
+    EXPECT_EQ(countOf(bear, "oil") + countOf(bear, "p1p1"), 3); // one kind gained, the other lost one
+    EXPECT_NE(countOf(bear, "oil"), 2);
+    EXPECT_NE(countOf(bear, "p1p1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+    EXPECT_EQ(countOf(bear, "p1p1"), 1);
 }
 
 /// Player 0's Test Toggle Trig with two oil counters, its upkeep trigger (for player 1's upkeep) on player 0's stack.

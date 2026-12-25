@@ -126,15 +126,27 @@ TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
     }
 }
 
+TEST(T5GrantsAnimateSpec, TriggerEffectZoneIsReadAsTheZoneWithoutTriggerZones)
+{
+    const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
+    const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | EffectZone$ %1 | Execute$ D\n"
+                            "SVar:D:DB$ GainLife | LifeAmount$ 1";
+    EXPECT_TRUE(supported(grant, trigger.arg("Battlefield")));
+    EXPECT_TRUE(reasons(grant, trigger.arg("Command")).contains("grants:Triggers.zone:Command"));
+}
+
 TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
 {
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
                           "SVar:St:Mode$ MustAttack | ValidCreature$ Card.Self"));
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
                           "SVar:St:Mode$ CantRegenerate | ValidCard$ Card.Self"));
-    // CantSacrifice and ReduceCost from an animation buff have no reader: the mode is named.
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                          "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self"));
+    // Only the receiver reads a granted CantSacrifice, so one about other permanents names the mode. ReduceCost from an
+    // animation buff has no reader.
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
-                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self")
+                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl")
                     .contains("grants:staticAbilities.CantSacrifice"));
     EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
                         "SVar:St:Mode$ Continuous | Affected$ Card.Self | ReduceCost$ 1")

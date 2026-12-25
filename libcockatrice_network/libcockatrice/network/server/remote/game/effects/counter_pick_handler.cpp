@@ -11,6 +11,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
@@ -219,6 +220,9 @@ private:
             step.counterId = id;
             step.delta = change;
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame(); game && change < 0) {
+                game->notePlayerCountersRemoved(p->getPlayerId(), counter->getName().trimmed().toLower(), -change);
+            }
         }
     }
 
@@ -858,15 +862,21 @@ public:
                 !why.isEmpty()) {
                 return why;
             }
+            // Every giver's counters are put on at once, so "plus one" effects and counter triggers see one total.
+            QList<QPair<EffectTarget, int>> givers;
+            int total = 0;
             for (const EffectTarget &t : subjects) {
                 if (!t.card || !t.controller || t.card == self.card || (ctx.isLeaving && ctx.isLeaving(t.card))) {
                     continue;
                 }
                 const int have = t.card->getCounter(t.card->counterIdForType(kind));
-                if (have <= 0) {
-                    continue;
+                if (have > 0) {
+                    givers.append({t, have});
+                    total += have;
                 }
-                int lands = have;
+            }
+            if (total > 0) {
+                int lands = total;
                 if (ctx.library) {
                     if (const Server_Card *replacer = effectsupport::blockingReplacer(
                             *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, self.card)) {
@@ -875,14 +885,18 @@ public:
                     }
                     lands = effectsupport::replacedCounterCount(*ctx.library, ctx.players, self.card,
                                                                 qobject_cast<const Server_Player *>(self.controller),
-                                                                kind, have, ctx.caster);
+                                                                kind, total, ctx.caster);
                     if (lands <= 0) {
-                        continue;
+                        return {};
                     }
                 }
-                out.effects.append(std::make_shared<CounterPickEffect>(t.controller, t.card, self.controller, self.card,
-                                                                       QMap<QString, int>{{kind, have}},
-                                                                       QMap<QString, int>{{kind, lands}}));
+                for (int i = 0; i < givers.size(); ++i) {
+                    const EffectTarget &giver = givers.at(i).first;
+                    const bool last = i + 1 == givers.size();
+                    out.effects.append(std::make_shared<CounterPickEffect>(
+                        giver.controller, giver.card, last ? self.controller : nullptr, last ? self.card : nullptr,
+                        QMap<QString, int>{{kind, givers.at(i).second}}, QMap<QString, int>{{kind, lands}}));
+                }
             }
             return {};
         }
@@ -1009,6 +1023,73 @@ public:
                     return QStringLiteral("can't tell who chooses the counters; do it by hand");
                 }
                 deciderId = deciders.first()->getPlayerId();
+            }
+            if (link.param(QStringLiteral("EachExistingCounter")).trimmed() == QLatin1String("True")) {
+                // EACH-EXISTING-ADDREMOVE: one add-or-remove choice for every kind the permanent holds now; all the
+                // changes are one effect, so they undo together. A kind with fewer counters than the amount can only
+                // gain.
+                QMap<QString, int> deltas;
+                for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                    const QString &eachKind = it.key();
+                    if (it.value() <= 0 || from.card->counterIdForType(eachKind) < 0) {
+                        continue;
+                    }
+                    bool takeOff = false;
+                    if (it.value() >= count) {
+                        PromptSpec spec;
+                        spec.responderId = deciderId;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.min = 1;
+                        spec.max = 1;
+                        spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
+                                        .arg(count)
+                                        .arg(eachKind, nameOf(from.card));
+                        PromptOption add;
+                        add.key = QStringLiteral("add");
+                        add.label = QStringLiteral("Put on");
+                        PromptOption take;
+                        take.key = QStringLiteral("remove");
+                        take.label = QStringLiteral("Remove");
+                        spec.options = {add, take};
+                        QStringList keys;
+                        if (!ctx.ask || !ctx.ask(spec, keys)) {
+                            return {}; // asked: the resolver reports the question
+                        }
+                        takeOff = keys.value(0) == QLatin1String("remove");
+                    }
+                    if (takeOff) {
+                        deltas[eachKind] = count;
+                        continue;
+                    }
+                    if (ctx.library) {
+                        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                                *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                            return QStringLiteral("%1 changes how this happens; resolve it by hand")
+                                .arg(nameOf(replacer));
+                        }
+                        const int landing = effectsupport::replacedCounterCount(
+                            *ctx.library, ctx.players, from.card, qobject_cast<const Server_Player *>(from.controller),
+                            eachKind, count, ctx.caster);
+                        if (landing > 0) {
+                            deltas[eachKind] = -landing;
+                        }
+                    } else {
+                        deltas[eachKind] = -count;
+                    }
+                }
+                if (!deltas.isEmpty()) {
+                    out.effects.append(
+                        std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr, deltas));
+                    bool removedAny = false;
+                    for (int d : deltas) {
+                        removedAny = removedAny || d > 0;
+                    }
+                    if (removedAny && rememberRemovedCards && ctx.remembered &&
+                        !ctx.remembered->cards.contains(from.card)) {
+                        ctx.remembered->cards.append(from.card);
+                    }
+                }
+                return {};
             }
             QString kind;
             if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {

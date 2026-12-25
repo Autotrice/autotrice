@@ -313,8 +313,8 @@ TEST_F(PanharmoniconFormsTest, OtherExcludesTheDoublerItself)
     EXPECT_EQ(offerCount(players[0]), 1) << "Other: the doubler's own trigger is not doubled";
 }
 
-// A gate the board cannot prove (EnduringStory below three artifacts/legendaries/Sagas, the latch untracked) is
-// Unknown: the doubler stays off rather than adding a trigger that may not exist.
+// A gate that does not hold (EnduringStory below three artifacts/legendaries/Sagas, never latched) keeps the
+// doubler off.
 TEST_F(PanharmoniconFormsTest, UnknownConditionGateDoesNotDouble)
 {
     startGame();

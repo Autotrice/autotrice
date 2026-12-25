@@ -60,7 +60,7 @@ TEST(ReplUntapTurn, NamedConditionGateIsPlanned)
 TEST(ReplUntapTurn, UnreadableConditionStaysManual)
 {
     const ReplacementSpec s = parseLine("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.Bear | "
-                                        "ValidStepTurnToController$ You | Layer$ CantHappen | Condition$ ExtraTurn");
+                                        "ValidStepTurnToController$ You | Layer$ CantHappen | Condition$ SolidTurn");
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
 }
 

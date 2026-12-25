@@ -126,7 +126,10 @@ TEST(LinkFacts, MovedTargetsAreLastKnownButTheBoardIsNot)
     EXPECT_FALSE(afterReason(reasonsOf(bounce, {{"B", about.arg("Card.tapped")}})));
     EXPECT_TRUE(afterReason(reasonsOf(bounce, {{"B", kDraw.arg("Dragon.YouCtrl")}})));
     const QString destroy = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
-    EXPECT_TRUE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.tapped")}}))); // regeneration taps it
+    // The gate is read before the Destroy runs; the server refuses a target with a regeneration shield.
+    EXPECT_FALSE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.tapped")}})));
+    // What another permanent is like after the Destroy is not last known information.
+    EXPECT_TRUE(afterReason(reasonsOf(destroy, {{"B", kDraw.arg("Creature.YouCtrl")}})));
     EXPECT_FALSE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.YouCtrl")}})));
 }
 
@@ -186,16 +189,23 @@ TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
     }
 }
 
-TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
+TEST(LinkFacts, PausingGateOnADestroyedTargetIsReadBeforeTheDestroy)
 {
-    // A destroyed creature may regenerate: it stays, tapped and out of combat, so a combat read is disturbed.
+    // The target is judged as it was (CR 608.2h). One that may regenerate (it stays, tapped and out of combat) is
+    // refused by the server when the spell resolves, not here.
     const QString spell = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
-    EXPECT_TRUE(afterReason(
+    EXPECT_FALSE(afterReason(
         reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
                                                "Card.attacking")}})));
     EXPECT_FALSE(afterReason(
         reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
                                                "Card.cmcLE3")}})));
+    // Another earlier link that changes what the gate reads still disturbs it.
+    EXPECT_TRUE(afterReason(
+        reasonsOf(QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ T"),
+                  {{"T", QStringLiteral("DB$ Tap | Defined$ Targeted | SubAbility$ B")},
+                   {"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                        "Card.tapped")}})));
 }
 
 // P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have

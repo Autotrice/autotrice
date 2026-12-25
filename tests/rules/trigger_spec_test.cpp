@@ -333,9 +333,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and
-    // SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of
-    // existing modes.
+    // #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added
+    // Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and
+    // SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -350,6 +350,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "BecomeMonstrous",
                                                 "BecomeRenowned",
                                                 "BecomesCrewed",
+                                                "BecomesPlotted",
                                                 "BecomesSaddled",
                                                 "BecomesTarget",
                                                 "Blocks",
@@ -446,6 +447,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "BecomeMonstrous",
                                                "BecomeRenowned",
                                                "BecomesCrewed",
+                                               "BecomesPlotted",
                                                "BecomesSaddled",
                                                "BecomesTarget",
                                                "BecomesTargetOnce",
@@ -782,7 +784,8 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
     EXPECT_TRUE(scry.unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
-    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_TRUE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ Bogus | Execute$ X").unsupported.isEmpty());
 
     const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
     EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);

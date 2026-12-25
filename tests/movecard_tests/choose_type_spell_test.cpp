@@ -116,9 +116,9 @@ const struct
     {"d/distant_melody.txt", "Distant Melody", true},
     {"h/harmonized_crescendo.txt", "Harmonized Crescendo", true},
     {"l/luminescent_rain.txt", "Luminescent Rain", true},
-    {"c/coordinated_barrage.txt", "Coordinated Barrage", false},
+    {"c/coordinated_barrage.txt", "Coordinated Barrage", true},
     {"p/packs_disdain.txt", "Pack's Disdain", true},
-    {"r/roar_of_the_crowd.txt", "Roar of the Crowd", false},
+    {"r/roar_of_the_crowd.txt", "Roar of the Crowd", true},
     {"p/pact_of_the_serpent.txt", "Pact of the Serpent", true},
     {"k/kindred_dominance.txt", "Kindred Dominance", true},
     {"k/kindred_judgment.txt", "Kindred Judgment", true},
@@ -182,7 +182,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe",
                              "Test Purge", "Test Cull", "Test Late", "Test Delve", "Test Purgehand", "Test Morph",
-                             "Pact of the Serpent", "Raise the Palisade"}) {
+                             "Pact of the Serpent", "Raise the Palisade", "Roar of the Crowd", "Coordinated Barrage"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -224,6 +224,8 @@ protected:
             {"p/pact_of_the_serpent.txt", "pact_stand_in",
              "Name:Pact of the Serpent\nManaCost:1 B B\nTypes:Kindred Sorcery Serpent\n"},
             {"r/raise_the_palisade.txt", "palisade_stand_in", "Name:Raise the Palisade\nManaCost:4 G\nTypes:Sorcery\n"},
+            {"c/coordinated_barrage.txt", "barrage_stand_in", "Name:Coordinated Barrage\nManaCost:W\nTypes:Instant\n"},
+            {"r/roar_of_the_crowd.txt", "roar_stand_in", "Name:Roar of the Crowd\nManaCost:3 R\nTypes:Sorcery\n"},
         };
         for (const auto &standIn : kRealStandIns) {
             if (realScript(standIn[0]).isEmpty()) {
@@ -671,6 +673,44 @@ TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)
         }
         EXPECT_EQ(reasons.isEmpty(), real.automated) << real.name << ": " << reasons.join(' ').toStdString();
     }
+}
+
+// Coordinated Barrage and Roar of the Crowd count X after the type is chosen (#2083).
+TEST_F(ChooseTypeSpellTest, RoarOfTheCrowdDealsDamageCountedByTheChosenType)
+{
+    if (realScript("r/roar_of_the_crowd.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Roar of the Crowd", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const int before = life(players[1]);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_EQ(life(players[1]), before - 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
+}
+
+TEST_F(ChooseTypeSpellTest, CoordinatedBarrageDealsDamageCountedByTheChosenType)
+{
+    if (realScript("c/coordinated_barrage.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setAttacking(true);
+    Server_Card *spell = put(players[0], "Coordinated Barrage", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_EQ(bear->getDamage(), 1) << "only your own Elf counts";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 TEST_F(ChooseTypeSpellTest, PactOfTheSerpentCountsTheTargetPlayersCreatures)
