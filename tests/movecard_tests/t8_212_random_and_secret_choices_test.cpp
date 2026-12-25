@@ -142,7 +142,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe", "Test Safe"}) {
+    for (const char *name :
+         {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe", "Test Safe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -387,7 +388,8 @@ QString said(const GameEventStorage &ges)
     do {                                                                                                               \
         ASSERT_NE(game->getPendingResolve(), nullptr);                                                                 \
         ASSERT_EQ(game->getPendingResolve()->responderId, players[who]->getPlayerId());                                \
-        ASSERT_EQ(number(players[who], game->getPendingResolve()->promptId, value, last), Response::RespOk) << said(last).toStdString();                         \
+        ASSERT_EQ(number(players[who], game->getPendingResolve()->promptId, value, last), Response::RespOk)            \
+            << said(last).toStdString();                                                                               \
     } while (false)
 
 TEST(SecretNumberSupport, TheRealScriptsAreSupported)
@@ -441,7 +443,8 @@ TEST_F(SecretNumberTest, OgreMakesTheHighestLoseThatMuchLife)
     EXPECT_EQ(players[1]->getLifeTotal(), 37);
     Server_Card *onBoard = zone(players[0], ZoneNames::TABLE)->getCards().value(0);
     ASSERT_NE(onBoard, nullptr);
-    EXPECT_EQ(onBoard->getCounter(onBoard->counterIdForType(QStringLiteral("P1P1"))), 0) << "the caster is not among the highest";
+    EXPECT_EQ(onBoard->getCounter(onBoard->counterIdForType(QStringLiteral("P1P1"))), 0)
+        << "the caster is not among the highest";
 }
 
 TEST_F(SecretNumberTest, OgreGetsCountersWhenItsControllerTiesForHighest)
@@ -456,7 +459,8 @@ TEST_F(SecretNumberTest, OgreGetsCountersWhenItsControllerTiesForHighest)
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     Server_Card *onBoard = zone(players[0], ZoneNames::TABLE)->getCards().value(0);
     ASSERT_NE(onBoard, nullptr);
-    EXPECT_EQ(onBoard->getCounter(onBoard->counterIdForType(QStringLiteral("P1P1"))), 2) << onBoard->getAnnotation().toStdString();
+    EXPECT_EQ(onBoard->getCounter(onBoard->counterIdForType(QStringLiteral("P1P1"))), 2)
+        << onBoard->getAnnotation().toStdString();
 }
 
 TEST_F(SecretNumberTest, GoblinGameLosesTheNumberThenHalfForTheFewest)

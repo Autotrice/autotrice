@@ -492,11 +492,10 @@ public:
             out.counts = false;
             QStringList revealed;
             for (const QString &each : link.param(secretnumberexpand::markerParam()).split(QLatin1Char(','))) {
-                const Server_Player *player =
-                    findLivePlayer(ctx.game, each.section(QLatin1Char(':'), 0, 0).toInt());
+                const Server_Player *player = findLivePlayer(ctx.game, each.section(QLatin1Char(':'), 0, 0).toInt());
                 if (player) {
-                    revealed.append(QStringLiteral("%1: %2").arg(player->getPlayerName(),
-                                                                 each.section(QLatin1Char(':'), 1, 1)));
+                    revealed.append(
+                        QStringLiteral("%1: %2").arg(player->getPlayerName(), each.section(QLatin1Char(':'), 1, 1)));
                 }
             }
             if (!ctx.caster) {

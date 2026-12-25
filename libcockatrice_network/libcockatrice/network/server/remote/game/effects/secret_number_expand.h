@@ -39,8 +39,7 @@ inline QString markerParam()
 
 /// @p link with each amount that reads the chosen number (literally, or through an SVar defined as it) turned into the
 /// inline number @p number.
-inline rules::ScriptAbility
-withChosenNumber(rules::ScriptAbility link, const QMap<QString, QString> &svars, int number)
+inline rules::ScriptAbility withChosenNumber(rules::ScriptAbility link, const QMap<QString, QString> &svars, int number)
 {
     const QString count = QStringLiteral("Count$ChosenNumber");
     for (auto &param : link.params) {

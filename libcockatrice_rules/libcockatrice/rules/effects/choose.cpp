@@ -1333,7 +1333,10 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.chooserId = rememberedPlayerId(defined);
     } else if (link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True") &&
                (defined == QLatin1String("Player") || defined == QLatin1String("Opponent") ||
-                defined == QLatin1String("TargetedAndYou"))) {
+                defined == QLatin1String("TargetedAndYou")) &&
+               (link.has(QStringLiteral("ChooseNumberSubAbility")) || link.has(QStringLiteral("Highest")) ||
+                link.has(QStringLiteral("Lowest")) || link.has(QStringLiteral("NotLowest")) ||
+                link.has(QStringLiteral("MatchedAbility")) || link.has(QStringLiteral("UnmatchedAbility")))) {
         spec.group = true; // SECRET-NUMBERS
     } else if (defined != QLatin1String("You")) {
         // The enchanted permanent's controller is one player the server finds when the choice is made, and they
@@ -1438,8 +1441,8 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     }
     const ChooseNumberSpec spec = ChooseNumberSpec::parse(ability, svars);
     // SECRET-NUMBERS: the results of a group choice; the chain check reads each sub-ability.
-    static const QStringList results = {"ChooseNumberSubAbility", "Highest",        "Lowest",
-                                        "NotLowest",              "MatchedAbility", "UnmatchedAbility"};
+    static const QStringList results = {"ChooseNumberSubAbility", "Highest",         "Lowest", "NotLowest",
+                                        "MatchedAbility",         "UnmatchedAbility"};
     if (spec.group) {
         allowed.remove(QStringLiteral("RememberChosen"));
         allowed.remove(QStringLiteral("Random"));
@@ -1455,10 +1458,6 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
         if (!spec.minExpr.isEmpty() || !spec.maxExpr.isEmpty()) {
             reasons.append(QStringLiteral("choosenumber:bounds"));
         }
-        if (std::none_of(results.cbegin(), results.cend(),
-                         [&](const QString &key) { return ability.has(key); })) {
-            reasons.append(QStringLiteral("choosenumber:unused"));
-        }
     }
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     // RememberChosen$ / RememberHighest$: flags that remember the chosen number (`Count$RememberedNumber`).
@@ -1471,8 +1470,8 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it. A RepeatEach
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
-    bool read = spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
-                iterationChooser(defined);
+    bool read =
+        spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");

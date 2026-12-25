@@ -2428,8 +2428,7 @@ void checkParams(const ScriptAbility &ability,
             // secretly do not reveal together (their Defined$ form is refused above or by its own spec).
             const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             // SECRET-NUMBERS: a group ChooseNumber is asked one private prompt each and revealed together.
-            const bool group =
-                ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group;
+            const bool group = ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group;
             if (value.trimmed() != QLatin1String("True") || (chooser != QLatin1String("You") && !group)) {
                 reasons.append(QStringLiteral("param:%1.Secretly").arg(ability.api));
             }
@@ -5185,8 +5184,7 @@ void checkChain(const CardFace &face,
                 reasons.append(QStringLiteral("svar-missing:") + name);
                 continue;
             }
-            const bool once = key.endsWith(QLatin1String("MatchedAbility")) ||
-                              key == QLatin1String("UnmatchedAbility");
+            const bool once = key.endsWith(QLatin1String("MatchedAbility")) || key == QLatin1String("UnmatchedAbility");
             const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(name));
             if (subLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:ChooseNumber.targetedSub"));
