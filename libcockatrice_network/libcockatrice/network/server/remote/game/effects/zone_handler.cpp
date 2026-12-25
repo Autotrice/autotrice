@@ -447,6 +447,10 @@ bool readsExiledWith(const rules::CardFace *face)
            std::any_of(face->svars.cbegin(), face->svars.cend(), [&](const QString &line) {
                // A cost static's amount (`Count$TypesSharedWith ValidExile Card.ExiledWithSource`).
                return line.contains(QLatin1String("TypesSharedWith ValidExile Card.ExiledWithSource")) ||
+                      // An amount counted over them (`Count$ValidExile Card.ExiledWithSource$CardPower`, Bishop of
+                      // Binding).
+                      (line.trimmed().startsWith(QLatin1String("Count$ValidExile ")) &&
+                       line.contains(QLatin1String("ExiledWithSource"))) ||
                       reads(rules::ScriptAbility::parse(line));
            });
 }
