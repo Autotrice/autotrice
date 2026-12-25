@@ -3023,7 +3023,8 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
             spell->setAnnouncedNumber(value);
         } else {
             QList<int> counts = spell->getAnnouncedCounts();
-            const QList<rules::AnnouncedCost> costs = face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
+            const QList<rules::AnnouncedCost> costs =
+                face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
             if (counts.size() < costs.size()) { // name the cost, so several counts can be told apart
                 announced = QStringLiteral("Announced (%1): %2").arg(costs.at(counts.size()).text).arg(value);
             }
