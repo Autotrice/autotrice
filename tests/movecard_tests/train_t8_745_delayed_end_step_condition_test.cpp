@@ -457,6 +457,37 @@ TEST_F(ConditionTest, CopyIsExiledWhenTheSourceLeftTheBattlefield)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
+TEST_F(ConditionTest, CopyIsExiledWhenAnOpponentTookTheSourceAndMadeItTheirRingBearer)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(lord->getId());
+    cmd.set_ability_index(0);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    // The opponent gains control of the source while the ability is on the stack and makes it their Ring-bearer.
+    CardToMove move;
+    move.set_card_id(lord->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[1]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        card->setRingBearer(true);
+    }
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], ability, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    game->setActivePhase(10);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 TEST_F(ConditionTest, UndoOfAnEndStepThatOnlyKeptTheCopyBringsBackTheDuty)
 {
     startGame();

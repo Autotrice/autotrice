@@ -410,7 +410,8 @@ public:
         endStep = _action;
         endStepSource = _source;
         endStepCondition = _condition;
-        if (_conditionSource && _conditionSource->getZone()) {
+        if (_conditionSource && _conditionSource->getZone() &&
+            _conditionSource->getZone()->getName() == ZoneNames::TABLE) {
             conditionSourcePlayerId = _conditionSource->getZone()->getPlayer()->getPlayerId();
             conditionSourceCardId = _conditionSource->getId();
             conditionSourceZoneChanges = _conditionSource->getZoneChanges();
