@@ -94,3 +94,49 @@ TEST(CostAmountP3, TargetsOfTheSpellStaysManual)
     const QMap<QString, QString> sv{{"ReduceCost", "TargetedObjectsDistinct$Valid Creature.inZoneBattlefield"}};
     EXPECT_FALSE(coverageReasons(line, sv).isEmpty());
 }
+
+TEST(CostAmountP3, SacrificedPermanentTypes)
+{
+    const char *line = "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ SacrificedPermanentsTypes | "
+                       "EffectZone$ All";
+    const QMap<QString, QString> sv{
+        {"SacrificedPermanentsTypes", "PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn"}};
+    EXPECT_TRUE(coverageReasons(line, sv).isEmpty()) << coverageReasons(line, sv).join(",").toStdString();
+    const CostModifier m = mod(line, sv);
+    ASSERT_TRUE(m.isSupported());
+    ASSERT_TRUE(m.counted);
+
+    auto history = std::make_shared<TurnHistory>();
+    BoardView board;
+    board.turnHistory = history;
+    board.viewerId = 1;
+    EXPECT_EQ(m.count.evaluate(board), std::optional<int>(0));
+
+    auto sac = [&](int player, const QStringList &types) {
+        TurnSacrifice s;
+        s.playerId = player;
+        s.ownerId = player;
+        s.facts.typesKnown = true;
+        s.facts.types = types;
+        history->sacrifices.append(s);
+    };
+    sac(1, {"Artifact", "Creature", "Golem"});
+    sac(1, {"Creature", "Elf"}); // creature again: counted once
+    sac(2, {"Land"});            // not yours
+    EXPECT_EQ(m.count.evaluate(board), std::optional<int>(2));
+    sac(1, {"Land"});
+    EXPECT_EQ(m.count.evaluate(board), std::optional<int>(3));
+
+    // A sacrifice whose types are hidden can't be tallied: no price rather than a wrong one.
+    TurnSacrifice hidden;
+    hidden.playerId = 1;
+    history->sacrifices.append(hidden);
+    EXPECT_FALSE(m.count.evaluate(board).has_value());
+}
+
+// Not yours to read: only your own sacrifices have this tally.
+TEST(CostAmountP3, OpponentSacrificedTypesStaysManual)
+{
+    const QMap<QString, QString> sv{{"X", "PlayerCountOpponents$SacrificedPermanentTypesThisTurn"}};
+    EXPECT_FALSE(mod(kSelf, sv).isSupported());
+}

@@ -160,6 +160,7 @@ struct CountExpr::Node
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>, Count$CastSinceBeginningOfYourLastTurn_<Valid>
         HistoryActivated,       ///< Count$ThisTurnActivated_<Valid>: activated abilities this turn
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
+        HistorySacrificedTypes, ///< PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn
         HighestOppControlled,   ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
@@ -3090,6 +3091,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
             }
             break;
+        case Node::HistorySacrificedTypes:
+            if (board.turnHistory) {
+                value = board.turnHistory->countSacrificedTypes(board.viewerId);
+            }
+            break;
         case Node::Ref:
             value = evaluateNode(*node.ref, board);
             break;
@@ -4663,6 +4669,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$Counters.ALL")) {
         node->kind = Node::PlayerCountersAll;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn")) {
+        node->kind = Node::HistorySacrificedTypes;
         return node;
     }
     if (head.startsWith(QLatin1String("PlayerCount$SacrificedThisTurn ")) ||
@@ -6629,7 +6639,9 @@ bool nodeReadsMoreThanAbilityCost(const Node &root)
 }
 bool nodeUsesSacrificedThisTurn(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::HistorySacrificed || node.kind == Node::HistorySacrificedTypes;
+    });
 }
 } // namespace
 
