@@ -91,8 +91,9 @@ TEST(T8_342CardValuedP1, UndersimplifyReadsClean)
 
 TEST(T8_342CardValuedP1, PlayerPumpNeedsAPlayerNamingHint)
 {
-    EXPECT_TRUE(isPlayerKeywordPump(ScriptAbility::parse(QStringLiteral(
-        "DB$ Pump | Defined$ You | KW$ Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName | DefinedKW$ ChosenPlayer"))));
+    EXPECT_TRUE(isPlayerKeywordPump(ScriptAbility::parse(
+        QStringLiteral("DB$ Pump | Defined$ You | KW$ Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName | "
+                       "DefinedKW$ ChosenPlayer"))));
     // Without DefinedKW$ nobody is named, so the pump stays manual.
     EXPECT_FALSE(isPlayerKeywordPump(ScriptAbility::parse(
         QStringLiteral("DB$ Pump | Defined$ You | KW$ Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName"))));
