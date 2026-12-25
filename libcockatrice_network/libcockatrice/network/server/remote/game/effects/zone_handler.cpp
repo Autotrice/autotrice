@@ -2081,6 +2081,40 @@ public:
             spec.libraryPosition = position;
             spec.libraryPositionExpr.clear();
         }
+        // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
+        // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
+        // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
+        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+            if (!ctx.targeted || spec.origins.size() != 1 ||
+                spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
+                return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
+            }
+            int value = 0;
+            if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+                return QStringLiteral("can't work out where the card goes; resolve it by hand");
+            }
+            bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+            if (useAlternative && !spec.destAltSVarMandatory) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Put the card into the alternative zone?");
+                prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                  {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the question is pending
+                }
+                useAlternative = keys.value(0) == QLatin1String("yes");
+            }
+            if (useAlternative) {
+                spec.destination = *spec.alternativeDestination;
+            }
+            spec.destAltSVar.clear();
+            spec.alternativeDestination.reset();
+        }
         // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even without Hidden$.
         if (!ctx.targeted && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined"))) {
@@ -2347,8 +2381,9 @@ public:
                                     origin == QLatin1String(ZoneNames::GRAVE) ||
                                     origin == QLatin1String(ZoneNames::SIDEBOARD) ||
                                     (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
-        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-                              (!boundedRandom && !randomOriginOk))) {
+        if (spec.atRandom &&
+            ((ctx.targeted && !(playerPick && origin == QLatin1String(ZoneNames::GRAVE))) || !spec.defined.isEmpty() ||
+             graveOrExile || !spec.chooser.isEmpty() || (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -3114,7 +3149,8 @@ public:
                             continue;
                         }
                         bool unsure = false;
-                        if (!effecthandlers::attachedToRefusal(ctx, returning, taker ? taker : targets.first().controller, permanent, p,
+                        if (!effecthandlers::attachedToRefusal(ctx, returning,
+                                                               taker ? taker : targets.first().controller, permanent, p,
                                                                nullptr, &unsure)
                                  .isEmpty()) {
                             if (unsure) {
@@ -4211,7 +4247,11 @@ private:
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.ownerId = holderOf(card)->getPlayerId();
-            facts.youOwn = yours;
+            // A pick from the targeted player's own zone: "YouOwn" / "OppOwn" are read from the ability's controller,
+            // not from whoever's zone is picked. Other picks keep the picker as "you" (an opponent paying a cost).
+            facts.youOwn = ctx.targetPlayer && ctx.caster && holderOf(card) == ctx.targetPlayer
+                               ? holderOf(card) == ctx.caster
+                               : yours;
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
@@ -5348,7 +5388,8 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
+            if (const QString reason =
+                    effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }

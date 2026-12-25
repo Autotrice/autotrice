@@ -436,6 +436,13 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
+    /// unless the server filled it from its per-card exiler record.
+    bool exiledByYouKnown = false;
+    bool exiledByYou = false;
+    /// `surveilledThisTurn`: a Surveil put the card into the graveyard this turn.
+    bool surveilledKnown = false;
+    bool surveilledThisTurn = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -452,6 +459,10 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;

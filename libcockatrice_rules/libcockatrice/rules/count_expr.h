@@ -135,6 +135,9 @@ struct BoardView
     /// The number of colours of mana spent on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$Converge`, as Converge counts them); unset when the server cannot read the cast.
     std::optional<int> triggeredSpellManaColors;
+    /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
+    /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellReplicated;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -233,6 +236,15 @@ struct BoardView
     std::optional<QList<CardFacts>> paidSacrificed;
     std::optional<QList<CardFacts>> paidDiscarded;
     std::optional<QList<CardFacts>> paidExiled;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped; unset when the server
+    /// did not pay that cost.
+    std::optional<QList<CardFacts>> paidTapped;
+    /// The creatures the source permanent devoured as it entered (`Count$Devoured <valid>`), as they were; unset when
+    /// the server did not say, so the amount stays manual. An empty list means it devoured nothing.
+    std::optional<QList<CardFacts>> devoured;
+    /// The number of different names among the unlocked doors of the Rooms you control
+    /// (`Count$DistinctUnlockedDoors`); unset when the server did not read them.
+    std::optional<int> distinctUnlockedDoors;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;

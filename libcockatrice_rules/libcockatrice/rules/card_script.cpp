@@ -751,6 +751,23 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
+    // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
+    // on).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Spectacle:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | CheckSVar$ SpectacleX | SVarCompare$ GE1 | "
+                               "CastMode$ Spectacle")
+                    .arg(keyword.mid(10).trimmed())));
+            face.svars.insert(QStringLiteral("SpectacleX"), QStringLiteral("Count$LifeOppsLostThisTurn"));
+            break;
+        }
+    }
     // KW-EMERGE: `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
     // <valid> permanent) and paying <cost> reduced by its mana value. The sacrifice is the one pick of the generic
     // AlternativeCost static (Emerge$ marks it); the payment prices the reduction once the pick is made.
@@ -1577,6 +1594,29 @@ CardScript CardScript::parse(const QString &text)
         face.triggers.append(
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
                                                 "TriggerDescription$ Storm")));
+    }
+    // REPLICATE (CR 702.56a): `K:Replicate:<cost>` is an optional additional cost paid any number of times, and "when
+    // you cast this spell, if a replicate cost was paid for it, copy it for each time its replicate cost was paid",
+    // the copies' targets chosen anew. The count is the number the payer announced, read from the cast spell as the
+    // trigger resolves (`TriggeredCard$TimesReplicated`), and kept apart from the kick count.
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("ReplicateCopy"))) {
+            continue;
+        }
+        const bool replicate = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &line) {
+            return line.trimmed().startsWith(QLatin1String("Replicate:"));
+        });
+        if (!replicate) {
+            continue;
+        }
+        face.svars.insert(
+            QStringLiteral("ReplicateCopy"),
+            QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ ReplicateCount | "
+                           "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("ReplicateCount"), QStringLiteral("TriggeredCard$TimesReplicated"));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ ReplicateCopy | "
+                                                "TriggerDescription$ Replicate")));
     }
     // KW-GRAVESTORM (CR 702.69a): `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
     // graveyard from the battlefield this turn". Storm's SpellCast trigger with the count read from this turn's moves

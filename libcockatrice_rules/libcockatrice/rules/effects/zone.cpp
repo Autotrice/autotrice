@@ -713,12 +713,17 @@ QStringList atRandomReasons(const ScriptAbility &ability)
     // control change like the hand pick does.
     const bool gainControlOk = ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
                                origin == QLatin1String("Graveyard");
+    // A random card from a targeted player's graveyard (Tariel): the server takes it from that player's zone.
+    const bool playerTargetBad =
+        ability.has(QStringLiteral("ValidTgts")) &&
+        (origin != QLatin1String("Graveyard") || !targetsPlayersOnly(ability) ||
+         ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DefinedPlayer")));
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard") &&
          origin != QLatin1String("Sideboard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || playerTargetBad) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
