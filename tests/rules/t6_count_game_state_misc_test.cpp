@@ -37,11 +37,6 @@ std::optional<int> eval(const char *text, const BoardView &board, const QMap<QSt
     return expr.evaluate(board);
 }
 
-QStringList reasons(const char *text)
-{
-    return CountExpr::parseAmount(QString::fromLatin1(text), {}).unsupported;
-}
-
 } // namespace
 
 TEST(T6CountGameStateMisc, LastStateGraveyardWithFallbackCountsTheGraveyard)
@@ -131,8 +126,10 @@ TEST(T6CountGameStateMisc, MostProminentCreatureTypeCountsTheLargestTribe)
 TEST(T6CountGameStateMisc, CastSaCountsReadTheCastSpell)
 {
     BoardView board;
-    // #2307: no board fills the cast spell's X for a trigger gate, so the CastSA form is refused.
-    EXPECT_TRUE(reasons("CastSA>Count$xPaid").contains(QStringLiteral("count:CastSA>xPaid")));
+    // #2307: the cast spell's X, unknown until the board has the X that was paid.
+    EXPECT_EQ(eval("CastSA>Count$xPaid", board), std::nullopt);
+    board.xPaid = 2;
+    EXPECT_EQ(eval("CastSA>Count$xPaid", board), 2);
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), std::nullopt);
     board.optionalCostPaid = true;
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), 0);
