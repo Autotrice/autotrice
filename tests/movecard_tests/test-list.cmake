@@ -124,6 +124,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_number_bounds_test
   choosesource_prevention_test
   clone_defined_test
+  closed_prompt_hidden_card_test
   combat_static_forms_test
   clone_target_test
   class_forms_test

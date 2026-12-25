@@ -72,6 +72,7 @@ class Server_AbstractParticipant;
 class ServerInfo_User;
 class ServerInfo_Game;
 class Server_AbstractUserInterface;
+class Event_GameLogNotice;
 class Event_GameStateChanged;
 class Server_DeckValidationStrategy;
 class Server_GameLifecycleStrategy;
@@ -548,6 +549,15 @@ public:
     /// Ends the pending prompt (does nothing without one) and tells the table. @p reason is an
     /// Event_PromptClosed::Reason; a non-empty @p why also logs a RESOLVE_REFUSED notice.
     void closePrompt(int reason, const QString &why, GameEventStorage &ges);
+    /// Tells the table how the question @p pending ended. @p build makes the notice from the card name and @p why it is
+    /// given. When the question is about a hidden card, or @p why names one (a card in a hand, a library or a
+    /// sideboard, or a face-down one), only the player who was asked, or the caster, gets that name; the others get
+    /// the notice without it. Every notice about a question that ended goes through here, except a splice offer's,
+    /// which only its own player gets.
+    void enqueuePromptNotice(const PendingResolve &pending,
+                             const QString &why,
+                             const std::function<Event_GameLogNotice(const QString &, const QString &)> &build,
+                             GameEventStorage &ges) const;
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
     /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and
