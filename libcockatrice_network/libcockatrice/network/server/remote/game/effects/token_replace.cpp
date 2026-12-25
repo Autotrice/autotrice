@@ -6,6 +6,7 @@
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "replacement_order.h"
 
@@ -135,6 +136,12 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         }
         switch (spec.tokenAmount.validToken.matches(seen)) {
             case rules::Match::Yes:
+                if (spec.tokenAmount.optional) {
+                    if (reason) {
+                        *reason = QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+                    }
+                    return false;
+                }
                 if (!spec.tokenAmount.addScript.isEmpty() && !allowAddToken) {
                     if (reason) {
                         *reason = QStringLiteral("%1 adds a token to this one; create them by hand").arg(name);
@@ -167,6 +174,10 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::TokenAmountLine && spec.tokenAmount.holderSolved &&
+                    !holder->isSolved()) {
+                    continue;
+                }
                 // The line's `YouCtrl` is its holder's controller: the token is read as that player sees it.
                 if (!applyLine(spec, holder->getName(), owner == p)) {
                     return false;
@@ -223,7 +234,9 @@ struct TokenLine
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,
-                               TokenPlan &plan)
+                               TokenPlan &plan,
+                               const TokenAsk &ask,
+                               bool *pending)
 {
     int before = plan.total;
     for (const auto &batch : plan.tokens) {
@@ -260,7 +273,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
-                    (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p)) {
+                    (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
+                    (spec.tokenAmount.holderSolved && !holder->isSolved())) {
                     continue;
                 }
                 TokenLine line;
@@ -311,6 +325,84 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         seen.youControl = line.holderIsOwner;
         return line.spec.tokenAmount.validToken.matches(seen);
     };
+
+    // "You may instead": the creating player answers once per creation event, before the lines are ordered.
+    for (int i = 0; i < lines.size(); ++i) {
+        if (!lines[i].spec.tokenAmount.optional) {
+            continue;
+        }
+        const QString name = lines[i].holder->getName();
+        bool yes = false;
+        for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
+            const rules::Match m = it.value() > 0 ? matchOf(lines[i], it.key()) : rules::Match::No;
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+            }
+            yes = yes || m == rules::Match::Yes;
+        }
+        if (!yes) {
+            // Another line may turn the tokens into ones this line takes; that order isn't asked about.
+            for (int other = 0; other < lines.size(); ++other) {
+                const auto &changes = lines[other].spec.tokenAmount;
+                if (other != i &&
+                    (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty())) {
+                    return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+                }
+            }
+            lines.removeAt(i--);
+            continue;
+        }
+        const auto choices = lines[i].spec.tokenAmount.choices;
+        QStringList scripts = lines[i].spec.tokenAmount.replaceScripts;
+        for (const auto &choice : choices) {
+            scripts += choice.second;
+        }
+        for (const QString &script : scripts) {
+            if (!library.findToken(script)) {
+                return QStringLiteral("%1 makes a token the server has no script for; create them by hand").arg(name);
+            }
+        }
+        if (!ask) {
+            return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+        }
+        PromptSpec prompt;
+        prompt.responderId = owner->getPlayerId();
+        prompt.text = QStringLiteral("%1: replace the tokens being created?").arg(name);
+        if (choices.isEmpty()) {
+            prompt.kind = PromptSpec::Confirm;
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+        } else {
+            prompt.kind = PromptSpec::PickMode;
+            prompt.options = {{QStringLiteral("no"), QStringLiteral("Don't replace them")}};
+            for (int n = 0; n < choices.size(); ++n) {
+                prompt.options.append({QString::number(n), choices[n].first});
+            }
+        }
+        QStringList keys;
+        if (!ask(prompt, keys)) {
+            if (pending) {
+                *pending = true;
+            }
+            return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
+        }
+        if (keys.value(0) == QLatin1String("no")) {
+            lines.removeAt(i--);
+            continue;
+        }
+        // The replacement tokens take their own script's power, type and colour.
+        if (!plan.pt.isEmpty() || plan.chosenType || plan.chosenColor || !plan.counterType.isEmpty()) {
+            return QStringLiteral("%1 replaces tokens that enter with special instructions; create them by hand")
+                .arg(name);
+        }
+        if (!choices.isEmpty()) {
+            lines[i].spec.tokenAmount.replaceScripts = choices.value(keys.value(0).toInt()).second;
+            lines[i].kind += QLatin1Char('|') + keys.value(0);
+        }
+    }
+    if (lines.isEmpty()) {
+        return {};
+    }
 
     QString reason;
     auto applies = [&](const TokenEvent &event, const TokenLine &line) {

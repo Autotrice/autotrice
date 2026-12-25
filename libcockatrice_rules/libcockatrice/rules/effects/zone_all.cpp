@@ -152,6 +152,20 @@ void checkChangeTypeAlternative(const QString &alt,
     }
 }
 
+/// True when every ChangeType$ alternative names the targeted permanent itself (`TargetedCard.Self`) or what is
+/// attached to it (`AttachedTo Targeted`), so a card target narrows the move to that permanent and its attachments.
+bool changeTypeNamesTargetedCard(const QString &changeType)
+{
+    for (const QString &alt : changeType.split(QLatin1Char(','))) {
+        const QString trimmed = alt.trimmed();
+        if (trimmed != QLatin1String("TargetedCard.Self") && !trimmed.endsWith(QLatin1String(".AttachedTo Targeted")) &&
+            !trimmed.endsWith(QLatin1String("+AttachedTo Targeted"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// ChangeZoneAll from the battlefield, one graveyard, exile, hand or library to the battlefield, a graveyard, exile,
 /// hand, library or the command zone, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True),
 /// on the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1).
@@ -159,7 +173,8 @@ void checkChangeTypeAlternative(const QString &alt,
 /// origins may also shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player)
 /// and ChangeNum$ keep the link manual. STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted
 /// player's graveyard/hand/library, or on permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on
-/// the battlefield.
+/// the battlefield. A `ValidTgts$` naming one permanent moves that permanent and/or what is attached to it, from the
+/// battlefield to a hand, graveyard or exile (changeTypeNamesTargetedCard).
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ChangeType",
@@ -340,6 +355,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         reasons.append(QStringLiteral("param:ChangeZoneAll.ExileFaceDown"));
     }
     bool playerTargeted = false;
+    bool cardTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn
@@ -349,11 +365,22 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
                          targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
+        cardTargeted =
+            target.players == TargetSpec::None && target.hasCards && target.isSupported() &&
+            !ability.has(QStringLiteral("TargetMin")) && !ability.has(QStringLiteral("TargetMax")) &&
+            !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Shuffle")) &&
+            spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Battlefield &&
+            spec.hasDestination &&
+            (spec.destination == ZoneMoveSpec::Zone::Hand || spec.destination == ZoneMoveSpec::Zone::Graveyard ||
+             spec.destination == ZoneMoveSpec::Zone::Exile) &&
+            changeTypeNamesTargetedCard(spec.changeType);
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :
          (spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).split(QLatin1Char(','))) {
-        checkChangeTypeAlternative(alt.trimmed(), playerTargeted, svars, reasons);
+        // `TargetedCard.Self` is the targeted card itself, which the selector spells `Targeted`.
+        const bool self = cardTargeted && alt.trimmed() == QLatin1String("TargetedCard.Self");
+        checkChangeTypeAlternative(self ? QStringLiteral("Targeted") : alt.trimmed(), playerTargeted, svars, reasons);
     }
     // UseAllOriginZones$ True: every listed origin zone is moved, not one chosen. Hand + graveyard (+ battlefield)
     // shuffled into the library is resolved.
@@ -481,7 +508,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == ZoneMoveSpec::Zone::Hand || spec.origins.first() == ZoneMoveSpec::Zone::Library);
-        if (!playerTargeted || (!fromTargetable && !multiOriginPlayerTarget)) {
+        if (!cardTargeted && (!playerTargeted || (!fromTargetable && !multiOriginPlayerTarget))) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));
         }
     }
