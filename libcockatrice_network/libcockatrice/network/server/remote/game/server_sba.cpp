@@ -100,7 +100,18 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (!host && enchantedPlayer < 0) {
         return QStringLiteral("is not attached to anything");
     }
-    const rules::AttachSpec spec = rules::AttachSpec::parse(face);
+    rules::AttachSpec spec = rules::AttachSpec::parse(face);
+    // An animation that swapped the restriction (Animate Dead) rides on the Aura's buffs.
+    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        QStringList added, removed;
+        for (const EndOfTurnBuff &buff : zone->getPlayer()->getGame()->getEotBuffs()) {
+            if (buff.targetPlayerId == zone->getPlayer()->getPlayerId() && buff.targetCardId == card->getId()) {
+                added += buff.enchantKeywords;
+                removed += buff.removeKeywords;
+            }
+        }
+        spec.applyEnchantChanges(added, removed);
+    }
     if (spec.enchants.isEmpty()) {
         return {}; // nothing readable says what it may enchant
     }
@@ -166,8 +177,7 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
-        QStringLiteral("mutate"),         QStringLiteral("level"),
-        QStringLiteral("reconfigure"),
+        QStringLiteral("mutate"),         QStringLiteral("level"),      QStringLiteral("reconfigure"),
     };
     return keywords;
 }

@@ -108,6 +108,9 @@ struct AttachSpec
 
     /// One `K:` line verbatim (`Enchant:Creature`). False when it is not an Enchant line.
     static bool parseEnchant(const QString &keyword, Enchant &out);
+    /// An animation changed the Aura's restriction (Animate Dead: `Keywords$ Enchant:...` / `RemoveKeywords$
+    /// Enchant:...`): drops each enchant written as one of @p removed, then reads each of @p added.
+    void applyEnchantChanges(const QStringList &added, const QStringList &removed);
     /// One `K:` line verbatim (`Equip:2`). False when it is not an Equip line (`Equipped`, `Equip` alone).
     static bool parseEquip(const QString &keyword, Equip &out);
     /// KW-CREW: a `K:Crew:N` line (CR 702.122), @p power its N. False when it is not a Crew line or N is not a plain

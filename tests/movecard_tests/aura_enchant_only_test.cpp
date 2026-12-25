@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -95,6 +96,8 @@ public:
 };
 
 const char *kAura = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
+const char *kGraveAura = "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\n"
+                         "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n";
 const char *kOppAura = "Name:Test Opp Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature.OppCtrl\n";
 const char *kPlayerAura = "Name:Test Player Aura\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
@@ -107,8 +110,8 @@ const char *kProWhiteBear =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aura", "Test Opp Aura", "Test Player Aura", "Test Bear", "Test Warded Bear",
-                             "Test Bear", "Test Pro White Bear"}) {
+    for (const char *name : {"Test Aura", "Test Grave Aura", "Test Opp Aura", "Test Player Aura", "Test Bear",
+                             "Test Warded Bear", "Test Bear", "Test Pro White Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -132,6 +135,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("aura", kAura);
+        server.library.addScript("graveaura", kGraveAura);
         server.library.addScript("oppaura", kOppAura);
         server.library.addScript("playeraura", kPlayerAura);
         server.library.addScript("warded", kWardedBear);
@@ -482,6 +486,27 @@ TEST_F(AuraEnchantOnlyTest, TheStateBasedActionJudgesTheHostAgainstTheEnchantRes
     ASSERT_EQ(found.size(), 1);
     EXPECT_EQ(found.first().cardIds, QList<int>{aura->getId()});
     EXPECT_TRUE(found.first().reason.contains(QStringLiteral("can't enchant")));
+}
+
+TEST_F(AuraEnchantOnlyTest, AnAnimationThatSwapsTheEnchantRestrictionKeepsTheAuraOnItsHost)
+{
+    // t8-804 (Animate Dead): the printed `Enchant:Creature.inZoneGraveyard` is replaced by an animation, so the Aura
+    // on a battlefield creature is legal while the buff lasts and is not without it.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1); // a creature on the battlefield is not in a graveyard
+
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = players[0]->getPlayerId();
+    buff.targetCardId = aura->getId();
+    buff.enchantKeywords = {QStringLiteral("Enchant:Creature:creature put onto the battlefield")};
+    buff.removeKeywords = {QStringLiteral("Enchant:Creature.inZoneGraveyard:creature card in a graveyard")};
+    game->addEotBuffs({buff});
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
 }
 
 TEST_F(AuraEnchantOnlyTest, WithAutomationOffACurseStaysManual)

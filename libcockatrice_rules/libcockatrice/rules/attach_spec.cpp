@@ -42,6 +42,27 @@ bool AttachSpec::parseEnchant(const QString &keyword, Enchant &out)
     return true;
 }
 
+void AttachSpec::applyEnchantChanges(const QStringList &added, const QStringList &removed)
+{
+    for (const QString &keyword : removed) {
+        Enchant gone;
+        if (!parseEnchant(keyword.trimmed(), gone)) {
+            continue;
+        }
+        for (qsizetype i = enchants.size() - 1; i >= 0; --i) {
+            if (enchants.at(i).valid == gone.valid && enchants.at(i).description == gone.description) {
+                enchants.removeAt(i);
+            }
+        }
+    }
+    for (const QString &keyword : added) {
+        Enchant enchant;
+        if (parseEnchant(keyword.trimmed(), enchant)) {
+            enchants.append(enchant);
+        }
+    }
+}
+
 rules::Match AttachSpec::Enchant::matchesCard(const CardFacts &facts) const
 {
     if (playerTarget) {

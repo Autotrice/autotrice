@@ -424,20 +424,17 @@ QString attachRefusal(const Server_Game *game,
         // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), not on its printed
         // keywords.
         QStringList enchantKeywords = plannedEnchant;
+        QStringList removedEnchants;
         if (game && attacher->getZone() && attacher->getZone()->getPlayer()) {
             const int holderId = attacher->getZone()->getPlayer()->getPlayerId();
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
                 if (buff.targetPlayerId == holderId && buff.targetCardId == attacher->getId()) {
                     enchantKeywords += buff.enchantKeywords;
+                    removedEnchants += buff.removeKeywords;
                 }
             }
         }
-        for (const QString &keyword : enchantKeywords) {
-            rules::AttachSpec::Enchant enchant;
-            if (rules::AttachSpec::parseEnchant(keyword, enchant)) {
-                spec.enchants.append(enchant);
-            }
-        }
+        spec.applyEnchantChanges(enchantKeywords, removedEnchants);
         if (spec.enchants.size() == 1 && spec.enchants.first().isSupported()) {
             // A player-only Enchant (a Curse) answers No for a permanent host.
             match = spec.enchants.first().matchesCard(facts);

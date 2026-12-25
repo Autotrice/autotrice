@@ -192,6 +192,10 @@ static bool isDamagePreventionSentence(const QString &keyword)
 
 bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
+    // A Saga that enters with it asks for the chapter (server_saga.cpp reads the grants as the Saga enters).
+    if (keyword == QLatin1String("Read ahead")) {
+        return true;
+    }
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
     // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual

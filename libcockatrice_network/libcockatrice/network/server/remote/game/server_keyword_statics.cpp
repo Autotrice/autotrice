@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
@@ -1417,6 +1418,30 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
             const Server_CardZone *attachedZone = attached->getZone();
             if (attachedZone && attachedZone->getPlayer() != you) {
                 youKnown = false; // an Aura an opponent controls may be the grantor
+            }
+        }
+        // `Protection from NotCommanderColorID`: the identity of the controller's commanders (none: no colour at all).
+        holder.commanderColorsKnown = true;
+        const auto *youPlayer = qobject_cast<const Server_Player *>(you);
+        if (!youPlayer) {
+            holder.commanderColorsKnown = false;
+        }
+        for (const Server_Card *commander : youPlayer ? youPlayer->getCommanders() : QList<const Server_Card *>()) {
+            const auto found = library.find(commander->getName());
+            if (!found) {
+                holder.commanderColorsKnown = false;
+                break;
+            }
+            const QString letters = rules::colorIdentity(*found.script);
+            static const QList<QPair<QChar, QString>> names = {{QLatin1Char('W'), QStringLiteral("White")},
+                                                               {QLatin1Char('U'), QStringLiteral("Blue")},
+                                                               {QLatin1Char('B'), QStringLiteral("Black")},
+                                                               {QLatin1Char('R'), QStringLiteral("Red")},
+                                                               {QLatin1Char('G'), QStringLiteral("Green")}};
+            for (const auto &entry : names) {
+                if (letters.contains(entry.first) && !holder.commanderColors.contains(entry.second)) {
+                    holder.commanderColors.append(entry.second);
+                }
             }
         }
         const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);

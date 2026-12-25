@@ -124,6 +124,12 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
             spec.quality = quality;
             return spec;
         }
+        if (rest == QLatin1String("NotCommanderColorID")) {
+            spec.present = true;
+            spec.dynamic = Dynamic::NotCommanderIdentity;
+            spec.quality = quality;
+            return spec;
+        }
         static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
                                            QStringLiteral("red"), QStringLiteral("green")};
         if (colors.contains(lower)) {
@@ -198,6 +204,16 @@ Match ProtectionSpec::matches(const CardFacts &source, const ProtectionHolder *h
         return exceptionVerdict(*this, source);
     }
     if (dynamic != Dynamic::None) {
+        if (dynamic == Dynamic::NotCommanderIdentity) {
+            if (!holder || !holder->commanderColorsKnown || !source.colorsKnown) {
+                reportGap(QStringLiteral("protection:unknown"), quality);
+                return Match::Unknown;
+            }
+            const bool outside =
+                std::any_of(source.colors.cbegin(), source.colors.cend(),
+                            [holder](const QString &color) { return !holder->commanderColors.contains(color); });
+            return outside ? exceptionVerdict(*this, source) : Match::No;
+        }
         const bool own = dynamic == Dynamic::OwnColors;
         const bool known = holder && (own ? holder->colorsKnown : holder->youColorsKnown) && source.colorsKnown;
         if (!known) {
