@@ -380,6 +380,29 @@ TEST_F(SaddleTest, CopyChoicesNameOnlyTheCreaturesThatSaddledTheSource)
     EXPECT_EQ(countNamed(players[0], saddler->getName()), before);
 }
 
+TEST_F(SaddleTest, AnUnsaddledMountDoesNotCopyAnotherSaddledMount)
+{
+    startGame();
+    Server_Card *mountA = put(players[0], "Test Mount", ZoneNames::TABLE);
+    Server_Card *mountB = put(players[0], "Test Mount", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(mountA && mountB && bear);
+    SADDLE_PAID(mountA, token);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    ASSERT_TRUE(mountA->isSaddled(game->getTurnEpoch()));
+    ASSERT_FALSE(mountB->isSaddled(game->getTurnEpoch()));
+    const int before = countNamed(players[0], "Test Mount");
+    GameEventStorage copyAct;
+    ASSERT_EQ(activate(players[0], mountB, 0, copyAct), Response::RespOk);
+    Server_Card *copyToken = stackTop(players[0]);
+    ASSERT_NE(copyToken, nullptr);
+    GameEventStorage copyDone;
+    resolve(players[0], copyToken, copyDone);
+    EXPECT_EQ(requestOf(copyDone).prompt().options_size(), 0) << "no creature saddled this Mount";
+    EXPECT_EQ(countNamed(players[0], "Test Mount"), before) << "the other saddled Mount is not a candidate";
+}
+
 TEST_F(SaddleTest, NoSaddlerMeansNothingToCopy)
 {
     startGame();

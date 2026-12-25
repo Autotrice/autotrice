@@ -179,7 +179,9 @@ rules::CardFacts copyFactsOf(const EffectPlanContext &ctx, Server_Card *card, bo
     effectsupport::applySpellChosenType(facts, ctx.remembered);
     // `SaddledThisTurn` on a creature read from a Mount's ability means "tapped to saddle that Mount this turn".
     const Server_Game *game = ctx.caster ? ctx.caster->getGame() : nullptr;
-    if (game && source && source->isSaddled(game->getTurnEpoch())) {
+    // A Mount source keeps this reading after it left the battlefield or was unsaddled: nobody then saddled it.
+    if (game && source &&
+        serverrules::factsOf(*ctx.library, source, true, true).types.contains(QStringLiteral("Mount"))) {
         facts.saddledThisTurnKnown = true;
         facts.saddledThisTurn = card->hasSaddledMount(game->getTurnEpoch(), source->getId());
     }
