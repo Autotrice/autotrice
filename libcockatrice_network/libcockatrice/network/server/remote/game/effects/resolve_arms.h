@@ -139,6 +139,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// Life: a loss a replacement effect makes (a draw replacement that costs life), not the resolving spell or
+    /// ability, so it has no ValidCause$ controller.
+    bool noLossCause = false;
     /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
     /// counter count can differ from it through the counter replacement lines).
     int damageAmount = 0;

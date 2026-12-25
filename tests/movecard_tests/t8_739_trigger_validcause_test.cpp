@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
@@ -149,6 +150,9 @@ const char *kScripts[][2] = {
                  "A:SP$ LoseLife | Cost$ 0 | Defined$ Opponent | LifeAmount$ 1\n"},
     {"ping", "Name:Test Ping\nManaCost:0\nTypes:Sorcery\n"
              "A:SP$ DealDamage | Cost$ 0 | Defined$ You | NumDmg$ 1\n"},
+    {"pain", "Name:Test Pain\nManaCost:no cost\nTypes:Land\n"
+             "A:AB$ Mana | Cost$ T | Produced$ W | SubAbility$ DBPain\n"
+             "SVar:DBPain:DB$ DealDamage | NumDmg$ 1 | Defined$ You\n"},
     {"setlife", "Name:Test Setlife\nManaCost:0\nTypes:Sorcery\n"
                 "A:SP$ SetLife | Cost$ 0 | Defined$ You | LifeAmount$ 39\n"},
 };
@@ -156,7 +160,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sahirish", "Test Oppwatch"}) {
+    for (const char *name : {"Test Sahirish", "Test Oppwatch", "Test Pain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -462,6 +466,24 @@ TEST_F(CauseGameTest, SetLifeBelowCurrentIsALifeLossBySpell)
     EXPECT_EQ(life(players[0]), 39);
     EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(game->lifeLossCauseController, -1);
+}
+
+TEST_F(CauseGameTest, PainlandDamageIsNotALifeLossBySpellEvenInsideAnotherCauseScope)
+{
+    startGame();
+    onTable(players[0], QStringLiteral("Test Oppwatch"));
+    Server_Card *pain = onTable(players[0], QStringLiteral("Test Pain"));
+    ASSERT_NE(pain, nullptr);
+    // a mana ability tapped while some other effect's cause is set must not inherit it (CR 119.3a: damage has no cause)
+    const Server_Game::LifeLossCauseScope outer(game, players[1]->getPlayerId());
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+    cmd->set_card_id(pain->getId());
+    cmd->set_ability_index(0);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 39);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the painland's damage is not a spell or ability life loss";
+    EXPECT_EQ(game->lifeLossCauseController, players[1]->getPlayerId()) << "the outer cause is put back";
 }
 
 TEST_F(CauseGameTest, UndoGivesBackLifeAndTheCount)

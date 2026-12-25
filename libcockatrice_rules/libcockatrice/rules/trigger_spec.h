@@ -281,14 +281,15 @@ struct TriggerSpec
     /// that runs the same Execute$ SVar; every other line counts under its own index.
     static int resolvedCountIndex(const QList<ScriptAbility> &triggers, int triggerIndex)
     {
-        if (triggerIndex < 0 || triggerIndex >= triggers.size() ||
-            !triggers.at(triggerIndex).has(QStringLiteral("Secondary"))) {
+        const auto isSecondary = [](const ScriptAbility &line) {
+            return line.param(QStringLiteral("Secondary")).trimmed() == QLatin1String("True");
+        };
+        if (triggerIndex < 0 || triggerIndex >= triggers.size() || !isSecondary(triggers.at(triggerIndex))) {
             return triggerIndex;
         }
-        const QString execute = triggers.at(triggerIndex).param(QStringLiteral("Execute"));
+        const QString execute = triggers.at(triggerIndex).param(QStringLiteral("Execute")).trimmed();
         for (int i = 0; i < triggerIndex; ++i) {
-            if (!triggers.at(i).has(QStringLiteral("Secondary")) &&
-                triggers.at(i).param(QStringLiteral("Execute")) == execute) {
+            if (!isSecondary(triggers.at(i)) && triggers.at(i).param(QStringLiteral("Execute")).trimmed() == execute) {
                 return i;
             }
         }

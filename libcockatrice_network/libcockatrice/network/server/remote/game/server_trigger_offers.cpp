@@ -2999,7 +2999,10 @@ void offerTriggers(Server_Game *game,
         // the resolver counts, and checks again for offers made together).
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
-            watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+            watcher.card->getActivationCount(
+                rules::TriggerSpec::resolvedKey(
+                    face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger) : c.trigger),
+                turnEpoch) >= resolvedLimit;
         bool ownToken = false;
         if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
             perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
