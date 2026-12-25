@@ -18574,6 +18574,16 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
         return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
     };
+    // #3617: their places in the combat, the last one that left first.
+    for (int i = int(step.leftBattlefield.size()) - 1; i >= 0; --i) {
+        const ResolveSnapshotCard &snap = step.leftBattlefield.at(i);
+        if (!snap.combatPlace || !restoredIds.contains({snap.playerId, snap.cardId})) {
+            continue;
+        }
+        if (const Server_Card *back = restoredCard(snap.playerId, snap.cardId)) {
+            combat::putBack(game, ges, *snap.combatPlace, snap.playerId, snap.cardId, back);
+        }
+    }
     // The temporary effects that ended with these permanents.
     for (int i = int(step.buffsEnded.size()) - 1; i >= 0; --i) {
         EndOfTurnBuff buff = step.buffsEnded.at(i).second;
