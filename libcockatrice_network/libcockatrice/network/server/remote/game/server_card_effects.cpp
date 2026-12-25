@@ -4169,6 +4169,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<Server_Card *> delayedCards;
     QHash<const Server_Card *, int> delayedVoteCounts; // VOTE-COUNTS: votes per remembered card (cardVote)
     bool delayedVotedAll = false;                      // VOTE-COUNTS: a RememberVotedObjects$ vote ran (maybe 0 votes)
+    QHash<int, int> playerVoteCounts;                  // VOTE-PLAYER: votes per player id (playerVote), this plan pass
+    bool playerVoted = false;                          // VOTE-PLAYER: a VotePlayer$ vote ran (maybe 0 votes)
     QList<int> delayedPlayers;                         // DR2j: the players a reflexive trigger carries
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
@@ -5325,6 +5327,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             } else {
+                if (plan.amountFromVotes && !playerVoted) {
+                    // VOTE-PLAYER: no earlier vote over players kept the counts this loop reads.
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                      QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.votes-unknown"),
+                                      QStringLiteral("resolve"));
+                    halted = true;
+                    prompts.refusal =
+                        QStringLiteral("the votes this effect repeats for can't be worked out; resolve it by hand");
+                    return;
+                }
                 QList<Server_Player *> each;
                 int defendingId = -1;
                 if (plan.who == rules::RepeatEachPlan::Who::OpponentsExceptDefender) {
@@ -5342,7 +5354,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
                 for (Server_Player *p : players) {
-                    if (plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
+                    if (plan.who == rules::RepeatEachPlan::Who::You
+                            ? p != caster
+                            : plan.who != rules::RepeatEachPlan::Who::Players && p == caster) {
                         continue;
                     }
                     if (defendingId >= 0 && p->getPlayerId() == defendingId) {
@@ -5425,7 +5439,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     const int passFrom = int(chain.size());
                     const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name, &plan.countSvars); };
-                    for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                    for (rules::ScriptAbility each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                        if (plan.amountFromVotes) {
+                            each_link = voteexpand::withVotes(each_link, playerVoteCounts.value(p->getPlayerId()));
+                        }
                         self(self, each_link, depth + 1);
                         if (halted) {
                             return;
@@ -6389,6 +6406,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                    minigames::expand(
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
+        } else if (linkCheck.isEmpty() &&
+                   voteexpand::playerVote(
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
+                       [&](const QHash<int, int> &counts) {
+                           // VOTE-PLAYER: the result record, read by a later RepeatEach over players with
+                           // AmountFromVotes$. Planning-time only: the votes are prompt answers, so planning again
+                           // reads the same ones and nothing is stored.
+                           playerVoteCounts = counts;
+                           playerVoted = true;
+                       },
+                       halted, prompts.refusal)) {
         } else if (linkCheck.isEmpty() &&
                    voteexpand::cardVote(
                        link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, votePool,
