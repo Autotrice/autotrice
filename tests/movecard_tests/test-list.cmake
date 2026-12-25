@@ -795,6 +795,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_401_spawner_defending_player_runtime_test
   t8_401_target_player_refs_test
   train_t8_390_effect_memory_remembered_and_imprinted_imprin_p1_test
+  t8_391_effect_memory_remembered_and_imprinted_imprin_p2_test
   t8_328_cast_and_cost_statics_remaining_forms_mayplay_p2_test
   train_t8_443_trigger_flags_test
   t8_467_moved_cards_that_enter_with_a_lasting_test
