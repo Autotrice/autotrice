@@ -384,11 +384,11 @@ public:
                 if (Server_Card *card = tableZone->getCard(id)) {
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
                     const int counters = library ? effectsupport::replacedCounterCount(
-                                                       *library, players, card, player, result.withCountersType,
-                                                       result.withCountersAmount, player, enteringWith(game, card))
+                                                       *library, players, card, enterer, result.withCountersType,
+                                                       result.withCountersAmount, enterer, enteringWith(game, card))
                                                  : result.withCountersAmount;
                     if (counters > 0) {
-                        (void)mutators::setCardCounterByType(ges, player->getPlayerId(), tableZone, card,
+                        (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), tableZone, card,
                                                              result.withCountersType, counters);
                     }
                 }
@@ -396,13 +396,13 @@ public:
         }
         if (result.tapped) {
             for (int id : movedTable) {
-                mutators::setCardTapped(player, ges, id, true, false);
+                mutators::setCardTapped(enterer, ges, id, true, false);
             }
         }
         if (result.defenderPlayerId >= 0 && game && tableZone) {
             for (int id : movedTable) {
                 if (Server_Card *entered = tableZone->getCard(id)) {
-                    combat::enterAttacking(game, ges, player, entered, result.defenderPlayerId, -1);
+                    combat::enterAttacking(game, ges, enterer, entered, result.defenderPlayerId, -1);
                 }
             }
         }
@@ -886,6 +886,8 @@ public:
         }
 
         for (Server_Player *p : lookers) {
+            // GainControl$: the picks enter under the caster's control, so their counters, tapping and attack are the caster's.
+            Server_Player *const enteringPlayer = gainControl && ctx.caster ? ctx.caster : p;
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
@@ -1178,7 +1180,7 @@ public:
                     for (Server_Card *c : chosen) {
                         ctx.remembered->cards.append(c);
                         if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
-                            ctx.remembered->enteringBattlefield.insert(c, p);
+                            ctx.remembered->enteringBattlefield.insert(c, enteringPlayer);
                         }
                     }
                     ctx.remembered->produced = true;
@@ -1286,7 +1288,7 @@ public:
                 if (revealAnswered) {
                     for (Server_Card *c : looked) {
                         if (chosen.contains(c) && pickedZone == QLatin1String(ZoneNames::TABLE)) {
-                            ctx.remembered->enteringBattlefield.insert(c, p);
+                            ctx.remembered->enteringBattlefield.insert(c, enteringPlayer);
                         }
                     }
                 }
@@ -1304,7 +1306,7 @@ public:
                                           reason, QStringLiteral("resolve"));
                         return reason;
                     }
-                } else if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending);
+                } else if (const QString reason = chooseAttackDefender(ctx, enteringPlayer, defenderPlayerId, pending);
                            !reason.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
                                       QStringLiteral("resolve"));
@@ -1528,7 +1530,10 @@ public:
             // GainControl$: the cards went onto the caster's battlefield.
             Server_Player *holder =
                 findLivePlayer(game, step.data.value(QStringLiteral("tableHolder"), step.playerId).toInt());
-            Server_CardZone *zone = (key == QLatin1String("table") && holder ? holder : p)->getZones().value(zoneName);
+            if (key == QLatin1String("table") && !holder && !fromVariants(step.data.value(key)).isEmpty()) {
+                return QStringLiteral("the player who took control of the cards is no longer in the game");
+            }
+            Server_CardZone *zone = (key == QLatin1String("table") ? holder : p)->getZones().value(zoneName);
             for (int id : fromVariants(step.data.value(key))) {
                 if (!zone || !zone->getCard(id)) {
                     return QStringLiteral("a card %1 put into %2 has left it").arg(p->getPlayerName(), key);
@@ -1600,17 +1605,17 @@ public:
         }
         Server_Player *tableHolder =
             findLivePlayer(game, step.data.value(QStringLiteral("tableHolder"), step.playerId).toInt());
-        if (!tableHolder) {
-            tableHolder = p;
-        }
         const QList<int> onTable = fromVariants(step.data.value(QStringLiteral("table")));
         const QList<int> tableFrom = fromVariants(step.data.value(QStringLiteral("tableOld")));
         for (int i = 0; i < onTable.size(); ++i) {
             // Back to the owner's library (a card taken with GainControl$ was another player's); a face-down card may
             // have a new id, which goes back to its library id.
-            Server_CardZone *tableZone = tableHolder->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *tableZone = tableHolder ? tableHolder->getZones().value(ZoneNames::TABLE) : nullptr;
             Server_Card *card = tableZone ? tableZone->getCard(onTable[i]) : nullptr;
             const Server_AbstractPlayer::CrossOwnerMoves cross(p); // a taken card goes back to its owner
+            if (!tableZone) {
+                continue; // checkUndo refuses this case; never fall back to the library owner's own battlefield
+            }
             moveToLibrary(p, ges, tableZone, onTable[i], 0);
             if (card && i < tableFrom.size() && tableFrom[i] != onTable[i]) {
                 card->setId(tableFrom[i]);

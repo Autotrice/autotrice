@@ -1,6 +1,6 @@
 /** @file train_t8_654_dig_face_down_characteristics_test.cpp
- *  @brief t8-415: `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` on a SetState `Mode$ TurnFaceDown`
- *         (Cyber Conversion): the extra types while face down, the 2/2 default, and the forms that stay manual.
+ *  @brief t8-654: `FaceDown$` / `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` / `GainControl$` on a
+ *         Dig to the battlefield (Cybership): face-down entry under the caster, hidden names, types, and undo.
  *  @ingroup Tests
  */
 
@@ -91,6 +91,9 @@ const char *kScripts[][2] = {
              "A:SP$ Dig | Defined$ Player.Opponent | DigNum$ 2 | GainControl$ True | ChangeNum$ All | "
              "DestinationZone$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 4 | "
              "FaceDownSetType$ Artifact & Creature & Cyberman\n"},
+    {"tapship", "Name:Test Tap Ship\nManaCost:1 U\nTypes:Sorcery\n"
+                "A:SP$ Dig | Defined$ Player.Opponent | DigNum$ 1 | GainControl$ True | ChangeNum$ All | "
+                "DestinationZone$ Battlefield | Tapped$ True | WithCounters$ P1P1 | WithCountersAmount$ 2\n"},
     {"plain",
      "Name:Test Plain\nManaCost:1 U\nTypes:Sorcery\n"
      "A:SP$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Battlefield | FaceDown$ True\n"},
@@ -108,7 +111,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ship", "Test Plain", "Test Half", "Test Hand", "Test No Type"}) {
+    for (const char *name : {"Test Ship", "Test Tap Ship", "Test Plain", "Test Half", "Test Hand", "Test No Type"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -324,4 +327,18 @@ TEST_F(DigFaceDownTest, UnsafeShapesStayManual)
     EXPECT_FALSE(supported("Test Half"));    // power without toughness
     EXPECT_FALSE(supported("Test Hand"));    // face down only onto the battlefield
     EXPECT_FALSE(supported("Test No Type")); // a set type must name Creature
+}
+
+TEST_F(DigFaceDownTest, GainControlDigTapsAndCountersTheCardsOnTheCastersBattlefield)
+{
+    Server_Player *p = players[0];
+    ASSERT_EQ(cast(p, "Test Tap Ship"), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *c = zone(p, ZoneNames::TABLE)->getCards().first();
+    EXPECT_TRUE(c->getTapped());
+    int total = 0;
+    for (int n : c->getCounters()) {
+        total += n;
+    }
+    EXPECT_EQ(total, 2);
 }
