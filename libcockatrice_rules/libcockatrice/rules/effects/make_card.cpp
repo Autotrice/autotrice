@@ -66,10 +66,11 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     }
     // `DefinedName$ TriggeredCard`: a duplicate of the card whose event set the trigger off (the server reads its name
     // from the offered event and refuses at resolve when the trigger has no live card). Only a trigger whose event
-    // records a card (the one that entered, or the one in the zone it moved to) can name it. Every other reference
-    // (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
+    // records a card (the one that entered, the one in the zone it moved to, or the spell that was cast) can name it.
+    // Every other reference (ChosenCard, Imprinted, Remembered, TriggeredCards...) stays manual.
     const bool namedByTrigger =
-        !ability.has(QStringLiteral("Name")) && (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard) &&
+        !ability.has(QStringLiteral("Name")) &&
+        (triggerScope.hasTriggeredCard || triggerScope.hasTriggeredNewCard || triggerScope.hasTriggeredSpell) &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard") &&
         ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
     // `DefinedName$ ChosenCard`: a duplicate of each card a ChooseCard link of the same face chose (the server reads
