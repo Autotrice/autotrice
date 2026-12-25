@@ -951,6 +951,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_636_announced_amounts_and_damage_ranges_test
   train_t8_643_conditions_and_amounts_after_an_earlier_step_test
   t8_651_amounts_read_after_charm_dig_and_surveil_test
+  t8_654_dig_face_down_characteristics_test
   t8_780_dig_exiler_force_reveal_test
   t8_681_voting_test
   train_t8_648_untap_replacements_that_remove_counters_test
