@@ -1037,6 +1037,7 @@ private:
                           .arg(last->label)
                           .arg(last->id)
                           .arg(post.history.first().id);
+        std::cerr << commandLog.last().toStdString() << std::endl; // a run that passes writes no command file
         Dump out = pre;
         for (QStringList *lines : {&out.lines, &out.triggerLines}) {
             lines->erase(std::remove_if(lines->begin(), lines->end(),
