@@ -101,6 +101,9 @@ struct PlayPermission
     /// A resolved Effect's grant: the card whose ability made it. It never ends the grant (see sourceCardId); it
     /// tells that Effect's own cost statics the spell was cast through their permission.
     QPointer<QObject> effectHost = {};
+    /// An Effect's grant made for a card lying face down in exile: the only kind that lets another player's face-down
+    /// card be cast.
+    bool faceDownCard = false;
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
