@@ -16452,7 +16452,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     // A spell the PermanentEnters step put on the battlefield came back to the stack through a plain move, which
     // forgets what it was cast with (X, kicker, modes, mana spent). Put the rules state from the resolve's start back.
     if (record.spellPlaced && !record.noSpell && !spellBack) {
-        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+        Server_Card *takenBack = casterStack->getCard(record.spellCardId);
+        restoreCardState(caster, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
+        if (takenBack) {
+            game->restampStackBuffs(takenBack);
+        }
     }
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);

@@ -1022,6 +1022,13 @@ public:
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
     void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
+    /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
+    /// the place the card leaves, settleStackBuffs once it is in its new zone.
+    void holdStackBuffs(int playerId, int cardId, Server_Card *card);
+    void settleStackBuffs(Server_Card *card);
+    /// A resolve undo puts the spell's rules state back, zone-change count included; its buffs are still its own.
+    void restampStackBuffs(const Server_Card *card);
     /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
     /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
     const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;
