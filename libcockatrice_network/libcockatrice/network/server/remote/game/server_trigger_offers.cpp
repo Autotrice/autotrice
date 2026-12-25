@@ -735,15 +735,10 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : buff.addTriggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            const QString triggerZones = line.param(QStringLiteral("TriggerZones")).trimmed();
-            if (!triggerZones.isEmpty()) {
-                bool here = false; // only a trigger naming Battlefield watches from it
-                for (const QString &raw : triggerZones.split(QLatin1Char(','))) {
-                    here = here || raw.trimmed() == QStringLiteral("Battlefield");
-                }
-                if (!here) {
-                    spec.unsupported.append(QStringLiteral("zone")); // never matches here
-                }
+            // Only a trigger naming no zone or the battlefield watches from it.
+            const QStringList zones = rules::triggerZoneNames(line);
+            if (!zones.isEmpty() && !zones.contains(QStringLiteral("Battlefield"))) {
+                spec.unsupported.append(QStringLiteral("zone")); // never matches here
             }
             if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
@@ -832,8 +827,8 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
-    // TriggerZones$: a card outside the battlefield is a watcher too, but only for the triggers that name its zone
-    // (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
+    // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
     // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
@@ -861,11 +856,7 @@ void offerTriggers(Server_Game *game,
                 bool names = false;
                 for (int f = 0; lookup && f < lookup.script->faces.size() && !names; ++f) {
                     for (const rules::ScriptAbility &trigger : lookup.script->faces[f].triggers) {
-                        const QStringList listed =
-                            trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','));
-                        for (const QString &raw : listed) {
-                            names = names || raw.trimmed() == forgeZone;
-                        }
+                        names = names || rules::triggerZoneNames(trigger).contains(forgeZone);
                     }
                 }
                 if (names) {
@@ -894,11 +885,8 @@ void offerTriggers(Server_Game *game,
                     for (const QString &name : buff.addTriggers) {
                         const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                         rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-                        bool here = false; // only the trigger that names this zone watches from it
-                        for (const QString &raw : line.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','))) {
-                            here = here || raw.trimmed() == forgeZone;
-                        }
-                        if (!here) {
+                        // Only the trigger that names this zone watches from it.
+                        if (!rules::triggerZoneNames(line).contains(forgeZone)) {
                             spec.unsupported.append(QStringLiteral("zone")); // never matches here
                         }
                         if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
