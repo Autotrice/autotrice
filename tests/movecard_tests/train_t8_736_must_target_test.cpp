@@ -1,5 +1,5 @@
-/** @file t8_729_static_cant_action_modes_test.cpp
- *  @brief T8-729: CantBeCopied (this spell can't be copied) and CantDiscard (opponent effects) statics. Made-up cards.
+/** @file train_t8_736_must_target_test.cpp
+ *  @brief T8-736: `Mode$ MustTarget` (Flagbearer) statics. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -131,6 +131,8 @@ const char *kScripts[][2] = {
     {"twin", "Name:Test Twin\nManaCost:R\nTypes:Instant\n"
              "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | SubAbility$ DBTwo\n"
              "SVar:DBTwo:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"upto", "Name:Test Upto\nManaCost:R\nTypes:Instant\n"
+             "A:SP$ DealDamage | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | NumDmg$ 1\n"},
     {"deny", "Name:Test Deny\nManaCost:U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -139,7 +141,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Raise", "Test Twin", "Test Deny", "Test Standard Bearer", "Test Bear",
+    for (const char *name : {"Test Bolt", "Test Raise", "Test Twin", "Test Upto", "Test Deny", "Test Standard Bearer", "Test Bear",
                              "Test Bear", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
@@ -497,6 +499,26 @@ TEST_F(MustTargetTest, OneFlagbearerAmongTwoLinksSatisfiesTheRuleForTheWholeSpel
     ASSERT_EQ(arrowTo(players[1], twin, players[0], bear), Response::RespOk);
     ASSERT_EQ(arrowTo(players[1], twin, players[0], flag), Response::RespOk);
     EXPECT_EQ(resolveCmd(players[1], twin), Response::RespOk) << refusalText().toStdString();
+}
+
+TEST_F(MustTargetTest, AnUpToSpellThatTookNoTargetStillMustTakeALegalFlagbearer)
+{
+    startGame();
+    Server_Card *flag = place(players[0], "Test Standard Bearer", ZoneNames::TABLE);
+    Server_Card *upto = place(players[1], "Test Upto", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {upto}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_NE(resolveCmd(players[1], upto), Response::RespOk);
+    EXPECT_EQ(flag->getDamage(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1) << "refused: the spell stays for an arrow";
+}
+
+TEST_F(MustTargetTest, AnUpToSpellWithNoFlagbearerMayTakeNoTarget)
+{
+    startGame();
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *upto = place(players[1], "Test Upto", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {upto}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[1], upto), Response::RespOk) << refusalText().toStdString();
 }
 
 TEST_F(MustTargetTest, ACounterspellIsNotBoundByABattlefieldFlagbearer)

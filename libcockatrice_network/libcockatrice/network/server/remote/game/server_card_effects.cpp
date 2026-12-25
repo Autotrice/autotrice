@@ -2412,6 +2412,7 @@ struct MustTargetLink
 {
     const rules::ScriptAbility *link = nullptr;
     QStringList otherZones;
+    int max = 1; ///< most targets the link may take; a link that can take none offers nothing
 };
 
 /// MUST-TARGET: the refusal when @p chosen (every target the spell's @p links took, together) include none of what a
@@ -2428,9 +2429,8 @@ QString mustTargetRefusal(const rules::CardScriptLibrary &library,
                           std::optional<int> xValue)
 {
     Server_Game *game = caster ? caster->getGame() : nullptr;
-    if (chosen.isEmpty()) {
-        return {};
-    }
+    // An empty @p chosen is judged too: an "up to N" link (`TargetMin$ 0`) that took nothing must still have taken a
+    // legal Flagbearer (601.2c).
     for (const serverrules::MustTargetRule &rule : serverrules::mustTargetRules(game, library, caster, spell)) {
         bool satisfied = false;
         for (const Target &target : chosen) {
@@ -2440,7 +2440,7 @@ QString mustTargetRefusal(const rules::CardScriptLibrary &library,
             continue;
         }
         for (const MustTargetLink &each : links) {
-            if (!each.link || each.link->api == QLatin1String("Counter") ||
+            if (!each.link || each.max <= 0 || each.link->api == QLatin1String("Counter") ||
                 !each.link->has(QStringLiteral("ValidTgts")) ||
                 (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
                 continue;
@@ -7987,7 +7987,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 QList<MustTargetLink> mustLinks;
                 QList<Target> mustChosen;
                 for (const LinkRange &range : ranges) {
-                    mustLinks.append({&supportedLinks.at(range.index), range.otherZones});
+                    mustLinks.append({&supportedLinks.at(range.index), range.otherZones, range.max});
                     mustChosen.append(linkTargets.value(range.index));
                 }
                 if (const QString reason = mustTargetRefusal(library, caster, card, sourcePermanent, mustLinks,

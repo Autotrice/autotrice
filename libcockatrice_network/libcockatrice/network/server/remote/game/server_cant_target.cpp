@@ -506,6 +506,9 @@ QList<MustTargetRule> mustTargetRules(Server_Game *game,
     if (isAbility && !targeting->isOfferedAbility()) {
         return out; // a triggered ability is not named by the printed statics
     }
+    if (!isAbility && targeting->getDestroyOnZoneChange()) {
+        return out; // 707.10: a copy of a spell is not cast, so a Flagbearer doesn't bind its new targets
+    }
     for (Server_Player *controller : livePlayers(game)) {
         for (const Server_Card *card : permanentsOf(controller)) {
             // 601.2c: targets are chosen as the spell is cast; a permanent that arrived after binds nothing.
