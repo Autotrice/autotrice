@@ -261,13 +261,20 @@ TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsA
                       kBody);
     EXPECT_FALSE(exileOnly.bodySupported(exileFace));
 
-    // A single real replacement step (like Purity's gain-life body) must remain accepted.
+    // A single real replacement step (Purity's own line and gain-life body) must remain accepted.
     CardFace purityFace;
     purityFace.replacements.append(ScriptAbility::parse(
-        QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x")));
+        QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Body | "
+                       "PreventionEffect$ True | IsCombat$ False | Description$ x")));
     purityFace.svars.insert(QStringLiteral("Body"),
-                            QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X"));
+                            QStringLiteral("DB$ GainLife | Defined$ ReplacedTarget | LifeAmount$ X"));
     purityFace.svars.insert(QStringLiteral("X"), QStringLiteral("ReplaceCount$DamageAmount"));
     const ReplacementSpec purity = ReplacementSpec::parse(purityFace, purityFace.replacements[0]);
     EXPECT_TRUE(purity.bodySupported(purityFace));
+
+    // No damage reader takes `Prevent$ True` together with a body, so nothing would run this one.
+    const auto [mixedFace, mixed] = parseWithFace(
+        QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x"),
+        QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1"));
+    EXPECT_FALSE(mixed.bodySupported(mixedFace));
 }

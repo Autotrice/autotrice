@@ -185,6 +185,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
            same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
            same(a.timesKicked, b.timesKicked) && same(a.timesReplicated, b.timesReplicated) &&
+           same(a.timesCostRepeated, b.timesCostRepeated) &&
            same(a.optionalCostPaid, b.optionalCostPaid) &&
            same(a.bargained, b.bargained) && same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
            same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
@@ -215,7 +216,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
 
 inline bool same(const OfferedMember &a, const OfferedMember &b)
 {
-    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) && same(a.originId, b.originId);
+    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) &&
+           same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)

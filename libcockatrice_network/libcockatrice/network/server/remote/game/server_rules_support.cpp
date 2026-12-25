@@ -2215,6 +2215,7 @@ rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
     abilities.askingLines = facts.hasActivatedAbility && !facts.hasOtherActivatedAbility ? 1 : 0;
     abilities.hasTap = facts.hasTapAbility;
     abilities.hasNonTap = facts.hasNonTapActivatedAbility;
+    abilities.hasExhaust = facts.hasExhaustAbility;
     abilities.activatedKnown = facts.activatedAbilitiesKnown;
     return abilities;
 }
@@ -2461,6 +2462,7 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.hasOtherActivatedAbility = abilities.hasOther;
     facts.hasTapAbility = abilities.hasTap;
     facts.hasNonTapActivatedAbility = abilities.hasNonTap;
+    facts.hasExhaustAbility = abilities.hasExhaust;
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
 }
 
@@ -2742,6 +2744,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
                 facts.combat.attackingDefenderKnown = true;
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
+                facts.combat.attackingPlayerKnown = true;
+                facts.combat.attackingPlayer = attack->defenderCardId < 0;
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
@@ -2803,6 +2807,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
+                // leaves the answer unknown.
+                facts.topCreatureKnown = true;
+                for (const Server_Card *above : zoneCards) {
+                    const rules::CardFace *aboveFace = faceOf(library, above);
+                    if (!aboveFace) {
+                        facts.topCreatureKnown = false;
+                        break;
+                    }
+                    if (aboveFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                            .contains(QStringLiteral("Creature"))) {
+                        facts.isTopCreatureOfZone = above == card;
+                        break;
+                    }
+                }
             }
             // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
             if (!zoneCards.isEmpty() && (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
@@ -5019,6 +5038,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        board.isExtraTurn = controller->getGame()->isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).

@@ -227,6 +227,19 @@ protected:
         return nullptr;
     }
 
+    static bool move(Server_Player *player, Server_Card *card, const char *to)
+    {
+        CardToMove toMove;
+        toMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        return player->moveCard(ges, card->getZone(), {&toMove}, zone(player, to), 0, 0) == Response::RespOk;
+    }
+
+    bool isRed(const Server_Card *card) const
+    {
+        return serverrules::factsOf(server.library, card, true).colors.contains("Red");
+    }
+
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -315,6 +328,142 @@ TEST_F(T6uAnimatePumpEffectATest, LaceChangesASpellsColorOnTheStack)
     EXPECT_FALSE(facts.colors.contains("Green")) << facts.colors.join(',').toStdString();
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
+}
+
+// #3010: a colour-change buff on a permanent spell stays across recomputeStatics on the stack and follows the spell
+// one zone change onto the battlefield (CR 400.7a). Leaving the battlefield again ends it.
+TEST_F(T6uAnimatePumpEffectATest, LacePersistsAcrossRecalculateAndFollowsPermanentSpellOntoBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Green"));
+
+    // Resolve the permanent spell onto the battlefield (one zone change from stack -> table).
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::TABLE));
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Green"));
+
+    ASSERT_TRUE(move(players[0], bear, ZoneNames::GRAVE));
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(isRed(bear));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// Undoing the permanent spell leaves the colour on the spell; undoing the lace after that still takes it off.
+TEST_F(T6uAnimatePumpEffectATest, UndoingThePermanentSpellKeepsTheLaceOnTheSpell)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // Twice: the buff survives being resolved and taken back more than once.
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_TRUE(isRed(bear)); // before any recompute
+        ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+        ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::STACK));
+        game->recomputeStatics(ges);
+        EXPECT_TRUE(isRed(bear));
+    }
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_FALSE(isRed(bear));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// The lace's undo step still names its buff once the spell has become a permanent.
+TEST_F(T6uAnimatePumpEffectATest, LaceUndoStepNamesTheBuffOnThePermanent)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<EndOfTurnBuff> added = game->getEotBuffs();
+    ASSERT_EQ(added.size(), 1);
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->removeEotBuffs(added);
+    EXPECT_FALSE(isRed(bear));
+}
+
+// A spell that changes controller on the stack takes the buff's place with it.
+TEST_F(T6uAnimatePumpEffectATest, LaceFollowsASpellToAnotherPlayersStack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+
+    CardToMove toMove;
+    toMove.set_card_id(bear->getId());
+    const Server_AbstractPlayer::CrossOwnerMoves cross(players[0]);
+    ASSERT_EQ(players[0]->moveCard(ges, bear->getZone(), {&toMove}, zone(players[1], ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::STACK));
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(isRed(bear));
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+}
+
+// An ordinary move from the battlefield to the stack makes a new object: the colour does not come along.
+TEST_F(T6uAnimatePumpEffectATest, LaceEndsWhenThePermanentIsPutOntoTheStack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(isRed(bear));
+
+    ASSERT_TRUE(move(players[0], bear, ZoneNames::STACK));
+    ASSERT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::STACK));
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(isRed(bear));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// A countered spell is a new object in the graveyard: the colour ends with it.
+TEST_F(T6uAnimatePumpEffectATest, LaceEndsWhenTheSpellGoesElsewhere)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *lace = put(players[0], "Test Lace", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lace, nullptr);
+    ASSERT_EQ(arrow(players[0], lace, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], lace, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(move(players[0], bear, ZoneNames::GRAVE));
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(isRed(bear));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 // The battlefield half of the same link still overwrites a permanent's colour.

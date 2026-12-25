@@ -539,16 +539,19 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     }
     if (ability.reflectExiledWith) {
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
-        // Offerings). A record is the host's, so a host that left and came back (another zone-change count) is skipped.
+        // Offerings). A record is this card's (ids repeat between players and change with the controller), so one
+        // that left and came back (another zone-change count) is skipped. An unstamped record compares the id too.
         if (!self) {
             known = false;
             return QString();
         }
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || entry.sourceCardId != self->getId()) {
+            if (!entry.exiledWith || entry.sourceCard != self) {
                 continue;
             }
-            if (entry.sourceZoneChanges >= 0 && self->getZoneChanges() != entry.sourceZoneChanges) {
+            const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()
+                                                                 : entry.sourceCardId == self->getId();
+            if (!sameObject) {
                 continue;
             }
             for (const RememberedObject &object : entry.remembered) {
@@ -840,7 +843,41 @@ QString bonusLetters(Server_Game *game,
                 }
             }
             if (bonus.reflectProduced) {
-                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                int times = 1;
+                if (bonus.repeatEach) {
+                    // RepeatEach: one reflected mana per matching card, read with the tapped permanent as
+                    // `TriggeredCard` ("for each other land you control with the same name").
+                    times = 0;
+                    const serverrules::RefCardsScope refs(nullptr, false, tapped, true);
+                    for (Server_Player *owner : players) {
+                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>{}) {
+                            if (!serverrules::exists(other) || (bonus.repeatExcludesTapped && other == tapped)) {
+                                continue;
+                            }
+                            const rules::Match counted = bonus.repeatSelector.matches(
+                                serverrules::factsOf(library, other, owner == holder, source == other,
+                                                     source->getParentCard() == other, source));
+                            if (counted == rules::Match::Unknown) {
+                                unreadable = source->getName();
+                                times = -1;
+                                break;
+                            }
+                            if (counted == rules::Match::Yes) {
+                                ++times;
+                            }
+                        }
+                        if (times < 0) {
+                            break;
+                        }
+                    }
+                    if (times < 0) {
+                        continue;
+                    }
+                }
+                for (int i = 0; i < times; ++i) {
+                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                }
                 continue;
             }
             if (bonus.anyColor) {
@@ -3536,6 +3573,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.kickRecorded) {
                     spell->setTimesReplicated(-1);
+                    spell->setTimesCostRepeated(-1);
                     spell->setKickerPaid(-1, false);
                 }
                 if (record.giftRecorded) {
@@ -3622,6 +3660,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Affinity"),
     QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"),
+    QStringLiteral("RepeatedCost"),
     QStringLiteral("Squad"),
     QStringLiteral("Offspring"),
     QStringLiteral("Buyback"),
@@ -4423,6 +4462,7 @@ CostChanges costChanges(Server_Game *game,
             // in the plan and no longer make the cost uncertain.
             const bool optional = costKeyword == QLatin1String("Kicker") ||
                                   costKeyword == QLatin1String("Multikicker") ||
+                                  costKeyword == QLatin1String("RepeatedCost") ||
                                   costKeyword == QLatin1String("Squad") || costKeyword == QLatin1String("Offspring") ||
                                   costKeyword == QLatin1String("Buyback");
             // 17b: an AlternateAdditionalCost the server reads is asked at cast and charged, so it no longer makes the
@@ -4441,6 +4481,26 @@ CostChanges costChanges(Server_Game *game,
         for (const rules::ScriptAbility &s : spellFace.statics) {
             considerCostStatic(out, game, pricedFor, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
                                caster, false, std::nullopt, castFacts);
+        }
+        // ANIMATE-HAND-PERPETUAL: the self cost statics an `AnimateAll | Zone$ Hand | Duration$ Perpetual` gave this
+        // card; the buff follows the card object, the line and its SVars are the animating card's.
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() ||
+                buff.duration.kind != serverrules::Duration::Kind::Perpetual || buff.duration.card.data() != spell) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addStatics) {
+                if (grantor.svars.contains(name)) {
+                    considerCostStatic(out, game, pricedFor, library, rules::grantedAbilityLine(grantor, name), grantor,
+                                       spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt, castFacts);
+                }
+            }
         }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
@@ -6538,11 +6598,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Buyback);
             const rules::AltCastSpec replicate =
                 rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Replicate);
+            const rules::AltCastSpec repeated =
+                rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::RepeatedCost);
             bool unreadableKicker = false;
             for (const QString &line : spellFace->keywords) {
                 const rules::AltCastSpec any = rules::AltCastSpec::parse(line);
                 if ((any.kind == rules::AltCastSpec::Kicker || any.kind == rules::AltCastSpec::Multikicker ||
-                     any.kind == rules::AltCastSpec::Buyback || any.kind == rules::AltCastSpec::Replicate) &&
+                     any.kind == rules::AltCastSpec::Buyback || any.kind == rules::AltCastSpec::Replicate ||
+                     any.kind == rules::AltCastSpec::RepeatedCost) &&
                     !any.isSupported()) {
                     unreadableKicker = true;
                 }
@@ -6555,6 +6618,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             constexpr int kMaxKicks = 1000;
             int kicks = 0;
             int replicates = -1; // REPLICATE: the count of a spell whose optional cost is Replicate, never a kick
+            int repeats = -1;    // PSEUDO-KICKER: the count of a repeated additional cost, never a kick
             if (ok && request.hasKicks) {
                 if (request.kicks >= 0 && request.kicks <= kMaxKicks &&
                     replicate.kind == rules::AltCastSpec::Replicate && multi.kind != rules::AltCastSpec::Multikicker &&
@@ -6570,6 +6634,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 } else if (request.kicks > kMaxKicks) {
                     ok = false;
                     result.issues << QStringLiteral("kicks must be at most %1").arg(kMaxKicks);
+                } else if (repeated.kind == rules::AltCastSpec::RepeatedCost) {
+                    // The same announced count, recorded as its own number; `kicks` stays 0 (not a kicked spell).
+                    repeats = request.kicks;
+                    if (repeats > 0) {
+                        extra = extra.plus(repeated.cost, repeats);
+                    }
                 } else if (request.kicks == 0) {
                     kicks = 0;
                 } else if (multi.kind == rules::AltCastSpec::Multikicker) {
@@ -6605,6 +6675,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 result.kicksValue = kicks;
                 result.replicateCharged = replicates >= 0;
                 result.replicatesValue = qMax(0, replicates);
+                result.repeatedCostCharged = repeats >= 0;
+                result.repeatedCostValue = qMax(0, repeats);
                 result.buybackCharged = request.buyback;
             } else {
                 costProblems << QStringLiteral("cost:kicker");
@@ -7564,6 +7636,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (result.replicateCharged) {
         spell->setTimesReplicated(result.replicatesValue);
+        record.kickRecorded = true; // undone with the kick count
+    }
+    if (result.repeatedCostCharged) {
+        spell->setTimesCostRepeated(result.repeatedCostValue);
         record.kickRecorded = true; // undone with the kick count
     }
     if (loyaltySource) {
