@@ -257,6 +257,9 @@ struct EffectStaticSpec
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.
     bool untilEndOfNextTurn = false;
+    /// `NextTurnForEachPlayer$` pass: the player whose next turn the effect lasts through (it does nothing before
+    /// that turn begins and ends with it); -1 for none.
+    int startsOnTurnOf = -1;
     /// R1: `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
     /// the turn's start instead, which is the same moment: no player has priority in the untap step).
     bool untilNextUpkeep = false;

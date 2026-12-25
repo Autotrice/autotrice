@@ -1361,8 +1361,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
         "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "sVars",
-        "AddSVar",         "AtEOT",         "ExileOnLost"};
+        "AddSVar",         "AtEOT",         "ExileOnLost",        "__StartsOnTurnOf"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
+    if (link.has(QStringLiteral("__StartsOnTurnOf"))) {
+        bool ok = false;
+        spec.startsOnTurnOf = link.param(QStringLiteral("__StartsOnTurnOf")).toInt(&ok);
+        if (!ok || spec.startsOnTurnOf < 0 || link.has(QStringLiteral("Duration"))) {
+            spec.reasons.append(QStringLiteral("param:RepeatEach.NextTurnForEachPlayer"));
+        }
+    }
     // `ExileOnLost$ True`: the effect object is exiled once it stops applying. Entries here simply lapse (nothing is
     // left on a zone), so only the true form is the same thing.
     if (link.has(QStringLiteral("ExileOnLost")) &&
