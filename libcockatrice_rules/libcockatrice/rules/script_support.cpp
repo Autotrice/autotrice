@@ -144,7 +144,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "Subtract", "Choices", "Chooser"}},
+          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -3578,6 +3578,15 @@ void checkParams(const ScriptAbility &ability,
         // the split over them).
         const bool pickedCounterSplit =
             ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Choices"));
+        // DividedUpTo$ True: "distribute up to that many"; read only on a targeted divided put of one counter kind
+        // (the caster answers one amount per target, none to all of the total).
+        if (key == QLatin1String("DividedUpTo") && ability.api == QLatin1String("PutCounter") &&
+            (value.trimmed() != QLatin1String("True") || !ability.has(QStringLiteral("DividedAsYouChoose")) ||
+             !ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Choices")) ||
+             ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(',')))) {
+            reasons.append(QStringLiteral("param:PutCounter.DividedUpTo"));
+            continue;
+        }
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts")) && !pickedCounterSplit) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
