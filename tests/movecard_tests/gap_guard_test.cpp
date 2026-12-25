@@ -132,6 +132,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral("server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
+                        "spell cost {%1}: pay it by hand\")"),
+         QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when

@@ -77,6 +77,10 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
+/// SPLICE: the face of the @p index-th card spliced onto @p spell, read by the name noted when it was spliced: the
+/// spell keeps that text whatever happens to the card in hand (CR 702.47).
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index);
+
 /// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
 /// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
 /// every component in merge order. Empty (with @p reason) when a component has no script or two components use one

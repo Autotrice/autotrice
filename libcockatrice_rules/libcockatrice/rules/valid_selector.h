@@ -334,6 +334,9 @@ struct CardFacts
     bool kicked = false;
     /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
     int timesKicked = 0;
+    /// `extraCostRepeated`: an optional additional cost that is no kicker was paid (Squad, Offspring; CR 702.33d).
+    bool extraCostRepeatedKnown = false;
+    bool extraCostRepeated = false;
     /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
     /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
     bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)

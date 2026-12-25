@@ -102,12 +102,21 @@ const char *kScripts[][2] = {
               "Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
               "SVar:TrigCopy:DB$ CopyPermanent | ValidTgts$ Opponent | Defined$ Self | Controller$ TargetedPlayer\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Parnesse, the Subtle Brush: "up to one target opponent may copy that spell"
+    {"brush",
+     "Name:Test Brush\nManaCost:2\nTypes:Enchantment\n"
+     "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigTarget | TriggerDescription$ An opponent may copy it.\n"
+     "SVar:TrigTarget:DB$ TargetOnly | ValidTgts$ Opponent | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ DBCopy\n"
+     "SVar:DBCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ Targeted | Optional$ "
+     "True\n"},
+    {"tonic", "Name:Test Tonic\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sovereign", "Test Gift", "Test Envoy", "Test Bear"}) {
+    for (const char *name : {"Test Sovereign", "Test Gift", "Test Envoy", "Test Bear", "Test Brush", "Test Tonic"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -325,6 +334,28 @@ TEST_F(CopyTest, SupportCheck)
         EXPECT_FALSE(support.vetoed) << name;
         EXPECT_TRUE(support.anythingAutomated(found.script->faces[found.face])) << name;
     }
+}
+
+/// #3270: no arrow on an "up to one target" trigger must not pass for "nobody is targeted".
+TEST_F(CopyTest, ACopyForAnUpToOneTargetedPlayerIsNotSkippedWithoutAnArrow)
+{
+    startGame();
+    put(players[0], "Test Brush", ZoneNames::TABLE);
+    ASSERT_NE(put(players[0], "Test Tonic", ZoneNames::STACK), nullptr);
+    Server_Card *trigger = onStack(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_TRUE(trigger->isOfferedTrigger());
+
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], trigger, refused), Response::RespOk);
+    EXPECT_FALSE(refusalOf(refused).isEmpty());
+    ASSERT_EQ(onStack(players[0]), trigger) << "nothing is skipped";
+
+    ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], trigger, ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the targeted opponent decides";
 }
 
 TEST_F(CopyTest, TheEnteringCreaturesControllerGetsTheTokenAndUndoRemovesIt)
