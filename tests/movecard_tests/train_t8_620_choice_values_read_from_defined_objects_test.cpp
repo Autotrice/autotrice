@@ -97,6 +97,20 @@ const char *kImmolator =
     "SVar:Note:DB$ StoreSVar | ConditionCheckSVar$ X | SVar$ NotedPower | Type$ CountSVar | Expression$ X | "
     "SubAbility$ DBEffect\n"
     "SVar:NotedPower:Number$0\nSVar:X:Count$CardPower\n"
+    "SVar:DBEffect:DB$ Effect | ConditionCheckSVar$ X | Boon$ True | Duration$ Permanent | Triggers$ Cast | SetChosenNumber$ NotedPower\n"
+    "SVar:Cast:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | TriggerZones$ Command | "
+    "Execute$ Boost\n"
+    "SVar:Boost:DB$ Pump | PumpZone$ Stack | Defined$ TriggeredCard | NumAtt$ +Count$ChosenNumber | "
+    "Duration$ Perpetual\n";
+
+// The real card's form: only the store is gated, so the boon would be made even when nothing was noted.
+const char *kUngatedImmolator =
+    "Name:Test Noter\nManaCost:3 R\nTypes:Creature Dragon\nPT:2/4\n"
+    "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ +2\n"
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ Note\n"
+    "SVar:Note:DB$ StoreSVar | ConditionCheckSVar$ X | SVar$ NotedPower | Type$ CountSVar | Expression$ X | "
+    "SubAbility$ DBEffect\n"
+    "SVar:NotedPower:Number$0\nSVar:X:Count$CardPower\n"
     "SVar:DBEffect:DB$ Effect | Boon$ True | Duration$ Permanent | Triggers$ Cast | SetChosenNumber$ NotedPower\n"
     "SVar:Cast:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | TriggerZones$ Command | "
     "Execute$ Boost\n"
@@ -224,6 +238,7 @@ public:
 const char *kGameScripts[][2] = {
     {"leak", kLeak},
     {"immolator", kImmolator},
+    {"noter", kUngatedImmolator},
     {"ward", "Name:Test Ward\nManaCost:1 W\nTypes:Enchantment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -232,7 +247,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Leak", "Test Immolator", "Test Ward", "Test Bear"}) {
+        for (const char *name : {"Test Leak", "Test Immolator", "Test Noter", "Test Ward", "Test Bear"}) {
             deck.addCard(name, "main");
         }
     }
@@ -466,7 +481,30 @@ TEST_F(T8620Game, TheNotedPowerIsTheOneItDiedWith)
     EXPECT_EQ(toughness, 0);
 }
 
+// CR 603.4: with power 0 or less as it died there is no boon, whichever way the script is gated.
+TEST_F(T8620Game, NoBoonWhenItDiedWithoutPower)
+{
+    startGame();
+    for (const char *name : {"Test Immolator", "Test Noter"}) {
+        Server_Card *dragon = put(players[0], name);
+        ASSERT_NE(dragon, nullptr);
+        dragon->setPT(QStringLiteral("0/4"));
+        GameEventStorage died;
+        ASSERT_EQ(dispatchMove(players[0], dragon, ZoneNames::TABLE, ZoneNames::GRAVE, died), Response::RespOk);
+        if (Server_Card *dies = offer(players[0])) {
+            GameEventStorage noted;
+            ASSERT_EQ(resolve(players[0], dies, noted), Response::RespOk) << noticeText(noted).toStdString();
+        }
+        EXPECT_EQ(game->getEffectStatics().size(), 0) << name;
+    }
+}
+
 } // namespace
+
+TEST(T8620ChoiceValues, AnUngatedEffectReadingAGatedNoteStaysManual)
+{
+    EXPECT_TRUE(reasonsOf(kUngatedImmolator).contains(QStringLiteral("param:StoreSVar.ConditionCheckSVar.reader")));
+}
 
 TEST(T8620ChoiceValues, TheSliceCardsRaiseNoSupportReason)
 {

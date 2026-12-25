@@ -82,6 +82,22 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     }
     const QString name = ability.param(QStringLiteral("SVar")).trimmed();
     const QString expr = ability.param(QStringLiteral("Expression")).trimmed();
+    // CR 603.4: a gated note whose Effect further down the chain is not gated itself would still make that Effect, with
+    // nothing noted, when the gate fails (the resolver, as Forge, skips only the gated link). Left to the players.
+    if (svars && ability.has(QStringLiteral("ConditionCheckSVar"))) {
+        QSet<QString> seen;
+        QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+        while (!next.isEmpty() && !seen.contains(next)) {
+            seen.insert(next);
+            const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+            if (link.param(QStringLiteral("SetChosenNumber")).trimmed() == name &&
+                !link.has(QStringLiteral("ConditionCheckSVar"))) {
+                reasons.append(QStringLiteral("param:StoreSVar.ConditionCheckSVar.reader"));
+                break;
+            }
+            next = link.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
     static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
     bool ok = false;
