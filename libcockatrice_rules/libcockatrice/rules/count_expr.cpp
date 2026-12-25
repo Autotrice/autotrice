@@ -71,6 +71,7 @@ struct CountExpr::Node
         ChosenNumber,
         TimesKicked,
         TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
+        AnnouncedNumber,   ///< Count$AnnouncedNumber.<i>: the i-th count announced while casting (`number`)
         TimesMutated,      ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
@@ -103,6 +104,7 @@ struct CountExpr::Node
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
+        TriggerVotedDiffCount,         ///< TriggeredPlayersOpponentVotedDiff$Amount (a Vote trigger)
         TriggerTargetPlayersCount,     ///< TriggeredPlayersTargets$Amount: the players a damage batch hit
         Compare,
         Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
@@ -3267,6 +3269,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TimesCostRepeated:
             value = board.timesCostRepeated;
             break;
+        case Node::AnnouncedNumber:
+            if (node.number >= 0 && node.number < board.announcedCounts.size()) {
+                value = board.announcedCounts.at(node.number);
+            }
+            break;
         case Node::TimesMutated:
             value = board.timesMutated;
             break;
@@ -3419,6 +3426,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
+            break;
+        case Node::TriggerVotedDiffCount:
+            value = board.triggerVotedDiffCount;
             break;
         case Node::TriggerTargetPlayersCount:
             value = board.triggerTargetPlayersCount;
@@ -4652,6 +4662,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
+    if (head == QLatin1String("TriggeredPlayersOpponentVotedDiff$Amount")) {
+        // The opponents who voted for no choice the trigger's controller voted for (Erestor of the Council's X).
+        node->kind = Node::TriggerVotedDiffCount;
+        return node;
+    }
     if (head == QLatin1String("TriggeredPlayersTargets$Amount")) {
         // The distinct players a DamageAll / DamageDoneOnce trigger's damage went to (Hordewing Skaab's draw cost).
         node->kind = Node::TriggerTargetPlayersCount;
@@ -5234,6 +5249,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("TimesCostRepeated") && arg.isEmpty()) {
         node->kind = Node::TimesCostRepeated;
         return node;
+    }
+    if (keyword.startsWith(QLatin1String("AnnouncedNumber.")) && arg.isEmpty()) {
+        bool ok = false;
+        node->kind = Node::AnnouncedNumber;
+        node->number = keyword.mid(16).toInt(&ok);
+        if (ok && node->number >= 0) {
+            return node;
+        }
+        reasons.append(QStringLiteral("count:AnnouncedNumber"));
+        return nullptr;
     }
     if (keyword == QLatin1String("TimesMutated") && arg.isEmpty()) {
         node->kind = Node::TimesMutated;
@@ -6709,6 +6734,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerCountMax$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersOpponentVotedDiff$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
         trimmed.startsWith(QLatin1String("TriggeredExploited$")) ||
@@ -6846,6 +6872,10 @@ bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
 }
+bool nodeUsesTriggerVotedDiffCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerVotedDiffCount; });
+}
 bool nodeUsesTriggerTargetPlayersCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerTargetPlayersCount; });
@@ -6971,6 +7001,10 @@ bool CountExpr::usesTriggerOpponentsAttackedCount() const
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
 }
 
+bool CountExpr::usesTriggerVotedDiffCount() const
+{
+    return root && nodeUsesTriggerVotedDiffCount(*root);
+}
 bool CountExpr::usesTriggerTargetPlayersCount() const
 {
     return root && nodeUsesTriggerTargetPlayersCount(*root);

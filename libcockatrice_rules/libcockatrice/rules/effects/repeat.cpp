@@ -488,6 +488,12 @@ QStringList checkRepeat(const ScriptAbility &ability,
             keys << QStringLiteral("__Repeat%1_%2").arg(round).arg(i);
         }
     }
+    // A remembered draw may follow another in one chain, but a later pass's remember isn't vetted: stays manual.
+    for (const ScriptAbility &link : pass) {
+        if (link.has(QStringLiteral("RememberDrawn"))) {
+            reasons << QStringLiteral("param:Draw.RememberDrawn");
+        }
+    }
     const int lead = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
     if (lead) {
         twice.svars.insert(keys.first(), targetLineOf(ability, QStringLiteral("__Repeat0_0")));

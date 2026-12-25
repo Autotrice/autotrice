@@ -26,4 +26,6 @@ message Command_TapForMana {
     // When the choice matters and this is missing, the server answers needs_choice with spend_options and changes
     // nothing; send one of them back (with the same ability_index / ability_key and choice).
     optional ServerInfo_ManaPool spend = 6;
+    // Zone the source is in: the table (default), or the hand/graveyard for an ActivationZone$ ability.
+    optional string zone = 7;
 }

@@ -154,10 +154,11 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     ASSERT_TRUE(grantOf(f).supported());
     EXPECT_TRUE(grantOf(f).manaOnly);
     EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
-    // A granted mana ability with a rider stays manual.
+    // A granted mana ability with a rider the server cannot run for a grantee stays manual.
     const CardFace rider = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana\n"
                                 "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\n"
-                                "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
+                                "SVar:D:DB$ Effect | StaticAbilities$ St\n"
+                                "SVar:St:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying\n");
     EXPECT_FALSE(grantOf(rider).manaOnly);
     // T5b-CONT-ADDABILITY: the mana path's own reason is named beside the granted API.
     EXPECT_EQ(checkStaticLine(rider, rider.statics.value(0)),

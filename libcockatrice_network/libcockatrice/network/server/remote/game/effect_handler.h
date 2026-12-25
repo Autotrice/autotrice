@@ -268,6 +268,13 @@ struct EffectPlanContext
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
+    const QHash<const Server_Player *, int> *libraryTaken = nullptr;
+    /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
+    QSet<const Server_Player *> *libraryBodyRan = nullptr;
+    /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
+    /// replaced player's and the body controller's, or every player's when the body names other players.
+    QSet<const Server_Player *> *libraryTouched = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -559,6 +566,8 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+/// The marker a vote plans after its branches (`VoteDone | VoteResults$ ...`): notes the finished vote for Mode$ Vote.
+std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
 std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
 /// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
 std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
@@ -618,6 +627,9 @@ std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
                                                  const QList<Server_Card *> &cards,
                                                  bool skipUnmoved = false,
                                                  RememberMode mode = RememberMode::Append);
+/// `Cleanup | ClearNamedCard$ True`: forgets the card name @p source chose, with its "Chosen:" annotation line, when
+/// the plan runs (undone by the Choose family).
+std::shared_ptr<PlannedEffect> makeClearNameEffect(Server_Card *source);
 /// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
 /// undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);
