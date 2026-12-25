@@ -301,8 +301,6 @@ protected:
     }
 };
 
-
-
 } // namespace
 
 namespace

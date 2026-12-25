@@ -11,8 +11,8 @@ namespace
 {
 bool supported(const char *ability)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:5\nTypes:Artifact\n") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n');
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:5\nTypes:Artifact\n") + QString::fromLatin1(ability) + QLatin1Char('\n');
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }

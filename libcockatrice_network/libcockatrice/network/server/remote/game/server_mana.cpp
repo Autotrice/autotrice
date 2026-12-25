@@ -7338,7 +7338,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 purpose.facts = serverrules::factsOf(*library, abilitySource, true);
                 purpose.onBattlefield =
                     abilitySource->getZone() && abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-                // DRAW-MANA-RESTRICTION: `ManaRestriction$ ChosenColor` limits the payment to the source's chosen colour.
+                // DRAW-MANA-RESTRICTION: `ManaRestriction$ ChosenColor` limits the payment to the source's chosen
+                // colour.
                 if (spellAbility.param(QStringLiteral("ManaRestriction")).trimmed() == QLatin1String("ChosenColor")) {
                     purpose.limitMana = true;
                     purpose.onlyMana = chosenColorLetters(abilitySource->getChosenColor());
