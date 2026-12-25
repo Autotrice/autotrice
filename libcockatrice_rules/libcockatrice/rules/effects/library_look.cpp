@@ -195,7 +195,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "RememberMovedToZone",
                                           "NoLooking",
                                           "RevealOptional",
-                                          "Choser"};
+                                          "Choser",
+                                          "ForEachColorPair",
+                                          "WithDifferentPowers"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Choser$ names who makes the pick from the looked-at library (Forge's spelling):
     // - Targeted: the targeted player, who picks from their own library (needs a player target);
@@ -364,6 +366,15 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
          ability.api == QLatin1String("Dig") &&
              ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") &&
              ability.param(QStringLiteral("ChangeNum")).trimmed() != QLatin1String("Any"));
+    // SET-CONSTRAINT: `ForEachColorPair$` takes one two-colour card for each colour pair among the looked cards, so
+    // no count, filter or "may" goes beside it. `WithDifferentPowers$` is read beside "any number" only.
+    const bool pickedBySet = ability.api == QLatin1String("Dig") && !ability.has(QStringLiteral("Optional")) &&
+                             !ability.has(QStringLiteral("RandomChange"));
+    flag(QStringLiteral("ForEachColorPair"),
+         pickedBySet && !ability.has(QStringLiteral("ChangeNum")) && !ability.has(QStringLiteral("ChangeValid")) &&
+             !ability.has(QStringLiteral("ChangeType")) && !ability.has(QStringLiteral("WithDifferentPowers")));
+    flag(QStringLiteral("WithDifferentPowers"),
+         pickedBySet && ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("Any"));
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
     flag(QStringLiteral("FromBottom"), true);
     // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the

@@ -66,6 +66,20 @@ QString card(const char *name)
                         "SVar:DBDraw:DB$ Draw | NumCards$ 2 | ConditionDefined$ Remembered | "
                         "ConditionPresent$ Card | SubAbility$ DBCleanup\n"
                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n")},
+        // The same guarded sacrifice, followed by a "when you do" trigger (Lavabrink Floodgates' shape).
+        {QStringLiteral("Test Floodgates"),
+         QStringLiteral("Name:Test Floodgates\nManaCost:3 R\nTypes:Artifact\n"
+                        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigPutCounter | "
+                        "TriggerZones$ Battlefield\n"
+                        "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ DOOM | CounterNum$ 1 | "
+                        "SubAbility$ DBSac\n"
+                        "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | "
+                        "ConditionPresent$ Card.Self+counters_GE3_DOOM | RememberSacrificed$ True | "
+                        "SubAbility$ DBTrigger\n"
+                        "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ TrigDamage | ConditionDefined$ Remembered | "
+                        "ConditionPresent$ Card | SubAbility$ DBCleanup\n"
+                        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                        "SVar:TrigDamage:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6\n")},
         // MakeCard remembers the conjured card, then the combat link reads it: it exists only once the plan runs.
         {QStringLiteral("Kari Zev, Crew of Two"),
          QStringLiteral("Name:Kari Zev, Crew of Two\nManaCost:2 R R\nTypes:Legendary Creature Human Pirate\n"
@@ -162,10 +176,19 @@ QString card(const char *name)
 
 TEST(T8_222ConditionGates, CounterGateAfterTheCounterItReads)
 {
-    const QStringList levy = reasonsFor(card("Charitable Levy"));
-    EXPECT_TRUE(levy.isEmpty()) << levy.join(' ').toStdString();
-    const QStringList dragster = reasonsFor(card("Daredevil Dragster"));
-    EXPECT_TRUE(dragster.isEmpty()) << dragster.join(' ').toStdString();
+    const QStringList floodgates = reasonsFor(card("Test Floodgates"));
+    EXPECT_TRUE(floodgates.isEmpty()) << floodgates.join(' ').toStdString();
+}
+
+// Still manual: the draw reads what the sacrifice remembered, and the server refuses that after a sacrifice that may
+// be skipped (rememberedReadersBound). The support check says the same since #3522.
+TEST(T8_222ConditionGates, CounterGateBeforeADrawThatReadsTheSacrificeStaysManual)
+{
+    for (const char *name : {"Charitable Levy", "Daredevil Dragster"}) {
+        const QStringList reasons = reasonsFor(card(name));
+        EXPECT_TRUE(has(reasons, QStringLiteral("condition:after-putcounter")))
+            << name << ": " << reasons.join(' ').toStdString();
+    }
 }
 
 // The gate after the counter and the choice is fine. The energy to pay is the chosen number, though, and an

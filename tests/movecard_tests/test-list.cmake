@@ -716,6 +716,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
+  t8_701_set_constraint_part_1_test
   t8_112_replacement_bodies_createtoken_test
   t8_125_extra_turn_with_a_delayed_trigger_at_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
@@ -992,6 +993,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
   t8_739_trigger_validcause_test
+  t8_742_sel_compare_x_chosen_test
   train_t8_740_dig_family_keys_test
   t8_756_copyspell_flags_test
   train_t8_736_must_target_test

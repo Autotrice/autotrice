@@ -532,6 +532,7 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     card->setChosenType(copy->getChosenType());
     card->setChosenColor(copy->getChosenColor());
     card->setChosenName(copy->getChosenName());
+    card->setChosenNumber(copy->getChosenNumber(), copy->getChosenNumberSecret());
     return card;
 }
 
