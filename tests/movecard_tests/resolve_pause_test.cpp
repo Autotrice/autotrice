@@ -815,8 +815,8 @@ TEST_F(ResolvePauseTest, SacrificeFollowsAGraveyardReplacement)
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Barrow", "Test Bear"}));
 }
 
-/// A redirected discard is left to the players, late or not: no card is put into the wrong zone.
-TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
+/// The late discard is exiled instead, as an immediate one is.
+TEST_F(ResolvePauseTest, DiscardFollowsAGraveyardReplacement)
 {
     startGame();
     put(players[2], "Test Kiln", ZoneNames::TABLE);
@@ -825,12 +825,16 @@ TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     const int rockId = named(players[1], ZoneNames::HAND, "Test Rock")->getId();
     GameEventStorage late;
-    EXPECT_EQ(answer(players[1], rockId, late), Response::RespContextError);
-    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+    ASSERT_EQ(answer(players[1], rockId, late), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList{"Test Rock"});
     EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
-    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
-    EXPECT_EQ(partialNotices(late), 1);
-    EXPECT_TRUE(hasGap("pick:discard-redirected"));
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Recoil"});
+    EXPECT_EQ(partialNotices(late), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(players[1], ZoneNames::EXILE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
 }
 
 /// Undo while the question is open takes the first part back and closes it; the spell can then be resolved again.

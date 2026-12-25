@@ -540,7 +540,8 @@ TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A | LoseSubAbility$ B")),
               QStringList{});
-    EXPECT_FALSE(
+    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());
 }

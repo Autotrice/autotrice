@@ -265,6 +265,14 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     });
                 }
             }
+            // CantHaveKeyword$: no grant of any age brings the keyword back.
+            if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
+                buff.targetCardId == card->getId()) {
+                for (const QString &barred : buff.cantHaveKeywords) {
+                    keywords.removeIf(
+                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
+                }
+            }
         }
     }
     // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60). Suspect carries no timestamp, so under removal
@@ -446,7 +454,7 @@ bool CombatState::removePlayer(int playerId)
 
 bool CombatState::clear()
 {
-    const bool changed = isActive() || damageStep_ != 0;
+    const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
     blockersConfirmed_ = false;
@@ -794,7 +802,8 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    const bool active = state.isActive();
+    // A must-attack advisory can stand with no attacker declared; it goes with the combat steps too.
+    const bool active = state.isActive() || !state.getIssues().isEmpty();
     if (active) {
         state.clear();
     }
@@ -899,7 +908,8 @@ QString declareAttacker(Server_Game *game,
             return QStringLiteral("%1 is not a creature").arg(name);
         }
         if (hasKeyword(library, card, QStringLiteral("Defender")) &&
-            !combatIgnoresDefender(game, library, card, playerId)) {
+            !combatIgnoresDefender(game, library, card, playerId,
+                                   cmd.defender_card_id() < 0 ? cmd.defender_player_id() : -1)) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
@@ -944,7 +954,8 @@ QString declareAttacker(Server_Game *game,
     attack.defenderCardId = cmd.defender_card_id();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
+    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+                             attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
@@ -991,7 +1002,9 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
         // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
         // stays playable.
-        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste")) &&
+            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                        attack.defenderCardId)) {
             issues.append({attack.attackerPlayerId, attack.attackerCardId,
                            QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
         }
@@ -1036,11 +1049,24 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             }
         }
     }
-    if (!state.getAttacks().isEmpty()) {
+    if (!state.getAttacks().isEmpty() || game->getActivePhase() == DECLARE_ATTACKERS_PHASE) {
+        // (With no attackers declared in the declare attackers step, a must-attack static can still be unmet.)
         // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
     state.setIssues(issues);
+}
+
+void attackStepBegan(Server_Game *game, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!game->getAutomateCardEffects() || !library) {
+        return;
+    }
+    refreshIssues(game, *library);
+    if (!game->getCombat().getIssues().isEmpty()) {
+        sendChanged(game, ges);
+    }
 }
 
 void offerBlockTriggers(Server_Game *game,
@@ -1193,7 +1219,7 @@ QString declareBlocker(Server_Game *game,
         if (!serverrules::exists(card)) {
             return QStringLiteral("%1 is phased out").arg(name);
         }
-        if (card->getTapped()) {
+        if (card->getTapped() && !combatBlocksAsThoughUntapped(game, library, card, playerId)) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
         QStringList types;
@@ -1216,7 +1242,8 @@ QString declareBlocker(Server_Game *game,
         }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) &&
-            !hasKeyword(library, card, QStringLiteral("Reach"))) {
+            !hasKeyword(library, card, QStringLiteral("Reach")) &&
+            !combatBlocksAsThoughReach(game, library, attacker, attack->attackerPlayerId, card, playerId)) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
         }
         // ILLEGAL-BLOCKS: a static can't block / can't be blocked by, shadow, landwalk: refused only when certain.
@@ -1665,6 +1692,9 @@ bool combatDamageOf(Server_Game *game,
     }
     bool ok = false;
     amount = m.captured(combatAssignsToughness(game, library, card, playerId) ? 2 : 1).toInt(&ok);
+    if (ok && amount < 0 && combatAssignsNegativePowerAsPositive(game, library, card, playerId)) {
+        amount = -amount; // CombatDamageNegatePower
+    }
     return ok;
 }
 
@@ -2007,8 +2037,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         int toughness = 0;
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal((deathtouch && amount > 0) ||
-                      (toughnessKnown && amount > 0 &&
-                       target->getDamage() + amount >= toughness));
+                      (toughnessKnown && amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
@@ -2836,6 +2865,24 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     return {};
 }
 
+namespace
+{
+/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
+/// precedes the deal is re-checked).
+struct CombatStepGuard
+{
+    Server_Game *g;
+    explicit CombatStepGuard(Server_Game *_g) : g(_g)
+    {
+        g->setCombatDamageStep(true);
+    }
+    ~CombatStepGuard()
+    {
+        g->setCombatDamageStep(false);
+    }
+};
+} // namespace
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2847,6 +2894,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         return QStringLiteral("the combat damage waits for %1's choice")
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
+    CombatStepGuard combatStepGuard(game);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
@@ -3248,6 +3296,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<QPair<int, QString>, int> tokensOwed;
     // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
     QSet<int> tokenEffectsUsed;
+    // The bodies of preventing lines whose damage can't be prevented: run after all the damage, before the deaths.
+    QList<std::shared_ptr<PlannedEffect>> unpreventedBodies;
     // CR 510.2: all combat damage is dealt at once. A replacement body of one assignment can move a creature that
     // another assignment deals damage from (or to), so every assignment's source and victim card is looked up
     // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
@@ -3425,8 +3475,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (body->redirect || body->chain) {
                 // S5b: the redirect body's effects send the damage to the remembered card or player.
                 // t5b: a run-chain body's effects run in its place.
-                for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
-                    effect->execute(ges, record.steps);
+                if (body->hit.dealsToo) {
+                    // CR 615.12: the damage below is dealt; the body follows it, once all the damage is.
+                    unpreventedBodies.append(body->effects);
+                } else {
+                    for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
+                        effect->execute(ges, record.steps);
+                    }
+                }
+                if (body->hit.retiresEffect && body->hit.effectId >= 0) {
+                    tokenEffectsUsed.insert(body->hit.effectId); // used up after the event, like a token line's
                 }
                 summary += body->chain ? QStringLiteral("; %1 replaces %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
@@ -3434,7 +3492,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                        : QStringLiteral("; %1 redirects %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
                                              .arg(a.amount());
-                if (!(body->chain && body->hit.body.updated)) {
+                if (!body->hit.dealsToo && !(body->chain && body->hit.body.updated)) {
                     continue;
                 }
                 // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
@@ -3778,6 +3836,19 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
         }
     }
+    // The unpreventable-damage bodies (Weeping Angel's shuffle) run after the DamageDone offers, so a watcher of the
+    // damaged creature still sees it on the battlefield.
+    if (!unpreventedBodies.isEmpty()) {
+        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
+            effect->execute(ges, record.steps);
+        }
+        // A damaged card that such a body moved is no longer there to die.
+        const auto leftTable = [](const Server_Card *card) {
+            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        };
+        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
+        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
+    }
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters
     }
@@ -3835,6 +3906,7 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     if (!library || !dealer || pending.paused->record.casterPlayerId != game->getActivePlayer()) {
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
+        CombatStepGuard combatStepGuard(game);
         Plan plan;
         CombatResolver resolver(game, *library);
         resolver.plan(*cmd, plan);
@@ -4040,6 +4112,18 @@ QString digestOf(const CombatState &state)
     return parts.join(QLatin1Char('|'));
 }
 
+/// The game as it stands now is what an undo of the deal has to find.
+void noteAfter(Server_Game *game, CombatAdvance &advance)
+{
+    const Print print = printOf(game);
+    advance.coreAfter = print.core;
+    advance.flagsAfter = print.flags;
+    advance.ptAfter = print.pt;
+    advance.effectFlagsAfter = effectFlagsOf(game);
+    advance.combatAfter = digestOf(game->getCombat());
+    advance.historyAfter = game->getTurnHistory();
+}
+
 } // namespace
 
 std::shared_ptr<CombatAdvance> begin(Server_Game *game)
@@ -4110,13 +4194,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 void finish(Server_Game *game, CombatAdvance &advance)
 {
     advance.phaseAfter = game->getActivePhase();
-    const Print print = printOf(game);
-    advance.coreAfter = print.core;
-    advance.flagsAfter = print.flags;
-    advance.ptAfter = print.pt;
-    advance.effectFlagsAfter = effectFlagsOf(game);
-    advance.combatAfter = digestOf(game->getCombat());
-    advance.historyAfter = game->getTurnHistory();
+    noteAfter(game, advance);
     advance.finished = true;
     if (!advance.blockedBy.isEmpty()) {
         return;
@@ -4178,6 +4256,45 @@ void noteExpired(Server_Game *game,
             work.removeAt(index);
         }
     }
+}
+
+bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
+{
+    if (record.kind == ResolveRecord::Snapshot || !record.advance || !record.advance->finished ||
+        !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() || !deaths.noSpell ||
+        !deaths.members.empty() || !deaths.endedEffects.empty()) {
+        return false;
+    }
+    // Only what the undo of the record takes back the same way as the undo of the state-based actions.
+    const bool isDeal = record.kind == ResolveRecord::CombatDamage;
+    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(), [isDeal](const ResolveUndoStep &step) {
+        // A token, a stolen card or one from a library comes back under a new id, which the earlier steps of a resolve
+        // don't know.
+        return step.kind == ResolveUndoStep::LeaveBattlefield &&
+               (isDeal || std::all_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
+                                      [](const ResolveSnapshotCard &snap) {
+                                          return !snap.wasToken && snap.playerId == snap.ownerId &&
+                                                 snap.destinationZone != QLatin1String(ZoneNames::DECK);
+                                      }));
+    });
+}
+
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths)
+{
+    // As with a creature the damage itself killed: the undo puts it back into the combat once the card is back.
+    advance.combatWithDied = advance.combat;
+    for (const ResolveUndoStep &step : deaths.steps) {
+        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+            advance.combat.removeCard(snap.playerId, snap.cardId);
+            for (int i = int(advance.attacking.size()) - 1; i >= 0; --i) {
+                if (advance.attacking.at(i).playerId == snap.playerId &&
+                    advance.attacking.at(i).cardId == snap.cardId) {
+                    advance.attackingDied.append(advance.attacking.takeAt(i));
+                }
+            }
+        }
+    }
+    noteAfter(game, advance);
 }
 
 QString check(Server_Game *game, const CombatAdvance &advance)
@@ -4247,6 +4364,39 @@ void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ge
     }
 }
 
+void putDiedBack(Server_Game *game,
+                 const CombatAdvance &advance,
+                 const QMap<QPair<int, int>, int> &restored,
+                 GameEventStorage &ges)
+{
+    const CombatState &before = advance.combatWithDied;
+    if (!before.isActive()) {
+        return; // nothing died
+    }
+    CombatState &state = game->getCombat();
+    state.setAttacks(mergeRestored(game, before, state, restored));
+    QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
+    for (const auto &key : before.getDealtFirstStrike()) {
+        if (restored.contains(key)) {
+            dealt.insert({key.first, restored.value(key)});
+        }
+    }
+    state.setDealtFirstStrike(dealt);
+    for (const auto &key : before.getTappedByDeclare()) {
+        if (restored.contains(key)) {
+            state.addTappedByDeclare(key.first, restored.value(key));
+        }
+    }
+    for (const CombatAdvance::Flag &flag : advance.attackingDied) {
+        const int cardId = restored.value({flag.playerId, flag.cardId}, flag.cardId);
+        if (Server_Player *player = findLivePlayer(game, flag.playerId);
+            player && tableCard(game, flag.playerId, cardId)) {
+            setAttr(ges, player, cardId, AttrAttacking, "1");
+        }
+    }
+    combat::sendChanged(game, ges);
+}
+
 } // namespace combatadvance
 
 namespace
@@ -4288,13 +4438,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
     // Phase 1: check everything before changing anything.
-    for (const ResolveUndoStep &step : record.steps) {
+    for (int at = 0; at < int(record.steps.size()); ++at) {
+        const ResolveUndoStep &step = record.steps.at(at);
         if (step.kind == ResolveUndoStep::Counter) {
             if (const QString problem = CardEffectResolver::checkCounterStep(game, step); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::LeaveBattlefield) {
-            if (const QString problem = creaturedamage::checkLeaveStep(game, step); !problem.isEmpty()) {
+            const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(record.steps, at);
+            if (const QString problem = creaturedamage::checkLeaveStep(game, checked); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::Life) {
@@ -4335,6 +4487,33 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             for (int cardId : step.drawnCardIds) {
                 if (!hand->getCard(cardId)) {
                     return QStringLiteral("a card drawn by the replaced damage is no longer in their hand");
+                }
+            }
+        }
+        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Shuffle")) {
+            // A body shuffled a card away: the old order only leads back to it while the library still holds every card
+            // of it, apart from those a later step here took (undone first).
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            const Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            QSet<int> held;
+            for (const Server_Card *card : deck->getCards()) {
+                held.insert(card->getId());
+            }
+            for (int later = at + 1; later < int(record.steps.size()); ++later) {
+                const ResolveUndoStep &laterStep = record.steps.at(later);
+                if (laterStep.playerId == step.playerId) {
+                    for (int cardId : laterStep.drawnCardIds + laterStep.milledCardIds) {
+                        held.insert(cardId);
+                    }
+                }
+            }
+            for (const QVariant &cardId : step.data.value(QStringLiteral("order")).toList()) {
+                if (!held.contains(cardId.toInt())) {
+                    return QStringLiteral("%1's library has changed since the damage was dealt")
+                        .arg(p->getPlayerName());
                 }
             }
         }
@@ -4379,9 +4558,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
                 break;
             }
-            case ResolveUndoStep::Damage:
-                creaturedamage::undoDamageStep(game, step, ges);
+            case ResolveUndoStep::Damage: {
+                // A creature that died as the combat ended may have come back under a new id.
+                ResolveUndoStep damage = step;
+                damage.cardId = restored.value({step.playerId, step.cardId}, step.cardId);
+                creaturedamage::undoDamageStep(game, damage, ges);
                 break;
+            }
             case ResolveUndoStep::CardCounter: {
                 // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
                 Server_Player *p = findLivePlayer(game, step.playerId);
@@ -4470,6 +4653,9 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         }
     }
     // Creatures that died come back into the combat where they were.
+    if (advance) {
+        combatadvance::putDiedBack(game, *advance, restored, ges);
+    }
     QSet<QPair<int, int>> dealtFirstStrike;
     for (const auto &key : record.dealtFirstStrikeBefore) {
         dealtFirstStrike.insert({key.first, restored.value(key, key.second)});

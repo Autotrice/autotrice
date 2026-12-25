@@ -165,6 +165,7 @@ struct ManaRecord
     bool evokeRecorded = false;     ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
     bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
     bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
@@ -173,6 +174,7 @@ struct ManaRecord
     /// `faceBefore` (the face it was cast as) back.
     bool faceRecorded = false;
     QString faceBefore;
+    bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
@@ -197,6 +199,15 @@ struct ManaRecord
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded =
         false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
+    /// PayCost (KW-SADDLE): what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
+    /// ids); undoing the payment puts it back.
+    struct SaddlerBefore
+    {
+        int cardId = -1;
+        int epoch = -1;
+        QList<int> mountIds;
+    };
+    QList<SaddlerBefore> saddlersBefore;
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
                                ///< them and drops the ability token
     /// PayCost (KW-NINJUTSU): the payment returned attacker `ninjaCardId` of `player` to hand; undoing it puts the
@@ -216,6 +227,12 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
+    bool counterAllRecorded = false;
+    int counterAllSourceId = -1;
+    QString counterAllType;
+    int counterAllRemoved = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -225,6 +242,14 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
+    /// something: it is then left on the stack as `riderTokenId` for its controller to resolve.
+    QString riderFace;
+    bool riderAsks = false;
+    int riderTokenId = -1;
+    /// The waiting rider's question has been put to its controller (a scry shows the top card) and the rider has not
+    /// finished resolving since, so the mana can't be undone: cancelling the question doesn't unsee the cards.
+    bool riderAsked = false;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
@@ -390,7 +415,11 @@ public:
     static int counterIdFor(const Server_Player *player, QChar letter);
 
     /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
-    static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
+    static QString undo(Server_Game *game,
+                        Server_Player *player,
+                        const ManaRecord &record,
+                        GameEventStorage &ges,
+                        bool checkOnly = false);
 
 private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
@@ -481,6 +510,9 @@ struct CostPayResult
     QString reason;
     rules::PaymentPlan plan; ///< planned from the board (and the requested taps) on this call
     int commanderTax = 0;
+    /// the spend is the printed mana cost as written (no conversion, modifier, tax, convoke, kicker or alternative
+    /// cost), so Count$xColorPaid may split X by colour
+    bool spendMatchesPrintedCost = false;
     bool costMayChange = false; ///< a cost change the server can't compute is about (cost keyword, SetCost, conditional
                                 ///< or unreadable Reduce/RaiseCost); auto-pay is off
     QList<CostAdjustment> adjustments; ///< Reduce/RaiseCost statics applied; `plan.effectiveCost` includes them
@@ -510,6 +542,7 @@ struct CostPayResult
     bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
+    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
     bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
     bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost

@@ -180,6 +180,12 @@ public:
                     if (now && now->getCount() != before) {
                         auto &total = playerTotals[{p->getPlayerId(), id}];
                         total = {total.first + now->getCount() - before, now->getCount()};
+                        if (Server_Game *game = p->getGame()) {
+                            const int placer = game->setCounterActor(caster->getPlayerId());
+                            game->notePlayerCounterEvent(p->getPlayerId(), counter->getName().trimmed().toLower(),
+                                                         now->getCount() - before);
+                            game->setCounterActor(placer);
+                        }
                     }
                 }
             }

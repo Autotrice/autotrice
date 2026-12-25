@@ -53,14 +53,17 @@ struct AltCastSpec
         Multikicker,  ///< `Multikicker:<cost>`: optional additional cost, any number of times
         RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
                       ///< additional cost, any number of times, that is not kicker
-        Buyback,      ///< `Buyback:<cost>`: optional additional cost; returns to hand
-        Replicate,    ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
-        Madness,      ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,        ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
-                      ///< `Megamorph:<cost>` is this kind with `megamorph` set
-        Disguise,     ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
-        Foretell,     ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
-        Miracle,      ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
+        /// `AnnouncedCost:<cost>` (written by CardScript::parse, one line per announced count): paid as many times as
+        /// the caster announced for that line while casting (Server_Card announced counts).
+        AnnouncedCost,
+        Buyback,   ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate, ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
+        Madness,   ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
+        Morph,     ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+                   ///< `Megamorph:<cost>` is this kind with `megamorph` set
+        Disguise,  ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
+        Foretell,  ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
+        Miracle,   ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,     ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
                    ///< damage
         Surge,     ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
@@ -221,6 +224,9 @@ enum class OptionalPaidGate
 /// `Card.Self+bargained`): the server then asks the caster whether the additional cost was paid.
 [[nodiscard]] bool readsBargainedState(const CardFace &face);
 
+/// The face's own `OptionalCost` static collects evidence, so `Collected$Amount` answers from its paid prompt.
+[[nodiscard]] bool hasOwnCollectEvidenceCost(const CardFace &face);
+
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
 /// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.
@@ -339,6 +345,9 @@ struct AlternativeCostStatic
     /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
     /// spell impended, which its time counters and loss of creature type read
     bool impending = false;
+    /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell bestowed,
+    /// which makes it an Aura spell with enchant creature
+    bool bestow = false;
     /// `Warp$ True`: made by CardScript::parse from `K:Warp:<cost>` (CR 702.185); paying it marks the spell warped,
     /// which its end-step exile rider reads
     bool warp = false;

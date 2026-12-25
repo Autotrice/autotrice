@@ -152,6 +152,11 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
+        // list is comma separated.
+        for (QString &option : spec.options) {
+            option.replace(QLatin1Char(';'), QLatin1Char(','));
+        }
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));
@@ -181,6 +186,18 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         spec.excludeChosen = link.param(QStringLiteral("ExcludeChosen")).trimmed() == QLatin1String("True");
         if (spec.excludeChosen && (spec.open || spec.random || link.kind != QLatin1String("AB"))) {
             spec.reasons.append(QStringLiteral("choose:name-excludechosen"));
+        }
+        // ACTING-PLAYER: `ValidTgts$ Player` ("target player chooses a card name"): the targeted player answers the
+        // prompt, like `Defined$ Targeted`. A card target, a target count or a second chooser stays manual.
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
+                !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("TargetMin")) &&
+                !link.has(QStringLiteral("TargetMax"))) {
+                spec.targetedChooser = true;
+            } else {
+                spec.reasons.append(QStringLiteral("choose:name-validtgts"));
+            }
         }
         if (spec.open) {
             spec.validCards = link.has(QStringLiteral("ValidCards"))
@@ -483,8 +500,8 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
-        "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
-        "ExcludeChosen", "ValidDescription", "SelectPrompt"};
+        "Defined",       "ChooseFromList",   "AtRandom",     "ValidCards", "ChooseFromDefinedCards",
+        "ExcludeChosen", "ValidDescription", "SelectPrompt", "ValidTgts",  "TgtPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
@@ -743,6 +760,11 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     out.present = true;
     out.svar = parts.value(2).trimmed();
     out.link = link;
+    // A chained SubAbility$ (Riptide Replicator: ChooseColor, then ChooseType) is a second choice the enter paths do
+    // not ask: the card stays manual rather than entering with half its choices missing.
+    if (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        out.unsupported.append(QStringLiteral("etbchoose:subability"));
+    }
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
     }
@@ -1326,6 +1348,13 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
         // CHOOSE-DEFINED: the player of a RepeatEach pass chooses (`RepeatEachPlayer[:<id>]` in the chain).
         spec.chooserRemembered = true;
         spec.chooserId = rememberedPlayerId(defined);
+    } else if (link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True") &&
+               (defined == QLatin1String("Player") || defined == QLatin1String("Opponent") ||
+                defined == QLatin1String("TargetedAndYou")) &&
+               (link.has(QStringLiteral("ChooseNumberSubAbility")) || link.has(QStringLiteral("Highest")) ||
+                link.has(QStringLiteral("Lowest")) || link.has(QStringLiteral("NotLowest")) ||
+                link.has(QStringLiteral("MatchedAbility")) || link.has(QStringLiteral("UnmatchedAbility")))) {
+        spec.group = true; // SECRET-NUMBERS
     } else if (defined != QLatin1String("You")) {
         // The enchanted permanent's controller is one player the server finds when the choice is made, and they
         // answer; any other named player or group stays manual.
@@ -1402,6 +1431,20 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
     return spec;
 }
 
+QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number)
+{
+    const QString count = QStringLiteral("Count$ChosenNumber");
+    QMap<QString, QString> numbered = svars;
+    for (QString &text : numbered) {
+        if (text.trimmed() == count || text.trimmed().startsWith(count + QLatin1Char('/'))) {
+            text.replace(count, QStringLiteral("Number$%1").arg(number)); // an SVar defined as the number
+        } else {
+            text.replace(QStringLiteral("$ ") + count, QStringLiteral("$ %1").arg(number)); // a link's literal
+        }
+    }
+    return numbered;
+}
+
 namespace
 {
 
@@ -1413,8 +1456,26 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     if (!ability.has(QStringLiteral("Min")) && !ability.has(QStringLiteral("Max"))) {
         allowed.insert(QStringLiteral("ChooseAnyNumber"));
     }
+    const ChooseNumberSpec spec = ChooseNumberSpec::parse(ability, svars);
+    // SECRET-NUMBERS: the results of a group choice; the chain check reads each sub-ability.
+    static const QStringList results = {"ChooseNumberSubAbility", "Highest",         "Lowest", "NotLowest",
+                                        "MatchedAbility",         "UnmatchedAbility"};
+    if (spec.group) {
+        allowed.remove(QStringLiteral("RememberChosen"));
+        allowed.remove(QStringLiteral("Random"));
+        allowed.insert(QStringLiteral("Secretly"));
+        allowed.insert(QStringLiteral("NumbersChosen")); // the marker secret_number_expand.h writes
+        for (const QString &key : results) {
+            allowed.insert(key);
+        }
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    reasons.append(ChooseNumberSpec::parse(ability, svars).reasons);
+    reasons.append(spec.reasons);
+    if (spec.group) {
+        if (!spec.minExpr.isEmpty() || !spec.maxExpr.isEmpty()) {
+            reasons.append(QStringLiteral("choosenumber:bounds"));
+        }
+    }
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     // RememberChosen$ / RememberHighest$: flags that remember the chosen number (`Count$RememberedNumber`).
     for (const QString &key : {QStringLiteral("RememberChosen"), QStringLiteral("RememberHighest")}) {
@@ -1426,11 +1487,12 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it. A RepeatEach
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
-    bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
+    bool read =
+        spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");
-    if (read && svars) {
+    if (read && svars && !spec.group) {
         read = false;
         for (const QString &text : *svars) {
             read = read || text.contains(QLatin1String("Count$ChosenNumber")) ||

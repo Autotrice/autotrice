@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
+#include "cost.h"
 #include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
@@ -227,6 +228,12 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("Pump") &&
+               (ability.has(QStringLiteral("NoteCards")) || ability.has(QStringLiteral("NoteCardsFor")) ||
+                ability.has(QStringLiteral("ClearNotedCardsFor")))) {
+        // A Pump that only notes or clears the Defined$ players (`NoteCards$ Self | NoteCardsFor$ Discard`,
+        // `ClearNotedCardsFor$ Discard`) pumps nothing: it is the Bookkeeping note link, read by that one family.
+        ability.api = QStringLiteral("Bookkeeping");
     } else if (ability.api == QLatin1String("VillainousChoice")) {
         ability.api = QStringLiteral("GenericChoice");
         if (!ability.has(QStringLiteral("TempRemember"))) {
@@ -446,6 +453,47 @@ QString expandEarthbend(CardFace &face, const ScriptAbility &line, const QString
 
 } // namespace
 
+/// t8-721: `Announce$ NumTimes` makes the payer announce a count when the cost is paid, and the script then reads it
+/// as `NumTimes` without ever defining the SVar. It is the announced number the server records on the card as the paid
+/// X, so it reads as `Count$xPaid` (the same way `SVar:X:Count$xPaid` does).
+void declareAnnouncedCounts(CardFace &face)
+{
+    const QStringList lines = face.svars.values();
+    for (const QString &line : std::as_const(lines)) {
+        const ScriptAbility parsed = ScriptAbility::parse(line);
+        const QString name = parsed.param(QStringLiteral("Announce")).trimmed();
+        // Only a reflexive trigger whose own cost repeats a mana part that many times (`Cost$ Mana<1\NumTimes>`).
+        if (parsed.api == QLatin1String("ImmediateTrigger") && !name.isEmpty() && !face.svars.contains(name) &&
+            parsed.param(QStringLiteral("Cost")).contains(QStringLiteral("\\") + name + QLatin1Char('>'))) {
+            face.svars.insert(name, QStringLiteral("Count$xPaid"));
+        }
+    }
+}
+
+/// T8-297: `Cost$ SubCounter<X/LOYALTY>` makes the payer announce X, and the script may read it as a bare `X` without
+/// defining the SVar (Dyfed, the Guiding Hand: `TargetMin$ X | TargetMax$ X`). The announced X is what the server
+/// records as the paid X, so the face reads it as `Count$xPaid`, as `SVar:X:Count$xPaid` does. A face that defines X
+/// itself keeps its own definition.
+static void declareLoyaltyX(CardFace &face)
+{
+    if (face.svars.contains(QStringLiteral("X"))) {
+        return;
+    }
+    for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+        const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+        if (!cost.hasLoyaltyX() || cost.mana.xCount() != 0) {
+            continue;
+        }
+        for (const auto &pair : ability.params) {
+            if (pair.second.trimmed() == QLatin1String("X") &&
+                (pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax"))) {
+                face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$xPaid"));
+                return;
+            }
+        }
+    }
+}
+
 ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QString> &svars, QString &reason)
 {
     // API -> its "each" form and the key that names the cards it acts on.
@@ -590,6 +638,102 @@ QString firebendingAmount(const QString &line, const QMap<QString, QString> &sva
     return ok && n >= 1 && line.count(QLatin1Char(':')) == 1 ? QString::number(n) : QString();
 }
 
+namespace
+{
+
+/// The one self `Mode$ RaiseCost | Amount$ <name>` static the payer can charge an announced number of times, and its
+/// cost written as `<family><cost>` in @p keyword; -1 when there is none or it has another shape.
+int announcedRaise(const CardFace &face, const QString &name, const QString &family, QString &keyword)
+{
+    int staticIndex = -1;
+    int raises = 0;
+    for (int i = 0; i < face.statics.size(); ++i) {
+        const ScriptAbility &st = face.statics[i];
+        if (st.api == QLatin1String("RaiseCost") && st.param(QStringLiteral("Amount")).trimmed() == name) {
+            staticIndex = i;
+            ++raises;
+        }
+    }
+    if (raises != 1) {
+        return -1;
+    }
+    const ScriptAbility &raise = face.statics[staticIndex];
+    const QString cost = raise.param(QStringLiteral("Cost")).trimmed();
+    static const QSet<QString> readKeys = {
+        QStringLiteral("Mode"),   QStringLiteral("ValidCard"),  QStringLiteral("Type"),       QStringLiteral("Cost"),
+        QStringLiteral("Amount"), QStringLiteral("EffectZone"), QStringLiteral("Description")};
+    // Only a fixed, non-zero mana cost the payer can charge n times, on a static with `EffectZone$ All`.
+    keyword = family + cost;
+    const AltCastSpec repeated = AltCastSpec::parse(keyword);
+    bool plain = !cost.contains(QLatin1Char(':')) && repeated.isSupported() && repeated.cost.mana.manaValue() > 0 &&
+                 repeated.cost.mana.xCount() == 0 && !repeated.cost.tap && !repeated.cost.untap &&
+                 raise.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
+                 raise.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+                 raise.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell");
+    for (const auto &pair : raise.params) {
+        plain = plain && readKeys.contains(pair.first);
+    }
+    return plain ? staticIndex : -1;
+}
+
+/// True when @p face already has a keyword paid an announced or chosen number of times (kicker and the like).
+bool hasCountedCost(const CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.startsWith(QLatin1String("Kicker:")) || keyword.startsWith(QLatin1String("Multikicker:")) ||
+            keyword.startsWith(QLatin1String("Replicate:")) || keyword.startsWith(QLatin1String("Squad:")) ||
+            keyword.startsWith(QLatin1String("Offspring:"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// ANNOUNCED-COST: see the call in CardScript::parse.
+void rewriteAnnouncedCosts(CardFace &face)
+{
+    int spellIndex = -1;
+    int spells = 0;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        if (face.abilities[i].kind == QLatin1String("SP")) {
+            spellIndex = i;
+            ++spells;
+        }
+    }
+    if (spells != 1 || hasCountedCost(face)) {
+        return;
+    }
+    const QStringList names =
+        face.abilities[spellIndex].param(QStringLiteral("Announce")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.size() < 2) {
+        return;
+    }
+    CardFace rewritten = face;
+    for (int i = 0; i < names.size(); ++i) {
+        const QString name = names[i].trimmed();
+        if (rewritten.svars.value(name).trimmed() != QLatin1String("Number$0")) {
+            return;
+        }
+        QString keyword;
+        const int staticIndex = announcedRaise(rewritten, name, QStringLiteral("AnnouncedCost:"), keyword);
+        if (staticIndex < 0) {
+            return;
+        }
+        rewritten.statics.removeAt(staticIndex);
+        rewritten.keywords.append(keyword);
+        rewritten.svars[name] = QStringLiteral("Count$AnnouncedNumber.%1").arg(i);
+    }
+    auto &params = rewritten.abilities[spellIndex].params;
+    for (qsizetype i = params.size() - 1; i >= 0; --i) {
+        if (params.at(i).first == QLatin1String("Announce")) {
+            params.removeAt(i);
+        }
+    }
+    face = rewritten;
+}
+
+} // namespace
+
 CardScript CardScript::parse(const QString &text)
 {
     CardScript script;
@@ -670,6 +814,8 @@ CardScript CardScript::parse(const QString &text)
     }
     for (CardFace &face : script.faces) {
         declareRollResults(face);
+        declareAnnouncedCounts(face);
+        declareLoyaltyX(face);
         const QStringList names = face.svars.keys();
         for (const QString &name : names) {
             const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
@@ -908,6 +1054,22 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
+    // KW-BESTOW: `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana
+    // cost; the spell is then an Aura spell with enchant creature. The cost is the generic AlternativeCost static
+    // (marked Bestow$, any zone) and the payment records it on the card; the server reads that record to give the spell
+    // and the attached permanent the Aura face, and to turn it back into a creature when it is unattached.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Bestow:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Bestow$ True")
+                    .arg(keyword.mid(7).section(QLatin1Char(':'), 0, 0).trimmed())));
+            break;
+        }
+    }
     // KW-WARP: `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
     // The permanent is exiled at the beginning of the next end step, and its owner may cast it from exile on a later
     // turn. The cost is the generic AlternativeCost static (marked Warp$, hand, or the graveyard through a Warp
@@ -1095,15 +1257,8 @@ CardScript CardScript::parse(const QString &text)
                 ++spells;
             }
         }
-        bool hasKicker = false;
-        for (const QString &other : std::as_const(face.keywords)) {
-            // The payer announces one count, so a face that already has a counted cost is left alone.
-            hasKicker = hasKicker || other.startsWith(QLatin1String("Kicker:")) ||
-                        other.startsWith(QLatin1String("Multikicker:")) ||
-                        other.startsWith(QLatin1String("Replicate:")) || other.startsWith(QLatin1String("Squad:")) ||
-                        other.startsWith(QLatin1String("Offspring:"));
-        }
-        if (spells != 1 || hasKicker) {
+        // The payer announces one count, so a face that already has a counted cost is left alone.
+        if (spells != 1 || hasCountedCost(face)) {
             continue;
         }
         const QString name = face.abilities[spellIndex].param(QStringLiteral("Announce")).trimmed();
@@ -1111,36 +1266,9 @@ CardScript CardScript::parse(const QString &text)
             face.svars.value(name).trimmed() != QLatin1String("Number$0")) {
             continue;
         }
-        int staticIndex = -1;
-        int raises = 0;
-        for (int i = 0; i < face.statics.size(); ++i) {
-            const ScriptAbility &st = face.statics[i];
-            if (st.api == QLatin1String("RaiseCost") && st.param(QStringLiteral("Amount")).trimmed() == name) {
-                staticIndex = i;
-                ++raises;
-            }
-        }
-        if (raises != 1) {
-            continue;
-        }
-        const ScriptAbility &raise = face.statics[staticIndex];
-        const QString cost = raise.param(QStringLiteral("Cost")).trimmed();
-        static const QSet<QString> readKeys = {QStringLiteral("Mode"),       QStringLiteral("ValidCard"),
-                                               QStringLiteral("Type"),       QStringLiteral("Cost"),
-                                               QStringLiteral("Amount"),     QStringLiteral("EffectZone"),
-                                               QStringLiteral("Description")};
-        // Only a fixed, non-zero mana cost the payer can charge n times, on a static with `EffectZone$ All`.
-        const QString keyword = QStringLiteral("RepeatedCost:") + cost;
-        const AltCastSpec repeated = AltCastSpec::parse(keyword);
-        bool plain = !cost.contains(QLatin1Char(':')) && repeated.isSupported() && repeated.cost.mana.manaValue() > 0 &&
-                     repeated.cost.mana.xCount() == 0 && !repeated.cost.tap && !repeated.cost.untap &&
-                     raise.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
-                     raise.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
-                     raise.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell");
-        for (const auto &pair : raise.params) {
-            plain = plain && readKeys.contains(pair.first);
-        }
-        if (!plain) {
+        QString keyword;
+        const int staticIndex = announcedRaise(face, name, QStringLiteral("RepeatedCost:"), keyword);
+        if (staticIndex < 0) {
             continue;
         }
         face.statics.removeAt(staticIndex);
@@ -1152,6 +1280,12 @@ CardScript CardScript::parse(const QString &text)
                 params.removeAt(i);
             }
         }
+    }
+    // ANNOUNCED-COST: the same shape with two or more names (`Announce$ N,M`, one RaiseCost static each). One payment
+    // count can't carry several, so each becomes `K:AnnouncedCost:<cost>`, asked as the spell is cast, and its name
+    // reads `Count$AnnouncedNumber.<index>`. All names must fit, or the face is left as it was.
+    for (CardFace &face : script.faces) {
+        rewriteAnnouncedCosts(face);
     }
     // KW-EVOLVE (CR 702.100a): "whenever a creature enters the battlefield under your control, if that creature's
     // power is greater than this creature's power or that creature's toughness is greater than this creature's
@@ -1435,6 +1569,36 @@ CardScript CardScript::parse(const QString &text)
                     .arg(cost)));
         }
     }
+    // KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
+    // create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the next
+    // end step. Activate only as a sorcery." Written as the RepeatEach over opponents it stands for: each pass copies
+    // the exiled card (the cost-paid record) with Haste and an end-step sacrifice, and `MustAttackPlayer$` binds
+    // each token to the pass's player (it attacks that player this turn if able).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Encore")) {
+                continue;
+            }
+            const QString cost = keyword.mid(colon + 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
+                continue; // a second line would share the first one's SVars; leave it for checkKeywords
+            }
+            face.svars.insert(QStringLiteral("DBEncoreCopy"),
+                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                               "PrecostDesc$ Encore")
+                    .arg(cost)));
+            break;
+        }
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked
@@ -1507,6 +1671,85 @@ CardScript CardScript::parse(const QString &text)
                                              "UnlessPerCounter$ AGE | CumulativeUpkeep$ True")
                                   .arg(cost));
             ++instance;
+        }
+    }
+    // KW-CUMULATIVE-UPKEEP-GRANT: `S:Mode$ Continuous | AddKeyword$ Cumulative upkeep:<cost>` gives the affected
+    // permanents the same upkeep trigger. The keyword is taken out of AddKeyword$ and the grantor's face holds the
+    // trigger and its chain, granted through AddTrigger$ (the host's controller pays, Self is the host).
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (ScriptAbility &line : face.statics) {
+            if (line.api != QLatin1String("Continuous")) {
+                continue;
+            }
+            int keywordAt = -1;
+            for (int i = 0; i < line.params.size(); ++i) {
+                if (line.params[i].first == QLatin1String("AddKeyword")) {
+                    keywordAt = i;
+                    break;
+                }
+            }
+            if (keywordAt < 0) {
+                continue;
+            }
+            QStringList kept;
+            QStringList grants;
+            for (const QString &entry : line.params[keywordAt].second.split(QLatin1Char('&'))) {
+                static const QLatin1String prefix("Cumulative upkeep:");
+                QString cost = entry.trimmed();
+                if (!cost.startsWith(prefix)) {
+                    kept.append(entry.trimmed());
+                    continue;
+                }
+                cost = cost.mid(prefix.size());
+                if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                    cost = cost.left(colon);
+                }
+                cost = cost.trimmed();
+                if (cost.isEmpty() || cost.contains(QLatin1Char('$'))) {
+                    kept.append(entry.trimmed());
+                    continue;
+                }
+                const QString suffix = QString::number(instance++);
+                const QString trigSvar = QStringLiteral("CumUpkeepGrantTrig") + suffix;
+                const QString putSvar = QStringLiteral("CumUpkeepGrantPut") + suffix;
+                const QString paySvar = QStringLiteral("CumUpkeepGrantPay") + suffix;
+                face.svars.insert(trigSvar,
+                                  QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+                                                 "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ "
+                                                 "Cumulative upkeep (At the beginning of your upkeep, put an age "
+                                                 "counter on this permanent, then sacrifice it unless you pay its "
+                                                 "upkeep cost for each age counter on it.)")
+                                      .arg(putSvar));
+                face.svars.insert(putSvar,
+                                  QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
+                                                 "SubAbility$ %1")
+                                      .arg(paySvar));
+                face.svars.insert(paySvar,
+                                  QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                 "UnlessPerCounter$ AGE | CumulativeUpkeep$ True")
+                                      .arg(cost));
+                grants.append(trigSvar);
+            }
+            if (grants.isEmpty()) {
+                continue;
+            }
+            if (kept.isEmpty()) {
+                line.params.removeAt(keywordAt);
+            } else {
+                line.params[keywordAt].second = kept.join(QStringLiteral(" & "));
+            }
+            bool merged = false;
+            for (auto &pair : line.params) {
+                if (pair.first == QLatin1String("AddTrigger")) {
+                    pair.second += QLatin1Char(',') + grants.join(QLatin1Char(','));
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                line.params.append({QStringLiteral("AddTrigger"), grants.join(QLatin1Char(','))});
+            }
         }
     }
     // KW-ECHO (CR 702.30): `K:Echo:<cost>[:<description>]` is "at the beginning of your upkeep, if this permanent came

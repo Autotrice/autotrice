@@ -168,6 +168,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
     duration_order_test
     durations_pump_test
@@ -369,12 +370,19 @@ set(MOVECARD_GROUPED_TESTS
     storm_test
     suspend_prereq_test
     suspend_test
+    t8_779_changezone_allowlist_singletons_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    t8_741_sel_cardfacts_predicates_test
+    train_t8_712_cost_evidence_forage_test
+    train_t8_758_animate_keys_test
+    t8_776_changezone_foretold_test
+    train_t8_783_bid_life_test
+    train_t8_795_player_keyword_grants_test
     twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test

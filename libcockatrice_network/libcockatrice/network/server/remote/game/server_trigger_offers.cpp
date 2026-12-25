@@ -70,6 +70,9 @@ struct Watcher
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
     // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
     bool granted = false;
+    /// The players the card that granted the trigger remembered (`Player.OriginalHostRemembered`), when it is known.
+    QList<int> grantHostPlayers;
+    bool grantHostPlayersKnown = false;
     QStringList grantSvars; ///< the trigger SVars of the granting face, parallel to effectPrep.specs
     QString grantName;      ///< the granting card, whose face holds the SVars
     QString grantProviderId;
@@ -145,6 +148,8 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.cmc = event.eventCmc;
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
+    record.scryBottom = event.scryBottom;
+    record.rollHighest = event.rollHighest;
     record.opponentsAttacked = opponentsAttacked;
     record.attackers = attackers;
     record.matchedAttackers = matchedAttackers;
@@ -193,6 +198,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+    }
+    if (event.kind == rules::TriggerSpec::Event::DamageDone && event.combatDamage && event.turnPlayerId >= 0) {
+        // Combat damage: the attacking player is the turn player, even when a blocker was the damage source.
+        // The DamageDone scope never sets hasTriggeredAttackerController, so this must not be nested under it.
+        record.attackerController = event.turnPlayerId;
     }
     if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
@@ -782,6 +792,8 @@ void offerTriggers(Server_Game *game,
                 Watcher watcher{
                     card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), watchers[w].controller};
                 watcher.granted = true;
+                watcher.grantHostPlayers = line.hostPlayers;
+                watcher.grantHostPlayersKnown = line.hostPlayersKnown;
                 watcher.grantSvars = line.svars;
                 // A gained trigger is printed on the card the ability comes from: the offer is named after that card,
                 // whose SVars hold the Execute$ chain. An AddTrigger$ grant is named after its grantor.
@@ -1291,8 +1303,59 @@ void offerTriggers(Server_Game *game,
                           const Server_Card *source, const Server_Player *controller,
                           const EffectStatic *lki = nullptr) {
         spell.card.xValue.reset();
-        const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
-        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
+        // SHARES-VALID-REF: a `SharesColorWith Valid <selector>` test reads the cards that selector matches on the
+        // board now, as the watcher's controller sees them (Invoke Prejudice). Refilled per watcher.
+        spell.card.selectorRefs.clear();
+        // `sharesNameWith Remembered.ExiledWithSource` reads as the `Exiled` slot: the cards the watcher exiled and
+        // still holds in exile (Circle of Confinement). That is its recorded exile set plus the cards it remembers
+        // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
+        spell.card.exiledRef = rules::CardFacts::CardSetRef();
+        if (source && game) {
+            QSet<const Server_Card *> held = serverrules::exiledWithHost(game, source);
+            const bool remembersKnown = source->isRememberedKnown();
+            if (remembersKnown) {
+                for (const Server_Card *remembered : source->getRememberedCards()) {
+                    if (remembered && remembered->getZone() &&
+                        remembered->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                        held.insert(remembered);
+                    }
+                }
+            }
+            rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
+            names.known = remembersKnown || !held.isEmpty();
+            for (const Server_Card *exiled : held) {
+                const rules::CardFacts cf =
+                    serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
+                if (cf.nameKnown) {
+                    if (!names.names.contains(cf.name)) {
+                        names.names.append(cf.name);
+                    }
+                } else if (!cf.nameless) {
+                    names.known = false;
+                }
+            }
+        }
+        if (controller) {
+            for (const rules::ValidSelector &each : spec.spellFilter.selectors()) {
+                serverrules::fillSelectorRefFacts(spell.card, each, game, *library, controller->getPlayerId(), source);
+            }
+        }
+        QString xVar;
+        bool conflict = false;
+        const auto take = [&](bool uses, const QString &var) {
+            if (!uses || conflict) {
+                return;
+            }
+            if (xVar.isEmpty()) {
+                xVar = var;
+            } else if (xVar != var) {
+                conflict = true;
+                xVar.clear();
+            }
+        };
+        take(spec.spellFilter.usesX(), spec.spellFilter.xVar());
+        take(spec.hasSpellAbilityFilter && spec.spellAbilityFilter.usesX(), spec.spellAbilityFilter.xVar());
+        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty() || conflict) {
             return;
         }
         const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
@@ -1312,6 +1375,11 @@ void offerTriggers(Server_Game *game,
                 board.sourcePower = own.power;
                 board.sourceToughness = own.toughness;
             }
+        }
+        // `Count$CardManaCost` in a SpellCast/ValidSA filter names the triggering spell's mana value (Ancient
+        // Cellarspawn, Tokka & Rahzar), while CardPower/CardCounters above stay the watcher's.
+        if (spell.card.cmcKnown) {
+            board.sourceCard = spell.card;
         }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
@@ -1340,6 +1408,8 @@ void offerTriggers(Server_Game *game,
         }
         context.dayTimeKnown = event.kind == rules::TriggerSpec::Event::DayTimeChanges;
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
+        context.scryBottomKnown = event.kind == rules::TriggerSpec::Event::Scry && event.scryBottom >= 0;
+        context.scryBottom = event.scryBottom;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.activationKinds = event.activationKinds;
@@ -1467,6 +1537,7 @@ void offerTriggers(Server_Game *game,
                 context.sourceIsTurnPlayer = tapper == turnPlayer;
                 // Attacker$: this tap was the declaration of an attacker (marked by the combat code).
                 context.tappedAsAttacker = event.tappedAsAttacker;
+                context.tappedForTeamwork = event.tappedForTeamwork;
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
@@ -1479,6 +1550,19 @@ void offerTriggers(Server_Game *game,
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
+                context.casterIsRemembered = false;
+                if (watcher.effectId >= 0) {
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id != watcher.effectId) {
+                            continue;
+                        }
+                        context.casterIsRemembered = entry.rememberedPlayers.contains(event.controllerId);
+                        break;
+                    }
+                } else if (watcher.card && event.controllerId >= 0) {
+                    const QList<int> remembered = watcher.card->getRememberedPlayers();
+                    context.casterIsRemembered = remembered.contains(event.controllerId);
+                }
                 context.spell.card.youControl = context.casterIsController;
                 // IsSingleTarget$: the event says whether the spell or ability has one target and can have no other.
                 context.spellOnlyTarget = event.spellOnlyTarget;
@@ -1531,6 +1615,25 @@ void offerTriggers(Server_Game *game,
                     context.priorTargets.clear();
                     for (const SpellTargetRecord &prior : event.priorTargets) {
                         context.priorTargets.append(toFacts(prior));
+                    }
+                    // `Spell.IsTargeting <sel>` on a ValidSA/ValidCard filter reads the spell's arrows.
+                    context.spell.card.stackTargetsKnown = true;
+                    context.spell.card.stackCasterId = event.controllerId;
+                    context.spell.card.targetCardFacts.clear();
+                    context.spell.card.targetPlayerIds.clear();
+                    const auto addStackTarget = [&](const SpellTargetRecord &record) {
+                        if (record.isPlayer) {
+                            context.spell.card.targetPlayerIds.append(record.playerId);
+                            return;
+                        }
+                        auto facts = std::make_shared<rules::CardFacts>(record.facts);
+                        facts->youControl = record.controllerId == watcherId;
+                        facts->isSource = watcher.card && record.card && watcher.card.data() == record.card.data();
+                        context.spell.card.targetCardFacts.append(facts);
+                    };
+                    addStackTarget(event.target);
+                    for (const SpellTargetRecord &prior : event.priorTargets) {
+                        addStackTarget(prior);
                     }
                 }
                 for (rules::SpellFacts &past : context.castHistory) {
@@ -1636,6 +1739,11 @@ void offerTriggers(Server_Game *game,
                 context.rollNumber = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollNumber : -1;
                 // LifeAmount$: how much life the LifeLost event took.
                 context.lifeLostAmount = event.kind == rules::TriggerSpec::Event::LifeLost ? event.eventAmount : 0;
+                if (event.kind == rules::TriggerSpec::Event::LifeLost) {
+                    // ValidCause$: the spell or ability that made them lose life, and whose controller that was.
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                }
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
                 context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
@@ -1654,6 +1762,8 @@ void offerTriggers(Server_Game *game,
                 const Server_Card *host = source ? source->getParentCard() : nullptr;
                 context.turnPlayerIsEnchanted =
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
+                context.turnPlayerIsChosen =
+                    source && event.turnPlayerId >= 0 && source->getChosenPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
                 // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's
@@ -1765,6 +1875,19 @@ void offerTriggers(Server_Game *game,
                                                       : nullptr;
                     context.activatorIsSourceController =
                         sourceController && sourceController->getPlayerId() == subjectController;
+                    // `ValidSA$ ...ManaFromTreasure`: the paid ability token carries the mana provenance.
+                    const auto *ability = qobject_cast<const Server_Card *>(event.abilityToken.data());
+                    const Server_Card *paid = ability ? ability : subject;
+                    if (paid && paid->getSpentFrom().known) {
+                        context.activationPaidKnown = true;
+                        context.activationSpentFrom = paid->getSpentFrom();
+                    }
+                    const Server_Card *host = ability ? ability->getOfferedTriggerSource() : subject;
+                    if (host) {
+                        context.activationHostKnown = true;
+                        context.activationHostId = host->getId();
+                        context.activationHostZoneChanges = host->getZoneChanges();
+                    }
                     if (event.spellTargetEvent) {
                         // TargetsValid$ / IsSingleTarget$: a target was just chosen for the ability, judged like a
                         // spell's target (a permanent or a player, as this watcher sees it).
@@ -1825,6 +1948,19 @@ void offerTriggers(Server_Game *game,
                     } else if (damagedPlayer && watcher.card && watcher.card->isRememberedKnown()) {
                         context.damageTargetIsRemembered =
                             watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                    }
+                    // `Player.OriginalHostRemembered`: the players the card that granted this trigger remembered
+                    // (a printed trigger's host is the watcher card itself).
+                    context.damageTargetIsOriginalHostRemembered = false;
+                    if (damagedPlayer) {
+                        if (watcher.granted) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.grantHostPlayersKnown &&
+                                watcher.grantHostPlayers.contains(event.damagedPlayerId);
+                        } else if (watcher.card && watcher.card->isRememberedKnown()) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                        }
                     }
                     // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
                     context.damageTargetMoreLandsThanYou = false;
@@ -1947,7 +2083,8 @@ void offerTriggers(Server_Game *game,
                         context.declaredAttacked.append(rules::attackedFactsOf(target));
                         // PlayerCountDefinedTriggeredAttackedTargetAndYou: the attacked players, once each (a
                         // declaration can put several attackers on one player).
-                        if (other.defenderPlayerId >= 0 &&
+                        // An attacked planeswalker or battle is not its controller being attacked.
+                        if (other.defenderPlayerId >= 0 && other.defenderCardId < 0 &&
                             !context.attackedPlayerIds.contains(other.defenderPlayerId)) {
                             context.attackedPlayerIds.append(other.defenderPlayerId);
                         }
@@ -2991,7 +3128,10 @@ void offerTriggers(Server_Game *game,
         // the resolver counts, and checks again for offers made together).
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
-            watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+            watcher.card->getActivationCount(
+                rules::TriggerSpec::resolvedKey(face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger)
+                                                     : c.trigger),
+                turnEpoch) >= resolvedLimit;
         bool ownToken = false;
         if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
             perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
@@ -3329,6 +3469,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // BecomesPlotted: the plot special action or an AlterAttribute marked a card plotted.
+        Event::BecomesPlotted,
         // GiveGift: the gift a spell promised at cast time is given during its resolve.
         Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a

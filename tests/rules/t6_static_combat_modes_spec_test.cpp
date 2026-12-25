@@ -68,19 +68,23 @@ TEST(T6StaticCombatModes, NoCleanupDamageUnknownParamStaysManual)
     expectManual(QStringLiteral("Mode$ NoCleanupDamage | ValidCard$ Card.Self | Bogus$ 1"));
 }
 
-// CanAttackIfHaste (Frenzied Saddlebrute, Instill Energy): the attack is already player-driven, but the client is
-// told about summoning sickness through one haste attribute, which the server doesn't report for this mode yet.
-TEST(T6StaticCombatModes, CanAttackIfHasteStaysManual)
+// CanAttackIfHaste (Chaos Lord, Instill Energy): the sickness advisory reads it.
+TEST(T6StaticCombatModes, CanAttackIfHasteIsRead)
 {
-    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Card.Self+!ThisTurnEntered"));
-    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Creature.EnchantedBy"));
+    expectSupported(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Card.Self+!ThisTurnEntered"));
+    expectSupported(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Creature.EnchantedBy"));
 }
 
-// Chaos Lord: "all creatures can attack your opponents ... as though those creatures had haste" - the client's
-// single haste attribute can't say "only against these defenders".
-TEST(T6StaticCombatModes, CanAttackIfHasteValidTargetStaysManual)
+// Frenzied Saddlebrute: haste against the controller's opponents and their planeswalkers only.
+TEST(T6StaticCombatModes, CanAttackIfHasteValidTargetIsRead)
 {
-    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl"));
+    expectSupported(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl"));
+}
+
+TEST(T6StaticCombatModes, CanAttackIfHasteUnreadFiltersStayManual)
+{
+    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Battle"));
+    expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Card.Self | Bogus$ 1"));
 }
 
 // Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read since #3220.

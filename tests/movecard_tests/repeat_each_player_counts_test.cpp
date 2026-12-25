@@ -16,12 +16,15 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -153,15 +156,54 @@ const char *kScripts[][2] = {
                     "SVar:DBA:DB$ Dig | DigNum$ X | ChangeNum$ All | Defined$ Player.IsRemembered | "
                     "DestinationZone$ Exile | ExileFaceDown$ True | NoReveal$ True | SkipReorder$ True\n"
                     "SVar:X:Count$ValidLibrary Card.RememberedPlayerCtrl/Minus.6\n"},
+    // A spell with ascend whose loop, not its first link, is what runs with the city's blessing.
+    {"hunger", "Name:Test Hunger\nManaCost:B\nTypes:Instant\nK:Ascend\n"
+               "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ EQ0 | SubAbility$ DBLoop\n"
+               "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ "
+               "EQ1 | RepeatSubAbility$ DBSac\n"
+               "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
+               "SVar:X:Count$Blessing.1.0\n"
+               "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // Only the blessing runs the loop, so without it nothing at all is sacrificed.
+    {"famine", "Name:Test Famine\nManaCost:B\nTypes:Instant\nK:Ascend\n"
+               "A:SP$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | "
+               "RepeatSubAbility$ DBSac\n"
+               "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
+               "SVar:X:Count$Blessing.1.0\n"
+               "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    {"plain famine", "Name:Test Plain Famine\nManaCost:B\nTypes:Instant\n"
+                     "A:SP$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 "
+                     "| RepeatSubAbility$ DBSac\n"
+                     "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
+                     "SVar:X:Count$Blessing.1.0\n"
+                     "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // A Repeat whose number of passes reads the blessing the spell itself gives.
+    {"refrain", "Name:Test Refrain\nManaCost:B\nTypes:Instant\nK:Ascend\n"
+                "A:SP$ Repeat | RepeatSubAbility$ DBGain | MaxRepeat$ X\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+                "SVar:X:Count$Blessing.3.1\n"},
 };
+
+/// Real scripts, loaded when FORGE_CARDSFOLDER is set; the tests that play them skip without it.
+const char *kRealScripts[] = {"v/vonas_hunger.txt", "z/zodiark_umbral_god.txt"};
+
+QString realScript(const char *file)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
-                             "Test Wrath", "Test Gain", "Test Sac Grave", "Test Owner Loop", "Test Owner Card",
-                             "Test Blim", "Test Ravager", "Test Excruciator", "Test Tithe", "Test Deep Pick",
-                             "Test Deep Sift"}) {
+    for (const char *name :
+         {"Test Creatures",  "Test Graves",    "Test Burn",          "Test Less",        "Test Cull",
+          "Test Turn",       "Test Wrath",     "Test Gain",          "Test Sac Grave",   "Test Owner Loop",
+          "Test Owner Card", "Test Blim",      "Test Ravager",       "Test Excruciator", "Test Tithe",
+          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",        "Test Famine",      "Test Plain Famine",
+          "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -190,6 +232,12 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const char *file : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(QFileInfo(file).completeBaseName(), text);
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -327,6 +375,83 @@ protected:
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         GameEventStorage ges;
         return resolve(players[0], spell, ges);
+    }
+
+    void putBears(int a, int b, int c)
+    {
+        const int n[3] = {a, b, c};
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < n[i]; ++j) {
+                put(players[i], "Test Bear");
+            }
+        }
+    }
+
+    void expectBears(int a, int b, int c)
+    {
+        EXPECT_EQ(named(players[0], ZoneNames::TABLE, "Test Bear"), a);
+        EXPECT_EQ(named(players[1], ZoneNames::TABLE, "Test Bear"), b);
+        EXPECT_EQ(named(players[2], ZoneNames::TABLE, "Test Bear"), c);
+    }
+
+    /// Answers the pending question, which must be @p player's choice of @p picks cards, with its first options.
+    void choose(int player, int picks)
+    {
+        const auto *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "player " << player << " is not asked";
+        EXPECT_EQ(pending->spec.responderId, players[player]->getPlayerId());
+        EXPECT_EQ(pending->spec.min, picks);
+        EXPECT_EQ(pending->spec.max, picks);
+        GameCommand command;
+        Command_PromptResponse &cmd = *command.MutableExtension(Command_PromptResponse::ext);
+        cmd.set_prompt_id(pending->promptId);
+        for (int i = 0; i < picks; ++i) {
+            cmd.add_option(i);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[player]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// Resolves @p card as a client's command does, which also offers what the resolve triggered.
+    Response::ResponseCode resolveAndOffer(Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->processGameCommand(command, rc, ges);
+    }
+
+    /// The first offered trigger on the first player's stack, or null.
+    Server_Card *offer()
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Casts @p name with ten permanents out: A ascends, B loses 2 of 3 bears, C its only one; undo returns both.
+    void ascendingHunger(const QString &name)
+    {
+        putBears(1, 3, 1);
+        for (int i = 0; i < 9; ++i) {
+            put(players[0], "Forest");
+        }
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        choose(1, 2);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        expectBears(1, 1, 0);
+        EXPECT_TRUE(game->hasCitysBlessing(players[0]->getPlayerId()));
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+        expectBears(1, 3, 1);
+        EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
     }
 
     void expectLife(int a, int b, int c)
@@ -632,6 +757,120 @@ TEST_F(RepeatEachPlayerCountsTest, RememberedOwnerInACardLoopIsTheIterationCards
     EXPECT_EQ(named(players[1], ZoneNames::GRAVE, "Test Bear"), bGrave - 1);
     EXPECT_EQ(named(players[1], ZoneNames::HAND, "Test Bear"), bHand + 1);
     EXPECT_EQ(named(players[0], ZoneNames::GRAVE, "Test Bear"), aGrave) << "not the caster's graveyard";
+}
+
+// Vona's Hunger without the city's blessing: "each opponent sacrifices a creature", of their own choice, and the
+// loop over the opponents' halves does not run.
+TEST_F(RepeatEachPlayerCountsTest, VonasHungerWithNinePermanentsTakesOneCreatureFromEachOpponent)
+{
+    if (realScript(kRealScripts[0]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    putBears(1, 3, 1);
+    for (int i = 0; i < 8; ++i) {
+        put(players[0], "Forest");
+    }
+    ASSERT_EQ(cast("Vona's Hunger"), Response::RespOk);
+    choose(1, 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 2, 0);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// CR 702.131a: ascend on a spell gives the blessing as it resolves, before the rest of its text, so with ten
+// permanents each opponent sacrifices half their creatures, rounded up, and not one more.
+TEST_F(RepeatEachPlayerCountsTest, AnAscendingSpellsLoopReadsTheBlessingItGives)
+{
+    startGame();
+    ascendingHunger("Test Hunger");
+}
+
+TEST_F(RepeatEachPlayerCountsTest, VonasHungerWithTenPermanentsAscendsAndTakesHalfRoundedUp)
+{
+    if (realScript(kRealScripts[0]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    ascendingHunger("Vona's Hunger");
+}
+
+// Nine permanents are one short: no blessing, so the loop it gates sacrifices nothing.
+TEST_F(RepeatEachPlayerCountsTest, AnAscendingSpellWithNinePermanentsSacrificesNothing)
+{
+    startGame();
+    putBears(1, 3, 1);
+    for (int i = 0; i < 8; ++i) {
+        put(players[0], "Forest");
+    }
+    ASSERT_EQ(cast("Test Famine"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 3, 1);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// The same loop on a spell without ascend: ten permanents alone give no blessing.
+TEST_F(RepeatEachPlayerCountsTest, ASpellWithoutAscendIsNotBlessedByTenPermanents)
+{
+    startGame();
+    putBears(1, 3, 1);
+    for (int i = 0; i < 9; ++i) {
+        put(players[0], "Forest");
+    }
+    ASSERT_EQ(cast("Test Plain Famine"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 3, 1);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// CR 702.131a: a Repeat's number of passes is read with the blessing the spell gives.
+TEST_F(RepeatEachPlayerCountsTest, AnAscendingSpellsRepeatReadsTheBlessingItGives)
+{
+    startGame();
+    for (int i = 0; i < 10; ++i) {
+        put(players[0], "Forest");
+    }
+    Server_Card *spell = put(players[0], "Test Refrain", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    expectLife(43, 40, 40);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    expectLife(40, 40, 40);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// Zodiark: each player, the caster included, chooses half their non-God creatures rounded down (Zodiark is a God), in
+// turn order, and each creature sacrificed puts a counter on it.
+TEST_F(RepeatEachPlayerCountsTest, ZodiarkTakesHalfOfEachPlayersNonGodCreaturesAndGrows)
+{
+    if (realScript(kRealScripts[1]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    putBears(2, 3, 1);
+    Server_Card *spell = put(players[0], "Zodiark, Umbral God", ZoneNames::STACK);
+    ASSERT_EQ(resolveAndOffer(spell), Response::RespOk);
+    ASSERT_NE(offer(), nullptr) << "the enters trigger";
+    ASSERT_EQ(resolveAndOffer(offer()), Response::RespOk);
+    choose(0, 1);
+    expectBears(2, 3, 1); // CR 101.4: nothing is sacrificed until every player has chosen
+    choose(1, 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 2, 1);
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_NE(offer(), nullptr) << "sacrifice " << i;
+        ASSERT_EQ(resolveAndOffer(offer()), Response::RespOk);
+    }
+    EXPECT_EQ(offer(), nullptr);
+    Server_Card *zodiark = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QStringLiteral("Zodiark, Umbral God")) {
+            zodiark = card;
+        }
+    }
+    ASSERT_NE(zodiark, nullptr);
+    EXPECT_EQ(zodiark->getCounter(zodiark->counterIdForType(QStringLiteral("P1P1"))), 2);
 }
 
 TEST_F(RepeatEachPlayerCountsTest, AutomationOffAutomatesNothing)

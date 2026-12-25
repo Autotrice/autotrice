@@ -36,6 +36,7 @@ flowchart LR
 - **[Code Walkthrough](docs/code-walkthrough.md)** — Guided tour of the codebase, class/file map, effect pipeline, resolve pause/prompts, static evaluation & `BoardEvalCache`, and test suites.
 - [docs/rules-design-approach.md](docs/rules-design-approach.md) — Core design principles and new-slice checklist.
 - [docs/forge-rules.md](docs/forge-rules.md) — Forge script DSL decisions and subsystem notes.
+- [docs/releasing.md](docs/releasing.md) — How server releases are cut and named.
 - [docs/labels.md](docs/labels.md) — Issue priority labels (`p0:urgent`…`p3:low`) and how agents pick and label work.
 - [docs/forge-coverage.md](docs/forge-coverage.md) — Generated per-face automation counts and top blocker reasons (never hand-edit).
 - [docs/proto-registry.md](docs/proto-registry.md) — Protobuf command/response/event numbers in use (`proto_numbers_test` enforces uniqueness).

@@ -38,6 +38,7 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
+    bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
     bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
     bool restricted = false;   ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
@@ -56,6 +57,10 @@ struct ManaAbility
     /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
     /// mana.
     QString riderSvar;
+    /// The face whose SVars hold `riderSvar` for a granted line (empty: the permanent's own face).
+    QString riderFace;
+    /// The rider asks its controller something (`DB$ Scry`), so it waits on the stack instead of resolving at once.
+    bool riderAsks = false;
     StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
     /// produces what @c upgraded says instead. Null for every other ability.
@@ -64,6 +69,9 @@ struct ManaAbility
     /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
+    /// `ActivationZone$ Hand` / `Graveyard` with a cost that exiles the card itself from that zone (Spirit Guides):
+    /// `Hand` or `Graveyard`. Empty: a battlefield ability.
+    QString activationZone;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard

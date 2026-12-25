@@ -107,7 +107,9 @@ struct TriggerScope
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
+    bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasOpponentsAttackedCount =
@@ -202,11 +204,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
-
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
 
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
@@ -337,6 +334,11 @@ struct ActivationRestriction
     /// limitText instead of being refused.
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 } // namespace rules
 

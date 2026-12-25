@@ -621,6 +621,26 @@ TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
     EXPECT_NE(onTable(0, "Test Bear"), nullptr);
 }
 
+TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
+{
+    startGame();
+    Server_Card *ghost = creature(1, "Test Ghost", 2);
+    shield(1, ghost, 3);
+    EndOfTurnBuff combatOnly = game->getEotBuffs().first();
+    game->removeEotBuffs({combatOnly});
+    combatOnly.preventCombatOnly = true; // a `CombatDamage$ True` shield counts only while combat damage is dealt
+    game->addEotBuffs({combatOnly});
+    declare({{creature(0, "Test Bear"), 1, {ghost}}});
+    EXPECT_NE(deal(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // asked: the shield is in play during the combat damage step
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, "shield", done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_TRUE(hasNotice(done, Event_GameLogNotice::COMBAT_DAMAGE_DEALT));
+    EXPECT_EQ(plus(ghost), 2);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+}
+
 TEST_F(DamageToCounterRemovalTest, CombatCounterInsteadOfTheShield)
 {
     startGame();

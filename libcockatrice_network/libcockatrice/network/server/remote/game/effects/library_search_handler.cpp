@@ -702,7 +702,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          searcher ? searcher->getPlayerId() : -1);
+                                          searcher ? searcher->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -1141,7 +1141,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return manual;
         }
     } else if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
-                spec.destination != Zone::Graveyard) ||
+                spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
                !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
         return manual;
     }
