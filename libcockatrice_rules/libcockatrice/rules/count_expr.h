@@ -86,6 +86,9 @@ struct BoardView
     std::optional<int> yourTurns;
     /// Whether it is night (CR 730, `Count$Night.A.B`); unset when day/night isn't tracked here.
     std::optional<bool> isNight;
+    /// Whether the caster's enduring story is latched (Storied, `Condition$ EnduringStory`): set once they controlled
+    /// three or more artifacts, legendaries and/or Sagas. Unset when the server doesn't track it (a restored game).
+    std::optional<bool> enduringStoryLatched;
     /// Whether the current turn is an extra turn (`Condition$ ExtraTurn`); unset where no game runs.
     std::optional<bool> isExtraTurn;
     /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.

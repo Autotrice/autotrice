@@ -342,8 +342,9 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
     }
     // Storied: three or more artifacts, legendaries and/or Sagas you control give you an enduring story for the
-    // rest of the game. The board can prove it holds (count >= 3); a smaller board cannot prove it doesn't (the
-    // story may be latched from an earlier turn the server doesn't track), so that stays Unknown.
+    // rest of the game. The board proves it holds at count >= 3; a smaller board answers from the game's latch
+    // (set the first time the count reached 3), which is false only where the game tracked it and it never was
+    // set. Where the game tracks no latch (a restored game) a smaller board stays Unknown.
     if (name == QLatin1String("EnduringStory")) {
         int count = 0;
         for (const CardFacts &card : board.battlefield) {
@@ -355,7 +356,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
                 ++count;
             }
         }
-        return count >= 3 ? std::optional<bool>(true) : std::nullopt;
+        return count >= 3 ? std::optional<bool>(true) : board.enduringStoryLatched;
     }
     return std::nullopt;
 }

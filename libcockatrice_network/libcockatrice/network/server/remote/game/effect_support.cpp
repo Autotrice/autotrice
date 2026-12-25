@@ -1506,6 +1506,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
         }
         board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
+        if (ctx.caster) {
+            board.enduringStoryLatched = ctx.game->hasEnduringStory(ctx.caster->getPlayerId());
+        }
     }
     if (rng) {
         // Count$Random.A.B: the game's RNG rolls the range when the amount is read. Tests and tools without one
