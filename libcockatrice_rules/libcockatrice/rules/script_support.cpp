@@ -253,6 +253,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "AILogic", "AIBidMax", "BidResult"}},
         {"ChangeX", {}},
         {"DrainMana", {"ValidTgts", "TargetMin", "TargetMax"}},
+        // ACTIVATE-MANA-ABILITIES: the named player taps each land they control for mana (`Type$ Land | ManaAbility$
+        // True`, Drain Power); judged by checkLifeManaSmallParam. Any other activation stays manual.
+        {"ActivateAbility", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -2021,9 +2024,38 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
             }
             return true;
         }
-        if (key == QLatin1String("DrainMana") || key == QLatin1String("RememberDrainedMana")) {
-            // The mana goes nowhere (DrainMana$ True gives it to the caster) or is read later as an amount.
+        if (key == QLatin1String("DrainMana")) {
+            // `DrainMana$ True`: the caster gains the mana the players lost (Drain Power). Anything else stays manual.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:DrainMana.") + key);
+            }
+            return true;
+        }
+        if (key == QLatin1String("RememberDrainedMana")) {
+            // The amount lost is read later by a trigger or a delayed trigger: not kept yet.
             reasons.append(QStringLiteral("param:DrainMana.") + key);
+            return true;
+        }
+        return false;
+    }
+    if (api == QLatin1String("ActivateAbility")) {
+        if (key == QLatin1String("Type")) {
+            if (value.trimmed() != QLatin1String("Land")) {
+                reasons.append(QStringLiteral("param:ActivateAbility.Type"));
+            }
+            return true;
+        }
+        if (key == QLatin1String("ManaAbility")) {
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ActivateAbility.ManaAbility"));
+            }
+            return true;
+        }
+        if (key == QLatin1String("Defined")) {
+            static const QSet<QString> allowed = {"Targeted", "Player", "You", "Opponent"};
+            if (!allowed.contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:ActivateAbility.") + value.trimmed());
+            }
             return true;
         }
         return false;
@@ -7305,6 +7337,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // ChangeX rewrites the X of the spell a trigger is about; any other subject is not read. Judged for the
         // whole link so a ChangeX with no Defined$ is refused too.
         reasons.append(QStringLiteral("defined:ChangeX.") + ability.param(QStringLiteral("Defined")).trimmed());
+    }
+    if (ability.api == QLatin1String("ActivateAbility")) {
+        // The handler runs only `Type$ Land | ManaAbility$ True`; a link missing either is refused here too.
+        for (const char *required : {"Type", "ManaAbility"}) {
+            if (!ability.has(QString::fromLatin1(required))) {
+                reasons.append(QStringLiteral("param:ActivateAbility.") + QString::fromLatin1(required));
+            }
+        }
     }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
