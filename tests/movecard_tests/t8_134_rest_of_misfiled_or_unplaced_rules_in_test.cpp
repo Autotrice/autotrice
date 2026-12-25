@@ -557,6 +557,10 @@ QStringList cardReasons(const QString &text)
         for (const auto &ability : support.abilities) {
             out += ability.reasons;
         }
+        out += support.vetoReasons;
+        for (const auto &keyword : support.keywordLines) {
+            out += keyword.reasons;
+        }
     }
     return out;
 }
