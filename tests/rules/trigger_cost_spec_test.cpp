@@ -133,6 +133,8 @@ TEST(TriggerCostSpec, ForageStaysRefused)
 TEST(TriggerCostSpec, StaysRefused)
 {
     // The forms outside this slice keep their reason.
-    const QStringList reasons = reasonsOf(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<4>");
-    EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:CollectEvidence<4>")));
+    const QStringList reasons = reasonsOf(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>");
+    EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:CollectEvidence<X>")));
+    // A literal amount is paid with a graveyard pick.
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<4>"));
 }
