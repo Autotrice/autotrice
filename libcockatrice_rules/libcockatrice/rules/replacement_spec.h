@@ -1094,6 +1094,10 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidSA$` words `Activated` / `Triggered`: the line also shields that kind of ability on the stack
+        /// (Spider-Punk). Only read with no `ValidCard$` / `ValidCause$` (an ability has no card type to judge).
+        bool activated = false;
+        bool triggered = false;
         /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
         /// resolves. `Spell` is read as `Card`, like ValidSA$.
         ValidSelector cause;

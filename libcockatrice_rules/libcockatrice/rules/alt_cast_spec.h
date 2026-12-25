@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "restricted_mana.h"
 #include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
@@ -383,6 +384,9 @@ struct AlternativeCostStatic
     /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
     bool forOtherSpells = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
+    /// `ManaRestriction$ Treasure` ("Spend only mana produced by Treasures to cast it this way"): which sources may pay
+    /// for the spell cast with this cost; `present` is false when the static has none
+    SpendSourceRule manaRestriction;
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
 

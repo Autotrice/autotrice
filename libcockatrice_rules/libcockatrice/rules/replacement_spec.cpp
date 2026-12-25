@@ -3972,6 +3972,11 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     }
     for (const QString &part : r.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString text = part.trimmed();
+        if ((text == QLatin1String("Activated") || text == QLatin1String("Triggered")) && !out.hasValidCard &&
+            !out.hasValidCause) {
+            (text == QLatin1String("Activated") ? out.activated : out.triggered) = true;
+            continue;
+        }
         if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
             return false;
         }
@@ -3981,7 +3986,7 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
         }
         out.spells.append(selector);
     }
-    return !out.spells.isEmpty();
+    return !out.spells.isEmpty() || out.activated || out.triggered;
 }
 
 /// S5c: `Event$ <GameLoss|GameWin> | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$
