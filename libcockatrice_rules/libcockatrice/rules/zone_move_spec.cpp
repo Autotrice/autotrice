@@ -407,6 +407,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("Haunting") && !spec.all) {
+            isTrue(key, value, spec.haunting); // KW-HAUNT: exile the defined card haunting the targets
         } else if (key == QLatin1String("LeaveBattlefield")) {
             // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
             if (value == QLatin1String("Exile") && !spec.all) {

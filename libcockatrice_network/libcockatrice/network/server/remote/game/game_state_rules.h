@@ -369,7 +369,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
-           rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
+           rsame(a.exiledWith, b.exiledWith) && rsame(a.hauntLink, b.hauntLink) && rsame(a.melded, b.melded) &&
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }

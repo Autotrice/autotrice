@@ -2922,9 +2922,10 @@ ValidSelector ValidSelector::parse(const QString &text,
         "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
-        "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
-        "Permanent", "nonPermanent", "NotDefinedTargeted", "targetedBy", "modified", "!modified", "IsMonstrous",
-        "Paired", "PairedWith", "Above", "DirectlyAbove"};
+        // KW-HAUNT: the card is haunted by the selector's source.
+        "HauntedBy", "!HauntedBy", "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType",
+        "Historic", "Outlaw", "nonOutlaw", "Permanent", "nonPermanent", "NotDefinedTargeted", "targetedBy", "modified",
+        "!modified", "IsMonstrous", "Paired", "PairedWith", "Above", "DirectlyAbove"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "MostProminentCreatureTypeInLibrary", "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast",
@@ -4616,6 +4617,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
                prop == QLatin1String("!ExiledWithEffectSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("HauntedBy")) {
+        // KW-HAUNT: the card is haunted by the source (the exiled card watching it).
+        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("!HauntedBy")) {
+        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("ExiledByYou")) {
         m = !card.exiledByYouKnown ? Match::Unknown : card.exiledByYou ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("surveilledThisTurn")) {

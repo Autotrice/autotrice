@@ -866,6 +866,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3130_amplify_from_stack_test
   train_t8_540_unleash_optional_counter_can_t_block_while_test
   t8_541_tribute_opponent_chosen_counters_if_tribute_wa_test
+  t8_534_haunt_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test

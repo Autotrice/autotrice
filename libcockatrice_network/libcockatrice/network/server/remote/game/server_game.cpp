@@ -3168,6 +3168,16 @@ void Server_Game::pruneEffectStatics()
             }
             continue;
         }
+        if (rules->effectStatics[i].hauntLink) {
+            // KW-HAUNT: the link ends with the exiled card (here) or, after the haunted creature's death trigger has
+            // been offered, with the haunted creature (offerTriggers sweeps it). A state-based death prunes before it
+            // offers, so the dead host must not end it here; a controller's concession does not either (CR 800.4a).
+            if (rules->effectStatics[i].remembered.isEmpty() ||
+                !serverrules::rememberedObjectPresent(this, rules->effectStatics[i].remembered.first())) {
+                rules->effectStatics.removeAt(i);
+            }
+            continue;
+        }
         auto *controller =
             qobject_cast<Server_Player *>(getPlayers().value(rules->effectStatics[i].controllerId, nullptr));
         const bool delayed = rules->effectStatics[i].delayed;
