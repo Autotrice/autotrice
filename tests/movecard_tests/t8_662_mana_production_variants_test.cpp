@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -35,4 +36,15 @@ TEST(ManaProductionVariants, ColorChoiceMadeByAPlayerStaysManual)
 {
     EXPECT_FALSE(parsedMana("DB$ ChooseColor | Defined$ You").isSupported());
     EXPECT_FALSE(parsedMana("DB$ ChooseColor | Random$ True | Defined$ Opponent").isSupported());
+}
+
+TEST(ManaProductionVariants, RandomColorOnEnteringStaysManual)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:no cost\nTypes:Land\nK:ETBReplacement:Other:ChooseColor\n"
+                       "SVar:ChooseColor:DB$ ChooseColor | Defined$ You | Random$ True\n"));
+    const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parseLine(
+        QStringLiteral("ETBReplacement:Other:ChooseColor"), script.faces[0]);
+    EXPECT_TRUE(spec.present);
+    EXPECT_FALSE(spec.unsupported.isEmpty());
 }

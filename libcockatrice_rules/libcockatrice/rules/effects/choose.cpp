@@ -772,6 +772,10 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     if (link.has(QStringLiteral("AtRandom"))) {
         out.unsupported.append(QStringLiteral("etbchoose:name-atrandom"));
     }
+    // A random colour is drawn by the game, which neither enter path does: entering would ask the controller.
+    if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+        out.unsupported.append(QStringLiteral("etbchoose:color-random"));
+    }
     // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {
         out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
