@@ -104,6 +104,7 @@ struct CountExpr::Node
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
+        TriggerVotedDiffCount,         ///< TriggeredPlayersOpponentVotedDiff$Amount (a Vote trigger)
         TriggerTargetPlayersCount,     ///< TriggeredPlayersTargets$Amount: the players a damage batch hit
         Compare,
         Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
@@ -238,6 +239,7 @@ struct CountExpr::Node
     bool hand = false;    ///< `Valid...,Hand <selector>`: count the caster's own hand cards
     bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
     bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
+    bool sideboard = false; ///< `ValidSideboard`: count the controller's own sideboard cards
     bool oppHands = false;
     /// `ValidHand ...TargetedPlayer...`: count the targeted player's hand, which the board lists only when an
     /// earlier link of the resolve revealed it.
@@ -858,6 +860,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         if (node.commandersOnly && board.ownedCommandersKnown && (node.hand || node.library) &&
             !scan(board.ownedCommanders, true)) {
             return std::nullopt;
+        }
+        if (node.sideboard && (!board.yourSideboard || !scan(*board.yourSideboard, true))) {
+            return std::nullopt; // the server didn't list the controller's sideboard
         }
         if (node.command && !board.commandKnown) {
             return std::nullopt; // the server didn't list the command zones, so a count would be a guess
@@ -3424,6 +3429,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
             break;
+        case Node::TriggerVotedDiffCount:
+            value = board.triggerVotedDiffCount;
+            break;
         case Node::TriggerTargetPlayersCount:
             value = board.triggerTargetPlayersCount;
             break;
@@ -3558,6 +3566,26 @@ bool selectorLimitedToCaster(const QString &arg)
         const QStringList parts = alternative.split(props, Qt::SkipEmptyParts);
         if (!parts.contains(QLatin1String("YouOwn")) && !parts.contains(QLatin1String("YouCtrl"))) {
             return false;
+        }
+    }
+    return !selector.isEmpty();
+}
+
+/// A selector the controller's own sideboard answers: every alternative narrows its cards only by name (`named...`)
+/// or `YouOwn`.
+bool selectorNamesOwnSideboard(const QString &arg)
+{
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression props{QStringLiteral("[.+]")};
+    for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = alternative.split(props, Qt::SkipEmptyParts).mid(1);
+        if (parts.isEmpty()) {
+            return false;
+        }
+        for (const QString &part : parts) {
+            if (part != QLatin1String("YouOwn") && !part.startsWith(QLatin1String("named"))) {
+                return false;
+            }
         }
     }
     return !selector.isEmpty();
@@ -4656,6 +4684,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
+    if (head == QLatin1String("TriggeredPlayersOpponentVotedDiff$Amount")) {
+        // The opponents who voted for no choice the trigger's controller voted for (Erestor of the Council's X).
+        node->kind = Node::TriggerVotedDiffCount;
+        return node;
+    }
     if (head == QLatin1String("TriggeredPlayersTargets$Amount")) {
         // The distinct players a DamageAll / DamageDoneOnce trigger's damage went to (Hordewing Skaab's draw cost).
         node->kind = Node::TriggerTargetPlayersCount;
@@ -5020,13 +5053,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `...$OptionalGenericCostPaid.0.1`). The operand is the same count, evaluated with the cast spell's facts.
     if (head.startsWith(QLatin1String("CastSA>"))) {
         const QString inner = head.mid(7).trimmed();
-        if (inner == QLatin1String("Count$xPaid")) {
-            // #2307: the only card that reads it (Plumb the Forbidden) pays its X as `Sac<X/Creature>`, which the
-            // server never records, and no trigger-gate board fills the cast spell's X. Read as unknown, the gate
-            // failed open and offered the copy trigger when X was 0, so it stays manual.
-            reasons.append(QStringLiteral("count:CastSA>xPaid"));
-            return nullptr;
-        }
         if (inner.startsWith(QLatin1String("Count$"))) {
             return parseHead(inner, svars, depth, reasons);
         }
@@ -6261,6 +6287,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool handZone = false;
     bool libraryZone = false;
     bool commandZone = false;
+    bool sideboardZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
     bool allZones = false;
@@ -6290,6 +6317,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             libraryZone = true;
         } else if (zone == QLatin1String("Command")) {
             commandZone = true;
+        } else if (zone == QLatin1String("Sideboard")) {
+            sideboardZone = true;
         } else if (zone == QLatin1String("All")) {
             // VALID-ALL: Forge's ValidAll names every matching card of the game, whichever zone it is in (a
             // commander may sit in the command zone, a graveyard or a library). The resolving board lists every
@@ -6297,7 +6326,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             allZones = true;
             battlefieldZone = graveyardZone = exileZone = stackZone = handZone = libraryZone = commandZone = true;
         } else {
-            zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
+            zonesKnown = false; // a zone the board does not carry (SchemeDeck, ...)
         }
     }
     // GREATEST: a `$Greatest<stat>` suffix is read below; the hand/library guard judges the selector alone.
@@ -6310,7 +6339,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
     // manual (#1909).
-    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector))) {
+    // Only the controller's own sideboard is listed (another player's is hidden and not "yours"), so it is counted
+    // alone and only by name or ownership.
+    const bool otherZones =
+        battlefieldZone || graveyardZone || exileZone || stackZone || handZone || libraryZone || commandZone;
+    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector)) ||
+        (sideboardZone && (otherZones || !selectorNamesOwnSideboard(guardSelector)))) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
@@ -6325,8 +6359,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
         }
     }
-    const bool plain =
-        battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone;
+    const bool plain = battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone &&
+                       !commandZone && !sideboardZone;
     const bool grave = graveyardZone && !battlefieldZone;
     node->kind = Node::Cards;
     node->battlefield = battlefieldZone;
@@ -6336,6 +6370,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->hand = handZone;
     node->library = libraryZone;
     node->command = commandZone;
+    node->sideboard = sideboardZone;
     node->selfOnly = selfOnly;
     // COMMANDERS-ONLY: a selector limited to commanders you own is answered by the commanders list the static board
     // carries from every zone, so an unlisted hand or library is not a reason to stay unknown.
@@ -6723,6 +6758,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerCountMax$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersOpponentVotedDiff$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsSpellAbilityTargets$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
         trimmed.startsWith(QLatin1String("TriggeredExploited$")) ||
@@ -6860,6 +6896,10 @@ bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
 }
+bool nodeUsesTriggerVotedDiffCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerVotedDiffCount; });
+}
 bool nodeUsesTriggerTargetPlayersCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerTargetPlayersCount; });
@@ -6985,6 +7025,10 @@ bool CountExpr::usesTriggerOpponentsAttackedCount() const
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
 }
 
+bool CountExpr::usesTriggerVotedDiffCount() const
+{
+    return root && nodeUsesTriggerVotedDiffCount(*root);
+}
 bool CountExpr::usesTriggerTargetPlayersCount() const
 {
     return root && nodeUsesTriggerTargetPlayersCount(*root);

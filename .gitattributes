@@ -5,3 +5,5 @@ tests/sim/*.cpp text eol=lf
 tests/sim/*.h text eol=lf
 tests/scenarios/*.cpp text eol=lf
 tests/sim/issues.jsonl -text
+# Append-only: one self-contained cockatrice_add_test per line, in any order; a repeated NAME merges its sources.
+tests/rules/CMakeLists.txt merge=union

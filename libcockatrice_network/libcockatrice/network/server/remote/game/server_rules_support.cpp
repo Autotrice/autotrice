@@ -15,6 +15,7 @@
 #include "server_player.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -561,9 +562,12 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     int abilityCount = 0;
     int triggerCount = 0;
+    int staticCount = 0;
     for (const QString &item : items) {
         if (item.startsWith(QLatin1String("T:"))) {
             ++triggerCount;
+        } else if (item.startsWith(QLatin1String("S:"))) {
+            ++staticCount;
         } else if (!item.startsWith(QLatin1String("SVar:"))) {
             ++abilityCount;
         }
@@ -573,13 +577,52 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     if (it != cache.end() && it->second.name == copied->name &&
         it->second.abilities.size() == copied->abilities.size() + abilityCount &&
         it->second.triggers.size() == copied->triggers.size() + triggerCount &&
+        it->second.statics.size() == copied->statics.size() + staticCount &&
         it->second.svars.size() >= copied->svars.size()) {
         return &it->second;
     }
     rules::CardFace merged = *copied;
+    // A granted SVar whose name the copied card already uses (`X`) must not overwrite the card's own: it is renamed,
+    // with every word-bounded use in the granted lines, so each side reads its own value.
+    QMap<QString, QString> renamed;
     for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("SVar:"))) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            const QString svarName = colon > 5 ? item.mid(5, colon - 5) : QString();
+            if (!svarName.isEmpty() && copied->svars.contains(svarName) &&
+                copied->svars.value(svarName) != item.mid(colon + 1)) {
+                renamed.insert(svarName, QStringLiteral("Granted_") + svarName);
+            }
+        }
+    }
+    auto rename = [&renamed](QString text) {
+        for (auto r = renamed.cbegin(); r != renamed.cend(); ++r) {
+            text.replace(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(r.key()))),
+                         r.value());
+        }
+        return text;
+    };
+    for (QString item : items) {
+        if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
+            // `Cost$ X` is the cost parser's own X (paid), not an SVar reference: leave Cost$ parameters alone.
+            QStringList parts = item.split(QLatin1Char('|'));
+            for (QString &part : parts) {
+                if (!part.trimmed().startsWith(QLatin1String("Cost$"))) {
+                    part = rename(part);
+                }
+            }
+            item = parts.join(QLatin1Char('|'));
+        } else if (!renamed.isEmpty()) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            if (colon > 5) {
+                item = QStringLiteral("SVar:") + rename(item.mid(5, colon - 5)) + QLatin1Char(':') +
+                       rename(item.mid(colon + 1));
+            }
+        }
         if (item.startsWith(QLatin1String("T:"))) {
             merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
+        } else if (item.startsWith(QLatin1String("S:"))) {
+            merged.statics.append(rules::ScriptAbility::parse(item.mid(2)));
         } else if (item.startsWith(QLatin1String("SVar:"))) {
             const int colon = item.indexOf(QLatin1Char(':'), 5);
             if (colon > 5) {
@@ -2556,7 +2599,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
             return false;
         }
         const auto &produce = rules::cachedReplacementSpec(face, line).manaProduce;
-        return !produce.bodyRead || produce.needsChoice || produce.type >= 0 || produce.color >= 0;
+        return !produce.bodyRead || produce.needsChoice || produce.chooseAny || produce.type >= 0 || produce.color >= 0;
     };
     // Its own lines, or ones a static of it grants (AddReplacementEffect$).
     const auto printsOne = [&](const rules::CardFace &face) {
@@ -5395,6 +5438,19 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.ownedCommandersKnown = true;
         }
+        // `Count$ValidSideboard`: the controller's own cards outside the game. Only the count leaves the server.
+        if (mine) {
+            if (const Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD)) {
+                QList<rules::CardFacts> sideboardFacts;
+                for (const Server_Card *card : sideboard->getCards()) {
+                    rules::CardFacts facts = factsOf(library, card, true);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    sideboardFacts.append(facts);
+                }
+                board.yourSideboard = sideboardFacts;
+            }
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
@@ -5629,8 +5685,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }
-    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
-    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield,
+    // and read from a spell on the stack by its own `if you do` cast trigger.
+    if (source && source->getZone() &&
+        (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+         source->getZone()->getName() == QLatin1String(ZoneNames::STACK)) &&
         source->getXPaid() >= 0) {
         board.xPaid = source->getXPaid();
     }

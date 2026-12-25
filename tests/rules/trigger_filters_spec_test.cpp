@@ -327,14 +327,19 @@ TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
     EXPECT_EQ(exhaust.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(exhaust, {"Exhaust"}));
     EXPECT_FALSE(activationMatches(exhaust, {}));
+    // Ninjutsu is activated from the hand (#3607).
+    const TriggerSpec ninjutsu = specOf("Mode$ AbilityCast | ValidSA$ Activated.Ninjutsu | Execute$ X");
+    EXPECT_EQ(ninjutsu.unsupported, QStringList{});
+    EXPECT_TRUE(activationMatches(ninjutsu, {"Ninjutsu"}, "hand"));
+    EXPECT_FALSE(activationMatches(ninjutsu, {}, "hand"));
 }
 
 TEST(TriggerFiltersSpecTest, AbilityCastKindsTheServerDoesNotRaiseStayManual)
 {
     // #2172 made bare `Activated` supported (any activated ability, as with no ValidSA$); an unknown property on it
     // still is not.
-    for (const char *sa : {"Activated.Ninjutsu", "Activated.Outlast", "Activated.Embalm", "SpellAbility.Bogus",
-                           "Activated.hasTapCost+Bogus", "Activated.Bogus"}) {
+    for (const char *sa : {"Activated.Outlast", "Activated.Embalm", "SpellAbility.Bogus", "Activated.hasTapCost+Bogus",
+                           "Activated.Bogus"}) {
         EXPECT_TRUE(
             specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | Execute$ X").arg(sa).toLatin1().constData())
                 .unsupported.contains("trigger-param:AbilityCast.ValidSA"))

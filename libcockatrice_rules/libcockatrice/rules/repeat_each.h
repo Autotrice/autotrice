@@ -81,6 +81,8 @@ struct RepeatEachPlan
     {
         Players,
         Opponents,
+        /// `RepeatPlayers$ You`: one pass, for the caster (a vote's per-player count read for just you).
+        You,
         /// `OppNonDefendingPlayer`: every opponent except the player the attacking creature is attacking (Myriad).
         /// The resolver knows the defending player from the trigger event; without one it refuses the loop.
         OpponentsExceptDefender,
