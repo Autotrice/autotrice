@@ -81,3 +81,15 @@ TEST(T8_276CardValuedReferencesPart1P3, ChosenPlayerWithoutAPickStaysRefused)
                   "SVar:B:DB$ PutCounter | Defined$ ChosenPlayer | CounterType$ P1P1 | CounterNum$ 2\n");
     EXPECT_TRUE(reasonsOf(s).contains(QStringLiteral("defined:PutCounter.ChosenPlayer")));
 }
+
+TEST(T8_276CardValuedReferencesPart1P3, ChosenAndYouDoesNotPickTheCounterPermanent)
+{
+    const FaceSupport s =
+        checkCard("Name:Test Both\nManaCost:3\nTypes:Creature Jellyfish\nPT:1/1\n"
+                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                  "Execute$ A\n"
+                  "SVar:A:DB$ ChoosePlayer | Defined$ You | Choices$ Player | RememberChosen$ True | SubAbility$ B\n"
+                  "SVar:B:DB$ PutCounter | Defined$ ChosenAndYou | Choices$ Creature.YouCtrl | "
+                  "CounterType$ P1P1 | CounterNum$ 2\n");
+    EXPECT_FALSE(reasonsOf(s).isEmpty());
+}

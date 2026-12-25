@@ -231,9 +231,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         // Defined$ ChosenCard is the set the pick chose (Haphazard Bombardment), not a second subject.
         // A chosen-player Defined$ only names who places the counters (script_support.cpp judges that an earlier link
         // chose the player), so it is not a second subject either.
-        const PlayerSpec::Kind whoKind = PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind;
         const bool namesChosenPlayer =
-            whoKind == PlayerSpec::Kind::ChosenPlayer || whoKind == PlayerSpec::Kind::ChosenAndYou;
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
         if (targeted ||
             (ability.has(QStringLiteral("Defined")) &&
              ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {

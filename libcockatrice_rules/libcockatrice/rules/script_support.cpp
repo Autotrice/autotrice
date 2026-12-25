@@ -2741,10 +2741,9 @@ void checkParams(const ScriptAbility &ability,
         // COUNTERS-CHOICES: with Choices$ the PutCounter subject is the picked permanent, so a chosen-player
         // Defined$ only names who places the counters (Gluntch); counter_defined.cpp reads the pick and the handler
         // never reads Defined$ there. The chosen player must be one an earlier link chose.
-        const PlayerSpec::Kind pickWhoKind = PlayerSpec::parse(value.trimmed()).kind;
-        const bool chosenPlayerPick =
-            ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Choices")) && playerChosen &&
-            (pickWhoKind == PlayerSpec::Kind::ChosenPlayer || pickWhoKind == PlayerSpec::Kind::ChosenAndYou);
+        const bool chosenPlayerPick = ability.api == QLatin1String("PutCounter") &&
+                                      ability.has(QStringLiteral("Choices")) && playerChosen &&
+                                      PlayerSpec::parse(value.trimmed()).kind == PlayerSpec::Kind::ChosenPlayer;
         if (key == QLatin1String("Defined") && allowed.contains(key) && chosenPlayerPick) {
             continue;
         }
