@@ -136,6 +136,9 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
+    /// `Count$xColorPaid <C>`: how much of X was paid with each type of mana (`WUBRGC` order). Set only when the
+    /// server could settle the split from the mana spent and the printed cost; unset keeps the amount manual.
+    std::optional<QList<int>> xColorPaid;
     /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
     /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
     std::optional<SpentProvenance> spentFrom;
