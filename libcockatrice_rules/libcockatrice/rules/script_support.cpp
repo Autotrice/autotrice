@@ -187,7 +187,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "DamageMap"}},
         // RememberChosen$: the chosen player joins the resolve's remembered players (a later Choices$
         // Player.!IsRemembered or Player.IsRemembered reads it); the server writes it, see server_card_effects.
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen"}},
+        // ChooseSubAbility$ / CantChooseSubAbility$: the branch spliced in right after the pick, or when nobody can be
+        // picked (the server expands it, see server_card_effects), before the link's own SubAbility$.
+        {"ChoosePlayer",
+         {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random", "RememberChosen", "ChooseSubAbility",
+          "CantChooseSubAbility"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
@@ -5200,6 +5204,26 @@ void checkChain(const CardFace &face,
             }
         }
     }
+    if (ability.api == QLatin1String("ChoosePlayer")) {
+        // The server splices ChooseSubAbility$ (a player was picked: it reads ChosenPlayer) or CantChooseSubAbility$
+        // (nobody could be picked) right after the pick, before the link's own SubAbility$; each is checked as a chain.
+        for (const QString &key : {QStringLiteral("ChooseSubAbility"), QStringLiteral("CantChooseSubAbility")}) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            int subTargeted = targeted;
+            bool subChosen = playerChosen || key == QLatin1String("ChooseSubAbility");
+            ChainFlow subFlow = flowAfterLink(flow, ability);
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                       depth + 1, triggerScope);
+            flow.writes.merge(subFlow.writes);
+        }
+    }
     if (ability.api == QLatin1String("AssignGroup")) {
         // ASSIGN-GROUP: the caster puts each player in one of the two Choices$ groups; the server then runs each
         // choice once per player assigned to it, that player remembered (a RepeatEach iteration over the player),
@@ -8312,9 +8336,9 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
         const int amount = rest.toInt(&ok);
         return (ok && amount >= 1) || keywordXAmountReadable(keyword, svars);
     }
-    // #2459: a granted Cumulative upkeep is not read. Only a printed `K:` line is expanded into its upkeep trigger
-    // (CardScript::parse), so a granted copy would never add age counters or ask for the upkeep; it stays manual by
-    // name (`keyword:Cumulative upkeep:<cost>`).
+    // #2459: a granted Cumulative upkeep keyword is not read here. CardScript::parse turns a readable grant into an
+    // AddTrigger$ grant of the upkeep trigger and drops it from AddKeyword$; one it could not turn (a `$` in the
+    // cost) stays manual by name (`keyword:Cumulative upkeep:<cost>`).
     if (family == QLatin1String("Outlast") || family == QLatin1String("Ward")) {
         // The first field is the cost; whatever follows is Forge's own description text.
         return keywordCostReadable(Cost::parse(rest), svars);
