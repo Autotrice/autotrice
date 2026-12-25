@@ -720,4 +720,35 @@ TEST_F(UndoRemovedAttackerTest, AttackerIsNotAttackingOnceThatCombatIsOver)
     EXPECT_FALSE(game->getCombat().isActive());
 }
 
+// Two attackers of the first combat are sacrificed for mana, and that is undone in a second combat of the same turn.
+// Undoing the later sacrifice puts this turn's records back to the first combat; the other one still isn't in this one.
+TEST_F(UndoRemovedAttackerTest, AttackersOfTheFirstCombatDoNotJoinTheSecond)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[0], "Test Giant");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(attack(giant), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(sacrificeForMana(altar, bear), Response::RespOk);
+    ASSERT_EQ(sacrificeForMana(altar, giant), Response::RespOk);
+    game->setActivePhase(kMainTwo);
+    game->setActivePhase(kDeclareAttackers - 1);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(attack(squirrel), Response::RespOk);
+    // The mana is gone with the step; its undo is then the first one.
+    for (int i = 0; i < 4 && onTableCalled(players[0], "Test Bear") != bear; ++i) {
+        ASSERT_EQ(undoMana(), Response::RespOk);
+    }
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), bear);
+    ASSERT_EQ(onTableCalled(players[0], "Test Giant"), giant);
+    EXPECT_FALSE(giant->getAttacking());
+    EXPECT_FALSE(bear->getAttacking());
+    ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+    EXPECT_NE(attackOf(squirrel), nullptr);
+}
+
 } // namespace
