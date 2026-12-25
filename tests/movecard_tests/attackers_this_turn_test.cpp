@@ -595,8 +595,7 @@ TEST_F(AttackersThisTurnTest, NothingIsRecordedWithoutCardEffects)
     startGame(false);
     const Server_Card *bear = put(players[0], "Test Bear");
     goTo(kDeclareAttackers);
-    ASSERT_EQ(attack(bear), Response::RespOk);
-    ASSERT_EQ(confirm(), Response::RespOk);
+    EXPECT_EQ(attack(bear), Response::RespFunctionNotAllowed) << "the server keeps no combat then";
     EXPECT_TRUE(game->getTurnHistory()->attackers.isEmpty());
 }
 
