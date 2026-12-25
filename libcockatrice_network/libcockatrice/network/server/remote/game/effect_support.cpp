@@ -1540,6 +1540,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
+               ctx.spell->getAnnouncedNumber() >= 0) {
+        board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast
+    }
+    if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+        board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST: empty when never asked
     }
     // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
     // resolve remembered, else the ones the source permanent stored.
@@ -2276,11 +2282,11 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 c->setOfferedCantCopy(snap.offeredCantCopy);
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
-                    c->setOfferedAbility(snap.offeredAbility, source);
+                    c->setOfferedAbility(snap.offeredAbility, source, true);
                     // A granted ability keeps the line it runs (grantedAbilityLineOf) in the svar slot.
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                 } else {
-                    c->setOfferedTrigger(snap.offeredTrigger, source);
+                    c->setOfferedTrigger(snap.offeredTrigger, source, true);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                     c->setOfferedEvent(snap.offeredEvent);
                     if (snap.spawnerEventSet) {
