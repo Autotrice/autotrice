@@ -733,6 +733,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_413_single_replacement_events_test
   t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
+  t8_438_draw_and_token_replacement_bodies_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test
