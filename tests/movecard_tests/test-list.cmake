@@ -541,6 +541,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_test
   prevent_damage_token_test
   counter_writers_replacement_test
+  prompt_same_card_id_test
   proliferate_replacement_test
   proliferate_test
   protection_choices_test
@@ -699,6 +700,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_060_effect_options_small_single_effect_pieces_4_test
   t8_075_card_valued_references_damagesource_test
   t8_078_copies_and_tokens_small_single_effect_pieces_test
+  t8_108_must_be_blocked_by_test
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_155_key_damagedby_selector_across_3_effects_test
   t8_165_other_predicates_2_small_server_branch_pieces_test
@@ -757,6 +759,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_337_effect_memory_remembered_and_imprinted_produc_p3_test
   t8_236_selector_terms_x_binding_combat_groups_shares_p3_test
   t8_237_selector_terms_x_binding_combat_groups_shares_p4_test
+  t8_239_spellcast_share_refs_gameplay_test
   t8_386_acting_player_reader_defined_p1_test
   t8_348_condition_gates_smaller_keys_p2_test
   t8_305_zone_words_on_statics_and_effects_zone_p1_test
