@@ -653,8 +653,11 @@ inline bool svarReads(const QString &text, Reads &out)
     if (castFixedCount(body)) {
         return true;
     }
-    // Dungeons completed only grow when a Venture resolves, which writes everything; no other link changes it.
+    // Dungeons completed only grow when a Venture resolves, which writes everything; no other link changes it. The
+    // read is the Game fact, which only a writer of everything (Venture, TakeInitiative, an unknown effect) or a
+    // WinsGame touches, so ordinary earlier links don't block it but those do.
     if (body.startsWith(QLatin1String("DungeonsCompleted$"))) {
+        out.facts.bits = Game;
         return true;
     }
     if (body.startsWith(QLatin1String("Number$"))) {
