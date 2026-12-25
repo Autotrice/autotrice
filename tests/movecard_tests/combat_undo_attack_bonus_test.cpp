@@ -1881,14 +1881,18 @@ TEST_F(CombatUndoAttackBonusTest, WhatAnUndoneCombatGaveBackToATokenStaysWhenThe
     Server_Card *token = bearToken();
     ASSERT_NE(token, nullptr);
     pumpWhile(token, put(players[0], "Test Squirrel"));
-    addDuty(token, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    addDuty(token, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(token, "Test Shell")), Response::RespOk); // until end of combat
+    shrinkUntilTheNextTurn(token);
     attackAndBlock(put(players[0], "Test Ogre"), put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(game->getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "1/1");
-    for (int i = 0; i < 8 && game->getActivePhase() != kMainOne; ++i) {
-        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    // Player 1 blocked, and only that player can undo it without being asked.
+    for (int i = 0; i < 12 && game->getActivePhase() != kMainOne; ++i) {
+        Server_Player *owner = players[qMax(0, game->lastUndoEntry().casterPlayerId)];
+        ASSERT_EQ(undo(owner), Response::RespOk) << i;
     }
     ASSERT_EQ(game->getActivePhase(), kMainOne);
     token = onTableCalled(players[0], "Test Bear");
