@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
+#include "cost.h"
 #include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
@@ -227,6 +228,12 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("Pump") &&
+               (ability.has(QStringLiteral("NoteCards")) || ability.has(QStringLiteral("NoteCardsFor")) ||
+                ability.has(QStringLiteral("ClearNotedCardsFor")))) {
+        // A Pump that only notes or clears the Defined$ players (`NoteCards$ Self | NoteCardsFor$ Discard`,
+        // `ClearNotedCardsFor$ Discard`) pumps nothing: it is the Bookkeeping note link, read by that one family.
+        ability.api = QStringLiteral("Bookkeeping");
     } else if (ability.api == QLatin1String("VillainousChoice")) {
         ability.api = QStringLiteral("GenericChoice");
         if (!ability.has(QStringLiteral("TempRemember"))) {
@@ -463,6 +470,30 @@ void declareAnnouncedCounts(CardFace &face)
     }
 }
 
+/// T8-297: `Cost$ SubCounter<X/LOYALTY>` makes the payer announce X, and the script may read it as a bare `X` without
+/// defining the SVar (Dyfed, the Guiding Hand: `TargetMin$ X | TargetMax$ X`). The announced X is what the server
+/// records as the paid X, so the face reads it as `Count$xPaid`, as `SVar:X:Count$xPaid` does. A face that defines X
+/// itself keeps its own definition.
+static void declareLoyaltyX(CardFace &face)
+{
+    if (face.svars.contains(QStringLiteral("X"))) {
+        return;
+    }
+    for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+        const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+        if (!cost.hasLoyaltyX() || cost.mana.xCount() != 0) {
+            continue;
+        }
+        for (const auto &pair : ability.params) {
+            if (pair.second.trimmed() == QLatin1String("X") &&
+                (pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax"))) {
+                face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$xPaid"));
+                return;
+            }
+        }
+    }
+}
+
 ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QString> &svars, QString &reason)
 {
     // API -> its "each" form and the key that names the cards it acts on.
@@ -688,6 +719,7 @@ CardScript CardScript::parse(const QString &text)
     for (CardFace &face : script.faces) {
         declareRollResults(face);
         declareAnnouncedCounts(face);
+        declareLoyaltyX(face);
         const QStringList names = face.svars.keys();
         for (const QString &name : names) {
             const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
@@ -1541,6 +1573,85 @@ CardScript CardScript::parse(const QString &text)
                                              "UnlessPerCounter$ AGE | CumulativeUpkeep$ True")
                                   .arg(cost));
             ++instance;
+        }
+    }
+    // KW-CUMULATIVE-UPKEEP-GRANT: `S:Mode$ Continuous | AddKeyword$ Cumulative upkeep:<cost>` gives the affected
+    // permanents the same upkeep trigger. The keyword is taken out of AddKeyword$ and the grantor's face holds the
+    // trigger and its chain, granted through AddTrigger$ (the host's controller pays, Self is the host).
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (ScriptAbility &line : face.statics) {
+            if (line.api != QLatin1String("Continuous")) {
+                continue;
+            }
+            int keywordAt = -1;
+            for (int i = 0; i < line.params.size(); ++i) {
+                if (line.params[i].first == QLatin1String("AddKeyword")) {
+                    keywordAt = i;
+                    break;
+                }
+            }
+            if (keywordAt < 0) {
+                continue;
+            }
+            QStringList kept;
+            QStringList grants;
+            for (const QString &entry : line.params[keywordAt].second.split(QLatin1Char('&'))) {
+                static const QLatin1String prefix("Cumulative upkeep:");
+                QString cost = entry.trimmed();
+                if (!cost.startsWith(prefix)) {
+                    kept.append(entry.trimmed());
+                    continue;
+                }
+                cost = cost.mid(prefix.size());
+                if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                    cost = cost.left(colon);
+                }
+                cost = cost.trimmed();
+                if (cost.isEmpty() || cost.contains(QLatin1Char('$'))) {
+                    kept.append(entry.trimmed());
+                    continue;
+                }
+                const QString suffix = QString::number(instance++);
+                const QString trigSvar = QStringLiteral("CumUpkeepGrantTrig") + suffix;
+                const QString putSvar = QStringLiteral("CumUpkeepGrantPut") + suffix;
+                const QString paySvar = QStringLiteral("CumUpkeepGrantPay") + suffix;
+                face.svars.insert(trigSvar,
+                                  QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+                                                 "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ "
+                                                 "Cumulative upkeep (At the beginning of your upkeep, put an age "
+                                                 "counter on this permanent, then sacrifice it unless you pay its "
+                                                 "upkeep cost for each age counter on it.)")
+                                      .arg(putSvar));
+                face.svars.insert(putSvar,
+                                  QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
+                                                 "SubAbility$ %1")
+                                      .arg(paySvar));
+                face.svars.insert(paySvar,
+                                  QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                 "UnlessPerCounter$ AGE | CumulativeUpkeep$ True")
+                                      .arg(cost));
+                grants.append(trigSvar);
+            }
+            if (grants.isEmpty()) {
+                continue;
+            }
+            if (kept.isEmpty()) {
+                line.params.removeAt(keywordAt);
+            } else {
+                line.params[keywordAt].second = kept.join(QStringLiteral(" & "));
+            }
+            bool merged = false;
+            for (auto &pair : line.params) {
+                if (pair.first == QLatin1String("AddTrigger")) {
+                    pair.second += QLatin1Char(',') + grants.join(QLatin1Char(','));
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                line.params.append({QStringLiteral("AddTrigger"), grants.join(QLatin1Char(','))});
+            }
         }
     }
     // KW-ECHO (CR 702.30): `K:Echo:<cost>[:<description>]` is "at the beginning of your upkeep, if this permanent came

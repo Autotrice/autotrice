@@ -24,6 +24,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_card_effects.h"
+#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
@@ -2743,8 +2744,15 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }
-    if ((mark.abilityIndex >= 0 || mark.triggerIndex >= 0) && mark.sourceZoneChanges != -2) {
-        card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+    if (mark.abilityIndex >= 0 || mark.triggerIndex >= 0) {
+        if (mark.sourceZoneChanges != -2) {
+            card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+        }
+        // CR 113.7a: "can't be copied" is read now, while the source is still the card that made the ability.
+        if (const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr) {
+            serverrules::latchOfferedCantCopy(*library, card);
+        }
     }
     // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
     if (!faceDown) {

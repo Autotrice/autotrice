@@ -24,20 +24,22 @@ namespace rules
 namespace
 {
 
-/// A selector the mass phase-out can judge from the card alone. The server's planMass supplies no source permanent,
-/// no keyword facts and no remembered cards, so a selector reading any of them (`Other`, `Self`, `hasKeyword...`,
-/// `IsRemembered`, an X or a share-with test...) stays manual rather than being judged wrongly.
+/// A selector the mass phase-out can judge from the card, the resolving source permanent (`Other`) and the cards the
+/// resolve remembered (`IsRemembered`, "all but the ones chosen"). The server's planMass supplies no keyword facts and
+/// no other source data, so a selector reading any of them (`Self`, `hasKeyword...`, an X or a share-with test...)
+/// stays manual rather than being judged wrongly.
 bool isCardOnlySelector(const ValidSelector &selector)
 {
     if (!selector.isSupported() || selector.usesX() || selector.usesDefender() || selector.readsDamagedBy() ||
         !selector.keywordsRead().isEmpty() || !selector.shareValidRefs().isEmpty()) {
         return false;
     }
-    static const QStringList sourceWords = {"Other",     "Self",     "Remembered", "Imprinted",   "Chosen",
-                                            "Triggered", "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy",
-                                            "Enchanted", "Equipped", "hasKeyword", "withKeyword"};
+    static const QStringList sourceWords = {"Self",     "Remembered", "Imprinted",   "Chosen",     "Triggered",
+                                            "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy", "Enchanted",
+                                            "Equipped", "hasKeyword", "withKeyword"};
+    const QString source = QString(selector.source).remove(QStringLiteral("IsRemembered"));
     for (const QString &word : sourceWords) {
-        if (selector.source.contains(word)) {
+        if (source.contains(word)) {
             return false;
         }
     }

@@ -99,6 +99,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;
@@ -146,6 +149,9 @@ struct BoardView
     /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
     std::optional<int> triggeredSpellReplicated;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -290,6 +296,8 @@ struct BoardView
     /// and `targetedCard` is it when it was a permanent (`Targeted$...`); the other list is empty.
     bool chainTargetsKnown = false;
     std::optional<CardFacts> spellTargetedCard;
+    /// `TargetedByTarget$`: the cards the chain's targeted spell itself targets; unset when not read.
+    std::optional<QList<CardFacts>> targetedByTargetCards;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
     /// The source card as facts (`Count$CardNumColors`, `Count$ChromaSource.<Color>`); unset when the source isn't
@@ -305,6 +313,8 @@ struct BoardView
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
     std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
+    /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
+    std::optional<QList<int>> rememberedControllerIds;
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;

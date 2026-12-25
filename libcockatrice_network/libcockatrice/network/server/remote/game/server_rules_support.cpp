@@ -639,6 +639,24 @@ const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
 
 } // namespace
 
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts)
+{
+    const QStringList types = tokenTypes.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (!types.isEmpty()) {
+        facts.typesKnown = true;
+        facts.types = types;
+    }
+    static const QMap<QString, QString> names = {{QStringLiteral("w"), QStringLiteral("White")},
+                                                 {QStringLiteral("u"), QStringLiteral("Blue")},
+                                                 {QStringLiteral("b"), QStringLiteral("Black")},
+                                                 {QStringLiteral("r"), QStringLiteral("Red")},
+                                                 {QStringLiteral("g"), QStringLiteral("Green")}};
+    if (const QString name = names.value(color.trimmed().toLower()); !name.isEmpty()) {
+        facts.colorsKnown = true;
+        facts.colors = {name};
+    }
+}
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
@@ -1292,7 +1310,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
+                (!onTable && color.cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
@@ -1630,7 +1649,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
             continue;
         }
         if (color.condition.conditional) {
@@ -2947,6 +2966,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                facts.graveyardDepth = int(zoneCards.indexOf(const_cast<Server_Card *>(card))); // `TopGraveyard<N>`
                 // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
                 // leaves the answer unknown.
                 facts.topCreatureKnown = true;
@@ -3372,6 +3392,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             facts.manaCostKnown = true;
             facts.manaCost = face->manaCost;
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
+            }
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
             if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
                 const rules::CardFace *effective = faceOf(library, card);
@@ -3446,6 +3469,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), {}, facts); // the chosen creature type (colour is above)
+            }
             // `Card.Adventure` on a spell: the face showing is the Adventure half.
             facts.adventureSpellKnown = true;
             facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));
@@ -3805,8 +3831,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
-        if (source && card->getZone() && source->getZone() == card->getZone() &&
-            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+        // A source that is not in this graveyard (left it, e.g. exiled with its trigger on the stack) has nothing above
+        // it: the facts are known and negative, so an intervening-if recheck lapses instead of reading Unknown.
+        if (source && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
             const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
             int selfIndex = -1;
             int sourceIndex = -1;
@@ -3818,9 +3845,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     sourceIndex = i;
                 }
             }
-            if (selfIndex >= 0 && sourceIndex >= 0) {
+            if (selfIndex >= 0) {
                 facts.aboveSourceKnown = true;
-                facts.aboveSource = selfIndex < sourceIndex;
+                facts.aboveSource = sourceIndex >= 0 && selfIndex < sourceIndex;
+                facts.directlyAboveSource = sourceIndex >= 0 && selfIndex == sourceIndex - 1;
             }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
