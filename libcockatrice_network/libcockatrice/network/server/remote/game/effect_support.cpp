@@ -1811,6 +1811,29 @@ namespace
 thread_local int serverMoveDepth = 0; // moveCards calls running on this thread
 }
 
+QString cardOptionKey(const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return QStringLiteral("p%1c%2")
+        .arg(zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1)
+        .arg(card ? card->getId() : -1);
+}
+
+Server_Card *cardOfOptionKey(Server_Game *game, const QString &key, const QString &zoneName)
+{
+    const int split = key.indexOf(QLatin1Char('c'));
+    if (!key.startsWith(QLatin1Char('p')) || split < 0) {
+        return nullptr;
+    }
+    bool playerOk = false;
+    bool cardOk = false;
+    const int playerId = key.mid(1, split - 1).toInt(&playerOk);
+    const int cardId = key.mid(split + 1).toInt(&cardOk);
+    Server_Player *holder = playerOk && cardOk ? findLivePlayer(game, playerId) : nullptr;
+    Server_CardZone *zone = holder ? holder->getZones().value(zoneName) : nullptr;
+    return zone ? zone->getCard(cardId) : nullptr;
+}
+
 bool serverIsMovingCards()
 {
     return serverMoveDepth > 0;

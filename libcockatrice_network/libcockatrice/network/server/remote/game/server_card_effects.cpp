@@ -7736,7 +7736,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             for (const Target &each : candidates) {
                                 PromptOption option;
                                 if (each.card) {
-                                    option.key = QStringLiteral("c%1").arg(each.card->getId());
+                                    option.key = effectsupport::cardOptionKey(each.card);
                                     option.label = nameOf(each.card);
                                     option.playerId = each.controller ? each.controller->getPlayerId() : -1;
                                     option.zoneName = each.zone;
@@ -7753,7 +7753,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 return prompts.refusal; // empty when cursor->needed holds the question to ask
                             }
                             for (const Target &each : candidates) {
-                                const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
+                                const QString key = each.card ? effectsupport::cardOptionKey(each.card)
                                                               : QStringLiteral("p%1").arg(each.player->getPlayerId());
                                 if (keys.contains(key)) {
                                     picked.append(each);
@@ -9039,7 +9039,7 @@ QString runResolveSegment(SegmentContext &seg,
                 PromptOption o;
                 o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
                 if (hit[i].card) {
-                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.key = effectsupport::cardOptionKey(hit[i].card);
                     o.label = hit[i].card->getName();
                     o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
                     o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;

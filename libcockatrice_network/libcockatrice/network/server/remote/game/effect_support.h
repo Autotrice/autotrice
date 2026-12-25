@@ -275,6 +275,14 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
 /// hand.
 [[nodiscard]] bool serverIsMovingCards();
 
+/// The key of a prompt option that stands for @p card: "p<player>c<card id>", with the player whose zone holds it. Card
+/// ids are only unique per player, so a prompt that can list several players' cards must not key them by id alone.
+[[nodiscard]] QString cardOptionKey(const Server_Card *card);
+
+/// The card a @ref cardOptionKey names in its player's @p zoneName zone; null when it is no such key or the card has
+/// left that zone.
+[[nodiscard]] Server_Card *cardOfOptionKey(Server_Game *game, const QString &key, const QString &zoneName);
+
 /// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
 /// library of @p size cards (the position clamps to the last card when the library was short).
 inline int libraryIndexOf(int destinationX, int size)
