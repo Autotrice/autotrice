@@ -4646,6 +4646,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         return true;
     };
+    // DR2h: while a picked branch is expanded, the chooser it was picked for (TempRemember$ Chooser) is also the
+    // `Remembered` player of the branch's own SubAbility$ links, not just of its first link.
+    struct TempChooser
+    {
+        bool active = false;
+        int playerId = -1;
+        bool bare = false;
+    } tempChooser;
     auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
@@ -4669,10 +4677,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
                     return;
                 }
-                const rules::ScriptAbility next = rules::ScriptAbility::parse(subText);
+                rules::ScriptAbility next = rules::ScriptAbility::parse(subText);
                 if (!next.isValid()) {
                     skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
                     return;
+                }
+                if (tempChooser.active) {
+                    next = rules::bindTempRememberedChooser(next, tempChooser.playerId, tempChooser.bare);
                 }
                 self(self, next, depth + 1);
             }
@@ -5693,6 +5704,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
                 return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
             };
+            const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
+                const TempChooser saved = tempChooser;
+                tempChooser = {true, chooser->getPlayerId(), tempRemember};
+                self(self, boundBranch(svarName, chooser), depth + 1);
+                tempChooser = saved;
+            };
             if (!fallbackName.isEmpty() && !expandFace->svars.contains(fallbackName)) {
                 halted = true;
                 const QString why = QStringLiteral("this choice's fallback can't be read; resolve it by hand");
@@ -5722,7 +5739,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (spec.options.isEmpty() && !fallbackName.isEmpty()) {
                     // No choice can be done: the fallback runs for this chooser instead.
                     charmModeChosen = true;
-                    self(self, boundBranch(fallbackName, chooser), depth + 1);
+                    expandBranch(fallbackName, chooser);
                     if (halted) {
                         return;
                     }
@@ -5816,7 +5833,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                              QStringLiteral("DB$ ChosenModeRecord | Mode$ %1").arg(keys.first())),
                          depth + 1);
                 }
-                self(self, boundBranch(keys.first(), chooser), depth + 1);
+                expandBranch(keys.first(), chooser);
                 if (halted) {
                     return;
                 }
