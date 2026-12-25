@@ -943,6 +943,49 @@ static bool attackBarredEverywhere(Server_Game *game,
     return any;
 }
 
+/// CR 508.1d (Encore): whether @p token could attack player @p playerId (the player, not a planeswalker or battle) in
+/// this declaration without paying a cost: a creature, not detained, not barred by "can't attack", Defender (unless
+/// ignored), summoning sickness, or a static (CantAttack, OnlyAttackAlone against the other declared attackers, an
+/// AttackCost, which a controller is never required to pay). The static checks run the same pass that judges a
+/// declared attack, with the token's attack on the player in place of its own.
+static bool ableToAttackPlayer(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *token,
+                               int playerId,
+                               const QList<CombatAttack> &attacks)
+{
+    const int activePlayer = game->getActivePlayer();
+    const rules::CardFacts facts = serverrules::factsOf(library, token, true, true);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature")) ||
+        isDetained(game, activePlayer, token)) {
+        return false;
+    }
+    const QStringList keywords = combatKeywordsOf(library, token);
+    if (keywords.contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
+        (keywords.contains(QStringLiteral("Defender")) &&
+         !combatIgnoresDefender(game, library, token, activePlayer, playerId)) ||
+        (token->getSummoningSick() && !keywords.contains(QStringLiteral("Haste")) &&
+         !combatAttacksAsThoughHaste(game, library, token, activePlayer, playerId))) {
+        return false;
+    }
+    CombatAttack probe;
+    probe.attackerPlayerId = activePlayer;
+    probe.attackerCardId = token->getId();
+    probe.defenderPlayerId = playerId;
+    probe.defenderCardId = -1;
+    QList<CombatAttack> probed;
+    for (const CombatAttack &attack : attacks) {
+        if (!(attack.attackerPlayerId == activePlayer && attack.attackerCardId == token->getId())) {
+            probed.append(attack);
+        }
+    }
+    probed.append(probe);
+    Context probeCtx{game, library, {}, 0};
+    probeCtx.judge = true; // statics only: no must-attack or goad advice, so no recursion
+    restrictionPass(probeCtx, probed, false);
+    return !probeCtx.attackBarred.contains({activePlayer, token->getId()});
+}
+
 /// The restriction loop behind combatRestrictionIssues (judge off) and blockVerdict (ctx.judge on: only the statics
 /// that bar a block, no must-block / goad / detain advice).
 static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared)
@@ -1906,13 +1949,14 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 break;
             }
         }
-        if (!declared) {
-            if (!token->getTapped() &&
-                !combatKeywordsOf(library, token).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
-                ctx.add(buff.targetPlayerId, buff.targetCardId,
-                        QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
-            }
-        } else if (declared->defenderPlayerId != buff.mustAttackPlayerId) {
+        // Only an attack on the player satisfies it (not a planeswalker or battle they control), and only a creature
+        // that could attack the player (CR 508.1d, no cost paid) is held to it, staying home or going elsewhere.
+        const bool satisfied =
+            declared && declared->defenderPlayerId == buff.mustAttackPlayerId && declared->defenderCardId < 0;
+        if (satisfied || (!declared && token->getTapped())) {
+            continue;
+        }
+        if (ableToAttackPlayer(game, library, token, buff.mustAttackPlayerId, attacks)) {
             ctx.add(buff.targetPlayerId, buff.targetCardId,
                     QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
         }

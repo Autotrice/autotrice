@@ -321,17 +321,17 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
-               goadedBy == o.goadedBy && detainedBy == o.detainedBy && sameAttackerAs(o) &&
-               canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
-               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
-               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
-               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               goadedBy == o.goadedBy && detainedBy == o.detainedBy && mustAttackPlayerId == o.mustAttackPlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
+               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
+               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
+               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
+               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
+               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&

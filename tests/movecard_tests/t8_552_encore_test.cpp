@@ -451,6 +451,15 @@ TEST_F(EncoreTest, ThreePlayersGetOneHastyTokenPerOpponentEachBoundToItsPlayer)
     EXPECT_FALSE(issuesOf(2, 2).isEmpty());
     // A token that stays home is reported too.
     EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack(tokens[0], 1)}, false).isEmpty());
+    // Attacking a planeswalker or battle that player controls is not attacking the player (CR 508.1d).
+    {
+        const int firstPlayer = straight ? 1 : 2;
+        const int secondPlayer = straight ? 2 : 1;
+        CombatAttack atCard = attack(tokens[0], firstPlayer);
+        atCard.defenderCardId = 0;
+        EXPECT_FALSE(
+            combatRestrictionIssues(game, server.library, {atCard, attack(tokens[1], secondPlayer)}, false).isEmpty());
+    }
     // CR 702.141: they are sacrificed at the next end step.
     ASSERT_EQ(phaseCmd(players[0], 10), Response::RespOk);
     int left = 0;
