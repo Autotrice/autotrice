@@ -14042,8 +14042,18 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
                 step.tapped = perOwnerPlan.tapped;
-                if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && perOwnerPlan.total > 0 &&
-                    game->getActivePlayer() == tokenOwner->getPlayerId() &&
+                // Rule 506.3a: only creatures can attack. After replacements the tokens may be noncreature (Flitwing's
+                // Clues for the Cats that would have entered attacking): they are still created, never put in combat.
+                bool anyCreatureToken = false;
+                for (const auto &made : perOwnerPlan.tokens) {
+                    const auto tokScript = library.findToken(made.first);
+                    anyCreatureToken =
+                        anyCreatureToken ||
+                        (made.second > 0 && tokScript && !tokScript->faces.isEmpty() &&
+                         tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")));
+                }
+                if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && anyCreatureToken &&
+                    perOwnerPlan.total > 0 && game->getActivePlayer() == tokenOwner->getPlayerId() &&
                     game->getActivePhase() >= combat::FIRST_PHASE && game->getActivePhase() <= combat::LAST_PHASE &&
                     game->getCombat().isActive()) {
                     // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
@@ -15367,7 +15377,7 @@ QString runResolveSegment(SegmentContext &seg,
                             duty.source = nameOf(card);
                             game->addEndStepDuty(duty);
                         }
-                        if (step.attackIn) {
+                        if (step.attackIn && tokenTypes.split(QLatin1Char(' ')).contains(QStringLiteral("Creature"))) {
                             const QString defenderName =
                                 combat::enterAttacking(game, ges, owner, token, step.attackPlayerId, step.attackCardId);
                             if (!defenderName.isEmpty()) {

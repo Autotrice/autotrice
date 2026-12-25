@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -21,7 +22,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -99,6 +102,8 @@ const char *kScripts[][2] = {
                "TokenAmount$ 2\n"},
     {"cats2", "Name:Test Two Cats\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_2_2_cat_haste | "
               "TokenAmount$ 2\n"},
+    {"atkcats2", "Name:Test Attacking Cats\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_2_2_cat_haste | "
+                 "TokenAmount$ 2 | TokenTapped$ True | TokenAttacking$ True\n"},
 };
 
 std::string makeDeck(const QString &extra)
@@ -110,6 +115,7 @@ std::string makeDeck(const QString &extra)
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Two Clues", "main");
         deck.addCard("Test Two Cats", "main");
+        deck.addCard("Test Attacking Cats", "main");
     }
     deck.addCard(extra, "main");
     return deck.writeToString_Native().toStdString();
@@ -412,6 +418,96 @@ TEST_F(T8438DrawAndTokenReplacementBodiesTest, TheCaseAddsAClueOnlyOnceSolved)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(clues(players[0]), 0);
     EXPECT_EQ(tokenCount(players[0], "g_2_2_cat_haste"), 2);
+}
+
+/// Puts a Test Bear into the combat of player A's declare attackers step, attacking player B.
+void declareBear(Server_Game *game, Server_Player *attacker, Server_Card *bear, int defender)
+{
+    game->setActivePhase(5); // declare attackers
+    Command_DeclareAttacker declare;
+    declare.set_card_id(bear->getId());
+    declare.set_defender_player_id(defender);
+    declare.set_defender_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage declareGes;
+    ASSERT_EQ(attacker->cmdDeclareAttacker(declare, rc, declareGes), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    confirm.set_unconfirm(false);
+    GameEventStorage confirmGes;
+    ASSERT_EQ(attacker->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
+}
+
+/// MTG 506.3a: only creatures can attack. Tokens that would enter tapped and attacking and become Clues under
+/// Flitwing's replacement are created, but not attacking; the declined path still attacks with the Cats.
+TEST_F(T8438DrawAndTokenReplacementBodiesTest, FlitwingCluesFromAttackingTokensDoNotAttackAndUndoRestoresCombat)
+{
+    REQUIRE_CARDS();
+    startWith("f/flitwing_lyev_detective.txt", "Flitwing, Lyev Detective");
+    Server_Card *bear = put(players[0], "Test Bear");
+    declareBear(game, players[0], bear, players[1]->getPlayerId());
+    ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Attacking Cats", ZoneNames::STACK), ges), Response::RespOk);
+    Event_PromptRequest request = promptOf(ges);
+    ASSERT_TRUE(request.has_prompt()) << noticeText(ges).toStdString();
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], request, 0, answered), Response::RespOk);
+    request = promptOf(answered);
+    if (request.has_prompt()) { // the Clues are made after the player says whom the tokens would have attacked
+        GameEventStorage chosen;
+        ASSERT_EQ(answer(players[0], request, 0, chosen), Response::RespOk);
+    }
+    ASSERT_EQ(clues(players[0]), 2);
+    EXPECT_EQ(tokenCount(players[0], "g_2_2_cat_haste"), 0);
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getTokenScript() == QLatin1String("c_a_clue_draw")) {
+            EXPECT_FALSE(card->getAttacking()) << "a Clue can't attack (506.3a)";
+            EXPECT_TRUE(card->getTapped()) << "the tapped part of the instruction still applies";
+        }
+    }
+    EXPECT_EQ(game->getCombat().getAttacks().size(), 1) << "only the declared Bear is in combat";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(clues(players[0]), 0);
+    EXPECT_EQ(game->getCombat().getAttacks().size(), 1);
+    EXPECT_TRUE(bear->getAttacking());
+}
+
+TEST_F(T8438DrawAndTokenReplacementBodiesTest, FlitwingDeclinedStillLetsCreatureTokensAttack)
+{
+    REQUIRE_CARDS();
+    startWith("f/flitwing_lyev_detective.txt", "Flitwing, Lyev Detective");
+    Server_Card *bear = put(players[0], "Test Bear");
+    declareBear(game, players[0], bear, players[1]->getPlayerId());
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Attacking Cats", ZoneNames::STACK), ges), Response::RespOk);
+    Event_PromptRequest request = promptOf(ges);
+    ASSERT_TRUE(request.has_prompt()) << noticeText(ges).toStdString();
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], request, 1, answered), Response::RespOk);
+    request = promptOf(answered);
+    if (request.has_prompt()) {
+        GameEventStorage chosen;
+        ASSERT_EQ(answer(players[0], request, 0, chosen), Response::RespOk);
+    }
+    EXPECT_EQ(clues(players[0]), 0);
+    ASSERT_EQ(tokenCount(players[0], "g_2_2_cat_haste"), 2);
+    int attacking = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getTokenScript() == QLatin1String("g_2_2_cat_haste")) {
+            attacking += card->getAttacking() ? 1 : 0;
+        }
+    }
+    EXPECT_EQ(attacking, 2);
+    EXPECT_EQ(game->getCombat().getAttacks().size(), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_2_2_cat_haste"), 0);
+    EXPECT_EQ(game->getCombat().getAttacks().size(), 1);
 }
 
 } // namespace
