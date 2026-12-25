@@ -5,6 +5,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_player.h"
 
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -481,6 +482,55 @@ bool autoAdvanceHeld(Server_Game *game)
 void releaseAutoAdvanceHold(Server_Game *game)
 {
     game->undoState().autoAdvanceHeld = false;
+}
+
+QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
+{
+    QSet<const Server_Card *> known; // by the entries that go
+    QSet<int> restored;              // the players whose stack goes back
+    bool onlySnapshots = true;
+    const int count = game->resolveRecordCount();
+    for (int i = firstIndex; i < count; ++i) {
+        const ResolveRecord &entry = game->resolveRecordAt(i);
+        if (entry.kind != ResolveRecord::Snapshot || !entry.delta) {
+            onlySnapshots = false;
+            continue;
+        }
+        for (const Server_Card *card : entry.delta->added) {
+            known.insert(card);
+        }
+        for (auto it = entry.delta->cards.constBegin(); it != entry.delta->cards.constEnd(); ++it) {
+            known.insert(it.key());
+        }
+        for (auto it = entry.delta->zones.constBegin(); it != entry.delta->zones.constEnd(); ++it) {
+            if (it.key().second == ZoneNames::STACK) {
+                restored.insert(it.key().first);
+                for (const Server_Card *card : it.value().cards) {
+                    known.insert(card);
+                }
+            }
+        }
+    }
+    const bool keyframe = onlySnapshots && count - firstIndex > 1; // may restore every zone (restoreKeyframeBefore)
+    const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
+    for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
+        auto *holder = qobject_cast<Server_Player *>(it.value());
+        const Server_CardZone *stack = holder ? holder->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        if (!stack || !(keyframe || restored.contains(it.key()))) {
+            continue;
+        }
+        for (const Server_Card *card : stack->getCards()) {
+            // Only while Undo mana works, so that there is always something left to undo.
+            if (card->getDestroyOnZoneChange() && !known.contains(card) && holder->hasPaymentFor(card->getId()) &&
+                holder->canUndoManaSince(0)) {
+                return it.key() == playerId
+                           ? QStringLiteral("an ability on the stack was paid for since; undo the mana first")
+                           : QStringLiteral("another player's ability on the stack was paid for since; resolve it, or "
+                                            "let them undo the mana first");
+            }
+        }
+    }
+    return {};
 }
 
 QString undoEntry(Server_Game *game, const ResolveRecord &entry)
