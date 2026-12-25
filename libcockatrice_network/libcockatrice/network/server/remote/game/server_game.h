@@ -1407,6 +1407,9 @@ public:
                       std::function<void()> onStart = {});
     /// Undo of addExtraPhase: removes the entry by id. False, changing nothing, once it has redirected at least once.
     bool removeExtraPhase(int id);
+    /// An extra end step queued after the end step (`AddPhase | AfterPhase$ End of Turn`) begins as the turn is passed:
+    /// the end step is finished, and the step starts again with its triggers and stops. True when it began.
+    bool beginExtraEndStep();
     /// True once the AddPhase entry @p id has redirected at least once, or no longer exists (every copy used):
     /// checkUndo()'s read-only half of removeExtraPhase().
     bool extraPhaseStarted(int id) const;

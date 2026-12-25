@@ -127,13 +127,6 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
         !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
     }
-    // An insertion after the end step (Y'shtola Rhul's extra end step) would have to begin at the turn change, which
-    // does not consult the extra-phase queue: the entry would never fire, so the link stays manual.
-    int afterNumber = -1;
-    if (ability.has(QStringLiteral("AfterPhase")) &&
-        addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &afterNumber) && afterNumber == 10) {
-        reasons.append(QStringLiteral("param:AddPhase.AfterPhase"));
-    }
     if (ability.has(QStringLiteral("FollowedBy")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
         reasons.append(QStringLiteral("phase:AddPhase.FollowedBy"));

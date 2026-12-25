@@ -6442,6 +6442,11 @@ void Server_Game::nextTurn(bool force)
         }
     }
 
+    // An extra end step queued after the end step (Y'shtola Rhul) starts now and the turn waits in it.
+    if (gameStarted && activePlayer != -1 && !resuming && !force && beginExtraEndStep()) {
+        return;
+    }
+
     // Finish the outgoing turn (end step if it was skipped, then cleanup) before the next one starts, so the log
     // reads in order. Commander rules also hold the turn while the active player's hand is over its limit; every
     // ruleset holds it while a trigger offered in the cleanup step is still to be dealt with (CR 514.3a). A
@@ -6683,6 +6688,40 @@ int Server_Game::addExtraPhase(int afterPhase,
     rules->extraPhaseQueue.append(entry);
     rules->extraPhasesDirty = true;
     return entry.id;
+}
+
+bool Server_Game::beginExtraEndStep()
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || activePlayer == -1 || activePhase != END_PHASE) {
+        return false;
+    }
+    bool owed = false;
+    for (const RulesState::ExtraPhaseEntry &entry : rules->extraPhaseQueue) {
+        owed = owed || (entry.remaining > 0 && ((!entry.active && entry.afterPhase == END_PHASE) ||
+                                                (entry.active && entry.exitPhase == END_PHASE)));
+    }
+    if (!owed) {
+        return false;
+    }
+    // A replacement that stops the phase from beginning leaves the queue to the turn change, which clears it.
+    if (automateCardEffects) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            if (!::beginPhaseAllowed(this, *library, QStringLiteral("beginExtraEndStep"))) {
+                return false;
+            }
+        }
+    }
+    ++editTurnHistory().endStepsFinished;
+    rules->endStepHandled = false;
+    // Leaving the end step forward: the queue sends the game back to the start of the extra end step.
+    setActivePhase(END_PHASE + 1);
+    if (activePhase != END_PHASE) {
+        return false; // a skip or a replacement moved it elsewhere: carry on from where it is
+    }
+    offerPhaseTriggers(END_PHASE, END_PHASE, activePlayer);
+    return true;
 }
 
 bool Server_Game::removeExtraPhase(int id)

@@ -98,13 +98,18 @@ public:
 const char *kScripts[][2] = {
     {"Test World War", "Name:Test World War\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
                        "AfterPhase$ Main2 | FollowedBy$ Main2 | BeforeFirstPostCombatMainEnd$ True\n"},
+    {"Test Extra End", "Name:Test Extra End\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ End of Turn | "
+                       "AfterPhase$ End of Turn\n"},
+    {"Test First End", "Name:Test First End\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ End of Turn | "
+                       "AfterPhase$ End of Turn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT1\n"
+                       "SVar:X:Count$FinishedEndOfTurnsThisTurn\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test World War"}) {
+    for (const char *name : {"Test World War", "Test Extra End", "Test First End"}) {
         for (int copy = 0; copy < 4; ++copy) {
             deck.addCard(name, "main");
         }
@@ -284,4 +289,70 @@ TEST_F(T8782Test, DoesNothingInExtraCombatAfterMainTwoEnded)
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// Y'shtola Rhul: an AddPhase after the end step gives the turn a second end step before the turn changes.
+TEST_F(T8782Test, ExtraEndStepRunsBeforeTheTurnChanges)
+{
+    startGame();
+    const int active = game->getActivePlayer();
+    Server_Player *caster = players[active];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    game->nextTurn(); // the first end step ends: the extra one begins instead of the next turn
+    EXPECT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(game->getActivePlayer(), active);
+    EXPECT_EQ(game->getActivePhase(), 10);
+    game->nextTurn(); // the extra end step ends: the turn changes
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+TEST_F(T8782Test, ExtraEndStepViaPassTurn)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    game->passTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(game->getActivePhase(), 10);
+    game->passTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+}
+
+TEST_F(T8782Test, UndoTakesBackTheExtraEndStep)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(undoResolve(caster), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+    game->nextTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+}
+
+TEST_F(T8782Test, OnlyTheFirstEndStepAddsAnother)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    const int turn = game->getTurnNumber();
+    game->setActivePhase(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    game->nextTurn();
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    // In the extra end step the count is 1: the same text adds nothing.
+    ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
+    game->nextTurn();
+    EXPECT_EQ(game->getTurnNumber(), turn + 1);
 }
