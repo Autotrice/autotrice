@@ -4192,6 +4192,7 @@ struct ChainFlow
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
+    bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
@@ -4743,6 +4744,9 @@ void checkChain(const CardFace &face,
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
                 // read the moved target where it now is (CR 608.2h). It stays manual.
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
+            }
+            if (gate.lkiNeedsFacts && !flow.lkiRecorded) {
+                reasons.append(QStringLiteral("defined:RememberedLKI"));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
@@ -5785,6 +5789,8 @@ void checkChain(const CardFace &face,
             // produced by it, so a later card read stays without a producer.
             !(ability.api == QLatin1String("ChoosePlayer") && key == QLatin1String("RememberChosen"))) {
             flow.remembers = true;
+            flow.lkiRecorded =
+                flow.lkiRecorded || (ability.api == QLatin1String("Destroy") && key == QLatin1String("RememberLKI"));
             if (key == QLatin1String("RememberObjects")) {
                 // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a
                 // trigger's player, a chosen player). The resolve keeps those in its remembered-player set, so a

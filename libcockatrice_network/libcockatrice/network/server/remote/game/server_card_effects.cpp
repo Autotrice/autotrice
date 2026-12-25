@@ -10039,6 +10039,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
+            remembered.lkiFacts.clear();
             remembered.amount.reset();
             remembered.produced = false;
             remembered.producedExplicitly = false;
@@ -12123,6 +12124,7 @@ QString runResolveSegment(SegmentContext &seg,
                 link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
             if (link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
+                remembered.lkiFacts.clear();
                 remembered.amount.reset();
                 remembered.pendingTokenGroups.clear();
                 remembered.players.clear();
@@ -12394,6 +12396,7 @@ QString runResolveSegment(SegmentContext &seg,
                 link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
                 // ForgetOtherTargets$: only what this link remembers afterwards stays (as ChangeZone's forgetOthers).
                 remembered.cards.clear();
+                remembered.lkiFacts.clear();
                 remembered.amount.reset();
                 remembered.pendingTokenGroups.clear();
                 remembered.produced = true;
@@ -12454,6 +12457,10 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
                 anyLeaves = true;
+                if (rememberLki) {
+                    remembered.lkiFacts.insert(
+                        each.card, serverrules::factsOf(library, each.card, each.controller == caster, false));
+                }
                 if ((rememberDestroyedTargets || rememberLki) && !remembered.cards.contains(each.card)) {
                     remembered.cards.append(
                         each.card); // W23-6: only cards that really leave (not regenerated/indestructible)

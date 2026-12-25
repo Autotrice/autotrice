@@ -742,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_705_static_modifiers_test
+  t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   taken_card_enters_test
   tap_anynumber_explore_test
