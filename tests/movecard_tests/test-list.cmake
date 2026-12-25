@@ -941,6 +941,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_606_dice_coin_and_vote_results_test
   train_t8_613_damage_replacement_effects_test
   train_t8_612_zone_change_counter_life_untap_and_phase_test
+  t8_616_other_static_restrictions_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_619_voting_test
   train_t8_629_zone_moves_with_counters_test

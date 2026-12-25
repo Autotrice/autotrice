@@ -185,6 +185,9 @@ struct LibrarySearchStatic
     bool present = false;
     Kind kind = Kind::CantSearch;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    /// `IgnoreEffectCost$ N`: the generic mana any player may pay, as a special action, to ignore this effect until
+    /// end of turn; 0 when the line says no such thing. Other cost forms are a reason.
+    int ignoreCost = 0;
     QStringList reasons;
 
     [[nodiscard]] bool supported() const

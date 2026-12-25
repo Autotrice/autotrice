@@ -1348,6 +1348,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
     rules->notedPlayers.clear();
+    rules->ignoredEffects.clear();
     clearResolveHistory();
     rules->spellsCastThisGame.clear();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
@@ -6126,6 +6127,59 @@ void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
     for (int id : holders) {
         setCitysBlessing(id, false, ges);
     }
+}
+
+namespace
+{
+/// The entry of @p list for @p playerId and the object @p source is now, this turn; -1 when there is none.
+template <class List> int ignoredEffectIndex(const List &list, int playerId, const Server_Card *source, int turnEpoch)
+{
+    for (int i = 0; source && i < list.size(); ++i) {
+        if (list[i].playerId == playerId && list[i].source == source && list[i].timestamp == source->getTimestamp() &&
+            list[i].turnEpoch == turnEpoch) {
+            return i;
+        }
+    }
+    return -1;
+}
+} // namespace
+
+bool Server_Game::ignoresEffect(int playerId, const Server_Card *source) const
+{
+    return ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch) >= 0;
+}
+
+void Server_Game::ignoreEffect(int playerId, const Server_Card *source)
+{
+    rules->ignoredEffects.append({playerId, source, source->getTimestamp(), rules->turnHistoryEpoch, -1});
+}
+
+void Server_Game::noteIgnoredEffectUsed(int playerId, const Server_Card *source)
+{
+    const int i = ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch);
+    if (i >= 0 && ignoredEffectUnused(playerId, source)) {
+        rules->ignoredEffects[i].usedAtRecord = rules->nextResolveRecordId;
+    }
+}
+
+bool Server_Game::ignoredEffectUnused(int playerId, const Server_Card *source) const
+{
+    const int i = ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch);
+    if (i < 0) {
+        return false;
+    }
+    const int usedAt = rules->ignoredEffects[i].usedAtRecord;
+    return usedAt < 0 || (!getPendingResolve() && findResolveRecord(usedAt) < 0);
+}
+
+bool Server_Game::undoIgnoredEffect(int playerId, const Server_Card *source)
+{
+    if (!ignoredEffectUnused(playerId, source)) {
+        return false;
+    }
+    rules->ignoredEffects.removeAt(
+        ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch));
+    return true;
 }
 
 QSet<int> Server_Game::notedPlayers(const QString &name) const

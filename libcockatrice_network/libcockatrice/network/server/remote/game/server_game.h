@@ -1050,6 +1050,14 @@ public:
     QSet<int> getCitysBlessingHolders() const;
     void setCitysBlessing(int playerId, bool has, GameEventStorage &ges);
     void clearAllCitysBlessing(GameEventStorage &ges);
+    /// `IgnoreEffectCost$` (CR 116.2): whether @p playerId paid to ignore the statics of @p source this turn.
+    bool ignoresEffect(int playerId, const Server_Card *source) const;
+    void ignoreEffect(int playerId, const Server_Card *source);
+    /// The ignore let the player do the forbidden thing, so the payment can no longer be taken back.
+    void noteIgnoredEffectUsed(int playerId, const Server_Card *source);
+    /// Takes back an unused ignore; false when there is none.
+    bool undoIgnoredEffect(int playerId, const Server_Card *source);
+    bool ignoredEffectUnused(int playerId, const Server_Card *source) const;
     /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
     QSet<int> notedPlayers(const QString &name) const;
     /// Every name with its noted players, for the card facts a `NotedFor<name>` selector reads.

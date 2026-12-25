@@ -182,6 +182,9 @@ struct ManaRecord
     bool turnedUpRecorded = false;
     /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
     bool megamorphRecorded = false;
+    /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
+    /// `ignoredControllerId`; undoing it restores them, while that is unused.
+    int ignoredControllerId = -1;
     /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
     /// payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
