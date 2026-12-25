@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (43).
+/// EffectStatic: every field (44).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -362,12 +362,14 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.detachedSource, b.detachedSource) && rsame(a.sourceName, b.sourceName) &&
            rsame(a.sourceProviderId, b.sourceProviderId) && rsame(a.sourceActiveFace, b.sourceActiveFace) &&
            rsame(a.sourceCopyOf, b.sourceCopyOf) && rsame(a.sourceTokenScript, b.sourceTokenScript) &&
-           rsame(a.armed, b.armed) && rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
+           rsame(a.faceScript, b.faceScript) && rsame(a.faceName, b.faceName) && rsame(a.armed, b.armed) &&
+           rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
            rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
-           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
+           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
+           rsame(a.spellCopy.get(), b.spellCopy.get());
 }
 
 /// EndOfTurnBuff: every field (64).
@@ -413,7 +415,8 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.colors, b.colors) && rsame(a.newName, b.newName) && rsame(a.duration, b.duration) &&
            rsame(a.addTriggers, b.addTriggers) && rsame(a.addAbilities, b.addAbilities) &&
            rsame(a.addStatics, b.addStatics) && rsame(a.grantProviderId, b.grantProviderId) &&
-           rsame(a.keptOnZoneChanges, b.keptOnZoneChanges) && rsame(a.timestamp, b.timestamp);
+           rsame(a.keptOnZoneChanges, b.keptOnZoneChanges) && rsame(a.keptFromStack, b.keptFromStack) &&
+           rsame(a.timestamp, b.timestamp);
 }
 
 /// ControlEffect: every field (13).
@@ -549,9 +552,9 @@ struct RuleFields
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
                         r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
-                        r.startingExtraTurn, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
-                        r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.startingExtraPhase, r.phaseSkips,
-                        r.nextPhaseSkipId);
+                        r.startingExtraTurn, r.currentTurnIsExtra, r.startingExtraTurnSkipUntap,
+                        r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
+                        r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
     }
     static auto effects(auto &r)
     {

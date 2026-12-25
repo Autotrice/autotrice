@@ -98,6 +98,9 @@ struct PlayPermission
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
     int sourceZoneChanges = -1;
     std::shared_ptr<const PlayGate> gate; ///< null: not gated
+    /// A resolved Effect's grant: the card whose ability made it. It never ends the grant (see sourceCardId); it
+    /// tells that Effect's own cost statics the spell was cast through their permission.
+    QPointer<QObject> effectHost = {};
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -210,10 +213,14 @@ public:
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
-    void noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources);
+    void noteCastSources(const Server_Card *card,
+                         const QList<QPointer<QObject>> &sources,
+                         const QList<QPointer<QObject>> &effectHosts = {});
     /// The sources noted for @p spell, empty unless it is the card noted, still one change after the move. Valid
     /// until the spell leaves its stack.
     [[nodiscard]] QList<const Server_Card *> castSourcesOf(const Server_Card *spell) const;
+    /// Whether @p spell, noted as above, was cast through a permission an Effect of @p host granted.
+    [[nodiscard]] bool castThroughEffectOf(const Server_Card *spell, const Server_Card *host) const;
 
 private:
     struct CastSources
@@ -221,6 +228,7 @@ private:
         QPointer<QObject> card;
         int zoneChanges = -1; ///< before the move
         QList<QPointer<QObject>> sources;
+        QList<QPointer<QObject>> effectHosts;
     };
     QList<CastSources> castSources;
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);

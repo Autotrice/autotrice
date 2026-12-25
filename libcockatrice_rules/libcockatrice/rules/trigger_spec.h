@@ -19,6 +19,11 @@ namespace rules
 /// What a Forge `T:` line waits for, as far as the server understands it. Parsed once per line; `unsupported`
 /// holds the stable reasons (`trigger:<Mode>`, `trigger-zone:...`, `trigger-valid:...`, `trigger-param:...`) that
 /// keep the trigger manual. The Execute$ chain is checked separately.
+/// The Forge zone names a `T:` line watches from: its `TriggerZones$` list, or, when it writes none, the single
+/// `EffectZone$` zone. Empty when the line names neither (the battlefield). Every place that decides where a trigger is
+/// active reads it, so a watcher is looked for where its line's zone check will accept it.
+QStringList triggerZoneNames(const ScriptAbility &trigger);
+
 struct TriggerSpec
 {
     enum class Event

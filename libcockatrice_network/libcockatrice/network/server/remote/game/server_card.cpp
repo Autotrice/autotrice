@@ -248,6 +248,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -259,12 +261,15 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         dashed = false;
         impended = false;
         warped = false;
+        prototyped = false;
         overloaded = false;
         mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -272,12 +277,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
@@ -289,6 +296,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
         teamwork = -1;
@@ -300,12 +309,15 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         dashed = false;
         impended = false;
         warped = false;
+        prototyped = false;
         overloaded = false;
         mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -314,13 +326,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
-        renowned = false;      // KW-RENOWN: nor renowned
-        enterHaste = false;    // KW-RIOT: nor does it have the haste it entered with
-        tributePaid = false;   // KW-TRIBUTE: nor was tribute paid for it
+        exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;    // KW-RENOWN: nor renowned
+        enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
         tributeDeclined = false;
         saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared

@@ -62,6 +62,9 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Damage, Life: who the DamageDone event names when a link's DamageSource$ isn't the resolve's own (null: it is)
+    Server_Card *dealtBy = nullptr;
+    int dealtByController = -1;
     /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
     Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand

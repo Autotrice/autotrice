@@ -72,6 +72,7 @@ class Server_AbstractParticipant;
 class ServerInfo_User;
 class ServerInfo_Game;
 class Server_AbstractUserInterface;
+class Event_GameLogNotice;
 class Event_GameStateChanged;
 class Server_DeckValidationStrategy;
 class Server_GameLifecycleStrategy;
@@ -262,6 +263,10 @@ private:
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
+    /// Storied: the players who ever controlled three or more artifacts, legendaries and/or Sagas (their enduring
+    /// story, kept for the rest of the game). Only meaningful while enduringStoryTracked.
+    QSet<int> enduringStory;
+    bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
     int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
     QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
@@ -277,6 +282,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
@@ -548,6 +554,36 @@ public:
     /// Ends the pending prompt (does nothing without one) and tells the table. @p reason is an
     /// Event_PromptClosed::Reason; a non-empty @p why also logs a RESOLVE_REFUSED notice.
     void closePrompt(int reason, const QString &why, GameEventStorage &ges);
+    /// Tells the table how the question @p pending ended. @p build makes the notice from the card name and @p why it is
+    /// given. When the question is about a hidden card, or @p why names one (a card in a hand, a library or a
+    /// sideboard, or a face-down one), only the player who was asked, or the caster, gets that name; the others get
+    /// the notice without it. Every notice about a question that ended goes through here, except a splice offer's,
+    /// which only its own player gets.
+    void enqueuePromptNotice(const PendingResolve &pending,
+                             const QString &why,
+                             const std::function<Event_GameLogNotice(const QString &, const QString &)> &build,
+                             GameEventStorage &ges) const;
+    /// What the reason of a refusal is about. Resolve: an effect that may have read cards in a hand or a library, so a
+    /// name that also belongs to a card in a hand counts as hidden. Public: a card in play or a player's own action, so
+    /// a name some public card has is public.
+    enum class RefusalAbout
+    {
+        Public,
+        Resolve
+    };
+    /// Tells the table that something @p actorId tried was refused. Every refusal that can name a hidden card (in a
+    /// hand, a library or a sideboard, or face down) goes through here. The actor gets @p notice as it is, unless its
+    /// reason names a card only another player knows. The others get it without the hidden name: "a card", no
+    /// hand card id and no reason when @p source, the card it is about, is hidden, and a neutral reason when only the
+    /// reason names one. Without a @p source, a card name in a Public refusal counts as hidden when only hidden cards
+    /// have it.
+    /// @p nameForOthers, when given, is the card name they get instead (a face-down spell).
+    void enqueueRefusal(const Event_GameLogNotice &notice,
+                        int actorId,
+                        const Server_Card *source,
+                        GameEventStorage &ges,
+                        RefusalAbout about = RefusalAbout::Public,
+                        const QString &nameForOthers = {}) const;
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
     /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and
@@ -764,7 +800,7 @@ public:
     noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     /// A spell's cost was just paid (CostPayer): offers the SpellCast triggers whose `ValidSA$` reads what was spent
     /// (`Spell.ManaSpent GE4`, `Spell.Kicked`), now that it is known.
-    void noteSpellCostPaid(Server_Card *spell);
+    void noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCast = nullptr);
     void noteEntered(QObject *card);
     /// True when @p card entered via a manual move already tapped on arrival (not by an automated card effect).
     bool wasManuallyTappedOnMove(const QObject *card, int zoneChanges) const;
@@ -823,6 +859,30 @@ public:
     bool isDestroying() const
     {
         return destroyDepth > 0;
+    }
+    /// #3010: while one is alive, cards are being moved to take a resolve back, so a permanent returning to the stack
+    /// is the spell it was, not a new object.
+    class ResolveUndoScope
+    {
+    public:
+        explicit ResolveUndoScope(Server_Game *game) : game(game)
+        {
+            ++game->resolveUndoDepth;
+        }
+        ~ResolveUndoScope()
+        {
+            --game->resolveUndoDepth;
+        }
+        ResolveUndoScope(const ResolveUndoScope &) = delete;
+        ResolveUndoScope &operator=(const ResolveUndoScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a ResolveUndoScope is alive.
+    bool isUndoingResolve() const
+    {
+        return resolveUndoDepth > 0;
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
@@ -993,6 +1053,10 @@ public:
     int addControlEffect(ControlEffect entry);
     /// Removes the ControlEffect with @p effectId (undo); returns true if found and removed.
     bool removeControlEffect(int effectId);
+    /// #3012: puts back @p effects, noted before their subject left the battlefield, on @p card, the same permanent
+    /// brought back by an undo. Ids, timestamps and durations stay as they were. Effects that last as long as their
+    /// source stays (Sower of Temptation) follow a source that comes back in the same undo, whichever returns first.
+    void restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects);
     /// Syncs StaticAura ControlEffects from current board statics, preserving timestamps and effectIds.
     void syncStaticControlEffects(const QList<ControlEffect> &activeAuras);
     /// Removes all ControlEffects whose duration expired at any moment in @p moments; returns true if any removed.
@@ -1022,6 +1086,13 @@ public:
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
     void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
+    /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
+    /// the place the card leaves, settleStackBuffs once it is in its new zone.
+    void holdStackBuffs(int playerId, int cardId, Server_Card *card);
+    void settleStackBuffs(Server_Card *card);
+    /// A resolve undo puts the spell's rules state back, zone-change count included; its buffs are still its own.
+    void restampStackBuffs(const Server_Card *card);
     /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
     /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
     const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;
@@ -1034,6 +1105,9 @@ public:
     const QList<EffectStatic> &getEffectStatics() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
+    /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an
+    /// effect stays valid after the effect has ended.
+    void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
     void pruneEffectStatics();
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
@@ -1097,9 +1171,22 @@ public:
     }
     /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
     QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
+    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
+    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;
+    }
+    /// Storied: whether @p playerId has an enduring story; unset when this game does not track it.
+    std::optional<bool> hasEnduringStory(int playerId) const
+    {
+        if (enduringStory.contains(playerId)) {
+            return true; // a latch that was seen is true whether or not later checks were skipped
+        }
+        if (!enduringStoryTracked) {
+            return std::nullopt;
+        }
+        return false;
     }
     void setDayTime(DayTime value)
     {
@@ -1173,6 +1260,9 @@ public:
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
+    /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it back.
+    /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
+    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).

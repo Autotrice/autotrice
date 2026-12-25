@@ -119,13 +119,15 @@ const char *kScripts[][2] = {
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"stalker", "Name:Test Stalker\nManaCost:3 W\nTypes:Creature Drix\nPT:2/3\nK:Warp:1 W\n"},
     {"elite", "Name:Test Elite\nManaCost:X G G\nTypes:Creature Insect\nPT:0/0\nK:Warp:X G\n"},
+    {"twin",
+     "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell\n"},
     {"kill", "Name:Test Kill\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Stalker", "Test Stalker", "Test Elite", "Test Kill"}) {
+    for (const char *name : {"Test Stalker", "Test Stalker", "Test Elite", "Test Twin", "Test Kill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -435,6 +437,49 @@ TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
     game->nextTurn(true);
     ASSERT_TRUE(in(p, ZoneNames::EXILE, card));
     EXPECT_TRUE(mayCastFromExile(p, card)) << "a later turn";
+
+    move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
+    EXPECT_TRUE(pay(p, card, false, 4).paid());
+    EXPECT_EQ(pool(p, "w"), 0) << "the normal {3}{W}";
+    EXPECT_FALSE(card->isWarped());
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoMana::ext);
+    EXPECT_EQ(send(p, undo), Response::RespOk);
+    EXPECT_EQ(pool(p, "w"), 4);
+    EXPECT_TRUE(pay(p, card, false, 4).paid());
+    EXPECT_TRUE(enter(p, card).isEmpty()) << "not told it may have been warped";
+    EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
+    game->setActivePhase(kEndStep);
+    EXPECT_TRUE(offers(p).isEmpty()) << "cast normally, so it stays";
+}
+
+TEST_F(WarpTest, ACopyOfAWarpedSpellIsWarped)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *original = put(p, "Test Stalker", ZoneNames::STACK);
+    ASSERT_NE(original, nullptr);
+    ASSERT_TRUE(pay(p, original, true, 2).paid());
+    Server_Card *twin = put(p, "Test Twin", ZoneNames::STACK);
+    ASSERT_NE(twin, nullptr);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(p->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(twin->getId());
+    arrow->set_target_player_id(p->getPlayerId());
+    arrow->set_target_zone(ZoneNames::STACK);
+    arrow->set_target_card_id(original->getId());
+    ASSERT_EQ(send(p, command), Response::RespOk);
+    resolveCard(p, twin);
+    Server_Card *copy = nullptr;
+    for (Server_Card *c : zone(p, ZoneNames::STACK)->getCards()) {
+        if (c->getDestroyOnZoneChange()) {
+            copy = c;
+        }
+    }
+    ASSERT_NE(copy, nullptr);
+    EXPECT_TRUE(copy->isWarped());
 }
 
 TEST_F(WarpTest, ThePermissionEndsWhenTheCardLeavesExile)

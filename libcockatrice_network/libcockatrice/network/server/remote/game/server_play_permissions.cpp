@@ -1221,15 +1221,26 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
     return result;
 }
 
-void PlayPermissionBook::noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources)
+void PlayPermissionBook::noteCastSources(const Server_Card *card,
+                                         const QList<QPointer<QObject>> &sources,
+                                         const QList<QPointer<QObject>> &effectHosts)
 {
     castSources.removeIf([card](const CastSources &known) {
         const auto *c = qobject_cast<const Server_Card *>(known.card.data());
         return !c || c == card || c->getZoneChanges() > known.zoneChanges + 1;
     });
-    if (!sources.isEmpty()) {
-        castSources.append({QPointer<QObject>(const_cast<Server_Card *>(card)), card->getZoneChanges(), sources});
+    if (!sources.isEmpty() || !effectHosts.isEmpty()) {
+        castSources.append(
+            {QPointer<QObject>(const_cast<Server_Card *>(card)), card->getZoneChanges(), sources, effectHosts});
     }
+}
+
+bool PlayPermissionBook::castThroughEffectOf(const Server_Card *spell, const Server_Card *host) const
+{
+    return std::any_of(castSources.cbegin(), castSources.cend(), [spell, host](const CastSources &known) {
+        return known.card.data() == spell && spell->getZoneChanges() == known.zoneChanges + 1 &&
+               known.effectHosts.contains(const_cast<Server_Card *>(host));
+    });
 }
 
 QList<const Server_Card *> PlayPermissionBook::castSourcesOf(const Server_Card *spell) const
@@ -1429,8 +1440,15 @@ void noteCastThroughSources(Server_Game *game,
             continue;
         }
         QList<QPointer<QObject>> sources;
+        QList<QPointer<QObject>> effectHosts;
         for (const PlayPermission &p : permissions) {
-            if (p.cardPlayerId != startId || p.zone != zone || p.cardId != card->getId() || p.sourceCardId < 0) {
+            if (p.cardPlayerId != startId || p.zone != zone || p.cardId != card->getId()) {
+                continue;
+            }
+            if (p.effectHost) {
+                effectHosts.append(p.effectHost);
+            }
+            if (p.sourceCardId < 0) {
                 continue;
             }
             const Server_Card *source = qobject_cast<const Server_Card *>(p.source.data())
@@ -1440,7 +1458,7 @@ void noteCastThroughSources(Server_Game *game,
                 sources.append(const_cast<Server_Card *>(source));
             }
         }
-        book.noteCastSources(card, sources);
+        book.noteCastSources(card, sources, effectHosts);
     }
 }
 } // namespace
