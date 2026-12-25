@@ -4406,6 +4406,9 @@ void checkChain(const CardFace &face,
             if (gate.returned && !flow.returnRecorded) {
                 reasons.append(QStringLiteral("defined:Returned"));
             }
+            if (gate.discarded && !flow.discardRecorded) {
+                reasons.append(QStringLiteral("defined:Discarded"));
+            }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers && !readsStoredMemory(face)) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
             }
