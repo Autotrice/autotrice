@@ -977,8 +977,22 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "DifferentNames",
                                           "ForgetChanged",
                                           "Unimprint",
-                                          "AnyNumber"};
+                                          "AnyNumber",
+                                          "MinTotalCMC"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-712: `MinTotalCMC$ N` is a CollectEvidence payment: a literal least total mana value for an exile pick out of
+    // the graveyard (planChosen checks the total).
+    if (ability.has(QStringLiteral("MinTotalCMC"))) {
+        bool literal = false;
+        const int least = ability.param(QStringLiteral("MinTotalCMC")).trimmed().toInt(&literal);
+        if (!literal || least < 1 || ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+            ability.has(
+                QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
+            reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
+        }
+    }
     // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
     // it is given); read by planChosen. Another value stays manual.
     if (ability.has(QStringLiteral("AnyNumber")) &&

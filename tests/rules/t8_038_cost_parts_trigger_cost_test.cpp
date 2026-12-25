@@ -116,13 +116,13 @@ TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
 
 TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
 {
-    expectManual(kEnters, "CollectEvidence<3>");
-    expectManual(kEnters, "CollectEvidence<4>");
+    // CollectEvidence<N> with a literal N is paid since t8-712 (a MinTotalCMC$ graveyard pick); an X is not.
     expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
-    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<4>");
+    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>",
+                 "SVar:X:Count$Valid Artifact.YouCtrl\n");
 }
 
 TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)
