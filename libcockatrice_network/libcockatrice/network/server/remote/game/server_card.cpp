@@ -876,6 +876,9 @@ void Server_Card::setZone(Server_CardZone *_zone)
     if (!zone) {
         return;
     }
+    if (zone->getName() == ZoneNames::STACK && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.stackStamp = zone->getPlayer()->getGame()->nextTimestamp();
+    }
     if (zone->getName() == ZoneNames::TABLE) {
         const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
         if (rules.defaultControllerId < 0 && playerId >= 0) {
