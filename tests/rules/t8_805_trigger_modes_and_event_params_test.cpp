@@ -12,10 +12,11 @@ namespace
 FaceSupport grant(const char *chain)
 {
     const QString text =
-        QStringLiteral("Name:Test\nManaCost:1 R\nTypes:Creature Scout\nPT:1/1\n"
-                       "A:AB$ Animate | Cost$ 1 R | Triggers$ Hit | Duration$ Permanent\n"
-                       "SVar:Hit:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-                       "Execute$ TrigExile | TriggerZones$ Battlefield | TriggerDescription$ Hit.\n") +
+        QStringLiteral(
+            "Name:Test\nManaCost:1 R\nTypes:Creature Scout\nPT:1/1\n"
+            "A:AB$ Animate | Cost$ 1 R | Triggers$ Hit | Duration$ Permanent\n"
+            "SVar:Hit:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+            "Execute$ TrigExile | TriggerZones$ Battlefield | TriggerDescription$ Hit.\n") +
         QString::fromLatin1(chain);
     return checkSupport(CardScript::parse(text).faces[0]);
 }
