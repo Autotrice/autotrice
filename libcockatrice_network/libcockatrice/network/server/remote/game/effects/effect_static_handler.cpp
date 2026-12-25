@@ -473,6 +473,7 @@ private:
                 }
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
+                g.effectHost = const_cast<Server_Card *>(source);
                 out.append(g);
             }
         }
