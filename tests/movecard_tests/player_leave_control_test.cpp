@@ -98,6 +98,7 @@ const char *kScripts[][2] = {
     {"reanimate", "Name:Test Reanimate\nManaCost:3 B\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
                   "ValidTgts$ Creature | TgtZone$ Graveyard\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"lord", "Name:Test Lord\nManaCost:1 W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2\n"},
 };
@@ -106,7 +107,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Elk", "Test Steal", "Test Threaten", "Test Mind Aura", "Test Reanimate", "Test Lord"}) {
+         {"Test Bear", "Test Elk", "Test Steal", "Test Threaten", "Test Mind Aura", "Test Reanimate", "Test Lord",
+          "Test Bolt"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -347,6 +349,26 @@ TEST_F(PlayerLeaveControlTest, OwnedStolenPermanentsRemovedFromAllOpponentsOnCon
     EXPECT_EQ(countNamed(players[1], ZoneNames::STACK, "Test Bear"), 0);
     EXPECT_EQ(aura->getParentCard(), nullptr);
     EXPECT_TRUE(game->getControlEffects().isEmpty());
+}
+
+// CR 608.2b: a spell whose only target was a player who then left has no legal target and does nothing.
+TEST_F(PlayerLeaveControlTest, ASpellAimedAtALeavingPlayerRemembersItsTarget)
+{
+    startGame();
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(bolt->getId());
+    cmd.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(concede(players[1]), Response::RespOk);
+    EXPECT_EQ(bolt->getVanishedTargets(), 1);
+    ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bolt"), 1);
 }
 
 TEST_F(PlayerLeaveControlTest, OwnedObjectsAndControlEffectsCleanedUpOnRemoveParticipant)

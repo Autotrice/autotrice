@@ -339,6 +339,20 @@ public:
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
                 addSpell(each.card);
             }
+        } else if (spec.defined == QLatin1String("ValidStack SpellAbility")) {
+            // Every other spell and ability on the stack (the resolving object itself is not "other"); each asks for
+            // its own new targets below.
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+                if (!stack) {
+                    continue;
+                }
+                for (Server_Card *each : stack->getCards()) {
+                    if (each != ctx.spell) {
+                        addSpell(each);
+                    }
+                }
+            }
         } else if (spec.defined == QLatin1String("Remembered")) {
             if (!ctx.remembered) {
                 return QStringLiteral("no memory to change a target from; change it by hand");

@@ -113,6 +113,14 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZoneAll | Origin$ Exile | Destination$ Battlefield | ChangeType$ "
      "Card.ExiledWithSource\n"},
+    // Only an amount reads what was exiled (Bishop of Binding).
+    {"binder",
+     "Name:Test Binder\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.OppCtrl\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$ValidExile Card.ExiledWithSource$CardPower\n"},
     // J4d: the same exile, but the return is a hidden pick that takes control of what it brings back.
     {"thief",
      "Name:Test Thief\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
@@ -133,6 +141,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Binder", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -427,6 +436,26 @@ TEST_F(ZoneAllExileTest, OnlyTheCardsExiledWithTheSourceReturn)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::TABLE), 0);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 2);
+}
+
+TEST_F(ZoneAllExileTest, AnAmountCountsTheCardsExiledWithTheSource)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::EXILE); // exiled by something else: not counted
+    Server_Card *binder = enter(players[0], "Test Binder");
+    Server_Card *entry = offerOn(players[0]);
+    ASSERT_NE(entry, nullptr);
+    ASSERT_EQ(resolve(players[0], entry), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 2);
+    const Server_Counter *life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID);
+    ASSERT_NE(life, nullptr);
+    const int before = life->getCount();
+    die(players[0], binder);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(life->getCount(), before + 2);
 }
 
 TEST_F(ZoneAllExileTest, PickWithGainControlTakesTheCardExiledWithTheSourceFromAnotherPlayersExile)

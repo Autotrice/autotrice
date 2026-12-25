@@ -760,7 +760,8 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
 QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
                                                     const ManaPool &counters,
                                                     const QList<ProvenanceLot> &tapped,
-                                                    SpentProvenance &out)
+                                                    SpentProvenance &out,
+                                                    const std::function<bool(const ProvenanceLot &)> &allowed)
 {
     out = SpentProvenance();
     out.known = true;
@@ -824,21 +825,23 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
         int exactSpent = spend.at(i) - need;
         int listed = 0;
         for (const ProvenanceLot &lot : origins) {
-            listed += lot.type == i ? lot.count : 0;
+            listed += lot.type == i && (!allowed || allowed(lot)) ? lot.count : 0;
         }
-        const int pool = qMax(0, counters.at(i) - exactSpent);
-        const int unknown = qMax(0, pool - listed);
+        // With a source filter only the allowed lots may pay: the mana was validated against them, so it is theirs.
+        const int pool = allowed ? listed : qMax(0, counters.at(i) - exactSpent);
+        const int unknown = allowed ? 0 : qMax(0, pool - listed);
         QList<ProvenanceLot> before;
         for (const ProvenanceLot &lot : origins) {
-            if (lot.type == i) {
+            if (lot.type == i && (!allowed || allowed(lot))) {
                 before.append(lot);
             }
         }
         widen(out, before, need, qMax(pool, listed), unknown, i);
-        // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots.
+        // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots (allowed ones only
+        // under a source filter).
         int fromLots = qMax(0, need - unknown);
         for (int j = 0; j < origins.size() && fromLots > 0; ++j) {
-            if (origins[j].type != i) {
+            if (origins[j].type != i || (allowed && !allowed(origins[j]))) {
                 continue;
             }
             const int cut = qMin(fromLots, origins[j].count);

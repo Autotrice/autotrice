@@ -21,6 +21,14 @@ bool supported(const char *ability, const char *extra = "")
 
 namespace
 {
+TurnCombatHit hit(const QSet<QString> &types, int controller = 0)
+{
+    TurnCombatHit h;
+    h.controllerId = controller;
+    h.types = types;
+    return h;
+}
+
 CardFacts facts(const QStringList &types, bool changeling = false)
 {
     CardFacts f;
@@ -67,24 +75,25 @@ TEST(ProwlkwSpecTest, ForSpellListsTheProwlCostFromHandOnly)
 TEST(ProwlkwSpecTest, HoldsOnASharedCreatureType)
 {
     TurnHistory h;
-    h.combatDamageTypesTaken[1] = {"Goblin"};
-    EXPECT_EQ(prowlHolds(h, facts({"Creature", "Goblin", "Rogue"})), Match::Yes);
-    EXPECT_EQ(prowlHolds(h, facts({"Creature", "Elf"})), Match::No);
-    EXPECT_EQ(prowlHolds(TurnHistory(), facts({"Creature", "Goblin"})), Match::No);
+    h.combatDamageSources.append(hit({"Goblin"}));
+    EXPECT_EQ(prowlHolds(h, facts({"Creature", "Goblin", "Rogue"}), 0), Match::Yes);
+    EXPECT_EQ(prowlHolds(h, facts({"Creature", "Elf"}), 0), Match::No);
+    EXPECT_EQ(prowlHolds(TurnHistory(), facts({"Creature", "Goblin"}), 0), Match::No);
 }
 
 TEST(ProwlkwSpecTest, ChangelingAndUnknownSources)
 {
     TurnHistory any;
-    any.combatDamageTypesTaken[0] = {kProwlAnyType};
-    EXPECT_EQ(prowlHolds(any, facts({"Creature", "Elf"})), Match::Yes);
-    EXPECT_EQ(prowlHolds(any, facts({"Creature"})), Match::No) << "no creature type to share";
+    any.combatDamageSources.append(hit({kProwlAnyType}));
+    EXPECT_EQ(prowlHolds(any, facts({"Creature", "Elf"}), 0), Match::Yes);
+    EXPECT_EQ(prowlHolds(any, facts({"Creature"}), 0), Match::No) << "no creature type to share";
     TurnHistory goblin;
-    goblin.combatDamageTypesTaken[0] = {"Goblin"};
-    EXPECT_EQ(prowlHolds(goblin, facts({"Creature", "Elf"}, true)), Match::Yes) << "a changeling spell shares any type";
+    goblin.combatDamageSources.append(hit({"Goblin"}));
+    EXPECT_EQ(prowlHolds(goblin, facts({"Creature", "Elf"}, true), 0), Match::Yes)
+        << "a changeling spell shares any type";
     TurnHistory unknown;
-    unknown.combatDamageTypesTaken[0] = {kProwlUnknownType};
-    EXPECT_EQ(prowlHolds(unknown, facts({"Creature", "Elf"})), Match::Unknown);
-    unknown.combatDamageTypesTaken[1] = {"Elf"};
-    EXPECT_EQ(prowlHolds(unknown, facts({"Creature", "Elf"})), Match::Yes);
+    unknown.combatDamageSources.append(hit({kProwlUnknownType}));
+    EXPECT_EQ(prowlHolds(unknown, facts({"Creature", "Elf"}), 0), Match::Unknown);
+    unknown.combatDamageSources.append(hit({"Elf"}));
+    EXPECT_EQ(prowlHolds(unknown, facts({"Creature", "Elf"}), 0), Match::Yes);
 }

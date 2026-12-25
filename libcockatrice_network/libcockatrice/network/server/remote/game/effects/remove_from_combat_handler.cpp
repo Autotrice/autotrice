@@ -35,6 +35,7 @@ namespace
 const QString kFamily = QStringLiteral("RemoveFromCombat");
 const QString kWasAttacking = QStringLiteral("wasAttacking");
 const QString kOldDefender = QStringLiteral("oldDefender");
+const QString kOldDirect = QStringLiteral("oldDirect");
 const QString kNewDefender = QStringLiteral("newDefender");
 
 /// The new defender: a player (cardId -1) or a planeswalker of that player.
@@ -91,9 +92,10 @@ public:
         attack.defenderCardId = to.cardId;
         state.setAttack(attack);
         const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+        bool oldDirect = false;
         if (oldPlayer != to.playerId) {
-            game->noteAttackedPlayer(source, oldPlayer, false, playerId);
-            game->noteAttackedPlayer(source, to.playerId, true, playerId);
+            oldDirect = game->noteAttackedPlayer(source, oldPlayer, false, playerId);
+            game->noteAttackedPlayer(source, to.playerId, true, playerId, to.cardId < 0);
         }
         combat::sendChanged(game, ges);
         ResolveUndoStep undoStep;
@@ -104,6 +106,7 @@ public:
         undoStep.combatBefore = snapshot;
         undoStep.data.insert(kWasAttacking, false);
         undoStep.data.insert(kOldDefender, oldPlayer);
+        undoStep.data.insert(kOldDirect, oldDirect);
         undoStep.data.insert(kNewDefender, to.playerId);
         undoSteps.append(undoStep);
     }
@@ -186,6 +189,14 @@ public:
                 }
                 subjects.append(each);
             }
+        } else if (const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+                   !defined.isEmpty() && defined != QLatin1String("Self")) {
+            // `Defined$ Valid Creature.attacking`: every matching creature, reselected one after the other.
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
         } else {
             Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
@@ -260,8 +271,11 @@ public:
             prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                           : anyCard            ? PromptSpec::PickCards
                                                : PromptSpec::PickPlayer;
-            prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
-            prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
+            prompt.responderId =
+                ctx.caster ? ctx.caster->getPlayerId() : controller->getPlayerId(); // the ability's controller picks
+            // "you may reselect": an Optional$ link lets the controller keep each defender (none picked); a mandatory
+            // one makes them pick. The resolver does not ask a separate yes / no for this link (askedByHandler).
+            prompt.min = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") ? 0 : 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
             for (const DefenderRef &c : candidates) {
@@ -371,7 +385,8 @@ public:
             step.data.value(kOldDefender).toInt() != step.data.value(kNewDefender).toInt()) {
             const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
             game->noteAttackedPlayer(source, step.data.value(kNewDefender).toInt(), false, step.playerId);
-            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId);
+            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId,
+                                     step.data.value(kOldDirect).toBool());
         }
         if (step.data.value(kWasAttacking).toBool() && !card->getAttacking()) {
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAttacking, QStringLiteral("1"));

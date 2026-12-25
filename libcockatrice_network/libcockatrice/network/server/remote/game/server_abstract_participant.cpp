@@ -1173,9 +1173,17 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    if (response == Response::RespOk && !justPaused &&
+        ((type == GameCommand::SET_CARD_ATTR &&
+          command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER)) {
+        // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
+        undoentries::closeSegment(g);
+    }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
@@ -1217,7 +1225,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
             g->heldHopReady()) {
+            const int phaseBefore = g->getActivePhase();
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
+            if (g->getActivePhase() != phaseBefore) {
+                g->applySbasAfterStepChange(ges); // the checks above ran before the step changed
+            }
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
@@ -1231,7 +1243,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
+        undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
+                          getManaActionsRecorded() == manaBefore);
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);

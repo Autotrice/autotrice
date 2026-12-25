@@ -43,6 +43,9 @@ struct LifeStatic
     /// `ValidPlayer$ Player.EnchantedBy`: the player the static's source enchants (a Curse attached to a player).
     /// Judged beside @ref players: the source must enchant @p player.
     bool enchantedBy = false;
+    /// `ValidPlayer$ Player.IsRemembered`: the players the hosting Effect remembered. A printed line has no such set,
+    /// so the printed reader refuses it; the Effect-hosted reader accepts it where the link remembers players.
+    bool rememberedPlayer = false;
     QStringList reasons; ///< why the static stays manual
 
     [[nodiscard]] bool supported() const

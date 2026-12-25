@@ -52,10 +52,20 @@ struct ReplacementSpec
         /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's
         /// untap step"). The server holds the matching tapped permanents of the active player through their untap step.
         UntapPrevention,
+        /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | ReplaceWith$ <SVar: DB$
+        /// RemoveCounter | Defined$ ReplacedCard | CounterType$ T | CounterNum$ N|All>` (Freyalise's Winds): in the
+        /// untap step the matching tapped permanent stays tapped and loses the counters instead. Bewitching
+        /// Leechcraft's tail (`RememberRemoved$ True` then `DB$ Untap | Defined$ Self` when something was removed)
+        /// sets untapIfRemoved. A granted line (`AddReplacementEffect$`) reads the same.
+        UntapCounterRemoval,
         /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
         /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
         /// face up"). The server refuses the flip of a matching face-down permanent.
         TurnFaceUpPrevention,
+        /// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+        /// [| ActiveZones$ Battlefield]` (Fear of Sleep Paralysis: stun counters can't be removed from the matching
+        /// permanents). The server keeps the stun counter when the untap step would spend it.
+        StunRemovalPrevention,
         /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
@@ -212,6 +222,9 @@ struct ReplacementSpec
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
         MillEvent = 4096,       ///< Mill: cards put from a library into a graveyard
+        /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
+        /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
+        RemoveCounterEvent = 8192,
     };
 
     Kind kind = Unsupported;
@@ -509,6 +522,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
+        /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
+        int shieldAmount = 0;
         /// With @ref chosenSource: @ref source holds colour / type words the chosen source must fit (judged by the
         /// server when the shield is made).
         bool narrowsSource = false;
@@ -531,7 +547,9 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
-        bool hellbent = false;        ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+        /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
+        bool sharesColorWithSource = false;
+        bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
         bool playerTurn = false; ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         /// `IsPresent$` / `CheckSVar$` gate of a permanent's own `Prevent$ True` line ("as long as you control another
         /// creature, prevent all damage ..."), measured from the holder's side of the table. An Effect's line keeps it
@@ -709,6 +727,9 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// `FirstExtraCardDrawnThisTurn$ True`: only the first draw of the turn beyond the one its drawer's own draw
+        /// step makes (Reed Richards, Smartest Man) is replaced.
+        bool firstExtra = false;
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
         /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
@@ -984,17 +1005,28 @@ struct ReplacementSpec
         int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
         int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
-        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        bool needsChoice = false; ///< ReplaceColor$ Chosen: a colour the server does not pick
+        /// ReplaceType$/ReplaceMana$ Any ("mana of a color of your choice", Mirri, Pulse of Llanowar, Harvest Mage):
+        /// the tap asks the activator for the colour and every produced mana becomes it.
+        bool chooseAny = false;
+        /// `ReplaceMana$ Any` (Harvest Mage: "one mana of a color of your choice instead of any other type and
+        /// amount"): the mana the tap makes collapses to a single one. `ReplaceType$ Any` keeps the amount.
+        bool singleMana = false;
+        /// The line is one an `AB$ Effect | ReplacementEffects$` names (Harvest Mage): the server reads it from the
+        /// active Effect in the Command zone, unlike a Vanguard card's own `ActiveZones$ Command` line (Mirri).
+        bool effectHeld = false;
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
         /// colour choice, and no filter it could not read.
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
-                                               activeZones.contains(QStringLiteral("Battlefield")) ||
-                                               activeZones.contains(QStringLiteral("Command"));
+            const bool activeWhereManaIsMade =
+                activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
+                // The server reads Effects in the Command zone, not Vanguard cards
+                // (Mirri), so a colour choice there is applied only to an Effect's line.
+                (activeZones.contains(QStringLiteral("Command")) && (!chooseAny || effectHeld));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
-                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+                   (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }
     } manaProduce;
 
@@ -1028,6 +1060,16 @@ struct ReplacementSpec
         bool rememberedPlayer = false;
     } untapBlock;
 
+    /// UntapCounterRemoval: what the step takes off a permanent that would have untapped.
+    struct UntapCounterBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+        QString counterType;         ///< the counter kind, as the script spells it
+        int amount = 0;              ///< counters removed; 0 means all of that kind
+        bool untapIfRemoved = false; ///< it untaps when at least one counter came off
+    } untapCounter;
+
     /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
     /// ValidStepTurnToController$ You|Player.Activator | Layer$ CantHappen`. False for any other shape (a permanent's
     /// own line goes through parse()).
@@ -1041,6 +1083,13 @@ struct ReplacementSpec
         /// the holder's controller, as the shared StaticCondition reader does everywhere else.
         StaticCondition condition;
     } turnFaceUpBlock;
+
+    /// `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen`: which permanents keep their stun counters.
+    struct StunRemovalBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+    } stunRemovalBlock;
 
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
     /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
@@ -1080,6 +1129,10 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidSA$` words `Activated` / `Triggered`: the line also shields that kind of ability on the stack
+        /// (Spider-Punk). Only read with no `ValidCard$` / `ValidCause$` (an ability has no card type to judge).
+        bool activated = false;
+        bool triggered = false;
         /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
         /// resolves. `Spell` is read as `Card`, like ValidSA$.
         ValidSelector cause;
@@ -1129,16 +1182,17 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
-               kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
-               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
-               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == CounterAmountLine || kind == UntapPrevention || kind == UntapCounterRemoval ||
+               kind == TurnFaceUpPrevention || kind == StunRemovalPrevention || kind == TurnFaceUpCounterLine ||
+               kind == TurnFaceUpPromptLine || kind == DamagePrevention || kind == TokenAmountLine ||
+               kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
+               kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
+               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
+               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
+               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
+               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
+               kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1151,9 +1205,9 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
-    /// row per event, not one reader per SVar name).
+    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage, #2391) and
+    /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
+    /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
     /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
     /// there is no run chain): a refusal is labelled by that smaller key.

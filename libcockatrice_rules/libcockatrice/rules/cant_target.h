@@ -68,6 +68,35 @@ struct CantTargetStatic
 };
 
 /**
+ * MUST-TARGET: `S:Mode$ MustTarget | ValidSA$ Spell.OppCtrl,Activated.OppCtrl | ValidTarget$ <sel> | ValidZone$
+ * Battlefield` ("while an opponent is choosing targets for a spell or ability they control, they must choose at least
+ * one <sel> on the battlefield if able", Coalition Flag). Pure parse; the server reads the board whenever the targets
+ * of a spell or activated ability are read, so nothing is stored. A param, selector or zone it can't read is a reason.
+ */
+struct MustTargetStatic
+{
+    bool present = false;
+    ValidSelector card; ///< ValidTarget$: what at least one target must be
+    bool spell = false;
+    bool activated = false;
+    bool fromYou = false; ///< some ValidSA$ part says YouCtrl: the static's controller's own spells and abilities
+    bool fromOpp = false; ///< some part says OppCtrl
+    bool fromAny = false; ///< some part names no controller
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether a spell or ability controlled by the caster binds them, given whether the caster controls the static.
+    [[nodiscard]] bool bindsCaster(bool casterControls) const
+    {
+        return fromAny || (fromYou && casterControls) || (fromOpp && !casterControls);
+    }
+    static MustTargetStatic parse(const ScriptAbility &ability);
+};
+
+/**
  * IGNORE-PROTECTION: `Mode$ IgnoreHexproof | IgnoreShroud | Activator$ <who> | ValidEntity$ <sel>[,<player word>]`
  * hosted by an Effect ("until end of turn, your opponents and creatures they control with hexproof can be the targets
  * of spells and abilities you control as though they didn't have hexproof"). The targeting check skips the named
@@ -117,19 +146,57 @@ struct PlayerKeywordStatic
     bool present = false;
     bool hexproof = false;
     bool shroud = false;
+    /// Protection from everything (CR 702.16j).
+    bool everything = false;
     /// `Protection:<selector>:<text>` qualities the server can judge, as selectors a source is matched against.
     QList<ValidSelector> protections;
+    /// `Protection:ChosenType`: protection from the type the static's host chose (Serra's Emissary).
+    bool chosenTypeProtection = false;
     StaticCondition condition;
     QStringList reasons;
 
     [[nodiscard]] bool supported() const
     {
-        return present && reasons.isEmpty() && (hexproof || shroud || !protections.isEmpty());
+        return present && reasons.isEmpty() &&
+               (hexproof || shroud || everything || chosenTypeProtection || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
     /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also
     /// names.
     static QString permanentPartsOf(const QString &affected);
+};
+
+/**
+ * SEARCH-RESTRICT: `S:Mode$ Continuous | Affected$ Player|Opponent|Player.Opponent|You | AddKeyword$ <keyword>` that
+ * changes how the affected players may search libraries: `CantSearchLibrary`, `LimitSearchLibrary` (only the top four
+ * cards), or "Spells and abilities you control can't cause you to search your library." The server reads it when it
+ * plans a library search. Any other param or affected player is a reason.
+ */
+struct LibrarySearchStatic
+{
+    enum class Kind
+    {
+        CantSearch,
+        TopFourOnly,
+        OwnCauseCantSearch,
+    };
+    static constexpr int topLimit = 4;
+
+    bool present = false;
+    Kind kind = Kind::CantSearch;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    QStringList reasons;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static LibrarySearchStatic parse(const ScriptAbility &ability);
 };
 
 /**

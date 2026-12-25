@@ -44,11 +44,6 @@
 namespace
 {
 
-QString keyOf(const Server_Card *card)
-{
-    return QStringLiteral("c%1").arg(card->getId());
-}
-
 void refuse(Server_Game *game,
             Server_Player *controller,
             const Server_Card *card,
@@ -64,7 +59,7 @@ void refuse(Server_Game *game,
     notice.set_card_name(card->getName().toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
-    ges.enqueueGameEvent(notice, controller->getPlayerId());
+    game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
 }
 
 /// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
@@ -138,6 +133,23 @@ PendingResolve questionFor(const Server_Player *controller, const Server_Card *c
     return pending;
 }
 
+/// exileAsEntered for a card that entered outside a resolve: the exile gets an undo record of its own.
+void exileWithOwnRecord(Server_Game *game,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        Server_Card *chosen,
+                        GameEventStorage &ges)
+{
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("Enters with a choice");
+    record.casterPlayerId = controller->getPlayerId();
+    exileAsEntered(game, controller, card, chosen, ges, record.steps);
+    if (chosen) {
+        game->pushResolveRecord(record);
+    }
+}
+
 /// Applies the answer to an enters-with-a-choice prompt; the card keeps no choice when the player declined.
 Response::ResponseCode answerEnterChoice(Server_Game *game,
                                          const rules::CardScriptLibrary *library,
@@ -156,6 +168,52 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     // The prompt is min 1 / max 1: an empty or multiple answer is an error and the prompt stays open (CR 704.5f).
     if (keys.size() != 1) {
         return Response::RespContextError;
+    }
+    // Living Lore: the graveyard card picked to be exiled as the permanent enters.
+    if (spec.exileChoice) {
+        const auto candidates = enterExileCandidates(*library, spec, controller);
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!candidates || !table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        Server_Card *chosen = nullptr;
+        for (Server_Card *candidate : *candidates) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
+                chosen = candidate;
+            }
+        }
+        if (!chosen) {
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        exileWithOwnRecord(game, controller, card, chosen, ges);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
+    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    if (spec.numberChoice) {
+        bool numeric = false;
+        const int value = keys.first().toInt(&numeric);
+        if (!numeric || value < spec.number.min || value > spec.number.max) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
     }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
@@ -355,7 +413,7 @@ void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
 {
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = candidate->getZone()->getName();
@@ -577,7 +635,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         for (const QString &key : keys) {
             Server_Card *match = nullptr;
             for (Server_Card *candidate : candidates) {
-                if (keyOf(candidate) == key) {
+                if (effectsupport::cardOptionKey(candidate) == key) {
                     match = candidate;
                 }
             }
@@ -597,6 +655,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     bool recorded = false;
+    if (!devour.reveal && chosen.isEmpty()) {
+        card->setDevoured(QList<rules::CardFacts>{}); // answered: it devoured nothing (not the same as unrecorded)
+    }
     if (devour.reveal && !chosen.isEmpty()) {
         // Amplify: the reveal changes no zone; everyone sees what was shown, then the counters go on as one record.
         // A public reveal (no zone change): every player sees the cards, the way an explore shows its card.
@@ -647,10 +708,12 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
+        QList<rules::CardFacts> devouredFacts; // Count$Devoured: what this permanent really devoured
         for (int i = 0; i < moves.size(); ++i) {
             const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                devouredFacts.append(devouredCards[i].second);
                 // T5b keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
@@ -669,6 +732,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                        QStringLiteral("sacrificing"));
             }
         }
+        card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
         const int amount =
@@ -720,7 +784,7 @@ Response::ResponseCode answerEnterPayBefore(Server_Game *game,
     for (const QString &key : keys) {
         Server_Card *match = nullptr;
         for (Server_Card *candidate : candidates) {
-            if (keyOf(candidate) == key) {
+            if (effectsupport::cardOptionKey(candidate) == key) {
                 match = candidate;
             }
         }
@@ -899,7 +963,7 @@ Response::ResponseCode answerEnterBackup(Server_Game *game,
     bool stale = !backup.isValid() || several || keys.size() != 1;
     if (!stale) {
         for (Server_Card *candidate : backupCandidates(game, *library, card, controller)) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 target = candidate;
             }
         }
@@ -927,6 +991,45 @@ Response::ResponseCode answerEnterBackup(Server_Game *game,
 }
 
 } // namespace
+
+std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScriptLibrary &library,
+                                                         const rules::EtbChooseSpec &spec,
+                                                         Server_Player *controller)
+{
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(spec.link.param(QStringLiteral("ChangeType")).trimmed());
+    QList<Server_Card *> candidates;
+    const Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+    for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        facts.ownerKnown = true;
+        facts.ownerId = controller->getPlayerId();
+        facts.youOwn = true;
+        const rules::Match match = selector.matches(facts);
+        if (match == rules::Match::Yes) {
+            candidates.append(card);
+        } else if (match != rules::Match::No) {
+            return std::nullopt;
+        }
+    }
+    return candidates;
+}
+
+void exileAsEntered(Server_Game *game,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    Server_Card *chosen,
+                    GameEventStorage &ges,
+                    QList<ResolveUndoStep> &steps)
+{
+    QList<Server_Card *> remembered;
+    if (chosen) {
+        effecthandlers::makeGraveyardExileEffect(game, chosen, controller)->execute(ges, steps);
+        remembered.append(chosen);
+    }
+    effecthandlers::makeRememberEffect(card, remembered, {}, effecthandlers::RememberMode::Replace)
+        ->execute(ges, steps);
+}
 
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
@@ -1015,7 +1118,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
               : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = candidate->getZone()->getName();
@@ -1052,6 +1155,29 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         settled = true;
         refused = true;
         return std::nullopt;
+    }
+    // Living Lore: exile a card from your graveyard as this enters and remember it; ask only between several.
+    if (spec.exileChoice) {
+        const auto candidates = enterExileCandidates(library, spec, controller);
+        if (!candidates) {
+            refuse(game, controller, card, QStringLiteral("a graveyard card can't be judged"), ges, what);
+            settled = true;
+            refused = true;
+            return std::nullopt;
+        }
+        if (candidates->size() < 2) {
+            exileWithOwnRecord(game, controller, card, candidates->value(0, nullptr), ges);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec.kind = PromptSpec::PickCards;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Choose a card to exile as %1 enters").arg(card->getName());
+        appendCardOptions(pending.spec, *candidates);
+        return pending;
     }
     // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
@@ -1116,6 +1242,22 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                     {QStringLiteral("p%1").arg(id), QString::fromStdString(p->getUserInfo()->name()), id});
             }
         }
+        return pending;
+    }
+    if (spec.numberChoice) {
+        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            game->pushResolveRecord(record);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();
@@ -1229,6 +1371,9 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                 ? revealCandidates(library, devour.selector, controller, card)
                                                 : sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
+        if (!devour.reveal) {
+            card->setDevoured(QList<rules::CardFacts>{}); // nothing to sacrifice: it devoured nothing
+        }
         settled = true;
         return std::nullopt;
     }
@@ -1250,7 +1395,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                   .arg(devour.perCreature);
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
         o.zoneName = devour.reveal ? ZoneNames::HAND : ZoneNames::TABLE;
@@ -1308,7 +1453,7 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                   .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = controller->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1393,7 +1538,7 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
                             .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
-        o.key = keyOf(candidate);
+        o.key = effectsupport::cardOptionKey(candidate);
         o.label = candidate->getName();
         o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
         o.zoneName = ZoneNames::TABLE;
@@ -1701,6 +1846,9 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         entry.plan.finalTapped = true;
     } else if (pending.spec.min == 0) {
         // Optional copy or devour declined/timed out: fall through to remaining 616.1e checks.
+        if (pending.enterDevour && !pending.spec.hidesAmounts) {
+            card->setDevoured(QList<rules::CardFacts>{}); // declined: it devoured nothing (not unrecorded)
+        }
     } else {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,
@@ -2093,15 +2241,10 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
     Server_Player *hostPlayer = nullptr;
     if (!keys.isEmpty()) {
         const QString key = keys.first();
-        const int id = key.mid(1).toInt();
-        if (key.startsWith(QLatin1Char('c'))) {
-            for (Server_Player *p : serverrules::livePlayers(game)) {
-                if (Server_Card *found = p->getZones().value(ZoneNames::TABLE)->getCard(id)) {
-                    hostCard = found;
-                }
-            }
+        if (pending.spec.kind == PromptSpec::PickCards) {
+            hostCard = effectsupport::cardOfOptionKey(game, key, ZoneNames::TABLE);
         } else if (key.startsWith(QLatin1Char('p'))) {
-            hostPlayer = effecthandlers::findLivePlayer(game, id);
+            hostPlayer = effecthandlers::findLivePlayer(game, key.mid(1).toInt());
         }
         if (!hostCard && !hostPlayer) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen host is no longer there"), ges);
@@ -2186,7 +2329,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
             turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices), false);
         if (!keys.isEmpty()) {
             for (Server_Card *candidate : candidates) {
-                if (keyOf(candidate) == keys.first()) {
+                if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                     host = candidate;
                 }
             }
@@ -2214,7 +2357,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, true);
     if (!keys.isEmpty()) {
         for (Server_Card *candidate : candidates) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }
@@ -2277,7 +2420,7 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     if (!keys.isEmpty()) {
         bool blocked = false;
         for (Server_Card *candidate : candidatesFor(game, *library, spec, controller, card, blocked)) {
-            if (keyOf(candidate) == keys.first()) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }

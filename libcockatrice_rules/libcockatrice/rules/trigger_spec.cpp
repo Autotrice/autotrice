@@ -485,6 +485,19 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
 
 } // namespace
 
+QStringList triggerZoneNames(const ScriptAbility &trigger)
+{
+    QStringList names;
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        names.append(raw.trimmed());
+    }
+    if (names.isEmpty() && trigger.has(QStringLiteral("EffectZone"))) {
+        names.append(trigger.param(QStringLiteral("EffectZone")).trimmed());
+    }
+    return names;
+}
+
 TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
 {
     TriggerSpec spec;

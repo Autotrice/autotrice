@@ -24,6 +24,7 @@ namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
+struct EtbChooseSpec;
 struct EtbCopySpec;
 } // namespace rules
 
@@ -85,7 +86,12 @@ struct EnterPlan
     QList<QPair<bool, QString>> chosenValues;
     int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
     QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
+    bool chosenNumberSecret = false;
     QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned
+    QPointer<QObject> exileChosen;   ///< Server_Card * to exile; null when nothing qualified
+    int exileChosenZoneChanges = -1; ///< checked against the card when the plan is committed
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;
@@ -102,6 +108,8 @@ struct PreMoveEnterItem
     Server_Player *controller = nullptr; ///< Controller on TABLE
     QString initialFace;                 ///< Chosen active face on entry (e.g. Transformed$ True), empty if default
     QString tokenScript;                 ///< Script name when creating a token (card == nullptr)
+    QString tokenChosenType;             ///< `TokenTypes$ ChosenType`: the creature type the token gets, else empty
+    QString tokenChosenColor;            ///< `TokenColors$ ChosenColor`: the colour letter the token gets, else empty
     QString displayName;                 ///< Display name for prompts
     bool token = false;
     bool faceDown = false;

@@ -97,6 +97,9 @@ public:
 const char *kScripts[][2] = {
     {"adapter", "Name:Test Adapter\nManaCost:2 G\nTypes:Creature Crab\nPT:4/4\n"
                 "A:AB$ PutCounter | Cost$ 0 | Adapt$ 1\n"},
+    {"hued", "Name:Test Hued\nManaCost:G W\nTypes:Creature Elf\nPT:2/2\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNumPerDefined$ X\n"
+             "SVar:X:Count$CardNumColors\n"},
     {"monster", "Name:Test Monster\nManaCost:2 G\nTypes:Creature Hydra\nPT:5/5\n"
                 "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ X\n"
                 "SVar:X:Count$xPaid\n"
@@ -133,8 +136,12 @@ const char *kScripts[][2] = {
                   "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2\n"},
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 3\n"},
-    {"kindset", "Name:Test Kindset\nManaCost:W\nTypes:Sorcery\n"
-                "A:SP$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick one | CounterTypes$ P1P1,P1P1,Flying\n"},
+    {"kindset",
+     "Name:Test Kindset\nManaCost:W\nTypes:Sorcery\n"
+     "A:SP$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick one | CounterTypes$ P1P1,P1P1,Flying\n"},
+    {"listpick", "Name:Test Listpick\nManaCost:W\nTypes:Sorcery\n"
+                 "A:SP$ PutCounter | Choices$ Creature.YouCtrl | CounterTypes$ P1P1,ChosenFromList | "
+                 "TypeList$ Flying,First Strike,Lifelink\n"},
     {"sharer", "Name:Test Sharer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                "A:AB$ PutCounter | Cost$ 0 | Choices$ Creature.Other+YouCtrl | CounterType$ EachFromSource | "
                "EachFromSource$ Self\n"},
@@ -170,16 +177,16 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
-                             "Test Squire", "Test Wall", "Test Idol", "Test Kindset", "Test Sharer", "Test Bequeather",
-                             "Test Sweeper", "Test Sweeper", "Test Scrubber", "Test Scrubber", "Test Nibbler",
-                             "Test Nibbler", "Test Alaundo"}) {
+    for (const char *name :
+         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter", "Test Squire",
+          "Test Wall", "Test Idol", "Test Kindset", "Test Listpick", "Test Sharer", "Test Bequeather", "Test Sweeper",
+          "Test Sweeper", "Test Scrubber", "Test Scrubber", "Test Nibbler", "Test Nibbler", "Test Alaundo"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -635,6 +642,19 @@ TEST_F(CounterDefinedTest, AdaptPutsCountersOnlyWithNone)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(crab, "+1/+1"), 0);
+}
+
+// CounterNumPerDefined$ reads the subject's own facts (Count$CardNumColors needs the source card on the board).
+TEST_F(CounterDefinedTest, PerDefinedAmountReadsTheSubjectsColors)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Hued", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], elf, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(elf, "+1/+1"), 2); // green and white
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(elf, "+1/+1"), 0);
 }
 
 TEST_F(CounterDefinedTest, MonstrosityPutsCountersOnceAndUndoes)
@@ -1149,8 +1169,19 @@ TEST_F(CounterDefinedTest, SupportCheckKindSetsAndEachFromSource)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ EachFromSource | EachFromSource$ Self")),
               QStringList{});
+    // ChosenFromList needs a plain TypeList; either without the other is refused.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList"))
                     .contains(QStringLiteral("counter:PutCounter.type")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList | TypeList$ Flying,Lifelink")),
+              QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList | "
+                                              "TypeList$ Flying,Any"))
+            .contains(QStringLiteral("counter:PutCounter.type")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,Flying | "
+                                                      "TypeList$ Flying,Lifelink"))
+                    .contains(QStringLiteral("param:PutCounter.TypeList")));
     // No triggering card outside a trigger that hands one over.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ EachFromSource | "
                                                       "EachFromSource$ TriggeredCardLKICopy"))
@@ -1169,6 +1200,27 @@ TEST_F(CounterDefinedTest, CounterTypesPutsEveryKindAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 0);
     EXPECT_EQ(countOf(bear, "Flying"), 0);
+}
+
+TEST_F(CounterDefinedTest, ChosenFromListPutsTheFixedKindAndThePickedOneAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = cast(players[0], "Test Listpick");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk) << refusalOf(asked).toStdString();
+    const Event_PromptRequest ask = requestOf(asked);
+    EXPECT_EQ(ask.prompt().options_size(), 3);
+    EXPECT_EQ(countOf(bear, "P1P1"), 0); // nothing until answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {2}, done), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 1);
+    EXPECT_EQ(countOf(bear, "Lifelink"), 1);
+    EXPECT_EQ(countOf(bear, "Flying"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 0);
+    EXPECT_EQ(countOf(bear, "Lifelink"), 0);
 }
 
 TEST_F(CounterDefinedTest, EachFromSourceCopiesTheSourcesCounters)

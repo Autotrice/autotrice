@@ -88,11 +88,8 @@ TEST(KwCombatText, MustBeBlockedByReadsItsSelector)
 {
     EXPECT_TRUE(parsed("MustBeBlockedBy Creature"));
     EXPECT_TRUE(parsed("MustBeBlockedBy Creature.Eldrazi"));
-    // Dalek is not in this tree's subtype table yet, so the selector stays unknown (the card stays manual).
-    const KeywordSupport dalek = keywordOf("MustBeBlockedBy Creature.Dalek");
-    EXPECT_TRUE(dalek.recognised);
-    EXPECT_TRUE(dalek.reasons.contains(QStringLiteral("keyword:MustBeBlockedBy.selector")))
-        << dalek.reasons.join(',').toStdString();
+    // Dalek is a known subtype now; combat enforces the keyword (t8_108_must_be_blocked_by_test).
+    EXPECT_TRUE(parsed("MustBeBlockedBy Creature.Dalek"));
     const KeywordSupport k = keywordOf("MustBeBlockedBy Creature.");
     EXPECT_TRUE(k.recognised);
     EXPECT_FALSE(k.parsed);

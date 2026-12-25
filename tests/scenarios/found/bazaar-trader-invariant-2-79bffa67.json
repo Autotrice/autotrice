@@ -1,0 +1,156 @@
+{
+    "cards": [
+        "Mountain",
+        "Bazaar Trader",
+        "Plains",
+        "Swamp",
+        "Forest",
+        "Island"
+    ],
+    "name": "bazaar-trader-invariant-2-79bffa67",
+    "origin": "found by sim_runner --probe-card \"Bazaar Trader\" --policy first --seed 1: invariant:2 (2 card conservation: seat A: missing Plains (now B.deck) (42 non-token cards, started with 43)\n  A.table: Plains#32(T), Plains#28, Plains#34, Island#13, Island#)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Bazaar Trader"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 20
+    },
+    "steps": [
+        {
+            "card": "Bazaar Trader",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Bazaar Trader",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Bazaar Trader",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Bazaar Trader",
+            "do": "resolve"
+        },
+        {
+            "card": "Bazaar Trader",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Bazaar Trader"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        }
+    ],
+    "xfail": "79bffa67 invariant:2 (Bazaar Trader): card conservation: seat A: missing Plains (now B.deck) ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Island, Island, Island, ..."
+}

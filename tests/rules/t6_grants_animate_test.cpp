@@ -66,11 +66,13 @@ TEST(T6GrantsAnimate, CantRegenerateOnCombatRelationStaysManual)
                   "SVar:St:Mode$ CantRegenerate | ValidCard$ Creature.blockingSource");
 }
 
-// A granted CantSacrifice has no reader for an animation buff's static.
-TEST(T6GrantsAnimate, CantSacrificeStaysManual)
+// A granted CantSacrifice protects the permanent itself; one about other permanents is not read.
+TEST(T6GrantsAnimate, CantSacrificeOnlyForThePermanentItself)
 {
+    expectSupported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                    "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
     expectRefused("grants:staticAbilities.CantSacrifice", "Animate | ValidTgts$ Creature | staticAbilities$ St",
-                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
+                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl");
 }
 
 // Abilities$ whose cost the payer can read: an X mana cost (Lavaclaw Reaches). The X is announced by the

@@ -35,8 +35,10 @@ TEST(T5ApiTurnStructure, EndOfTurnArmsAnEndStepDuty)
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Library").isEmpty());
     // Nothing to do at the end step.
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self").isEmpty());
-    // The activation count (Dragon Whelp's fourth activation) is not kept for an ability with no ActivationLimit$.
-    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4").isEmpty());
+    // The activation count (Dragon Whelp's fourth activation) is read since T8-350; a compare it can't read is not.
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4"));
+    EXPECT_FALSE(
+        reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ Bogus").isEmpty());
 }
 
 TEST(T5ApiTurnStructure, EndCombatPhaseReadsItsPhaseGate)
@@ -57,8 +59,8 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
 {
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ Beginning"));
     EXPECT_TRUE(supported("AddPhase | ExtraPhase$ End of Turn"));
-    // An extra end step after the end step would begin at the turn change, which does not read the phase queue.
-    EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
+    // An extra end step after the end step begins as the turn is passed (Y'shtola Rhul).
+    EXPECT_TRUE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
     EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ Bogus").isEmpty());
 }
 

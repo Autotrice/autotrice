@@ -50,6 +50,7 @@ struct PowerExtremes
     int yourYardMaxPower = 0;
     bool oppYardKnown = false;
     int oppYardMaxPower = 0;
+    bool operator==(const PowerExtremes &) const = default;
 };
 
 /**
@@ -65,6 +66,7 @@ struct BoardSummary
     /// be read, which could change the most common subtype. The list holds every tied subtype.
     bool creatureTypesKnown = false;
     QStringList mostProminentCreatureTypes;
+    bool operator==(const BoardSummary &) const = default;
 };
 
 /**
@@ -92,8 +94,19 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
+        /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
+        /// players of the trigger that spawned a reflexive trigger (-1 outside one).
+        int spawnerTarget = -1;
+        int spawnerDefender = -1;
+        int spawnerPlayer = -1;
+        bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
+    /// `ControlledBy NextOpponentToYourLeft`: the seat after the caster's in turn order; -1 where not read.
+    int nextOpponentLeftId = -1;
+    /// `ControlledBy ChoosingPlayer`: the player who made the charm / choice being resolved; -1 where not read.
+    int choosingPlayerId = -1;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
     /// the caller did not read the game's active player.
     int activePlayerId = -1;
@@ -115,6 +128,10 @@ struct CardFacts
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
     QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// `Player.NotedFor<name>`: the players noted under each name, set only where the server read the game's notes
+    /// (notedPlayersKnown). A name absent from the map is the empty set; without the read the answer is Unknown.
+    bool notedPlayersKnown = false;
+    QHash<QString, QList<int>> notedPlayers;
     /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
     /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
     /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
@@ -127,6 +144,8 @@ struct CardFacts
     /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
     /// triggering spell or ability; -1 outside a trigger that supplies them.
     int triggeredCardControllerId = -1;
+    /// SHARES-OWNER: the owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
+    int triggeredCardOwnerId = -1;
     int triggeredTargetControllerId = -1;
     int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
@@ -190,10 +209,19 @@ struct CardFacts
     /// computes); controlledByRememberedPlayer is then whether this card's controller is one of those players.
     bool rememberedPlayerKnown = false;
     bool controlledByRememberedPlayer = false;
+    /// `ControlledBy RememberedController`: the controller of the cards an earlier link remembered. Known only when
+    /// every remembered card sits on a battlefield (a card that left has no controller to read);
+    /// controlledByRememberedController is then whether this card's controller is that one player.
+    bool rememberedControllerKnown = false;
+    bool controlledByRememberedController = false;
+    /// `ControlledBy TriggeredAttackingPlayer`: the controller of the attacker an attack trigger carries.
+    bool triggeredAttackerKnown = false;
+    bool controlledByTriggeredAttacker = false;
     /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
     bool modifiedKnown = false;
     bool modified = false;
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
+    bool attachedToSource = false; ///< this card is attached to the source (`AttachedHere`; board facts only)
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
     QList<quintptr> attachedBy;
@@ -206,6 +234,9 @@ struct CardFacts
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
+    /// t8-697: the printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
+    bool baseLoyaltyKnown = false;
+    int baseLoyalty = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
@@ -258,6 +289,17 @@ struct CardFacts
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;
+    /// `TopGraveyardCreature`: the card is the topmost creature card of its graveyard (noncreature cards above it
+    /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
+    bool topCreatureKnown = false;
+    bool isTopCreatureOfZone = false;
+    /// `TopGraveyard<N>` (`TopGraveyard2`): how many cards sit above this one in its graveyard (0 is the top card);
+    /// negative when the card is not in a graveyard or the caller did not read it.
+    int graveyardDepth = -1;
+    /// `EquippedByTargeted`: the effect's targeted card is an Equipment attached to this card. Unknown unless the
+    /// caller that resolves the effect names its target.
+    bool equippedByTargetedKnown = false;
+    bool equippedByTargeted = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -266,11 +308,17 @@ struct CardFacts
     /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
     bool aboveSourceKnown = false;
     bool aboveSource = false;
+    /// `DirectlyAbove`: the card is the one immediately above the source in the same graveyard (one index nearer the
+    /// top). Known exactly where aboveSourceKnown is.
+    bool directlyAboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
-    
-    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
+    bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
+    bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
+
+    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even
+    /// if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;
     bool attackingYouLki = false;
     /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
@@ -280,6 +328,9 @@ struct CardFacts
     struct CombatRefs
     {
         bool attackingDefenderKnown = false;
+        /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
+        bool attackingPlayerKnown = false;
+        bool attackingPlayer = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -307,6 +358,11 @@ struct CardFacts
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
         bool blockingAttachedSource = false;
+        /// `DefenderCtrlForRemembered`: controlled by the player a remembered attacker attacks (its attack's
+        /// defender). Known only where a caller read both the remembered cards and the combat state.
+        bool rememberedDefenderCtrlKnown = false;
+        bool rememberedDefenderCtrl = false;
+        bool operator==(const CombatRefs &) const = default;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -323,6 +379,9 @@ struct CardFacts
     bool kicked = false;
     /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
     int timesKicked = 0;
+    /// `extraCostRepeated`: an optional additional cost that is no kicker was paid (Squad, Offspring; CR 702.33d).
+    bool extraCostRepeatedKnown = false;
+    bool extraCostRepeated = false;
     /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
     /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
     bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
@@ -352,6 +411,9 @@ struct CardFacts
     /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
     bool impendedKnown = false;
     bool impended = false;
+    /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
+    bool warpedKnown = false;
+    bool warped = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -440,6 +502,13 @@ struct CardFacts
     /// where the server reads the haunt links for a trigger of the haunting card; elsewhere unanswerable.
     bool hauntedBySourceKnown = false;
     bool hauntedBySource = false;
+    /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
+    /// unless the server filled it from its per-card exiler record.
+    bool exiledByYouKnown = false;
+    bool exiledByYou = false;
+    /// `surveilledThisTurn`: a Surveil put the card into the graveyard this turn.
+    bool surveilledKnown = false;
+    bool surveilledThisTurn = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
@@ -452,18 +521,40 @@ struct CardFacts
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
+    /// `wasDealtNonCombatDamageThisTurn`: a noncombat damage event this turn named the card as its recipient.
+    bool wasDealtNonCombatDamageKnown = false;
+    bool wasDealtNonCombatDamage = false;
     /// `dealtDamageThisTurn` (damage the card DEALT this turn, not received): read from the turn history's per-object
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
+    /// `dealtDamageToOppThisTurn`: the same record narrowed to damage dealt to a player other than the resolving one.
+    bool dealtDamageToOppKnown = false;
+    bool dealtDamageToOpp = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
     bool dealtCombatDamageByThisTurn = false;
+    /// `dealtDamagetoAny` / `dealtCombatDamagetoAny` ("has dealt damage"): the same card dealt some in an earlier turn.
+    /// The flag says that an earlier turn's record was cut short, so "never" can't be told.
+    bool dealtDamageEarlier = false;
+    bool dealtCombatDamageEarlier = false;
+    bool dealtDamageEarlierUnknown = false;
     /// The same record narrowed to combat damage dealt to a creature (`dealtCombatDamageThisTurn Creature`);
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
@@ -560,6 +651,7 @@ struct CardFacts
         int putterId = -1;
         QString kind;
         int amount = 0;
+        bool operator==(const CountersReceived &) const = default;
     };
     bool countersReceivedThisTurnKnown = false;
     QList<CountersReceived> countersReceivedThisTurn;
@@ -619,6 +711,8 @@ struct CardFacts
     bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
+    /// `hasAbility Activated.Exhaust`: an exhaust ability (`Exhaust$ True`) among the activated ones.
+    bool hasExhaustAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;
@@ -645,6 +739,10 @@ struct CardFacts
     /// permanent; false while the Tribute was left to the player).
     bool tributeDeclinedKnown = false;
     bool tributeDeclined = false;
+    /// `HasDevoured`: the permanent devoured a creature as it entered (the server keeps the devoured list; unset for a
+    /// refused or manual devour, which stays unknown).
+    bool hasDevouredKnown = false;
+    bool hasDevoured = false;
     /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
     bool fullyUnlockedKnown = false;
     bool fullyUnlocked = false;
@@ -692,12 +790,14 @@ struct CardFacts
     {
         bool known = false;
         QList<int> values;
+        bool operator==(const ManaValueRef &) const = default;
     };
     struct NameRef
     {
         bool known = false;
         QStringList names;
         ManaValueRef manaValues;
+        bool operator==(const NameRef &) const = default;
     };
     /// Reference card's types for `sharesCreatureTypeWith <ref>`.
     struct CreatureTypeRef
@@ -706,6 +806,7 @@ struct CardFacts
         bool typesMutable = false;
         bool changeling = false;
         QStringList types;
+        bool operator==(const CreatureTypeRef &) const = default;
     };
     /// Reference card's colours for `SharesColorWith <ref>` (full names, WUBRG order). `known` is true when every
     /// object of the reference set has known colours; an empty list is a colourless reference.
@@ -713,6 +814,7 @@ struct CardFacts
     {
         bool known = false;
         QStringList colors;
+        bool operator==(const ColorRef &) const = default;
     };
     NameRef sourceNameRef;             ///< bare / `Self`
     NameRef attachedHostNameRef;       ///< `Enchanted` / `Equipped`
@@ -748,6 +850,7 @@ struct CardFacts
         CreatureTypeRef types;
         /// `SharesColorWith Valid <selector>`: the colours of the cards the nested selector matched.
         ColorRef colors;
+        bool operator==(const CardSetRef &) const = default;
     };
     CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
     CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
@@ -788,6 +891,7 @@ struct CardFacts
     {
         bool known = false;
         bool isObject = false;
+        bool operator==(const TriggerObjectRef &) const = default;
     };
     TriggerObjectRef triggeredCardObject;     ///< `TriggeredCard`: the event's card
     TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
@@ -799,10 +903,17 @@ struct CardFacts
     /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
     /// board was read.
     BoardSummary boardSummary;
+    /// MostProminentCreatureTypeInLibrary: the creature subtypes tied for the most creature cards in the library being
+    /// searched, filled by the effect that searches it. Unknown (known false) anywhere else.
+    bool libraryCreatureTypesKnown = false;
+    QStringList libraryProminentCreatureTypes;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
     int sourceControllerId = -1;
+    /// Compared by the undo snapshots (#3313): defaulted, so no field can be forgotten. The shared facts compare by
+    /// address, which can only call equal facts different.
+    bool operator==(const CardFacts &) const = default;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it

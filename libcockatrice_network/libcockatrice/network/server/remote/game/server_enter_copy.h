@@ -16,6 +16,7 @@ class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct ResolveUndoStep;
 
 /**
  * S4-2: the questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
@@ -165,6 +166,19 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+/// The graveyard cards an "as this enters, exile a card from your graveyard" line may take; nullopt when the server
+/// can't tell whether one of them qualifies.
+std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScriptLibrary &library,
+                                                         const rules::EtbChooseSpec &spec,
+                                                         Server_Player *controller);
+/// Exiles @p chosen (null: nothing qualified) from the graveyard and makes it what @p card remembers. The undo steps
+/// are appended to @p steps.
+void exileAsEntered(Server_Game *game,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    Server_Card *chosen,
+                    GameEventStorage &ges,
+                    QList<ResolveUndoStep> &steps);
 /// Amplify: the cards in @p controller's hand that share a creature type with the permanent @p entering describes (a
 /// changeling shares every type), except @p excluded: a card entering at the same time can't be revealed (CR 702.38a).
 /// Read through the card facts, never the subtype text.

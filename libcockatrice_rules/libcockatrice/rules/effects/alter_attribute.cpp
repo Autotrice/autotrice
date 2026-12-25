@@ -8,9 +8,11 @@
 // or targeted permanent. Un-suspecting (`Activate$ False`) stays manual.
 //
 // t5b-attribute-flags: `Attributes$ Solved`, `Plotted`, `Saddled` and `Harnessed` are the one-way per-card
-// designations the resolve side sets (the shape check accepts them; what reads them is other slices). `Commander` stays
-// manual here: it also changes the player's commander list, its tax counter and its damage counters, and its demote
-// form uses `Defined$ ValidAll`.
+// designations the resolve side sets (the shape check accepts them; what reads them is other slices).
+//
+// t8-781: `Attributes$ Commander` (no `Activate`) makes the card its owner's commander (the commander list, its tax
+// counter and its damage counters, in a Commander game; `IncludeAllComponentCards$` only matters for a double-faced
+// card's other face and is read). Demoting (`Activate$ False`, `Defined$ ValidAll`) stays manual.
 //
 // PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell the prepared designation,
 // `Activate$ False` takes it away. Casting the copy of the prepare spell stays manual (see CardFace::prepareSpell).
@@ -31,6 +33,8 @@ namespace
 QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attributes", "RememberAltered"};
+    static const QSet<QString> commanderAllowed = {"ValidTgts",  "TargetMin",       "TargetMax",
+                                                   "Attributes", "RememberAltered", "IncludeAllComponentCards"};
     const QString attributes = ability.param(QStringLiteral("Attributes")).trimmed();
     // PREPARED-1: only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
     const bool prepared = attributes == QLatin1String("Prepared");
@@ -44,9 +48,10 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
             [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Activate"); });
     }
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
-    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    const bool commander = attributes == QLatin1String("Commander") && !ability.has(QStringLiteral("Activate"));
+    QStringList reasons = checkLinkParams(rest, commander ? commanderAllowed : allowed, playerChosen);
     if (attributes != QLatin1String("Suspected") && !prepared &&
-        !(oneWay && !ability.has(QStringLiteral("Activate")))) {
+        !(oneWay && !ability.has(QStringLiteral("Activate"))) && !commander) {
         reasons.append(QStringLiteral("attribute:") + (attributes.isEmpty() ? QStringLiteral("none") : attributes));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {

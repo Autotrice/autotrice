@@ -12,6 +12,8 @@
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -194,6 +196,23 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
     }
+    // t8-757: `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
+    // takes the value from the selector. A name no selector test reads stays refused.
+    if (ability.has(QStringLiteral("AbilityCount"))) {
+        const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
+        // Only X: the resolver (ZoneAllHandler::planMoveAll) and selectorXReadable evaluate SVar:X alone.
+        static const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)X(?![A-Za-z0-9_])"));
+        if (var == QLatin1String("X") && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
+            allowedHere.insert(QStringLiteral("AbilityCount"));
+        }
+    }
+    // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
+    // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.
+    if (ability.has(QStringLiteral("ChangeNum")) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1") &&
+        ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("TopGraveyardCreature"))) {
+        allowedHere.insert(QStringLiteral("ChangeNum"));
+    }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
@@ -372,6 +391,26 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                   to == ZoneMoveSpec::Zone::Hand || to == ZoneMoveSpec::Zone::Battlefield ||
                                   to == ZoneMoveSpec::Zone::Command;
     }
+    // Several origin zones moved one after the other (`Origin$ Graveyard,Exile | Destination$ Hand`): no target
+    // player and no UseAllOriginZones, so the handler runs one move per origin. Each origin must be a zone it moves
+    // from, the origins must differ, and the destination must differ from each; no library placement is involved.
+    bool multiOriginList = !playerTargeted && !useAll && spec.origins.size() >= 2 && spec.hasDestination &&
+                           !ability.has(QStringLiteral("Shuffle")) && !ability.has(QStringLiteral("LibraryPosition")) &&
+                           !ability.has(QStringLiteral("RandomOrder")) && !ability.has(QStringLiteral("ValidTgts"));
+    QSet<ZoneMoveSpec::Zone> seenListOrigins;
+    for (const ZoneMoveSpec::Zone z : spec.origins) {
+        const bool okOrigin = z == ZoneMoveSpec::Zone::Hand || z == ZoneMoveSpec::Zone::Graveyard ||
+                              z == ZoneMoveSpec::Zone::Battlefield || z == ZoneMoveSpec::Zone::Exile;
+        if (!okOrigin || seenListOrigins.contains(z) || z == spec.destination) {
+            multiOriginList = false;
+        }
+        seenListOrigins.insert(z);
+    }
+    if (multiOriginList) {
+        const ZoneMoveSpec::Zone to = spec.destination;
+        multiOriginList = to == ZoneMoveSpec::Zone::Exile || to == ZoneMoveSpec::Zone::Graveyard ||
+                          to == ZoneMoveSpec::Zone::Hand || to == ZoneMoveSpec::Zone::Battlefield;
+    }
     const QString shuffleVal = ability.param(QStringLiteral("Shuffle")).trimmed();
     const bool hasShuffle = ability.has(QStringLiteral("Shuffle"));
     const bool shuffleTrue = shuffleVal == QLatin1String("True");
@@ -389,6 +428,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // checked below: Shuffle$ True into the library, no LibraryPosition / RandomOrder
     } else if (multiOriginPlayerTarget) {
         // one move per origin, each one the single-origin rules below already run for a targeted player
+    } else if (multiOriginList) {
+        // one move per origin, each one the single-origin rules below already run
+    } else if (spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Command && spec.hasDestination &&
+               spec.destination == ZoneMoveSpec::Zone::Battlefield && !playerTargeted &&
+               !ability.has(QStringLiteral("ValidTgts"))) {
+        // Command zone onto the battlefield ("put all commanders from the command zone onto the battlefield"): the
+        // handler scans each player's command zone like any other origin.
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
