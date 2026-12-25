@@ -1361,8 +1361,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
         "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "sVars",
-        "AddSVar",         "AtEOT"};
+        "AddSVar",         "AtEOT",         "ExileOnLost"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // `ExileOnLost$ True`: the effect object is exiled once it stops applying. Entries here simply lapse (nothing is
+    // left on a zone), so only the true form is the same thing.
+    if (link.has(QStringLiteral("ExileOnLost")) &&
+        link.param(QStringLiteral("ExileOnLost")).trimmed() != QLatin1String("True")) {
+        spec.reasons.append(QStringLiteral("param:Effect.ExileOnLost"));
+    }
     // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
     // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
     spec.reasons.removeAll(QStringLiteral("defined:Effect.You"));
@@ -2254,6 +2260,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.untilEndOfCombatNextTurn = true; // only a play permission can end at that combat: checked below
     } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
         spec.untilHostLeaves = true; // an end-of-turn effect that also ends with its source: see EffectStatic
+    } else if (duration == QLatin1String("UntilHostLeavesPlayOrEndOfCombat")) {
+        // Both ends at once: the host guard of UntilHostLeavesPlayOrEOT plus the end-of-combat lapse.
+        spec.untilHostLeaves = true;
+        spec.untilEndOfCombat = true;
     } else if (duration == QLatin1String("AsLongAsControl")) {
         spec.whileControlled = true; // tied to its source: a play permission, or an entry that lapses with the source
     } else if (duration == QLatin1String("UntilUntaps")) {
@@ -2944,7 +2954,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early
     }
     if (spec.untilHostLeaves && !spec.mayPlay.isEmpty()) {
-        spec.reasons.append(QStringLiteral("duration:UntilHostLeavesPlayOrEOT")); // nor can a stored permission here
+        spec.reasons.append(QStringLiteral("duration:") + duration); // nor can a stored permission here
     }
     spec.reasons.removeDuplicates();
     return spec;
