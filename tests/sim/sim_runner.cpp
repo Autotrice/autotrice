@@ -1007,10 +1007,17 @@ private:
         // The cap is reached when the probed command pushes the history past 50 between the two dumps, not only when the
         // earlier dump was already full: an undo of a resolve that pushed 2 records onto 49 cannot bring back the evicted one.
         if (historyActions(want) >= 50 || historyActions(want) + newHistoryRecords > 50) {
-            const auto noHistory = [](const QStringList &in) {
+            // The evicted entry can have been the only resolve left: then no last resolve is named either. A different
+            // last resolve is still a mismatch.
+            const QLatin1String lastResolve("game last_resolve_");
+            const bool lastResolveEvicted =
+                std::none_of(got.lines.cbegin(), got.lines.cend(),
+                             [&lastResolve](const QString &l) { return l.startsWith(lastResolve); });
+            const auto noHistory = [&](const QStringList &in) {
                 QStringList out;
                 for (const QString &l : in) {
-                    if (!l.startsWith(QLatin1String("game resolve_history "))) {
+                    if (!l.startsWith(QLatin1String("game resolve_history ")) &&
+                        !(lastResolveEvicted && l.startsWith(lastResolve))) {
                         out << l;
                     }
                 }
