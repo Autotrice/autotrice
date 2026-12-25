@@ -1186,6 +1186,45 @@ TEST_F(AltCostTest, ManaRestrictionOnTheAlternativeCostRefusesAForestAndFloating
     EXPECT_EQ(pool(p, "g"), 1);
 }
 
+TEST_F(AltCostTest, ManaRestrictionAcceptsFloatingManaRecordedAsFromATreasure)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Rhox", p);
+    // A Treasure was sacrificed for {G} beforehand: the pool holds that mana with its recorded origin.
+    setPool(p, "g", 1);
+    rules::ProvenanceLot lot;
+    lot.type = rules::ManaPool::indexOf(QLatin1Char('G'));
+    lot.count = 1;
+    lot.facts = rules::ManaOrigin::Treasure | rules::ManaOrigin::Artifact;
+    p->restrictedMana().addProvenance(lot);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 0);
+}
+
+TEST_F(AltCostTest, ManaRestrictionRefusesAManualPoolPaymentOfMixedFloatingMana)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Rhox", p);
+    // One {G} from a Treasure and one from a Forest: only the Treasure's may pay, so two can't be spent.
+    setPool(p, "g", 2);
+    rules::ProvenanceLot lot;
+    lot.type = rules::ManaPool::indexOf(QLatin1Char('G'));
+    lot.count = 1;
+    lot.facts = rules::ManaOrigin::Treasure | rules::ManaOrigin::Artifact;
+    p->restrictedMana().addProvenance(lot);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true, .hasPayment = true, .g = 2});
+    EXPECT_FALSE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(pool(p, "g"), 2);
+    GameEventStorage ges2;
+    Paid ok = pay(p, spell, ges2, Pay{.alt = true, .hasPayment = true, .g = 1});
+    EXPECT_TRUE(ok.response.paid()) << ok.response.DebugString();
+}
+
 TEST_F(AltCostTest, KickerStillAddsToTheAlternativeCost)
 {
     startGame();
