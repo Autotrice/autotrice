@@ -74,6 +74,35 @@ void TurnHistory::addCast(const TurnCast &cast)
     }
 }
 
+void TurnHistory::carryDamageDealers(const TurnHistory &previous)
+{
+    damageDoneEarlierBy = previous.damageDoneEarlierBy;
+    combatDamageDoneEarlierBy = previous.combatDamageDoneEarlierBy;
+    damageEarlierTruncated = previous.damageEarlierTruncated || previous.damageTruncated;
+    for (auto it = previous.damageDoneBy.cbegin(); it != previous.damageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            damageDoneEarlierBy.insert(it.key());
+        }
+    }
+    for (auto it = previous.combatDamageDoneBy.cbegin(); it != previous.combatDamageDoneBy.cend(); ++it) {
+        if (it.value() > 0) {
+            combatDamageDoneEarlierBy.insert(it.key());
+        }
+    }
+}
+
+void TurnHistory::setCastKicks(int playerId, quintptr card, int timesKicked)
+{
+    for (auto it = casts.rbegin(); it != casts.rend(); ++it) {
+        if (it->casterId == playerId && it->card == card) {
+            it->spell.card.kickedKnown = timesKicked >= 0;
+            it->spell.card.kicked = timesKicked > 0;
+            it->spell.card.timesKicked = std::max(0, timesKicked);
+            return;
+        }
+    }
+}
+
 void TurnHistory::forgetLastCast(int playerId)
 {
     if (casts.isEmpty() || casts.last().casterId != playerId) {

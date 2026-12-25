@@ -11,6 +11,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
@@ -219,6 +220,9 @@ private:
             step.counterId = id;
             step.delta = change;
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame(); game && change < 0) {
+                game->notePlayerCountersRemoved(p->getPlayerId(), counter->getName().trimmed().toLower(), -change);
+            }
         }
     }
 
@@ -858,15 +862,21 @@ public:
                 !why.isEmpty()) {
                 return why;
             }
+            // Every giver's counters are put on at once, so "plus one" effects and counter triggers see one total.
+            QList<QPair<EffectTarget, int>> givers;
+            int total = 0;
             for (const EffectTarget &t : subjects) {
                 if (!t.card || !t.controller || t.card == self.card || (ctx.isLeaving && ctx.isLeaving(t.card))) {
                     continue;
                 }
                 const int have = t.card->getCounter(t.card->counterIdForType(kind));
-                if (have <= 0) {
-                    continue;
+                if (have > 0) {
+                    givers.append({t, have});
+                    total += have;
                 }
-                int lands = have;
+            }
+            if (total > 0) {
+                int lands = total;
                 if (ctx.library) {
                     if (const Server_Card *replacer = effectsupport::blockingReplacer(
                             *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, self.card)) {
@@ -875,14 +885,18 @@ public:
                     }
                     lands = effectsupport::replacedCounterCount(*ctx.library, ctx.players, self.card,
                                                                 qobject_cast<const Server_Player *>(self.controller),
-                                                                kind, have, ctx.caster);
+                                                                kind, total, ctx.caster);
                     if (lands <= 0) {
-                        continue;
+                        return {};
                     }
                 }
-                out.effects.append(std::make_shared<CounterPickEffect>(t.controller, t.card, self.controller, self.card,
-                                                                       QMap<QString, int>{{kind, have}},
-                                                                       QMap<QString, int>{{kind, lands}}));
+                for (int i = 0; i < givers.size(); ++i) {
+                    const EffectTarget &giver = givers.at(i).first;
+                    const bool last = i + 1 == givers.size();
+                    out.effects.append(std::make_shared<CounterPickEffect>(
+                        giver.controller, giver.card, last ? self.controller : nullptr, last ? self.card : nullptr,
+                        QMap<QString, int>{{kind, givers.at(i).second}}, QMap<QString, int>{{kind, lands}}));
+                }
             }
             return {};
         }

@@ -3269,6 +3269,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<QPair<int, QString>, int> tokensOwed;
     // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
     QSet<int> tokenEffectsUsed;
+    // The bodies of preventing lines whose damage can't be prevented: run after all the damage, before the deaths.
+    QList<std::shared_ptr<PlannedEffect>> unpreventedBodies;
     // CR 510.2: all combat damage is dealt at once. A replacement body of one assignment can move a creature that
     // another assignment deals damage from (or to), so every assignment's source and victim card is looked up
     // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
@@ -3446,8 +3448,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (body->redirect || body->chain) {
                 // S5b: the redirect body's effects send the damage to the remembered card or player.
                 // t5b: a run-chain body's effects run in its place.
-                for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
-                    effect->execute(ges, record.steps);
+                if (body->hit.dealsToo) {
+                    // CR 615.12: the damage below is dealt; the body follows it, once all the damage is.
+                    unpreventedBodies.append(body->effects);
+                } else {
+                    for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
+                        effect->execute(ges, record.steps);
+                    }
+                }
+                if (body->hit.retiresEffect && body->hit.effectId >= 0) {
+                    tokenEffectsUsed.insert(body->hit.effectId); // used up after the event, like a token line's
                 }
                 summary += body->chain ? QStringLiteral("; %1 replaces %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
@@ -3455,7 +3465,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                        : QStringLiteral("; %1 redirects %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
                                              .arg(a.amount());
-                if (!(body->chain && body->hit.body.updated)) {
+                if (!body->hit.dealsToo && !(body->chain && body->hit.body.updated)) {
                     continue;
                 }
                 // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
@@ -3798,6 +3808,19 @@ QString CombatResolver::deal(Server_Player *dealer,
                 record.offeredTokens.append({attackerId, offer->getId()});
             }
         }
+    }
+    // The unpreventable-damage bodies (Weeping Angel's shuffle) run after the DamageDone offers, so a watcher of the
+    // damaged creature still sees it on the battlefield.
+    if (!unpreventedBodies.isEmpty()) {
+        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
+            effect->execute(ges, record.steps);
+        }
+        // A damaged card that such a body moved is no longer there to die.
+        const auto leftTable = [](const Server_Card *card) {
+            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        };
+        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
+        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
     }
     if (countersWent) {
         game->recomputeStatics(ges); // the deaths below read the toughness without those counters
@@ -4310,13 +4333,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
     // Phase 1: check everything before changing anything.
-    for (const ResolveUndoStep &step : record.steps) {
+    for (int at = 0; at < int(record.steps.size()); ++at) {
+        const ResolveUndoStep &step = record.steps.at(at);
         if (step.kind == ResolveUndoStep::Counter) {
             if (const QString problem = CardEffectResolver::checkCounterStep(game, step); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::LeaveBattlefield) {
-            if (const QString problem = creaturedamage::checkLeaveStep(game, step); !problem.isEmpty()) {
+            const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(record.steps, at);
+            if (const QString problem = creaturedamage::checkLeaveStep(game, checked); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::Life) {
@@ -4357,6 +4382,33 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             for (int cardId : step.drawnCardIds) {
                 if (!hand->getCard(cardId)) {
                     return QStringLiteral("a card drawn by the replaced damage is no longer in their hand");
+                }
+            }
+        }
+        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Shuffle")) {
+            // A body shuffled a card away: the old order only leads back to it while the library still holds every card
+            // of it, apart from those a later step here took (undone first).
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            const Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            QSet<int> held;
+            for (const Server_Card *card : deck->getCards()) {
+                held.insert(card->getId());
+            }
+            for (int later = at + 1; later < int(record.steps.size()); ++later) {
+                const ResolveUndoStep &laterStep = record.steps.at(later);
+                if (laterStep.playerId == step.playerId) {
+                    for (int cardId : laterStep.drawnCardIds + laterStep.milledCardIds) {
+                        held.insert(cardId);
+                    }
+                }
+            }
+            for (const QVariant &cardId : step.data.value(QStringLiteral("order")).toList()) {
+                if (!held.contains(cardId.toInt())) {
+                    return QStringLiteral("%1's library has changed since the damage was dealt")
+                        .arg(p->getPlayerName());
                 }
             }
         }

@@ -89,6 +89,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -4315,9 +4316,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     conditionLapsed = true;
                 }
             } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
+                // The players the declaration attacked are kept on the offer.
+                rules::TriggerContext attacked;
+                attacked.attackedPlayersKnown = face.triggers[index]
+                                                    .param(QStringLiteral("Mode"))
+                                                    .trimmed()
+                                                    .startsWith(QLatin1String("AttackersDeclared"));
+                attacked.attackedPlayerIds = card->getOfferedEvent().eventTargetPlayers;
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource(), triggeredCard);
+                    card->getOfferedTriggerSource(), triggeredCard,
+                    attacked.attackedPlayersKnown ? &attacked : nullptr);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -9082,13 +9091,16 @@ QString runResolveSegment(SegmentContext &seg,
     // victim; the holder then takes it like any other damage to a permanent.
     // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
     // the card or player it names (what else changes it there was ruled out by damageRedirect).
-    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
-        if (redirect.effectId >= 0 && !retiredEffects.contains(redirect.effectId)) {
-            retiredEffects.append(redirect.effectId);
+    auto useUpEffect = [&](int effectId) {
+        if (effectId >= 0 && !retiredEffects.contains(effectId)) {
+            retiredEffects.append(effectId);
             Step retire{Step::Handler, {}, 0};
-            retire.effect = std::make_shared<RetireEffectEffect>(game, redirect.effectId);
+            retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
             steps.append(retire);
         }
+    };
+    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
+        useUpEffect(redirect.effectId);
         if (redirect.holder) {
             return damageCardDirect(redirect.holder, redirect.holderController, amount);
         }
@@ -9112,7 +9124,7 @@ QString runResolveSegment(SegmentContext &seg,
             bodyContext.svars = &face.svars;
             effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                 game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
-                permanent, amount, false, effectDamageSource);
+                permanent, amount, false, effectDamageSource, linkRetired());
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
             }
@@ -9122,6 +9134,7 @@ QString runResolveSegment(SegmentContext &seg,
                     step.effect = effect;
                     steps.append(step);
                 }
+                useUpEffect(body.retireEffectId);
                 if (!body.updated) {
                     return QString(); // replaced: the damage is not dealt
                 }
@@ -12597,7 +12610,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            nullptr, hurtAmount, false, effectDamageSource);
+                            nullptr, hurtAmount, false, effectDamageSource, linkRetired());
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
@@ -12607,6 +12620,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 step.effect = effect;
                                 steps.append(step);
                             }
+                            useUpEffect(body.retireEffectId);
                             if (const int rest = hurtAmount - body.redirected; rest > 0) {
                                 const QString reason = applyPlayerDamage({p}, rest);
                                 if (!reason.isEmpty()) {
@@ -14297,6 +14311,7 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.counterId = counterId;
                         undoStep.delta = delta;
                         record.steps.append(undoStep);
+                        game->notePlayerCounterEvent(p->getPlayerId(), QStringLiteral("poison"), delta);
                     }
                     if (step.dealsDamage && delta > 0) {
                         noteDamage(step, p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
@@ -16696,27 +16711,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::LeaveBattlefield: {
-                ResolveUndoStep checked = step;
-                // A later shuffle step restores its library's order first, so cards shuffled into that library are
-                // back at the position the move left them before this step's undo reads it.
-                QSet<int> restoredLibraries;
-                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
-                    const ResolveUndoStep &laterStep = record.steps.at(later);
-                    if (laterStep.kind == ResolveUndoStep::Handler && laterStep.handler == QLatin1String("Shuffle") &&
-                        laterStep.data.contains(QStringLiteral("order"))) {
-                        restoredLibraries.insert(laterStep.playerId);
-                    }
-                }
-                if (!restoredLibraries.isEmpty()) {
-                    QList<ResolveSnapshotCard> kept;
-                    for (const ResolveSnapshotCard &snap : checked.leftBattlefield) {
-                        if (snap.destinationZone != QLatin1String(ZoneNames::DECK) ||
-                            !restoredLibraries.contains(snap.ownerId)) {
-                            kept.append(snap);
-                        }
-                    }
-                    checked.leftBattlefield = kept;
-                }
+                QList<ResolveUndoStep> steps = record.steps;
+                steps[stepIndex] = step; // without the cards a later step puts back
+                const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(steps, stepIndex);
                 const QString problem = creaturedamage::checkLeaveStep(game, checked);
                 if (!problem.isEmpty()) {
                     return problem;
@@ -17542,6 +17539,25 @@ creaturedamage::moveZeroToughness(Server_Game *game,
 
     moveDying(ges, record, dying, nullptr, noticePlayerId, false);
     return results;
+}
+
+ResolveUndoStep creaturedamage::withoutShuffledAway(const QList<ResolveUndoStep> &steps, int at)
+{
+    ResolveUndoStep checked = steps.at(at);
+    // A later shuffle step restores its library's order first, so cards shuffled into that library are back at the
+    // position the move left them before this step's undo reads it.
+    QSet<int> restoredLibraries;
+    for (int later = at + 1; later < int(steps.size()); ++later) {
+        const ResolveUndoStep &laterStep = steps.at(later);
+        if (laterStep.kind == ResolveUndoStep::Handler && laterStep.handler == QLatin1String("Shuffle") &&
+            laterStep.data.contains(QStringLiteral("order"))) {
+            restoredLibraries.insert(laterStep.playerId);
+        }
+    }
+    checked.leftBattlefield.removeIf([&](const ResolveSnapshotCard &snap) {
+        return snap.destinationZone == QLatin1String(ZoneNames::DECK) && restoredLibraries.contains(snap.ownerId);
+    });
+    return checked;
 }
 
 QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep &step)

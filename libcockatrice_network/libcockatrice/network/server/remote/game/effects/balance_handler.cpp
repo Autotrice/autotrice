@@ -51,8 +51,8 @@ struct Pick
 class BalanceEffect : public PlannedEffect
 {
 public:
-    BalanceEffect(Server_Game *_game, const rules::CardScriptLibrary *_library, QList<Pick> _picks)
-        : game(_game), library(_library), picks(std::move(_picks))
+    BalanceEffect(Server_Game *_game, const rules::CardScriptLibrary *_library, QList<Pick> _picks, QString _spellName)
+        : game(_game), library(_library), picks(std::move(_picks)), spellName(std::move(_spellName))
     {
     }
 
@@ -78,7 +78,7 @@ public:
             step.cards = sacrificed;
             QList<Event_GameLogNotice> notices;
             resolvearms::runLeaveStep(
-                game, *library, step, kFamily, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+                game, *library, step, spellName, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
             for (const Event_GameLogNotice &notice : notices) {
                 ges.enqueueGameEvent(notice, picks.first().holder->getPlayerId());
             }
@@ -94,6 +94,7 @@ private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
     QList<Pick> picks;
+    QString spellName; ///< the card resolved, named in the gap log and the notices
 };
 
 class BalanceHandler : public EffectHandler
@@ -265,7 +266,8 @@ public:
             }
         }
         if (!picks.isEmpty()) {
-            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks));
+            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks,
+                                                               ctx.spell ? nameOf(ctx.spell) : QString(kFamily)));
         }
         return {};
     }

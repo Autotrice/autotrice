@@ -512,6 +512,11 @@ struct CardFacts
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
     bool dealtCombatDamageByThisTurn = false;
+    /// `dealtDamagetoAny` / `dealtCombatDamagetoAny` ("has dealt damage"): the same card dealt some in an earlier turn.
+    /// The flag says that an earlier turn's record was cut short, so "never" can't be told.
+    bool dealtDamageEarlier = false;
+    bool dealtCombatDamageEarlier = false;
+    bool dealtDamageEarlierUnknown = false;
     /// The same record narrowed to combat damage dealt to a creature (`dealtCombatDamageThisTurn Creature`);
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;

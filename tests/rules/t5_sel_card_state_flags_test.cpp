@@ -55,6 +55,10 @@ TEST(T5SelCardStateFlags, DealtDamageToAnyReadsTheTurnHistory)
     f.dealtDamageByThisTurn = true;
     EXPECT_EQ(match("Card.dealtDamagetoAny", f), Match::Yes);
     EXPECT_EQ(match("Card.!dealtDamagetoAny", f), Match::No);
+    // Damage dealt in an earlier turn still counts.
+    f.dealtDamageByThisTurn = false;
+    f.dealtDamageEarlier = true;
+    EXPECT_EQ(match("Card.dealtDamagetoAny", f), Match::Yes);
 }
 
 TEST(T5SelCardStateFlags, PartyIsOneOfTheFourClasses)
