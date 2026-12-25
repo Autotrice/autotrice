@@ -227,7 +227,18 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
-    if (targeted) {
+    // `ValidTgts$ <player> | Choices$ <...ControlledBy TargetedPlayer>` (Hunted Nightmare): the target is no subject,
+    // it only says whose permanents the pick is made from. One player, and the pick must read them.
+    bool picksForTarget = false;
+    if (targeted && ability.has(QStringLiteral("Choices")) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const QString pick = ability.param(QStringLiteral("Choices"));
+        picksForTarget = spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported() &&
+                         (pick.contains(QLatin1String("ControlledBy TargetedPlayer")) ||
+                          pick.contains(QLatin1String("ControlledBy ThisTargetedPlayer")));
+    }
+    if (targeted && !picksForTarget) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
         // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
@@ -247,7 +258,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         // chose the player), so it is not a second subject either.
         const bool namesChosenPlayer =
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
-        if (targeted ||
+        if ((targeted && !picksForTarget) ||
             (ability.has(QStringLiteral("Defined")) &&
              ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
