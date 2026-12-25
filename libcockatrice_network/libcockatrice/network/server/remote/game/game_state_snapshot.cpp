@@ -883,14 +883,20 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         return places;
     };
     QHash<const Server_Card *, ZoneKey> placesBefore;
-    if (!delta.cards.isEmpty() || !delta.players.isEmpty()) {
+    if (!delta.cards.isEmpty() || !delta.added.isEmpty() || !delta.players.isEmpty()) {
         placesBefore = placesIn(before);
         const QHash<const Server_Card *, ZoneKey> placesNow = placesIn(after);
-        for (auto it = delta.cards.constBegin(); it != delta.cards.constEnd(); ++it) {
-            const auto place = placesNow.constFind(it.key());
+        const auto noteAfter = [&](const Server_Card *card) {
+            const auto place = placesNow.constFind(card);
             if (place != placesNow.constEnd()) {
-                delta.placesAfter.insert(it.key(), place.value());
+                delta.placesAfter.insert(card, place.value());
             }
+        };
+        for (auto it = delta.cards.constBegin(); it != delta.cards.constEnd(); ++it) {
+            noteAfter(it.key());
+        }
+        for (const Server_Card *card : std::as_const(delta.added)) {
+            noteAfter(card);
         }
     }
     const auto notePlace = [&](const Server_Card *card) {
@@ -928,6 +934,10 @@ bool GameStateDelta::isEmpty() const
 QSet<const Server_Card *> GameStateDelta::referencedCards() const
 {
     QSet<const Server_Card *> out;
+    // Held, so no other card can get the address of one that is gone.
+    for (const Server_Card *card : added) {
+        out.insert(card);
+    }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         out.insert(it.key());
         // apply() points the card back at its stash, so the stash must be kept alive too, even when it is unchanged
@@ -966,12 +976,20 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
 bool GameStateDelta::apply(Server_Game *game) const
 {
     const QSet<Server_Card *> live = liveCards(game);
+    // #3668: a token that is gone may have been made again by an earlier undo.
+    const QList<Server_Card *> none;
+    const CardsMadeAgain madeAgain(game, live, none);
+    QList<Server_Card *> toRetire;
     for (Server_Card *card : added) {
-        if (!live.contains(card)) {
+        const ZoneKey place = placesAfter.value(card, NO_PLACE);
+        const Server_AbstractPlayer *player = game->getPlayers().value(place.first, nullptr);
+        Server_Card *current = madeAgain.current(card, player ? player->getZones().value(place.second) : nullptr);
+        if (!current) {
             return false;
         }
+        toRetire.append(current);
     }
-    if (!writeBack(game, cards, zones, players, this, added)) {
+    if (!writeBack(game, cards, zones, players, this, toRetire)) {
         return false;
     }
     if (this->game) {
