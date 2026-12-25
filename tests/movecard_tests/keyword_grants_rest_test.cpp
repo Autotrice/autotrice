@@ -489,6 +489,14 @@ TEST_F(KeywordGrantsRestTest, OwnColoursAndControlledColoursProtection)
     ASSERT_NE(ctrlGuard, nullptr);
     EXPECT_EQ(protectedFrom(LIB, ctrlGuard, greenBolt), rules::Match::Yes);
     EXPECT_EQ(protectedFrom(LIB, ctrlGuard, redBolt), rules::Match::No);
+
+    // CR 702.26b: a phased-out red permanent contributes no colour to "colours you control".
+    Server_Card *redGoblin = put(players[0], QStringLiteral("Test Goblin"));
+    ASSERT_NE(redGoblin, nullptr);
+    EXPECT_EQ(protectedFrom(LIB, ctrlGuard, redBolt), rules::Match::Yes);
+    redGoblin->setPhasedOut(true);
+    EXPECT_EQ(protectedFrom(LIB, ctrlGuard, redBolt), rules::Match::No);
+    EXPECT_EQ(protectedFrom(LIB, ctrlGuard, greenBolt), rules::Match::Yes);
 }
 
 TEST_F(KeywordGrantsRestTest, ChosenTypeProtectionAutomationOffGrantsNothing)

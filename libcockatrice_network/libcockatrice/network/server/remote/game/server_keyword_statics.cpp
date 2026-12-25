@@ -1422,6 +1422,9 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
         const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
         holder.youColorsKnown = youKnown && table;
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+            }
             const rules::CardFacts f = serverrules::factsOf(library, card, true, false);
             if (!f.colorsKnown) {
                 holder.youColorsKnown = false;
