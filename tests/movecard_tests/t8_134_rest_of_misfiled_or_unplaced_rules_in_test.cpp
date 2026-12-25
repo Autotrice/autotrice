@@ -572,6 +572,57 @@ TEST(T8134Support, SentenceKeywordSelectorKeepsItsCommas)
     EXPECT_EQ(selector.unsupported, QStringList{});
 }
 
+TEST(T8134Support, ATrailingAlternativeAfterASentenceKeywordIsRefused)
+{
+    const QString without = QStringLiteral("Card.without") + QLatin1String(kMarker);
+    for (const QString &text :
+         {without + QStringLiteral(",Creature"), without + QStringLiteral(", Creature.YouCtrl"),
+          without + QStringLiteral(",creature"), QStringLiteral("Card.withAt the beginning of your upkeep,Artifact"),
+          QStringLiteral("Creature.withAt the beginning of your end step, draw a card, Land")}) {
+        EXPECT_FALSE(rules::ValidSelector::parse(text).isSupported()) << text.toStdString();
+    }
+}
+
+TEST(T8134Support, PlusEndsTheSentenceKeyword)
+{
+    const QString text = QStringLiteral("Card.without") + QLatin1String(kMarker) + QStringLiteral("+YouCtrl");
+    const rules::ValidSelector one = rules::ValidSelector::parse(text);
+    const rules::ValidSelector two = rules::ValidSelector::parse(text + QStringLiteral(",Artifact"));
+    EXPECT_EQ(one.unsupported, QStringList{});
+    EXPECT_EQ(two.unsupported, QStringList{});
+    rules::CardFacts card;
+    card.typesKnown = true;
+    card.types = {QStringLiteral("Artifact")};
+    card.youControl = true;
+    card.keywordsKnown = true;
+    EXPECT_EQ(one.matches(card), rules::Match::Yes);
+    card.youControl = false;
+    EXPECT_EQ(one.matches(card), rules::Match::No);
+    card.keywords = {QLatin1String(kMarker)};
+    card.youControl = true;
+    EXPECT_EQ(one.matches(card), rules::Match::No);
+    // After the `+` a comma separates alternatives again: this card only matches the second one.
+    EXPECT_EQ(two.matches(card), rules::Match::Yes);
+}
+
+TEST(T8134Support, OtherSentenceKeywordFormsStayRefused)
+{
+    for (const char *text : {
+             // Only `with` / `without` name a sentence keyword.
+             "Card.hasKeywordAt the beginning of your upkeep, destroy this creature",
+             "Card.At the beginning of your upkeep, destroy this creature",
+             "At the beginning of your upkeep, destroy this creature",
+             // No sentence after the opening words.
+             "Card.withAt the beginning of ",
+             // A `+` inside the sentence ends it.
+             "Card.withoutAt the beginning of your upkeep, put a +1/+1 counter on it",
+             // Only a sentence with this opening keeps its commas.
+             "Card.withoutWhenever this creature attacks, draw a card",
+         }) {
+        EXPECT_FALSE(rules::ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
+    }
+}
+
 TEST(T8134Support, AnimateGrantsTheSentenceAsAKeyword)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kPiper));
@@ -643,6 +694,35 @@ TEST_F(T8134Test, UndoingTheFirstGrantRemovesTheMark)
     EXPECT_EQ(markers(bear), 0);
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(offersFrom(bear).size(), 0);
+}
+
+TEST_F(T8134Test, AnOpponentPaysAtTheirOwnUpkeepAfterThePiperLeft)
+{
+    startGame();
+    Server_Card *piper = put(players[0], "Test Piper");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_TRUE(piper && bear);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(piper->getId());
+    cmd->set_ability_index(0);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrowCmd(players[0], ability, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+    ASSERT_EQ(markers(bear), 1);
+    ASSERT_EQ(moveCmd(players[0], {piper}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "not the piper controller's upkeep";
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    floatMana(players[1], 'G', 2);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1])[0]), Response::RespOk);
+    answer(players[1], 0);
+    EXPECT_EQ(pool(players[1], 'G'), 1);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, bear));
 }
 
 TEST_F(T8134Test, UpkeepCostsOnePerMusicCounterAndDecliningDestroys)

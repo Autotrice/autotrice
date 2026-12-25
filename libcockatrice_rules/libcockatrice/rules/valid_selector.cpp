@@ -996,24 +996,37 @@ constexpr QChar kEscapedComma = QChar(0x1F);
 
 /// SENTENCE-KW: a keyword that is a whole rules sentence starts like this (Musician's `Keywords$ At the beginning of
 /// your upkeep, ...`), and `with` / `without` it names it with its commas.
-const QString kSentenceKeywordStart = QStringLiteral("At the beginning of ");
+constexpr QLatin1String kSentenceKeywordStart("At the beginning of ");
 
-/// Keeps a sentence keyword's commas out of the alternative split: from the sentence to the next `+`.
-QString protectSentenceKeywords(QString text)
+/// Keeps a sentence keyword's commas out of the alternative split: from the sentence to the next `+`. A comma of the
+/// sentence is prose, followed by a space and a lower case word. Any other comma may start another alternative
+/// (`...,Creature`), so the form is refused (false) and that sentence is left as written.
+bool protectSentenceKeywords(QString &text)
 {
+    bool readable = true;
     const QString marker = QLatin1String("with");
     for (qsizetype at = text.indexOf(kSentenceKeywordStart); at >= 0;
          at = text.indexOf(kSentenceKeywordStart, at + 1)) {
         if (!text.left(at).endsWith(marker) && !text.left(at).endsWith(marker + QLatin1String("out"))) {
             continue;
         }
+        QList<qsizetype> commas;
+        bool prose = true;
         for (qsizetype i = at; i < text.size() && text.at(i) != QLatin1Char('+'); ++i) {
             if (text.at(i) == QLatin1Char(',')) {
-                text[i] = kEscapedComma;
+                commas.append(i);
+                prose = prose && i + 2 < text.size() && text.at(i + 1) == QLatin1Char(' ') && text.at(i + 2).isLower();
             }
         }
+        if (!prose) {
+            readable = false;
+            continue;
+        }
+        for (const qsizetype i : std::as_const(commas)) {
+            text[i] = kEscapedComma;
+        }
     }
-    return text;
+    return readable;
 }
 
 /// `withFlying` / `withoutFlying`: the keyword and whether it is negated. Counter and other
@@ -2929,8 +2942,10 @@ ValidSelector ValidSelector::parse(const QString &text,
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
     // name is read, so it does not split the alternatives.
-    const QString unsplit =
-        protectSentenceKeywords(text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma)));
+    QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    if (!protectSentenceKeywords(unsplit)) {
+        selector.unsupported.append(selector.source);
+    }
     for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
