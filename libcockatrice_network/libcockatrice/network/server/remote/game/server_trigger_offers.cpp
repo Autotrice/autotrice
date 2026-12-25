@@ -70,6 +70,9 @@ struct Watcher
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
     // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
     bool granted = false;
+    /// The players the card that granted the trigger remembered (`Player.OriginalHostRemembered`), when it is known.
+    QList<int> grantHostPlayers;
+    bool grantHostPlayersKnown = false;
     QStringList grantSvars; ///< the trigger SVars of the granting face, parallel to effectPrep.specs
     QString grantName;      ///< the granting card, whose face holds the SVars
     QString grantProviderId;
@@ -193,6 +196,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+    }
+    if (event.kind == rules::TriggerSpec::Event::DamageDone && event.combatDamage && event.turnPlayerId >= 0) {
+        // Combat damage: the attacking player is the turn player, even when a blocker was the damage source.
+        // The DamageDone scope never sets hasTriggeredAttackerController, so this must not be nested under it.
+        record.attackerController = event.turnPlayerId;
     }
     if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
@@ -782,6 +790,8 @@ void offerTriggers(Server_Game *game,
                 Watcher watcher{
                     card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), watchers[w].controller};
                 watcher.granted = true;
+                watcher.grantHostPlayers = line.hostPlayers;
+                watcher.grantHostPlayersKnown = line.hostPlayersKnown;
                 watcher.grantSvars = line.svars;
                 // A gained trigger is printed on the card the ability comes from: the offer is named after that card,
                 // whose SVars hold the Execute$ chain. An AddTrigger$ grant is named after its grantor.
@@ -1827,6 +1837,19 @@ void offerTriggers(Server_Game *game,
                     } else if (damagedPlayer && watcher.card && watcher.card->isRememberedKnown()) {
                         context.damageTargetIsRemembered =
                             watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                    }
+                    // `Player.OriginalHostRemembered`: the players the card that granted this trigger remembered
+                    // (a printed trigger's host is the watcher card itself).
+                    context.damageTargetIsOriginalHostRemembered = false;
+                    if (damagedPlayer) {
+                        if (watcher.granted) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.grantHostPlayersKnown &&
+                                watcher.grantHostPlayers.contains(event.damagedPlayerId);
+                        } else if (watcher.card && watcher.card->isRememberedKnown()) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                        }
                     }
                     // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
                     context.damageTargetMoreLandsThanYou = false;

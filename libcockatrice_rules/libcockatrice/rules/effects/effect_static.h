@@ -191,6 +191,10 @@ struct EffectReplacementLine
     /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount. The
     /// tail may be absent (t8-487): then @ref retiresEffect stays false and the shield lasts.
     bool gainsLife = false;
+    /// A `GainLife` prevention line (`Prevent$ True`) whose `ValidPlayer$` was `Player.IsRemembered`: @ref line is
+    /// the same prevention with the player filter dropped, and the server applies it only to the players the Effect
+    /// remembered (Flames of the Blood Hand).
+    bool playerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});

@@ -1713,14 +1713,12 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTheNextOpponentToYourLeftAndTheNo
     // Every player but the target's controller (Fractured Identity).
     out.clear();
     ctx.targetedController = players[0];
-    EXPECT_TRUE(
-        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
     EXPECT_EQ(idsOf(out), (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
     // A targeted player is its own controller.
     out.clear();
     ctx.targetPlayer = players[2];
-    EXPECT_TRUE(
-        definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("NonTargetedController"), ctx, out).isEmpty());
     EXPECT_EQ(idsOf(out), (QList<int>{players[0]->getPlayerId(), players[1]->getPlayerId()}));
     // No target at all: a refusal, never a silent no-op.
     ctx.targetPlayer = nullptr;
@@ -2095,6 +2093,33 @@ TEST_F(DefinedResolverTest, EffectSourceNamesTheSourceAndRefusesWithoutOne)
     out.clear();
     EXPECT_FALSE(
         definedresolver::resolveCards(rules::DefinedSpec::parse("EffectSource"), ctx, ZoneNames::TABLE, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty());
+}
+
+// t8-390: `OriginalHost.inZoneBattlefield` names the host while it is on the battlefield, and nothing once it left.
+TEST_F(DefinedResolverTest, OriginalHostInZoneBattlefieldIsEmptyOnceTheHostLeft)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = put(players[0], "Test Bear", ZoneNames::STACK);
+    token->setOriginalHost(host);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.spell = token;
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse("OriginalHost.inZoneBattlefield");
+    QList<EffectTarget> out;
+    ASSERT_TRUE(definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, out).isEmpty());
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.first().card, host);
+
+    // The host moves to the graveyard: the filter now fails, so nothing is named and nothing is refused.
+    Server_Card *gone = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    token->setOriginalHost(gone);
+    out.clear();
+    EXPECT_TRUE(definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, out).isEmpty());
     EXPECT_TRUE(out.isEmpty());
 }
 
