@@ -3483,14 +3483,15 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded ||
-         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded) &&
+         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.altCostRecorded || record.faceRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
                 if (record.paidRecorded) {
                     spell->setPaidCards(std::nullopt, std::nullopt);
                     spell->setPaidReturned(std::nullopt);
+                    spell->setPaidTapped(std::nullopt);
                 }
                 if (record.xRecorded) {
                     spell->setXPaid(-1);
@@ -3617,9 +3618,15 @@ void grantSpentManaKeywords(Server_Game *game,
 const QStringList kCostKeywords = {
     // Convoke, Improvise and Delve are priced by CostPayer itself (KW-CONVOKE, KW-IMPROVISE, KW-DELVE): the
     // objects tapped or exiled are chosen with the payment.
-    QStringLiteral("Affinity"),        QStringLiteral("Kicker"),       QStringLiteral("Multikicker"),
-    QStringLiteral("Buyback"),         QStringLiteral("Flashback"),    QStringLiteral("Escape"),
-    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"), QStringLiteral("AlternateAdditionalCost"),
+    QStringLiteral("Affinity"),
+    QStringLiteral("Kicker"),
+    QStringLiteral("Multikicker"),
+    QStringLiteral("Buyback"),
+    QStringLiteral("Flashback"),
+    QStringLiteral("Escape"),
+    QStringLiteral("AlternativeCost"),
+    QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternateAdditionalCost"),
     // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
     QStringLiteral("Assist"),
 };
@@ -4574,17 +4581,19 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             if (pick.kind == rules::AltCostPick::Tap && card->getTapped()) {
                 continue;
             }
-            rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, spell);
+            // CR 602.2 / `Other`: an ability's own permanent is the source, so "other creature" never names it.
+            const Server_Card *abilityHost = spell ? spell->getOfferedTriggerSource() : nullptr;
+            rules::CardFacts facts =
+                serverrules::factsOf(library, card, true, abilityHost && card == abilityHost, false, spell);
             facts.ownerKnown = !tableZone;
             facts.youOwn = true;
             if (!pick.accepts(facts)) {
                 continue;
             }
             if (!pick.colors.isEmpty()) {
-                const rules::SpellFacts spell = serverrules::spellFactsOf(library, card, true);
-                bool all = spell.colorsKnown;
+                bool all = facts.colorsKnown;
                 for (const QString &color : pick.colors) {
-                    all = all && spell.colors.contains(color);
+                    all = all && facts.colors.contains(color);
                 }
                 if (!all) {
                     continue;
@@ -4817,6 +4826,13 @@ void applyAltPicks(Server_Game *game,
         for (const int id : chosen) {
             Server_Card *card = table ? table->getCard(id) : nullptr;
             if (card && mutators::setCardTapped(player, ges, card, true, true)) {
+                if (paidFacts) {
+                    // The creature's facts as it was tapped, so `Tapped$CardPower` reads the power at payment.
+                    paidFacts->append(serverrules::factsOf(library, card, true, false));
+                }
+                if (paidObjects) {
+                    paidObjects->append(recordObject(card)); // still on the battlefield: read live at resolve
+                }
                 record.tappedIds << id;
                 record.tappedNames << card->getName();
                 issues << QStringLiteral("tapped %1")
@@ -6102,7 +6118,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (extra.isSupported()) {
             const int chosen = spell->getExtraCostChoice();
             // Bargain is an optional additional cost: when unanswered (-1), treat it as "don't pay" for pricing.
-            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve can ask again.
+            // This allows paying mana to succeed without sacrificing, and leaves extraCostChoice unset (-1) so resolve
+            // can ask again.
             const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
@@ -7497,6 +7514,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
             // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidFacts));
+            record.paidRecorded = true;
+        } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
+            spell->setPaidTapped(std::optional<QList<rules::CardFacts>>(paidFacts), paidObjects);
             record.paidRecorded = true;
         } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
                                      altPickSpec->kind == rules::AltCostPick::Reveal ||

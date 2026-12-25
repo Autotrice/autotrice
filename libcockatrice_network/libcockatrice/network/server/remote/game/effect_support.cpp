@@ -869,6 +869,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
         board.paidExiled = ctx.spell->getPaidExiled();
+        board.paidTapped = ctx.spell->getPaidTapped();
+        if (board.paidTapped && ctx.library) {
+            // CR 608.2h: a creature the cost tapped is still the same object on the battlefield, so its power now
+            // counts; one that has left is read as it was when tapped.
+            const QList<RememberedObject> &objects = ctx.spell->getPaidTappedObjects();
+            for (int i = 0; i < objects.size() && i < board.paidTapped->size(); ++i) {
+                const Server_Card *live = sameObject(objects.at(i));
+                if (live && live->getZone() && live->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    const auto *owner = live->getZone()->getPlayer();
+                    (*board.paidTapped)[i] = serverrules::factsOf(*ctx.library, live, owner == ctx.caster);
+                }
+            }
+        }
     }
     if (source) {
         // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
