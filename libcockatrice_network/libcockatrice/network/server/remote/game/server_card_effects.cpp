@@ -11323,7 +11323,15 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
-        if (seg.isResume && steps.isEmpty()) {
+        // REFLEX-BOUND: a step gated on what the guarded step remembered runs under that step's verdict; its gate is
+        // not measured here, where the memory is only the planned one.
+        const bool boundStep = rememberBound && guardedeffect::boundRememberedStep(linkGates.at(linkIndex));
+        if (boundStep) {
+            if (linkgate::check(linkGates, linkIndex, handlerContext) == linkgate::skip()) {
+                ++supportedEffects; // the step planned before it remembers nothing at all
+                continue;
+            }
+        } else if (seg.isResume && steps.isEmpty()) {
             const QString now = linkgate::measureNow(linkGates, linkIndex, handlerContext);
             if (now == linkgate::skip()) {
                 ++supportedEffects;
@@ -11820,7 +11828,7 @@ QString runResolveSegment(SegmentContext &seg,
                 };
                 plan.effects = {std::make_shared<GuardedEffect>(noted(sharedGuard), plan.effects, caster->getPlayerId(),
                                                                 nameOf(card), what, game)};
-            } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars)) {
+            } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
                 // REFLEX-BOUND: planned as if the guarded step ran (its memory is the planned one), put on the stack
                 // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
                 if (!remembered.produced) {
