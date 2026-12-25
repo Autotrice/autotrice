@@ -73,7 +73,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Player *payer,
                                  const Server_Player *caster,
                                  const Server_Card *sourcePermanent,
-                                 const TriggerEventRecord *triggerEvent = nullptr)
+                                 const TriggerEventRecord *triggerEvent = nullptr,
+                                 const Server_Card *alsoExiled = nullptr)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -130,10 +131,25 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return true;
     }
     if (part.kind == QLatin1String("CollectEvidence")) {
-        // t8-712: any number of the payer's graveyard cards whose mana values total N; the pick link judges the exact
-        // total (and refuses with its own reason), so only an empty graveyard is certainly unpayable here.
+        // t8-712 / CR 701.59b: any number of the payer's graveyard cards whose mana values total at least N.
+        // @p alsoExiled is a card another part of the same cost exiles first, so it can't count. A card whose mana
+        // value can't be read counts as enough: the pick link then refuses with its own reason.
         const Server_CardZone *grave = payer->getZones().value(ZoneNames::GRAVE, nullptr);
-        return grave && !grave->getCards().isEmpty();
+        if (!grave) {
+            return false;
+        }
+        int total = 0;
+        for (const Server_Card *card : grave->getCards()) {
+            if (card == alsoExiled) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+            if (!facts.cmcKnown) {
+                return true;
+            }
+            total += facts.cmc;
+        }
+        return total >= part.amount;
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
@@ -415,8 +431,17 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Card *sourcePermanent,
                               const TriggerEventRecord *triggerEvent = nullptr)
 {
+    // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredCard>`) is gone before a CollectEvidence
+    // pick.
+    const Server_Card *alsoExiled = nullptr;
     for (const rules::CostPart &each : unless.allParts()) {
-        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent)) {
+        if (each.kind == QLatin1String("ExileAnyGrave") && triggerEvent) {
+            alsoExiled = triggerEvent->cardPtr();
+        }
+    }
+    for (const rules::CostPart &each : unless.allParts()) {
+        if (each.amount >= 1 &&
+            !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled)) {
             return false;
         }
     }
