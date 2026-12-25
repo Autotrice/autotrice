@@ -68,6 +68,7 @@ struct CountExpr::Node
         XPaid,
         ChosenNumber,
         TimesKicked,
+        TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
         TimesMutated, ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
@@ -3121,6 +3122,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TimesKicked:
             value = board.timesKicked;
             break;
+        case Node::TimesCostRepeated:
+            value = board.timesCostRepeated;
+            break;
         case Node::TimesMutated:
             value = board.timesMutated;
             break;
@@ -4970,6 +4974,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword == QLatin1String("TimesCostRepeated") && arg.isEmpty()) {
+        node->kind = Node::TimesCostRepeated;
         return node;
     }
     if (keyword == QLatin1String("TimesMutated") && arg.isEmpty()) {

@@ -175,6 +175,7 @@ struct Server_Game::RulesState
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;
+    bool currentTurnIsExtra = false; ///< the turn in progress was added by an extra-turn effect
     bool startingExtraTurnSkipUntap = false;
     std::optional<EffectStatic> startingExtraTurnDelayed;
     QList<ExtraPhaseEntry> extraPhaseQueue;
