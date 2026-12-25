@@ -8195,6 +8195,11 @@ QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId
     return rules->castOffers.take({casterId, spellCardId});
 }
 
+void Server_Game::noteCastKicks(int casterId, const Server_Card *spell, int timesKicked)
+{
+    editTurnHistory().setCastKicks(casterId, reinterpret_cast<quintptr>(spell), timesKicked);
+}
+
 bool Server_Game::forgetLastCast(int playerId)
 {
     QList<rules::SpellFacts> &mine = rules->spellsCastThisTurn[playerId];

@@ -202,11 +202,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
 
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
-
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
 /// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only

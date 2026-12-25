@@ -442,6 +442,9 @@ struct CardRulesState
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
+    /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
+    /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
+    bool escapeCast = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -1202,6 +1205,14 @@ public:
     int getSuspendCastBy() const
     {
         return rules.suspendCastBy;
+    }
+    bool getEscapeCast() const
+    {
+        return rules.escapeCast;
+    }
+    void setEscapeCast(bool value)
+    {
+        rules.escapeCast = value;
     }
     bool getExileInsteadOfGrave() const
     {

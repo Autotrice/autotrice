@@ -73,6 +73,18 @@ void TurnHistory::addCast(const TurnCast &cast)
     }
 }
 
+void TurnHistory::setCastKicks(int playerId, quintptr card, int timesKicked)
+{
+    for (auto it = casts.rbegin(); it != casts.rend(); ++it) {
+        if (it->casterId == playerId && it->card == card) {
+            it->spell.card.kickedKnown = timesKicked >= 0;
+            it->spell.card.kicked = timesKicked > 0;
+            it->spell.card.timesKicked = std::max(0, timesKicked);
+            return;
+        }
+    }
+}
+
 void TurnHistory::forgetLastCast(int playerId)
 {
     if (casts.isEmpty() || casts.last().casterId != playerId) {

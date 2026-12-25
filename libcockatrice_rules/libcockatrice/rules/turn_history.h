@@ -331,6 +331,8 @@ struct TurnHistory
     /// Drops the newest cast by @p playerId from `casts` and from every per-player window that kept it (a cast
     /// taken back). The caller has already checked it is the newest.
     void forgetLastCast(int playerId);
+    /// Records how often @p playerId's cast @p card was kicked, known once it is paid (-1: not known any more).
+    void setCastKicks(int playerId, quintptr card, int timesKicked);
     /// Spells @p viewerId cast since their own last turn began that match @p filter; nullopt when a matching spell's
     /// facts could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const;

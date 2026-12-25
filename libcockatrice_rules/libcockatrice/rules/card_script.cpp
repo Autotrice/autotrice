@@ -1494,15 +1494,17 @@ CardScript CardScript::parse(const QString &text)
                 }
                 face.triggers.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
-                face.triggers.append(ScriptAbility::parse(
-                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                                   "Execute$ FadingSac")));
                 face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
                 face.svars.insert(
                     QStringLiteral("FadingRemove"),
-                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ FADE | CounterNum$ 1"));
-                face.svars.insert(QStringLiteral("FadingSac"), QStringLiteral("DB$ Sacrifice"));
+                    QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ FADE | CounterNum$ 1 | "
+                                   "ConditionCheckSVar$ FadingLeft | ConditionSVarCompare$ GE1"));
+                // CR 702.32a: one trigger that decides as it resolves, so a last counter spent in response still
+                // leaves nothing to remove and the permanent is sacrificed.
+                face.svars.insert(QStringLiteral("FadingSac"),
+                                  QStringLiteral("DB$ Sacrifice | ConditionCheckSVar$ FadingLeft | "
+                                                 "ConditionSVarCompare$ LT1 | SubAbility$ FadingRemove"));
             }
         }
         for (const QString &keyword : std::as_const(etbKeywords)) {

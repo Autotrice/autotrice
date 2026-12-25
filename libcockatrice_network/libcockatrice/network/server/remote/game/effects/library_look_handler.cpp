@@ -993,7 +993,7 @@ public:
                 rules::CardFacts selectorRefs;
                 for (const rules::ValidSelector &kind : kinds) {
                     serverrules::fillSelectorRefFacts(selectorRefs, kind, ctx.game, *ctx.library,
-                                                      ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                                      ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
                 }
                 for (Server_Card *c : looked) {
                     const bool mine = p == ctx.caster;

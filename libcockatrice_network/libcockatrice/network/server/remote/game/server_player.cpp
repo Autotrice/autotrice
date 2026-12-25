@@ -4412,6 +4412,19 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             rc.setResponseExtension(re);
             return Response::RespContextError;
         }
+        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0) {
+            // A required "sacrifice or discard" question that was lost (another question was open, it timed out or it
+            // was cancelled) is asked again.
+            const rules::CardScriptLibrary *scripts = game->getRoom()->getServer()->getCardScriptLibrary();
+            const serverrules::FaceChoice chosen =
+                scripts ? serverrules::chooseFace(*scripts, spell) : serverrules::FaceChoice();
+            if (chosen) {
+                const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]);
+                if (extra.isSupported() && !extra.optional) {
+                    openCastChoice(spell, ges);
+                }
+            }
+        }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
                 auto *re = new Response_PayCost;

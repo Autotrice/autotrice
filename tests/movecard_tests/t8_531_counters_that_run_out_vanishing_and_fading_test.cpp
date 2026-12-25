@@ -392,27 +392,26 @@ TEST(VanishingFadingParse, VanishingExpandsToEtbCountersUpkeepRemovalAndSacrific
     }
 }
 
-TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndGatedUpkeepTriggersThatCheckBeforeRemoving)
+TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndOneUpkeepTriggerThatDecidesAsItResolves)
 {
     const rules::CardScript script =
         rules::CardScript::parse(QStringLiteral("Name:X\nTypes:Creature\nPT:1/1\nK:Fading:3\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
     EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:FADE:3"))) << face.keywords.join(",").toStdString();
-    ASSERT_EQ(face.triggers.size(), 2) << "one removes while there is a counter, one sacrifices when there is none";
+    ASSERT_EQ(face.triggers.size(), 1) << "it sacrifices when there is no counter, or else removes one";
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("CheckSVar")), QStringLiteral("FadingLeft"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("SVarCompare")), QStringLiteral("GE1"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("CheckSVar")), QStringLiteral("FadingLeft"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("SVarCompare")), QStringLiteral("LT1"));
+    EXPECT_FALSE(face.triggers[0].has(QStringLiteral("CheckSVar")));
     EXPECT_EQ(face.svars.value(QStringLiteral("FadingLeft")), QStringLiteral("Count$CardCounters.FADE"));
-    const rules::ScriptAbility remove =
+    const rules::ScriptAbility sacrifice =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[0].param(QStringLiteral("Execute"))));
+    EXPECT_EQ(sacrifice.api, QStringLiteral("Sacrifice"));
+    EXPECT_EQ(sacrifice.param(QStringLiteral("ConditionSVarCompare")), QStringLiteral("LT1"));
+    const rules::ScriptAbility remove =
+        rules::ScriptAbility::parse(face.svars.value(sacrifice.param(QStringLiteral("SubAbility"))));
     EXPECT_EQ(remove.api, QStringLiteral("RemoveCounter"));
     EXPECT_EQ(remove.param(QStringLiteral("CounterType")), QStringLiteral("FADE"));
-    const rules::ScriptAbility sacrifice =
-        rules::ScriptAbility::parse(face.svars.value(face.triggers[1].param(QStringLiteral("Execute"))));
-    EXPECT_EQ(sacrifice.api, QStringLiteral("Sacrifice"));
+    EXPECT_EQ(remove.param(QStringLiteral("ConditionSVarCompare")), QStringLiteral("GE1"));
 
     const rules::FaceSupport support = rules::checkSupport(face);
     ASSERT_EQ(support.keywordLines.size(), 2);
