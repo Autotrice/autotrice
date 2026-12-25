@@ -4982,6 +4982,31 @@ void Server_Game::holdUntapRestricted()
             rules->untapHolds.append({activePlayer, card->getId()});
         }
     }
+    // REPL-UNTAP-COUNTER: a permanent whose untap a line replaces with taking counters off stays tapped and loses
+    // them; with the untap-if-removed tail it untaps when at least one came off.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        for (const effectsupport::UntapCounterTake &take :
+             effectsupport::untapCounterTakes(this, *library, activePlayer)) {
+            Server_Card *card = activeTable ? activeTable->getCard(take.cardId) : nullptr;
+            if (!card || card->getDoesntUntap()) {
+                continue; // already held (exert, stun, static or effect hold): it doesn't untap, so nothing is replaced
+            }
+            const int counterId = card->counterIdForType(take.counterType);
+            const int have = counterId >= 0 ? card->getCounter(counterId) : 0;
+            const int removed = take.amount == 0 ? have : qMin(have, take.amount);
+            if (removed > 0) {
+                (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, take.counterType,
+                                                     have - removed);
+            }
+            if (take.untapIfRemoved && removed > 0) {
+                continue;
+            }
+            active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                      QStringLiteral("1"));
+            rules->untapHolds.append({activePlayer, card->getId()});
+        }
+    }
     // PLAYER-UNTAP-ADJUST: `AddKeyword$ UntapAdjust:<sel>:<n>` on a player. When more than <n> matching permanents
     // of the active player are tapped, all of them are held through the step; that player untaps the <n> they
     // choose by hand (the choice is theirs, so the server does not pick).

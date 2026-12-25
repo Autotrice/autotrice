@@ -126,12 +126,20 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
 
 /// `DB$ EndOfTurn | Defined$ Self | AtEOT$ Sacrifice`: a delayed trigger at the beginning of the next end step. The
 /// end-step duty runner does the `AtEOT$` action (EndStepDuty), so the action must be one it knows.
-/// `ConditionActivationLimit$` (Dragon Whelp's fourth activation) is not counted for an ability with no
-/// ActivationLimit$, so the link stays manual with that reason.
+/// `ConditionActivationLimit$ GE4` (Dragon Whelp's fourth activation) compares this turn's activation count of the
+/// ability that reached the link; the server counts activations of an ability whose chain carries the key, and
+/// refuses the link by hand when the link is not reached from an activated ability.
 QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts"};
+    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts", "ConditionActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ConditionActivationLimit"))) {
+        ConditionCompare compare;
+        if (!ConditionCompare::parse(ability.param(QStringLiteral("ConditionActivationLimit")).trimmed(), compare) ||
+            !compare.operandSVar.isEmpty() || compare.op == ConditionCompare::Mod) {
+            reasons.append(QStringLiteral("param:EndOfTurn.ConditionActivationLimit"));
+        }
+    }
     if (!ability.has(QStringLiteral("AtEOT"))) {
         reasons.append(QStringLiteral("param:EndOfTurn.AtEOT"));
     }

@@ -5122,6 +5122,77 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
     return out;
 }
 
+QList<UntapCounterTake>
+untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
+{
+    QList<UntapCounterTake> out;
+    if (!game->getAutomateCardEffects()) {
+        return out;
+    }
+    auto *active = qobject_cast<Server_Player *>(game->getPlayers().value(activePlayerId, nullptr));
+    Server_CardZone *activeTable =
+        (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!activeTable) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    const auto take = [&](const rules::CardFace &face, const rules::ScriptAbility &line, Server_Player *holderPlayer,
+                          const Server_Card *holder) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+        if (spec.kind != rules::ReplacementSpec::UntapCounterRemoval) {
+            return;
+        }
+        if (spec.untapCounter.condition.conditional &&
+            serverrules::gateConditionHolds(game, library, spec.untapCounter.condition, face, holderPlayer, holder) !=
+                rules::Match::Yes) {
+            return;
+        }
+        for (const Server_Card *card : activeTable->getCards()) {
+            if (!card->getTapped() || card->getFaceDown() || card->getPhasedOut() || card->isOfferedTrigger() ||
+                std::any_of(out.cbegin(), out.cend(),
+                            [card](const UntapCounterTake &t) { return t.cardId == card->getId(); })) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
+                                                                holder->getParentCard() == card, holder);
+            if (spec.untapCounter.validCard.matches(facts) == rules::Match::Yes) {
+                out.append({card->getId(), spec.untapCounter.counterType, spec.untapCounter.amount,
+                            spec.untapCounter.untapIfRemoved});
+            }
+        }
+    };
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (holder->getFaceDown() || holder->getPhasedOut() || holder->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                take(*face, line, holderPlayer, holder);
+            }
+        }
+    }
+    // A line a Continuous static granted (`AddReplacementEffect$`): the receiver is the card the source names, the
+    // grantor's face holds the SVars.
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (source.effectId >= 0 || !source.face || !source.card || !source.controller ||
+            source.card->getPhasedOut()) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            take(*source.face, line, source.controller, source.card);
+        }
+    }
+    return out;
+}
+
 QString turnFaceUpRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *card,
