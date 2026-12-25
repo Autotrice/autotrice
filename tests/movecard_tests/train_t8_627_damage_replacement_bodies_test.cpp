@@ -109,7 +109,17 @@ const char *kValor =
     "Description$ x\n"
     "SVar:Dmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ You | VarType$ Player\n";
 
+// Its Effect sends the damage to the Effect's own card, which is a spell in the graveyard by then: not a permanent.
+const char *kWarden =
+    "Name:Test Warden\nManaCost:1\nTypes:Instant\n"
+    "A:SP$ Effect | ValidTgts$ Creature | TgtPrompt$ x | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted | "
+    "ForgetOnMoved$ Battlefield | SpellDescription$ x\n"
+    "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ Card.IsRemembered | ReplaceWith$ Dmg | DamageTarget$ "
+    "EffectSource | Description$ x\n"
+    "SVar:Dmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ EffectSource | VarType$ Card\n";
+
 const char *kScripts[][2] = {
+    {"warden", kWarden},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"duty", kDuty},
@@ -124,6 +134,7 @@ std::string makeDeck()
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Duty", "main");
         deck.addCard("Test Valor", "main");
+        deck.addCard("Test Warden", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -503,4 +514,23 @@ TEST_F(T8627Test, AllTheDamageIsDealtToYouAndTheEffectLasts)
     EXPECT_EQ(life(players[0]), mine - 6);
     ASSERT_EQ(undoResolve(players[2], again), Response::RespOk);
     EXPECT_EQ(life(players[0]), mine - 3);
+}
+
+TEST_F(T8627Test, DamageIsDealtNormallyWhenTheEffectsCardIsNoLongerOnTheBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *warden = put(players[0], "Test Warden", ZoneNames::STACK);
+    ASSERT_NE(warden, nullptr);
+    ASSERT_EQ(arrow(players[0], warden, bear), Response::RespOk);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], warden, cast), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_NE(warden->getZone()->getName(), QString(ZoneNames::TABLE));
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[2], bear, ges), Response::RespOk);
+    // The damage isn't lost: the bear takes it as if it was never redirected (3 is lethal, so it may be gone already).
+    const bool onTable = bear->getZone() && bear->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    EXPECT_TRUE(!onTable || bear->getDamage() == 3) << "damage " << bear->getDamage();
 }
