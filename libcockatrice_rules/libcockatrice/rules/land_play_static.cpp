@@ -43,7 +43,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Player", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key)) {
+            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         if (key == QLatin1String("ValidCard")) {
@@ -53,7 +53,11 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             for (const QString &why : card.unsupported) {
                 result.reasons.append(QStringLiteral("selector:") + why);
             }
-            if (card.isSupported()) {
+            if (card.isSupported() && value.trimmed() == QLatin1String("Card.NamedCard")) {
+                result.namedCardOnly = true;
+                result.namedCard = card;
+                result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+            } else if (card.isSupported()) {
                 CardFacts land;
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
@@ -121,6 +125,10 @@ LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
     if (out.rememberedPlayer) {
         out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
     }
+    if (out.namedCardOnly) {
+        // The Effect holds the name its spell chose; the server matches the played land against it.
+        out.reasons.removeAll(QStringLiteral("valid:Card.NamedCard"));
+    }
     return out;
 }
 
@@ -153,7 +161,7 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
-            StaticCondition::isGateKey(key)) {
+            StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         result.reasons.append(QStringLiteral("static-param:Continuous.") + key);

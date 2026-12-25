@@ -71,8 +71,8 @@ struct TurnLandPlay
     CardFacts facts;
 };
 
-/// The spells one player has cast since their own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
-/// Kept per player: a player's window spans every turn since theirs, not just the current one.
+/// The spells cast, by anyone, since one player's own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
+/// Kept per player: during their own turn, a player's last turn is the one before it, so the window spans both.
 struct TurnCastWindow
 {
     QList<TurnCast> casts;
@@ -165,6 +165,7 @@ struct TurnHistory
 
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
+    QHash<int, int> explored; ///< by player id: times a permanent that player controlled explored this turn
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
@@ -182,6 +183,8 @@ struct TurnHistory
     QHash<int, int> crimes;     ///< crimes each player committed this turn (CR 700.13, `CommittedCrimeThisTurn`)
     QHash<int, int> surveilled; ///< cards each player surveilled this turn (`Count$YouSurveilThisTurn`)
     QHash<int, int> scried;     ///< cards each player scried this turn (`Count$YouScryThisTurn`)
+    /// Libraries each player searched this turn (`Count$SearchedLibrary[.Opponent]`), noted by the search effect.
+    QHash<int, int> searchedLibrary;
     /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
     QHash<int, int> firstTokenBatch;
     /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.
@@ -190,6 +193,8 @@ struct TurnHistory
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
+    /// Who held the monarch designation as this turn began (-1: nobody). `BeginTurn$ You` on a BecomeMonarch trigger.
+    int monarchAtTurnStart = -1;
     /// The previous turn's moves, carried over when a turn begins (`Count$LastTurnEntered_...`).
     QList<TurnMove> movesLastTurn;
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
@@ -202,7 +207,7 @@ struct TurnHistory
     bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
     /// CASTS-SINCE-LAST-TURN: for each player, the spells cast since their own last turn began, kept across turns
-    /// (a player's window is cleared when their next turn begins). Plain data, restored with the rest on undo.
+    /// (as a player's turn ends, their window is cut down to that turn). Plain data, restored with the rest on undo.
     QHash<int, TurnCastWindow> castsSinceLastTurn;
     /// THIS-TURN-ACTIVATED: activated abilities this turn, with the source facts, controller, origin zone and kinds.
     QList<TurnActivation> activations;
@@ -269,6 +274,11 @@ struct TurnHistory
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// Each player's two newest combats as (turn epoch, combat number this turn), oldest first, recorded as a combat
+    /// begins (the active player's). Carried into the next turn's history, so "your last combat" counts a combat in
+    /// which nothing was picked; an undo that restores this turn's history takes it back too (Charm ChoiceRestriction$
+    /// YourLastCombat).
+    QHash<int, QList<QPair<int, int>>> combatLog;
     /// ATTACKED-THIS-COMBAT: creatures declared as attackers in each combat this turn, keyed by `combatsBegun`
     /// (`attackedThisCombat <op><n>`). Only confirmed declarations are counted (the Attacks event is offered once the
     /// attackers are confirmed), so a take-back before that never raises it.
@@ -387,7 +397,8 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
                                                 int viewerId,
                                                 std::optional<quintptr> sourceCard = std::nullopt,
-                                                const QStringList &distinctTypes = {}) const;
+                                                const QStringList &distinctTypes = {},
+                                                bool greatestManaValue = false) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).

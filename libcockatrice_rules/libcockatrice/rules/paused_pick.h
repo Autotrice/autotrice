@@ -41,6 +41,9 @@ inline bool plainBeforePause(const QString &api)
         "PutCounterAll",
         "RemoveCounter",
         "Mill",
+        // T8-651: a Dig moves its cards when its steps run (its picks are asked before any step runs), so a later
+        // link that counts the cards it remembered is planned in the resumed segment, once they are where they go.
+        "Dig",
         "Discard",
         "Sacrifice",
         "Scry",
@@ -51,9 +54,15 @@ inline bool plainBeforePause(const QString &api)
         "BecomeMonarch",
         "TakeInitiative",
         "MakeCard",
+        // T8-661: a Draft asks its pick when the chain is planned and conjures the card when its step runs, so a
+        // chosen discard after it pauses until the drafted card is in hand.
+        "Draft",
         "Seek",
         "CopySpellAbility",
         "CopyPermanent",
+        // T8-593: the Goad / Animate that names the tokens a CopyPermanent remembered runs straight through.
+        "Goad",
+        "Animate",
         "ChooseCard",
         "ImmediateTrigger",
         // T8-512: a DigUntil after a shuffle reveals from the library the pause was made for.
@@ -63,6 +72,23 @@ inline bool plainBeforePause(const QString &api)
         "Play",
     };
     return apis.contains(api);
+}
+
+/// #2900: links an optional Repeat's pass may hold. The resolver runs the pass and pauses before it asks "again?", so
+/// each must run straight through. A Dig counts here: it moves its cards when it runs, and a pick it asks for is
+/// answered before the pass runs.
+inline bool plainInOptionalPass(const QString &api)
+{
+    return api == QLatin1String("Dig") || plainBeforePause(api);
+}
+
+/// #2900: `RepeatOptional$ True`: after each pass the caster is asked whether to run another. The resolver plans one
+/// pass and pauses at the Repeat's marker, so the question comes after the pass has run.
+inline bool isOptionalRepeat(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Repeat") &&
+           link.param(QStringLiteral("RepeatOptional")).trimmed() == QLatin1String("True") &&
+           link.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True");
 }
 
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
@@ -164,6 +190,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         if (ignored.contains(pair.first)) {
             continue;
         }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
+            continue;
+        }
         if (pair.first == validKey) {
             if (value.isEmpty() ||
                 (!discard && (value == QLatin1String("Self") || value == QLatin1String("Card.Self")))) {
@@ -185,7 +217,17 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
+        // T8-592: `Destroy$ True` destroys the picked permanents instead of sacrificing them; the server's
+        // sacrifice arm reads it the same way when the paused segment resumes.
+        if (!discard && pair.first == QLatin1String("Destroy") && value == QLatin1String("True")) {
+            continue;
+        }
         if (pair.first == QLatin1String("Defined")) {
+            // T8-592: ParentTarget is the earlier link's targeted player; the resumed segment carries that target
+            // (the server resolves it the same way as for an unpaused link).
+            if (value == QLatin1String("ParentTarget")) {
+                continue;
+            }
             if (PlayerSpec::parse(value).kind == PlayerSpec::Kind::Unsupported) {
                 return false;
             }
@@ -215,8 +257,8 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         }
         return false;
     }
-    return discard ? (clean.has(QStringLiteral("Defined")) || clean.has(QStringLiteral("ValidTgts"))) &&
-                         clean.has(QStringLiteral("Mode"))
+    // T8-661: a Discard with no Defined$ or ValidTgts$ is the effect's controller's (the resolver defaults it to You).
+    return discard ? clean.has(QStringLiteral("Mode"))
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));

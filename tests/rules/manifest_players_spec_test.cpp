@@ -85,12 +85,16 @@ TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
     EXPECT_FALSE(supported("Manifest | Shuffle$ True"));
     EXPECT_FALSE(supported("Manifest | Choices$ Card.Creature"));
-    // Defined$ ValidLibrary with a triggered controller is a separate slice.
-    EXPECT_FALSE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
+    // The caster manifests the one top card of that player's library (#2984); any other amount stays manual.
+    EXPECT_TRUE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
+    EXPECT_FALSE(supported("Manifest | Amount$ 2 | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));
 }
 
-TEST(ManifestPlayersSpecTest, IncubateAndDreadCannotManifestRemembered)
+TEST(ManifestPlayersSpecTest, IncubateReadsOnePlayerAndDreadCannotManifestRemembered)
 {
-    EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Remembered"));
+    // #2924: Defined$ names the player who incubates; a word for several players stays manual.
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature | SubAbility$ DBInc",
+                          "SVar:DBInc:DB$ Incubate | Amount$ 2 | Defined$ TargetedController\n"));
+    EXPECT_FALSE(supported("Incubate | Amount$ 2 | Defined$ Player"));
     EXPECT_FALSE(supported("ManifestDread | Defined$ Remembered"));
 }

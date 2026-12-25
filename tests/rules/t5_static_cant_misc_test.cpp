@@ -55,13 +55,14 @@ TEST(T5StaticCantMisc, CantPayLifeKeepsWhatTheServerCannotJudgeManual)
 {
     // The server only refuses life payments on cost paths it prices; a cause or a cost flag it cannot tell stays
     // manual.
-    for (const char *line :
-         {"Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Triggered | ForCost$ True",
-          "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | ForCost$ False",
-          "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | Bogus$ True",
-          "Mode$ CantPayLife | ValidPlayer$ Player.IsRemembered | ValidCause$ Spell | ForCost$ True"}) {
+    for (const char *line : {"Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Triggered | ForCost$ True",
+                             "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | ForCost$ False",
+                             "Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell | Bogus$ True"}) {
         EXPECT_FALSE(LifeStatic::parse(ScriptAbility::parse(QString::fromLatin1(line))).supported()) << line;
     }
+    // Only an Effect remembers players: the same line printed on a card stays manual.
+    EXPECT_TRUE(
+        supportOf("S:Mode$ CantPayLife | ValidPlayer$ Player.IsRemembered | ValidCause$ Spell | ForCost$ True").vetoed);
 }
 
 TEST(T5StaticCantMisc, CantBeBeamedUpHasNothingToProhibit)
@@ -122,10 +123,14 @@ TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
     EXPECT_TRUE(attach.contains(QStringLiteral("static:CantAttach:param:CantAttach.ValidCardToTarget")))
         << attach.join(',').toStdString();
 
-    const QStringList activate = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
+    const QStringList activate = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedController | "
                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(activate.contains(QStringLiteral("static:CantBeActivated:param:CantBeActivated.Activator")))
         << activate.join(',').toStdString();
+    // Overwhelming Splendor's own form is read since #3031.
+    const QStringList enchanted = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
+                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
+    EXPECT_TRUE(enchanted.isEmpty()) << enchanted.join(',').toStdString();
 
     const QStringList draw = reasonsOf("S:Mode$ CantDraw | ValidPlayer$ You | EffectZone$ Command | Description$ x");
     EXPECT_TRUE(draw.contains(QStringLiteral("static:CantDraw:zone:Command"))) << draw.join(',').toStdString();

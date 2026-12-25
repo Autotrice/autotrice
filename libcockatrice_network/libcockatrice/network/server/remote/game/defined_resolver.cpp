@@ -13,6 +13,7 @@
 #include "server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -1206,7 +1207,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         case Kind::TriggeredDefendingPlayer:
             if (offer) {
-                byId(offer->getOfferedEvent().defendingPlayer);
+                const TriggerEventRecord &event = offer->getOfferedEvent();
+                // A batch attack offer names every attacked player in its list (one per attacker); a single-target
+                // event keeps the one in defendingPlayer. Each player once.
+                QList<int> ids;
+                if (event.defendingPlayer >= 0) {
+                    ids.append(event.defendingPlayer);
+                }
+                for (const int id : event.eventTargetPlayers) {
+                    if (!ids.contains(id)) {
+                        ids.append(id);
+                    }
+                }
+                for (const int id : ids) {
+                    byId(id);
+                }
             }
             return {};
         case Kind::TriggeredAttackerController:
@@ -1702,9 +1717,36 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             // player keeps the whole line manual (Charm.Chooser is not read), so nothing else reaches here.
             one(ctx.caster);
             return {};
+        case Kind::NotedFor: {
+            // `Player.NotedFor<name>`: the players a Bookkeeping note link recorded under that name. An unnoted
+            // name is the empty set.
+            if (!ctx.game) {
+                return QStringLiteral("Defined$ %1 needs the game; resolve it by hand").arg(spec.form);
+            }
+            // An earlier link of this plan that noted or cleared the name hasn't run yet: its set wins.
+            const QSet<int> noted = ctx.remembered && ctx.remembered->notedPlanned.contains(spec.notedName)
+                                        ? ctx.remembered->notedPlanned.value(spec.notedName)
+                                        : ctx.game->notedPlayers(spec.notedName);
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                // `Opponent.NotedFor<name>` keeps the form's base (every player, you, your opponents); `!NotedFor`
+                // names the players not noted.
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (noted.contains(p->getPlayerId()) != spec.negated) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::IsCorrupted:
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:
+        case Kind::IsMonarch:
         case Kind::ControlsCreature:
         case Kind::ControlsPermanent:
         case Kind::HandCount: {
@@ -1725,6 +1767,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
+                } else if (spec.kind == Kind::IsMonarch) {
+                    // `Player.isMonarch`: the one player holding the designation (M'Baku's defending player check).
+                    matches = p->getPlayerId() == ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH);
                 } else {
                     if (!ctx.library) {
                         return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
@@ -1908,6 +1953,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             break;
     }
     return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);
+}
+
+QString resolvePlacer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *&placer)
+{
+    placer = nullptr;
+    const QString word = link.param(QStringLiteral("Placer")).trimmed();
+    if (word.isEmpty() || word == QLatin1String("You") || word == QLatin1String("Controller")) {
+        return {};
+    }
+    QList<Server_Player *> placers;
+    if (const QString why = resolvePlayers(rules::PlayerSpec::parse(word), ctx, placers); !why.isEmpty()) {
+        return why;
+    }
+    placers.removeAll(nullptr);
+    if (placers.size() != 1) {
+        return QStringLiteral("can't tell which player puts the counters (%1); resolve it by hand").arg(word);
+    }
+    placer = placers.first();
+    return {};
 }
 
 } // namespace definedresolver

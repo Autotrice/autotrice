@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "copy_spec.h"
 
+#include "choose_spec.h"
 #include "defined_spec.h"
 #include "keyword_grant.h"
 #include "replacement_spec.h"
@@ -35,8 +36,9 @@ QString apiName(CopySpec::Api api)
 /// of the spec and not by the copy itself.
 bool isAbilityLevel(const QString &key)
 {
+    // ActivationZone$ is read by the activation command (the zone the card is activated from: Embalm, Eternalize).
     static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate",   "Secondary"};
+                                       "Planeswalker", "Ultimate",   "Secondary",    "ActivationZone"};
     return keys.contains(key);
 }
 
@@ -110,6 +112,7 @@ struct Parser
         static const QSet<QString> permanent = {"NumCopies",
                                                 "TokenTapped",
                                                 "TokenAttacking",
+                                                "TokenBlocking",
                                                 "PumpKeywords",
                                                 "AddTypes",
                                                 "SetPower",
@@ -122,6 +125,9 @@ struct Parser
                                                 "AtEOT",
                                                 "Controller",
                                                 "DefinedName",
+                                                "ValidSupportedCopy",
+                                                "RandomCopied",
+                                                "RandomNum",
                                                 "SetColor",
                                                 "AddColors",
                                                 "SetCreatureTypes",
@@ -142,8 +148,10 @@ struct Parser
                                             "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
-        static const QSet<QString> spell = {"Amount",          "MayChooseTarget", "TargetType",          "NonLegendary",
-                                            "RememberNewCard", "RememberCopies",  "TargetValidTargeting"};
+        static const QSet<QString> spell = {
+            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
+            "SetColor",       "CopyForEachCanTarget"};
         if (common.contains(key)) {
             return true;
         }
@@ -657,6 +665,16 @@ struct Parser
             // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("DefinedName")) {
             definedName(value);
+        } else if (key == QLatin1String("ValidSupportedCopy")) {
+            // POOL-COPY: the copy source is picked from the card scripts by a selector (Momir, Pool of Vigorous
+            // Growth). Only a random pick (RandomCopied$ True, one card) is run; a chosen pick stays manual.
+            spec.validSupportedCopy = value;
+        } else if (key == QLatin1String("RandomCopied")) {
+            boolFlag(key, value, spec.randomCopied);
+        } else if (key == QLatin1String("RandomNum")) {
+            if (value != QLatin1String("1")) {
+                refuse(QStringLiteral("value:%1.RandomNum").arg(api));
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -749,6 +767,15 @@ struct Parser
                 }
             } else {
                 boolFlag(key, value, spec.attacking);
+            }
+        } else if (key == QLatin1String("TokenBlocking")) {
+            // The card the new tokens block, as a card reference (`Imprinted` for Mirror Match's pass attacker).
+            // `True` has no card to block, so it is refused rather than read as a block of something arbitrary.
+            if (value.isEmpty() || value == QLatin1String("True") || value == QLatin1String("False")) {
+                refuse(QStringLiteral("value:%1.TokenBlocking").arg(api));
+            } else {
+                spec.blocking = true;
+                spec.blockingDefined = value;
             }
         } else if (key == QLatin1String("PumpKeywords")) {
             QStringList bad;
@@ -845,6 +872,9 @@ struct Parser
             duration(value);
         } else if (key == QLatin1String("MayChooseTarget")) {
             boolFlag(key, value, spec.mayChooseTarget);
+        } else if (key == QLatin1String("CopyForEachCanTarget")) {
+            spec.copyForEachCanTarget = value;
+            validOf(value, spec.copyForEachSelector);
         } else if (key == QLatin1String("TargetType")) {
             targetType(value);
         } else if (key == QLatin1String("Choices")) {
@@ -932,6 +962,9 @@ enum class RememberedTail
 {
     None,
     CountersOnly,
+    /// T8-593: a Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
+    /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's TOKEN-MEMORY path).
+    Paused,
     Other
 };
 
@@ -957,10 +990,17 @@ static RememberedTail rememberedTail(const ScriptAbility &line, const QMap<QStri
                                       !link.has(QStringLiteral("ValidTgts")) &&
                                       !link.has(QStringLiteral("ConditionDefined")) &&
                                       !link.has(QStringLiteral("Optional"));
-                if (!counters) {
+                const bool pausedReader =
+                    (link.api == QLatin1String("Goad") || link.api == QLatin1String("Animate")) &&
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                    !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("ConditionDefined")) &&
+                    !link.has(QStringLiteral("Optional"));
+                if (!counters && !pausedReader) {
                     return RememberedTail::Other;
                 }
-                result = RememberedTail::CountersOnly;
+                if (pausedReader || result == RememberedTail::None) {
+                    result = pausedReader ? RememberedTail::Paused : RememberedTail::CountersOnly;
+                }
             }
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
@@ -985,6 +1025,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     out.controller = line.param(QStringLiteral("Controller")).trimmed();
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
+        if (key == QLatin1String(kTokensReadAfterLoop) && out.api == Api::CopyPermanent) {
+            out.tokensReadAfterLoop = true;
+            continue;
+        }
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
@@ -1017,7 +1061,8 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
-        out.tokensReadLater = tail == RememberedTail::CountersOnly;
+        out.tokensReadLater =
+            out.tokensReadAfterLoop || tail == RememberedTail::CountersOnly || tail == RememberedTail::Paused;
         if (tail == RememberedTail::Other) {
             p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
         }
@@ -1028,8 +1073,16 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
+    if (!out.validSupportedCopy.isEmpty()) {
+        if (!out.randomCopied || !out.defined.isEmpty() || !out.definedName.isEmpty() || !out.validTgts.isEmpty() ||
+            !out.choices.isEmpty() || out.populate || !nameFilterSupportedAtRandom(out.validSupportedCopy, &svars)) {
+            p.refuse(QStringLiteral("param:%1.ValidSupportedCopy").arg(p.api));
+        }
+    } else if (out.randomCopied) {
+        p.refuse(QStringLiteral("param:%1.RandomCopied").arg(p.api));
+    }
     if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
-        !out.populate) {
+        out.validSupportedCopy.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;

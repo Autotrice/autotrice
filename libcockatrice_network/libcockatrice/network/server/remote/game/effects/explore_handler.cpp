@@ -256,6 +256,24 @@ public:
         if (named.isEmpty()) {
             return QStringLiteral("no creature is left to explore; resolve it by hand");
         }
+        // Num$ N: every explorer explores N times in a row (CR 701.44: "explores twice" is two separate explores).
+        int times = 1;
+        if (link.has(QStringLiteral("Num")) &&
+            (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
+            return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
+        }
+        if (times != 1) {
+            const QList<EffectTarget> once = named;
+            named.clear();
+            for (const EffectTarget &entry : once) {
+                for (int i = 0; i < times; ++i) {
+                    named.append(entry);
+                }
+            }
+            if (named.isEmpty()) {
+                return {};
+            }
+        }
         // Each creature explores in turn. A land leaves the library and so does a card put into the graveyard; a card
         // left on top is revealed again by the next explorer. `used[controller]` is how many cards of that library the
         // earlier explorers have already taken, so the planner reads the library as it will be when each one resolves.

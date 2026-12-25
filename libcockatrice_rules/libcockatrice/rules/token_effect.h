@@ -70,6 +70,8 @@ struct TokenEffect
         TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
         TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
     } attacking = Attacking::None;
+    /// `TokenBlocking$ TriggeredAttacker`: the tokens enter blocking the attacker of the trigger's event (Brimaz).
+    bool blockingTriggeredAttacker = false;
     int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.
@@ -94,6 +96,8 @@ struct TokenEffect
     /// TOKEN-ATTACHED: `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
     /// `ThisTargetedCard` spelling is stored as `Targeted`). Empty when the token is not made attached.
     QString attachedTo;
+    /// t8-683: `attachedTo` names one player (a Curse enters enchanting that player), not a permanent.
+    bool attachedToPlayer = false;
     QStringList unsupported;
 
     /// @p svars lets `TokenAmount$` name an SVar or `Count$...` expression CountExpr can read; without it only

@@ -311,7 +311,7 @@ public:
             // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
             card->setManaSpent(QList<int>(6, 0));
             if (Server_Game *game = caster->getGame()) {
-                game->noteSpellCostPaid(card);
+                game->noteSpellCostPaid(card, &ges);
             }
         }
 
@@ -445,6 +445,17 @@ public:
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
             !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
+        }
+        // REMEMBERED-FILTER: `Defined$ Remembered.<selector>` (`Remembered.!ChosenCard`) casts only the remembered
+        // cards the selector matches, read by the same spec as the shared Defined resolver. Each card is judged
+        // below, from the same facts as a Valid$.
+        rules::ValidSelector rememberedSel;
+        if (!rememberedExiledWith && defined.startsWith(QLatin1String("Remembered."))) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            if (spec.kind != rules::DefinedSpec::Remembered || !spec.isSupported()) {
+                return QStringLiteral("this Play card filter (%1) is not automated; resolve it by hand").arg(defined);
+            }
+            rememberedSel = spec.selector;
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
         // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost (mana or `PlayCost$`) by hand.
@@ -749,6 +760,8 @@ public:
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `OwnedBy Spawner>TriggeredTarget` and the other spawner / attacker forms of a reflexive trigger.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderId);
             }
         };
         for (Server_Card *card : sources) {
@@ -792,6 +805,12 @@ public:
             }
             fillPlayerFacts(facts, owner);
             facts.thisTurnCastNames = thisTurnCastNames;
+            // A ChooseCard link of this resolve keeps its picks on the plan until the resolve runs, so `ChosenCard`
+            // is read from there, not from the source.
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                facts.chosenCardKnown = true;
+                facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -807,6 +826,15 @@ public:
             if (exiledWithPool) {
                 facts.exiledWithSourceKnown = true;
                 facts.exiledWithSource = true;
+            }
+            if (!rememberedSel.source.isEmpty()) {
+                const rules::Match m = rememberedSel.matches(facts);
+                if (m == rules::Match::No) {
+                    continue;
+                }
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
+                }
             }
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);
@@ -849,13 +877,16 @@ public:
         // PLAY-REPEATS: the same card may be cast again (each cast is a copy; the support check requires CopyCard$).
         const bool repeats = link.param(QStringLiteral("AllowRepeats")).trimmed() == QLatin1String("True");
         int amount = int(candidates.size());
+        bool computedAmount = false;
         if (!castAll) {
             bool ok = false;
             amount = amountParam.toInt(&ok);
-            if (!ok && repeats) {
+            if (!ok) {
+                // `Amount$ X`: the count an SVar works out (a roll's result, ...).
                 ok = effectsupport::evalAmount(amountParam, ctx, &amount);
+                computedAmount = ok;
             }
-            if (!ok || amount < 0 || (amount == 0 && !repeats)) {
+            if (!ok || amount < 0 || (amount == 0 && !repeats && !computedAmount)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
             }
             if (amount == 0) {
@@ -865,22 +896,27 @@ public:
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
-        const bool anyNumber = castAll && candidates.size() > 1 && optional;
+        // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
+        const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
         QList<Candidate> chosen;
+        bool pickedWithMinZero = false;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = otherController ? player->getPlayerId() : -1;
+            const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
-            spec.max = amount;
+            spec.max = castAll ? int(candidates.size()) : shownMax;
+            pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
@@ -906,7 +942,7 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController) &&
+             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
@@ -1057,6 +1093,9 @@ public:
         QString name;
         if (ctx.remembered && ctx.remembered->plannedChosenName) {
             name = *ctx.remembered->plannedChosenName;
+            if (name.isEmpty()) {
+                return {}; // every name is already chosen: there is nothing to copy (#2806)
+            }
         } else if (ctx.sourcePermanent) {
             name = ctx.sourcePermanent->getChosenName();
         }

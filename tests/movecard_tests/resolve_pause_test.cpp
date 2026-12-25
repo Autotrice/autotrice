@@ -93,6 +93,11 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"twofold",
+     "Name:Test Twofold\nManaCost:B\nTypes:Instant\nA:SP$ Charm | Choices$ DBMake,DBPick | CharmNum$ 2\n"
+     "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SpellDescription$ "
+     "Make a snake.\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SpellDescription$ "
+     "Sacrifice a creature.\n"},
     {"recoil",
      "Name:Test Recoil\nManaCost:U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | "
      "Destination$ Hand | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ TargetedOwner | NumCards$ 1 | Mode$ "
@@ -155,7 +160,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln",
                              "Test Witness", "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald",
-                             "Test Raise", "Test Chronicle", "Test Saga", "Test Ahead"}) {
+                             "Test Raise", "Test Chronicle", "Test Saga", "Test Ahead", "Test Twofold"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -1182,6 +1187,35 @@ TEST_F(ResolvePauseTest, VanishedSagaTokenLeavesItsChapterToThePlayer)
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_TRUE(hasGap("trigger:chapter-source-gone"));
     EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
+}
+
+/// T8-678: a Charm's second mode is a pick that follows the first mode's token; the chain pauses for the pick once the
+/// token exists (Lorehold Command's shape) instead of the pick being left manual.
+TEST_F(ResolvePauseTest, CharmModesPickAfterTheTokenModeHasRun)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Twofold", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *modes = game->getPendingResolve();
+    ASSERT_NE(modes, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(modes->promptId);
+    cmd->add_option(0);
+    cmd->add_option(1);
+    GameEventStorage chosen;
+    ASSERT_EQ(run(players[0], command, chosen), Response::RespOk);
+    const PendingResolve *pick = game->getPendingResolve();
+    ASSERT_NE(pick, nullptr) << "the sacrifice is asked once the token is made";
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(pick->spec.options.size(), 2) << "the Bear and the new Snake";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Twofold"}));
 }
 
 } // namespace

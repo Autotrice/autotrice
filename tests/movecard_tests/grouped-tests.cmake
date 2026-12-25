@@ -168,6 +168,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_624_effect_ateot_duty_test
     duration_order_test
     durations_pump_test
     earthbend_permanent_creature_test
@@ -315,6 +316,7 @@ set(MOVECARD_GROUPED_TESTS
     recruit_test
     reducecost_amount_test
     reducecost_relative_test
+    t8_593_remembered_and_noted_objects_test
     regenerate_test
     registered_condition_svar_test
     remember_tokens_test
@@ -425,6 +427,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     x_paid_undo_redo_test
     zero_amount_looks_test
+    t8_672_replicating_terror_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test
@@ -443,6 +446,8 @@ set(MOVECARD_GROUPED_TESTS
     branch_conditionsvar_test
     branch_phasing_rest_test
     cantbecast_forms_test
+    train_t8_198_statics_look_at_hands_haste_for_abilities_rest_test
+    train_t8_200_statics_counts_cast_bans_command_zone_test
     cantplayland_test
     cantregenerate_test
     cast_loyalty_flash_test
@@ -493,6 +498,7 @@ set(MOVECARD_GROUPED_TESTS
     fabricate_test
     facedown_selector_test
     fight_keywords_test
+    fix_3135_chosen_player_pt_test
     gain_control_newcontroller_test
     grant_static_abilities_test
     hiddenkeyword_test
@@ -563,7 +569,6 @@ set(MOVECARD_GROUPED_TESTS
     replacement_gate_retire_test
     resolve_pause_test
     reveal_hand_params_test
-    rules_recompute_perf_test
     s4_3_enter_plan_test
     setlife_redistribute_test
     soulbond_banding_test
@@ -602,7 +607,9 @@ set(MOVECARD_GROUPED_TESTS
     vote_counts_test
     w23_8_storesvar_test
     zone_all_exile_test
+    t8_630_zone_move_selection_options_test
     zone_all_hand_test
+    zone_all_multi_origin_test
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test

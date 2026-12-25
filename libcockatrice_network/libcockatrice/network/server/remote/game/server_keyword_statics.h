@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_SERVER_KEYWORD_STATICS_H
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -27,7 +28,23 @@ struct GrantedKeywords
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
     /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
     QList<const Server_Card *> cascadeGrantors;
+    /// Newest Layer 6 timestamp seen for each granted keyword (0 when unknown/printed).
+    QHash<QString, quint64> keywordTimestamps;
 };
+
+/**
+ * SHARED-KEYWORDS: whether some card in @p sharedZones (any live player's) that matches @p restrictions has @p keyword
+ * (by name: `Flying`, `Protection` matches any `Protection:...`). `you` is the controller the selector's YouCtrl reads
+ * and @p source the card whose line asks. Unknown when a card that might match can't be judged (face down, an
+ * ability-loss effect that may remove its keywords). Used by the Continuous grants and the Pump / PumpAll arm.
+ */
+rules::Match sharedKeywordAmong(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const QStringList &sharedZones,
+                                const rules::ValidSelector &restrictions,
+                                const Server_Player *you,
+                                const Server_Card *source,
+                                const QString &keyword);
 
 /**
  * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
@@ -77,6 +94,10 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
  */
 GrantedKeywords
 grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// KW-BLITZ: whether an effect gives (or may give: an undecided grant counts) the spell @p card on the stack blitz
+/// (`AddKeyword$ Blitz:<cost>:<spells>`). The server doesn't run a granted blitz, so the player is told.
+bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
  * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn

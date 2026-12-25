@@ -29,7 +29,9 @@
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
@@ -79,6 +81,7 @@
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
@@ -719,6 +722,94 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     return event;
 }
 
+/// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
+/// (paid by hand, as a granted blitz always is). Its player is told to run the blitz riders if it was blitzed.
+static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isBlitzed() || spell->getAltCostPaid() >= 0) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Blitz:"));
+                         });
+    if (!printed && !hasGrantedBlitz(game, *library, spell)) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:blitz-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the blitz cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of the "
+                      "next end step and draw a card when it dies");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
+/// KW-DASH: a spell with dash is about to enter and the server didn't see what was paid for it (paid by hand).
+/// Its player is told to run the dash riders if it was dashed.
+static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isDashed() || spell->getAltCostPaid() >= 0) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Dash:"));
+                         });
+    if (!printed) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:dash-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the dash cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
+                      "the beginning of the next end step");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
+/// KW-PROTOTYPE: a card with prototype is about to enter and the server didn't see what was paid for it (paid by
+/// hand). It keeps its printed values, so its player is told to correct them if it was cast prototyped.
+static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    // A copy token carries the copied spell's prototyped state, so it is never in question.
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isPrototyped() || spell->getAltCostPaid() >= 0 || spell->getDestroyOnZoneChange()) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Prototype:"));
+                         });
+    if (!printed) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:prototype-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the prototype cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
+                      "treat it as the prototype colour and mana value");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -741,8 +832,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 const Server_Card *card = startzone->getCard(cardToMove->card_id());
                 Server_CardZone *ownerZone = nullptr;
                 if (card && card->getAnnotation().contains(QLatin1String("Owner:"))) {
-                    Server_Player *owner = effectsupport::cardOwner(
-                        game, card, qobject_cast<Server_Player *>(startzone->getPlayer()));
+                    Server_Player *owner =
+                        effectsupport::cardOwner(game, card, qobject_cast<Server_Player *>(startzone->getPlayer()));
                     if (owner && owner != targetzone->getPlayer()) {
                         ownerZone = owner->getZones().value(targetName);
                     }
@@ -764,8 +855,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                     }
                 }
                 if (!stay.isEmpty()) {
-                    const Response::ResponseCode code =
-                        moveCard(ges, startzone, stay, targetzone, xCoord, yCoord, fixFreeSpaces, undoingDraw, isReversed);
+                    const Response::ResponseCode code = moveCard(ges, startzone, stay, targetzone, xCoord, yCoord,
+                                                                 fixFreeSpaces, undoingDraw, isReversed);
                     if (code != Response::RespOk && result == Response::RespOk) {
                         result = code;
                     }
@@ -851,6 +942,11 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
 
     auto moveOne = [&](const MoveCardStruct &card) {
+        if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+            noteUnknownBlitz(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+            noteUnknownDash(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+            noteUnknownPrototype(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+        }
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);
         const PreMoveLki *lki = (it != preMoveLki.constEnd()) ? &it.value() : nullptr;
@@ -971,6 +1067,45 @@ static QString ownerNameIn(const QString &annotation)
     return ownerRegex.match(annotation).captured(1).trimmed();
 }
 
+/// KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the zone it went to,
+/// each as its own card. The host remembers them (Server_Card::departedMerge) so undoing the leave merges them back.
+static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Server_CardZone *targetzone, int hostIndex)
+{
+    Server_AbstractPlayer *taker = targetzone->getPlayer();
+    const int oldTop = host->getMergedTop(); // takeMergedCards resets it
+    const QList<Server_Card *> components = host->takeMergedCards();
+    Server_Card::DepartedMerge record;
+    record.hostChanges = host->getZoneChanges();
+    record.ownerId = taker->getPlayerId();
+    record.zone = targetzone->getName();
+    record.oldTop = oldTop;
+    const bool library = targetzone->getName() == ZoneNames::DECK;
+    // The host stays where undoing the leave looks for it (top stays top, bottom stays bottom): components go just
+    // below a host that is not last, and just above a host that is. A host alone in the library is both; the
+    // components go below it.
+    const int size = targetzone->getCards().size();
+    const int hostAt = qMin(hostIndex, size - 1);
+    const bool hostLast = library && size > 1 && hostAt >= size - 1;
+    int at = hostLast ? hostAt - 1 : hostAt;
+    for (Server_Card *component : components) {
+        if (component->getDestroyOnZoneChange()) {
+            // CR 707.10f / 730.3a / 704.5d: a copy (token or spell copy) that changes zones ceases to exist.
+            // retire() deletes it, or parks it while an undo entry still names it.
+            SnapshotRegistry::retire(targetzone->getPlayer()->getGame(), component);
+            continue;
+        }
+        record.oldIds.append(component->getId());
+        component->resetOnZoneChange(ZoneNames::TABLE, targetzone->getName(), !targetzone->hasCoords());
+        component->setId(taker->newCardId());
+        record.newIds.append(component->getId());
+        ++at;
+        targetzone->insertCard(component, library ? at : -1, 0);
+        const int shownX = library ? at : component->getX();
+        ges.enqueueGameEvent(makeCreateTokenEvent(targetzone, component, shownX, 0), taker->getPlayerId());
+    }
+    host->departedMerge = record;
+}
+
 Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                                     Server_CardZone *startzone,
                                                     Server_CardZone *targetzone,
@@ -1057,6 +1192,14 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->getOfferedTriggerSource()->unexhaust(card);
             }
         }
+        // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
+        // resolve is undone: any other move from the battlefield to the stack makes a new object (CR 400.7).
+        if ((startzone->getName() == ZoneNames::STACK &&
+             (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
+            (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
+             game->isUndoingResolve())) {
+            game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+        }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
@@ -1094,17 +1237,21 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     }
 
     if (shouldDestroyOnMove(card, startzone, targetzone)) {
+        // Clients look the card up in the zone of the player the event names: the one it leaves, who need not be the
+        // player making the move (effectsupport::leaveBattlefield).
+        Server_AbstractPlayer *holder = startzone->getPlayer();
         Event_DestroyCard event;
         event.set_zone_name(startzone->getName().toStdString());
         event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
         if (card->isOfferedTrigger()) {
             event.set_ability_token(true);
         }
-        ges.enqueueGameEvent(event, playerId);
+        ges.enqueueGameEvent(event, holder->getPlayerId());
 
         if (Server_Card *stashedCard = card->takeStashedCard()) {
-            stashedCard->setId(newCardId());
-            ges.enqueueGameEvent(makeCreateTokenEvent(startzone, stashedCard, card->getX(), card->getY()), playerId);
+            stashedCard->setId(holder->newCardId());
+            ges.enqueueGameEvent(makeCreateTokenEvent(startzone, stashedCard, card->getX(), card->getY()),
+                                 holder->getPlayerId());
             SnapshotRegistry::retire(game, card);
             card = stashedCard;
         } else {
@@ -1155,6 +1302,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setId(targetzone->getPlayer()->newCardId());
         }
         targetzone->insertCard(card, newX, yCoord);
+        if (!keepsArrows && startzone->getName() != targetzone->getName() &&
+            targetzone->getName() == ZoneNames::EXILE) {
+            card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
+        }
+        if (startzone != targetzone) {
+            game->settleStackBuffs(card);
+        }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         const CardToMove *toMove = cardStruct.cardToMove;
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
@@ -1199,6 +1353,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         noteOwner(ges, card, recordedOwner, startzone, targetzone);
 
+        if (zoneChanging && startzone->getName() == ZoneNames::TABLE && targetzone->getName() != ZoneNames::TABLE &&
+            !targetzone->hasCoords() && card->isMerged()) {
+            splitMergedComponents(ges, card, targetzone, newX);
+        }
+
         // handle side effects for this card
         onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);
     }
@@ -1230,6 +1389,9 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
 
     // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
     // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone) {
+        card->setControlStamp(game->nextTimestamp()); // ECHO: came under this player's control now
+    }
     if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
         targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
                                                    card->getId(), AttrSummoningSick, "1");
@@ -1342,6 +1504,7 @@ bool serverrules::changeController(Server_Game *game,
 
     noteOwnerAnnotation(ges, card, recordedOwner, from, target);
 
+    card->setControlStamp(game->nextTimestamp()); // ECHO: came under the new controller's control now
     // CR 302.6: a permanent whose controller changed is summoning sick until the new controller's turn begins.
     if (!card->getSummoningSick()) {
         to->setCardAttrHelper(ges, to->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrSummoningSick,
@@ -1363,28 +1526,31 @@ void Server_AbstractPlayer::revealTopCardIfNeeded(Server_CardZone *zone, GameEve
     if (zone->getCards().isEmpty()) {
         return;
     }
+    // The zone's own player, not the one moving the card: an effect may take a card from another player's library, and
+    // only that library's player may look at the next one.
+    const int ownerId = zone->getPlayer()->getPlayerId();
     if (zone->getAlwaysRevealTopCard()) {
         Event_RevealCards revealEvent;
         revealEvent.set_zone_name(zone->getName().toStdString());
         revealEvent.add_card_id(0);
         zone->getCards().first()->getInfo(revealEvent.add_cards());
 
-        ges.enqueueGameEvent(revealEvent, playerId);
+        ges.enqueueGameEvent(revealEvent, ownerId);
         return;
     }
     if (zone->getAlwaysLookAtTopCard()) {
         Event_DumpZone dumpEvent;
-        dumpEvent.set_zone_owner_id(playerId);
+        dumpEvent.set_zone_owner_id(ownerId);
         dumpEvent.set_zone_name(zone->getName().toStdString());
         dumpEvent.set_number_cards(1);
-        ges.enqueueGameEvent(dumpEvent, playerId, GameEventStorageItem::SendToOthers, playerId);
+        ges.enqueueGameEvent(dumpEvent, ownerId, GameEventStorageItem::SendToOthers, ownerId);
 
         Event_RevealCards revealEvent;
         revealEvent.set_zone_name(zone->getName().toStdString());
         revealEvent.set_number_of_cards(1);
         revealEvent.add_card_id(0);
         zone->getCards().first()->getInfo(revealEvent.add_cards());
-        ges.enqueueGameEvent(revealEvent, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        ges.enqueueGameEvent(revealEvent, ownerId, GameEventStorageItem::SendToPrivate, ownerId);
     }
 }
 
@@ -2490,6 +2656,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     if (zone->getName() == ZoneNames::TABLE) {
         card->setTimestamp(game->nextTimestamp());
+        card->setControlStamp(game->nextTimestamp()); // ECHO
     }
     zone->insertCard(card, xCoord, yCoord);
     game->noteTokenCreated(card, zone->getName(), zone->getPlayer()->getPlayerId());

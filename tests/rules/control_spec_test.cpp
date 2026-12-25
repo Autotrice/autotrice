@@ -128,7 +128,9 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     // not refuse it.
     EXPECT_FALSE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
                      .reasons.contains("param:GainControl.ConditionCheckSVar"));
-    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True"))
+    // "You may" is asked of the caster since #3168; any other value is not read.
+    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True")).isSupported());
+    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ Targeted"))
                     .reasons.contains("param:GainControl.Optional"));
 }
 
@@ -185,7 +187,10 @@ TEST(ControlSpecExchange, UnsupportedShapes)
               QStringList{"shape:noTarget"});
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Sacrificed | SubAbility$ DBCleanup"))
                     .reasons.contains("defined:Sacrificed"));
+    // "You may exchange": the caster is asked before the link runs. Any other value stays manual.
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ True"))
+                    .isSupported());
+    EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ Maybe"))
                     .reasons.contains("param:ExchangeControl.Optional"));
 }
 

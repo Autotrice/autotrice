@@ -251,6 +251,12 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::AtMaxSpeed;
     } else if (prop == QLatin1String("!MaxSpeed")) {
         spec.kind = K::NotAtMaxSpeed;
+    } else if (prop.startsWith(QLatin1String("NotedFor")) && prop.size() > 8) {
+        spec.kind = K::NotedFor;
+        spec.notedName = prop.mid(8);
+    } else if (prop == QLatin1String("isMonarch")) {
+        // `Player.isMonarch`: M'Baku's "if that player is the monarch" (ConditionPlayerContains$).
+        spec.kind = K::IsMonarch;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (prop == QLatin1String("!EnchantedBy")) {
@@ -396,6 +402,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         parsed.base = kind;
         spec.kind = parsed.kind;
         spec.selector = parsed.selector;
+        spec.notedName = parsed.notedName;
         spec.base = parsed.base;
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
@@ -411,6 +418,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         if (applyPlayerProperty(form.mid(1), parsed)) {
             spec.kind = parsed.kind;
             spec.selector = parsed.selector;
+            spec.notedName = parsed.notedName;
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;

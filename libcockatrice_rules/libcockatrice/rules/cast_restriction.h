@@ -108,6 +108,18 @@ struct CastRestrictionStatic
     int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when ValidCard$ is a selector); 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
+    /// `Phases$ End of Turn` (CastWithFlash on a spell): the one phase the permission holds in (Cockatrice phase
+    /// number, 10 is the end step); -1 for any phase.
+    int flashPhase = -1;
+    /// `PlayerTurn$ You|Opponent` (CastWithFlash on a spell): whose turn the permission needs, relative to the static's
+    /// controller.
+    enum class TurnOwner
+    {
+        Any,
+        You,
+        Opponent
+    };
+    TurnOwner turnOwner = TurnOwner::Any;
     bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds only during combat
     bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
     /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
@@ -121,6 +133,8 @@ struct CastRestrictionStatic
     /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
     /// zone); a card's own static line with it stays manual.
     bool commandZone = false;
+    /// `EffectZone$ Stack` (CantBeCast, CantBeActivated; Split second): active only while its card is on the stack.
+    bool stackZone = false;
     StaticCondition condition;
     QStringList reasons;
 

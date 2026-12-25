@@ -6,6 +6,7 @@
 #include "../server_abilities.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
@@ -99,6 +100,33 @@ bool untapEffectBlocked(Server_Game *game,
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
                                          holder->getParentCard() == card, holder);
                 if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    // An Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered | Layer$ CantHappen` line with no step holds the
+    // cards it remembers against untap effects too (Spider-Woman, Secret Agent).
+    if (card) {
+        for (const serverrules::EffectReplacementSource &effect :
+             serverrules::effectReplacementSources(game, library)) {
+            for (const rules::ScriptAbility &line : effect.lines) {
+                rules::ReplacementSpec::UntapBlock block;
+                if (line.api != QLatin1String("Untap") || !rules::ReplacementSpec::parseEffectUntapBlock(line, block) ||
+                    block.stepOnly || !block.rememberedCards || !effect.remembered.contains(card)) {
+                    continue;
+                }
+                if (block.condition.conditional &&
+                    (!effect.face || !effect.controller ||
+                     serverrules::gateConditionHolds(game, library, block.condition, *effect.face, effect.controller,
+                                                     effect.card) != rules::Match::Yes)) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, effect.controller == cardController, false, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                if (block.validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -694,7 +722,9 @@ public:
         // The player who picks and taps is the link's Defined player when it names one (an unless cost's payer),
         // the caster otherwise. `YouCtrl` in the selector is judged against that player.
         Server_Player *picker = ctx.caster;
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        // Tapper$ names the same player (a RepeatEach pass's player); the support check keeps it equal to Defined$.
+        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")).trimmed()
+                                                                    : link.param(QStringLiteral("Tapper")).trimmed();
         if (!defined.isEmpty()) {
             QList<Server_Player *> named;
             if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);

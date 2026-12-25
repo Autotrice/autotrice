@@ -475,6 +475,7 @@ TEST_F(AlterRepeatTest, OptionalRepeatAsksBetweenPasses)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39) << "the first pass has run when the question comes";
     GameEventStorage answerGes;
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, answerGes), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38) << "the first pass and the yes pass";

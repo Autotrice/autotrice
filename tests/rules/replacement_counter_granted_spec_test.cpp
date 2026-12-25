@@ -118,9 +118,9 @@ TEST(ReplacementCounterGrantedSpecTest, OutOfScopeFormsStayUnsupported)
          {// A cause that is an ability, not a spell.
           "Event$ Counter | ValidSA$ Spell.YouCtrl | ValidCause$ SpellAbility.YouCtrl | Layer$ CantHappen | "
           "ActiveZones$ Battlefield",
-          // An ability kind in ValidSA$.
-          "Event$ Counter | ValidSA$ Spell,Activated | Layer$ CantHappen | ActiveZones$ Battlefield",
-          "Event$ Counter | ValidSA$ Activated | Layer$ CantHappen | ActiveZones$ Battlefield",
+          // An ability kind in ValidSA$ together with a cause (without one, t8_637 reads it).
+          "Event$ Counter | ValidSA$ Activated | ValidCause$ Spell.YouCtrl | Layer$ CantHappen | "
+          "ActiveZones$ Battlefield",
           // No Layer$ CantHappen.
           "Event$ Counter | ValidSA$ Spell.YouCtrl | ActiveZones$ Battlefield",
           // A zone where the shield never is.

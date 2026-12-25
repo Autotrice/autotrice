@@ -132,6 +132,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral("server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
+                        "spell cost {%1}: pay it by hand\")"),
+         QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
@@ -156,6 +159,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the "
                         "activation)\");"),
          QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(\"answer the splice offer first\");"),
+         QStringLiteral("splice offer still unanswered (#2949); the caster answers or turns it down, not a gap")},
+        {QStringLiteral("server_game.cpp|offerNotice.set_reason(why.toStdString());"),
+         QStringLiteral("splice offer cancelled, timed out or its spell gone (#2949); nothing is spliced, not a gap")},
         {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: "
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(

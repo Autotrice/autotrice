@@ -1488,7 +1488,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:Token.TokenToughness"});
+    // T8-078: one side alone is read; the other stays the token script's printed value.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3").isEmpty());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
               (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
@@ -2424,15 +2425,20 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
           // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command",
+          // RoomEntered: the room ability of a dungeon in the command zone.
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ Command"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
+    for (const char *line :
+         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn", // no ValidZone$ Command
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ "
+          "Command | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3",
+          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2475,8 +2481,12 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(
+    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Other | SetMaxHandSize$ 4"))
             .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.

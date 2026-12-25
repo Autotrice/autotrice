@@ -29,6 +29,8 @@ bool checkCastRestriction(const CardFace &face, const ScriptAbility &ability, QS
 bool checkCantAttach(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkCantTarget(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+/// Mode$ ManaRestriction (a spell's own spend rule), Mode$ SetCost (RaiseTo) and Mode$ Devotion.
+bool checkSpendRules(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 
 /// Mode$ Continuous (the fall-through): appends every reason the static stays manual.
 void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);

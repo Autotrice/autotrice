@@ -1018,6 +1018,17 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
         return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
+    if (type == GameCommand::PROMPT_RESPONSE) {
+        // Turning a splice offer down changes nothing the others may see, so it runs none of a command's visible
+        // follow-ups (an undo entry in the history, a rewind request or draw offer called off).
+        const Command_PromptResponse &answer = command.GetExtension(Command_PromptResponse::ext);
+        const PendingResolve *offer = game->spliceOfferById(int(answer.prompt_id()));
+        if (offer && (offer->responderId == playerId || isJudge()) && (answer.cancel() || answer.option_size() == 0)) {
+            const Response::ResponseCode response = cmdPromptResponse(answer, rc, ges);
+            game->syncSpliceOffers(ges);
+            return response;
+        }
+    }
     QElapsedTimer totalTimer;
     totalTimer.start();
     if (isReadOnlyOrUiPrefCommand(type, command)) {
@@ -1162,6 +1173,13 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    if (response == Response::RespOk && !justPaused &&
+        ((type == GameCommand::SET_CARD_ATTR &&
+          command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER)) {
+        // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
+        undoentries::closeSegment(g);
+    }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
@@ -1178,6 +1196,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    // Before the step advance below, which closes this command's undo entry: a later change would get one of its own.
+    effectsupport::refreshOfferNames(g, ges);
     serverrules::flushPlayState(g, ges);
     postCmdScope.reset();
     const qint64 playStateNs = stageTimer.nsecsElapsed();
@@ -1212,12 +1232,14 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
+    g->syncSpliceOffers(ges);
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
+        undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
+                          getManaActionsRecorded() == manaBefore);
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);

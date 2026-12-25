@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -103,6 +104,12 @@ const char *kScripts[][2] = {
              "SVar:DBDig:DB$ Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True\n"
              "SVar:X:Remembered$DifferentCardNames\nSVar:Y:Count$RememberedSize\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // Grindstone: the target player mills two cards a pass, go on while the two shared a name.
+    {"grind", "Name:Test Grind\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | ValidTgts$ Player | "
+              "RepeatSubAbility$ DBCleanMill | RepeatCheckSVar$ X | RepeatSVarCompare$ LTY\n"
+              "SVar:DBCleanMill:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBMill\n"
+              "SVar:DBMill:DB$ Mill | Defined$ Targeted | NumCards$ 2 | RememberMilled$ True\n"
+              "SVar:X:Remembered$DifferentCardNames\nSVar:Y:Count$RememberedSize\n"},
     // The same exile check, but the card stays in hand: its zone can't be planned, so it stays manual.
     {"handset", "Name:Test Hand Set\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBClean | "
                 "RepeatCheckSVar$ X | RepeatSVarCompare$ EQ0\n"
@@ -114,7 +121,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Sift", "Test Hand Set", "Test Land A", "Test Land A", "Test Land B"}) {
+    for (const char *name :
+         {"Test Rally", "Test Sift", "Test Grind", "Test Hand Set", "Test Land A", "Test Land A", "Test Land B"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -325,6 +333,26 @@ TEST_F(RepeatUntilLoopTest, APlannedSetOperandIsReadAfterEachPass)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 4) << "two passes, two cards each";
     EXPECT_EQ(p->getLifeTotal(), 41);
+}
+
+TEST_F(RepeatUntilLoopTest, TheLoopsOwnTargetHoldsForEveryPass)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *milled = players[1];
+    stackLibrary(milled, {"Test Land A", "Test Land A", "Test Land B", "Test Bear"});
+    Server_Card *spell = put(p, "Test Grind", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(p->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(milled->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(milled, ZoneNames::GRAVE)->getCards().size(), 4) << "two passes, two cards each";
 }
 
 TEST_F(RepeatUntilLoopTest, AZoneSetCheckOverACardStillInHandStaysManual)

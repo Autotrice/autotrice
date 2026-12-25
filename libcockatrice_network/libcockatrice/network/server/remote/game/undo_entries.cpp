@@ -157,6 +157,12 @@ labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command,
 
 // ---- Scope -------------------------------------------------------------------------------------------------------
 
+bool promptMakesRecord(const Server_Game *game)
+{
+    const PendingResolve *open = game->getPendingResolve();
+    return open && !open->enterCopy && open->enterTapUnlessLife <= 0 && !open->enterTapUnlessReveal;
+}
+
 namespace
 {
 bool material(const gamestate::GameStateDelta &delta)
@@ -218,9 +224,8 @@ void closeChainSegment(Server_Game *game,
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    // While a prompt is open the command's finish() pushes no entry either (see processGameCommand): the record the
-    // answer makes is what undo takes back. (A land played by hand has no such record, #2569.)
-    if (madeOwnRecord(game, state) || game->getPendingResolve() != nullptr) {
+    // While such a prompt is open the command's finish() pushes no entry either (see processGameCommand).
+    if (madeOwnRecord(game, state) || promptMakesRecord(game)) {
         return;
     }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
@@ -354,6 +359,12 @@ void noteJoinedRecord(Server_Game *game)
     if (state.scopeDepth > 0) {
         state.joinedRecord = true;
     }
+}
+
+bool commandMadeResolve(Server_Game *game)
+{
+    const State &state = game->undoState();
+    return state.scopeDepth > 0 && game->getResolvesRecorded() != state.chainResolves;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

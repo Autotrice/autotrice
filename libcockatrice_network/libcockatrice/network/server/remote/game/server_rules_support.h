@@ -77,6 +77,10 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
+/// SPLICE: the face of the @p index-th card spliced onto @p spell, read by the name noted when it was spliced: the
+/// spell keeps that text whatever happens to the card in hand (CR 702.47).
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index);
+
 /// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
 /// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
 /// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
@@ -86,6 +90,11 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 /// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
+
+/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
+bool mutateLeavingSupported();
+void setMutateLeavingSupportedForTest(bool supported);
 
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock

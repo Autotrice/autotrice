@@ -87,11 +87,9 @@ const QList<RefusedBody> &refusedBodies()
         {"River Song's Diary", "replacement"},
         {"Rod of Absorption", "replacement"},
         {"Olag, Ludevic's Hubris", "replacement"},
-        {"Vesuvan Shapeshifter", "replacement"},
         {"Bitter Feud", "replacement"},
         {"Deflecting Palm", "replacement"},
         {"New Way Forward", "replacement"},
-        {"Phyrexian Vindicator", "replacement"},
         {"Bloodthirsty Adversary", "trigger-cost"},
         {"Hawkeye, Master Marksman", "trigger-cost"},
         {"Intrepid Adversary", "trigger-cost"},
@@ -186,6 +184,21 @@ TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
         }
         EXPECT_TRUE(found) << entry.face << " no longer raises a " << entry.family
                            << " reason; its body opened, move it off the Next list";
+    }
+}
+
+// Faces that left the Next list: Phyrexian Vindicator's prevention line is read since #2848 and Vesuvan Shapeshifter's
+// turn-face-up line since #2911, and nothing else on either card is refused.
+TEST(T8_181, OpenedBodiesRaiseNoReason)
+{
+    if (!haveCardsfolder()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to run against the Forge scripts";
+    }
+    for (const char *name : {"Phyrexian Vindicator", "Vesuvan Shapeshifter"}) {
+        const rules::CardFace *face = faceByName(QString::fromLatin1(name));
+        ASSERT_NE(face, nullptr) << name;
+        const QStringList reasons = reasonsOf(rules::checkSupport(*face));
+        EXPECT_TRUE(reasons.isEmpty()) << name << ": " << reasons.join(",").toStdString();
     }
 }
 
