@@ -9569,6 +9569,22 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
+        // A move of a whole hand picks its cards while it is planned: a card an earlier step of this plan makes or
+        // seeks into the hand isn't there yet and would stay behind.
+        if (const rules::ScriptAbility &sweep = supportedLinks.at(linkIndex);
+            sweep.api == QLatin1String("ChangeZoneAll") &&
+            sweep.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"))) {
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                const QString &added = supportedLinks.at(earlier).api;
+                if (added == QLatin1String("Seek") || added == QLatin1String("MakeCard")) {
+                    const QString why = QStringLiteral("a card added to the hand by this effect must move with the "
+                                                       "rest of the hand; resolve it by hand");
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, sweep.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+            }
+        }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
             // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
             // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
