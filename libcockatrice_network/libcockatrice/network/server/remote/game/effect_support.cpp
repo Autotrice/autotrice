@@ -1617,6 +1617,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         for (const Server_Card *card : ctx.remembered->cards) {
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            // `Permanent` must not match an instant or sorcery that is not on the battlefield.
+            facts.offBattlefield = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
             if (card->getFaceDown()) {
                 facts.typesKnown = false;
                 facts.powerKnown = false;
