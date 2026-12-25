@@ -1508,6 +1508,29 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     } else if (source && source->isRememberedKnown()) {
         board.rememberedPlayerIds = source->getRememberedPlayers();
     }
+    // `PlayerCountRememberedController$`: the controllers of the cards an earlier link of this resolve remembered,
+    // read while they are still on the battlefield (the plan pass). A card that is no longer there has no controller
+    // to read, so the set stays unknown and the count is resolved by hand.
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<int> controllers;
+        bool readable = true;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            const auto *holder = zone && zone->getName() == QLatin1String(ZoneNames::TABLE)
+                                     ? qobject_cast<const Server_Player *>(zone->getPlayer())
+                                     : nullptr;
+            if (!holder) {
+                readable = false;
+                break;
+            }
+            if (!controllers.contains(holder->getPlayerId())) {
+                controllers.append(holder->getPlayerId());
+            }
+        }
+        if (readable) {
+            board.rememberedControllerIds = controllers;
+        }
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
@@ -1652,6 +1675,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
             board.spellTargetedCard = chain;
+            // TargetedByTarget$: what that spell targets, from the arrows it has on the stack.
+            if (auto *spellCaster = qobject_cast<Server_Player *>(chainCard->getZone()->getPlayer())) {
+                QList<rules::CardFacts> targets;
+                for (const Server_Arrow *arrow : spellCaster->getArrows()) {
+                    if (arrow->getStartCard() != chainCard) {
+                        continue;
+                    }
+                    if (const auto *card = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+                        targets.append(serverrules::factsOf(
+                            library, card,
+                            ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster));
+                    }
+                }
+                board.targetedByTargetCards = targets;
+            }
             board.targetedCard.reset();
             board.chainTargetsKnown = true;
         } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
