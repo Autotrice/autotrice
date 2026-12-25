@@ -1097,8 +1097,8 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
 }
 
 /// `Origin$ Graveyard,Exile`: the graveyard pick among the cards this resolve remembered ("a land card from among the
-/// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered` type: any other pick across both
-/// zones, and a move to exile, stay manual.
+/// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered`/`IsImprinted` type: any other
+/// pick across both zones, and a move to exile, stay manual.
 QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
                                                 bool playerChosen,
                                                 const QMap<QString, QString> *svars)
@@ -1112,7 +1112,10 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
         types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
     }
     const bool remembered = std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
-        return type.trimmed().split(QRegularExpression(QStringLiteral("[.+]"))).contains(QLatin1String("IsRemembered"));
+        const QStringList words = type.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        // T8-799: `IsImprinted` names the cards a Mill link kept on the source ("a land card milled this way",
+        // Blanchwood Prowler); the server reads it like the remembered cards.
+        return words.contains(QLatin1String("IsRemembered")) || words.contains(QLatin1String("IsImprinted"));
     });
     if (!remembered) {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
