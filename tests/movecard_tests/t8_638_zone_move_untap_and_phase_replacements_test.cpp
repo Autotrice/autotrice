@@ -98,13 +98,13 @@ public:
 };
 
 // The Forge shape shared by Minion of the Wastes, Nameless Race and Phyrexian Processor.
-#define PAY_LIFE_LINES(extra)                                                                                      \
-    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ PayLife | "                   \
-    "ReplacementResult$ Updated\n"                                                                                 \
-    "SVar:PayLife:AB$ StoreSVar | Cost$ Mandatory PayLife<X>" extra                                                \
-    " | SVar$ LifePaidOnETB | Type$ Calculate | Expression$ X\n"                                                   \
+#define PAY_LIFE_LINES(extra)                                                                                          \
+    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ PayLife | "                       \
+    "ReplacementResult$ Updated\n"                                                                                     \
+    "SVar:PayLife:AB$ StoreSVar | Cost$ Mandatory PayLife<X>" extra                                                    \
+    " | SVar$ LifePaidOnETB | Type$ Calculate | Expression$ X\n"                                                       \
     "SVar:X:Count$xPaid\nSVar:LifePaidOnETB:Number$0\n"
-#define PAID_PT                                                                                                    \
+#define PAID_PT                                                                                                        \
     "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ LifePaidOnETB | SetToughness$ LifePaidOnETB\n"
 
 const char *kScripts[][2] = {
@@ -112,14 +112,14 @@ const char *kScripts[][2] = {
     {"whitebear", "Name:Test White Bear\nManaCost:1 W\nTypes:Creature Bear\nPT:2/2\n"},
     {"wastes", "Name:Test Wastes\nManaCost:3 B\nTypes:Creature Minion\nPT:*/*\n" PAY_LIFE_LINES("") PAID_PT},
     {"race", "Name:Test Race\nManaCost:3 B\nTypes:Creature\nPT:*/*\n" PAY_LIFE_LINES(" | XMax$ Limit") PAID_PT
-             "SVar:Limit:SVar$Active/Plus.Buried\nSVar:Active:Count$Valid Permanent.White+!token+OppCtrl\n"
-             "SVar:Buried:Count$ValidGraveyard Card.White+OppCtrl\n"},
+     "SVar:Limit:SVar$Active/Plus.Buried\nSVar:Active:Count$Valid Permanent.White+!token+OppCtrl\n"
+     "SVar:Buried:Count$ValidGraveyard Card.White+OppCtrl\n"},
     {"raise", "Name:Test Raise\nManaCost:3 B\nTypes:Sorcery\n"
               "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn\n"},
     {"processor",
-     "Name:Test Processor\nManaCost:4\nTypes:Artifact\n" PAY_LIFE_LINES("")
-     "A:AB$ Token | Cost$ T | TokenScript$ test_x_x_minion | TokenOwner$ You | TokenPower$ LifePaidOnETB | "
-     "TokenToughness$ LifePaidOnETB | SpellDescription$ Create a Minion token.\n"},
+     "Name:Test Processor\nManaCost:4\nTypes:Artifact\n" PAY_LIFE_LINES(
+         "") "A:AB$ Token | Cost$ T | TokenScript$ test_x_x_minion | TokenOwner$ You | TokenPower$ LifePaidOnETB | "
+             "TokenToughness$ LifePaidOnETB | SpellDescription$ Create a Minion token.\n"},
     // Another cost in the same place is not this form.
     {"otherform", "Name:Test Other Form\nManaCost:1\nTypes:Artifact\n"
                   "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ PayLife | "
@@ -301,9 +301,8 @@ protected:
 
     void SetUpTokens()
     {
-        server.library.addTokenScript("test_x_x_minion",
-                                      "Name:Minion Token\nManaCost:no cost\nColors:black\n"
-                                      "Types:Creature Phyrexian Minion\nPT:*/*\n");
+        server.library.addTokenScript("test_x_x_minion", "Name:Minion Token\nManaCost:no cost\nColors:black\n"
+                                                         "Types:Creature Phyrexian Minion\nPT:*/*\n");
     }
 
     static int life(Server_Player *player)

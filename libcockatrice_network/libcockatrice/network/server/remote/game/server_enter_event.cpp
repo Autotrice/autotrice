@@ -4599,11 +4599,11 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     break;
                                 }
                                 // Life another entry of this batch already pays is gone.
-                                asked.number.max = qBound(
-                                    0,
-                                    serverrules::payableLife(controller, rules::LifePayment::NotACost) -
-                                        lifeSpentByPlayer.value(controller->getPlayerId()),
-                                    *ceiling);
+                                asked.number.max =
+                                    qBound(0,
+                                           serverrules::payableLife(controller, rules::LifePayment::NotACost) -
+                                               lifeSpentByPlayer.value(controller->getPlayerId()),
+                                           *ceiling);
                                 asked.number.unbounded = asked.number.max > 0;
                             }
                             int value = asked.number.min;

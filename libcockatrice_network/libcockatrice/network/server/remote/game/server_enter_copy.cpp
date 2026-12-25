@@ -1043,10 +1043,8 @@ void exileAsEntered(Server_Game *game,
         ->execute(ges, steps);
 }
 
-rules::BoardView entryBoard(Server_Game *game,
-                            const rules::CardScriptLibrary &library,
-                            Server_Player *controller,
-                            Server_Card *card);
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card);
 
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
@@ -1060,10 +1058,8 @@ std::optional<int> evaluateEtbCopyGate(Server_Game *game,
 }
 
 /// The board an as-it-enters amount reads, from @p controller's side.
-rules::BoardView entryBoard(Server_Game *game,
-                            const rules::CardScriptLibrary &library,
-                            Server_Player *controller,
-                            Server_Card *card)
+rules::BoardView
+entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
 {
     const QList<Server_Player *> all = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
@@ -1086,7 +1082,8 @@ std::optional<int> asEntersLifeCeiling(Server_Game *game,
                                        const rules::CardFace &face,
                                        const rules::EtbChooseSpec &spec)
 {
-    const int life = controller->hasLifeCounter() ? qMax(0, serverrules::payableLife(controller, rules::LifePayment::NotACost)) : 0;
+    const int life =
+        controller->hasLifeCounter() ? qMax(0, serverrules::payableLife(controller, rules::LifePayment::NotACost)) : 0;
     if (spec.payLifeMax.isEmpty()) {
         return life;
     }
