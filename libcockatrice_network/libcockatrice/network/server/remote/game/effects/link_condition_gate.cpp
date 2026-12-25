@@ -332,10 +332,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+            targeting +=
+                (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && links.at(i).has(QStringLiteral("ValidTgts")))
+                    ? 1
+                    : 0;
             if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
                 ++destroys;
             } else {
@@ -682,6 +682,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::CardFacts facts = serverrules::factsOf(
             *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+        // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
+        effectsupport::applySpellChosenType(facts, ctx.remembered);
         if (zone && !onTable) {
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
@@ -851,6 +853,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
                 return reason;
             }
+            if (gate.lkiNeedsFacts) {
+                // LKI: the card answers as it last was (CR 608.2h). No record for one of them: manual, never false.
+                for (const Server_Card *card : cards) {
+                    if (!ctx.remembered || !remembered || !ctx.remembered->lkiFacts.contains(card)) {
+                        return manual;
+                    }
+                    const rules::Match m = sel.matches(ctx.remembered->lkiFacts.value(card));
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                }
+                return {};
+            }
             for (const Server_Card *card : cards) {
                 const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
                 if (ctx.targetLastKnown && !gate.parentTarget &&
@@ -974,10 +990,10 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
                 // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                          links.at(i).has(QStringLiteral("ValidTgts")))
-                             ? 1
-                             : 0;
+                targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                              links.at(i).has(QStringLiteral("ValidTgts")))
+                                 ? 1
+                                 : 0;
                 writes.add(links.at(i));
             }
             // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the

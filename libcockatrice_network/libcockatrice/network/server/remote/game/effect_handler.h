@@ -60,6 +60,9 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// LKI: what each card a `Destroy | RememberLKI$` remembered was as it left (CR 608.2h), for
+    /// `ConditionDefined$ RememberedLKI`. Planning-time only: a resumed segment has none, and the gate then refuses.
+    QHash<const Server_Card *, rules::CardFacts> lkiFacts;
     /// VOTE-COUNTS: how many votes each card in `cards` got, when a card vote kept every voted card
     /// (`RememberVotedObjects$ True`); a RepeatEach with `AmountFromVotes$` reads it as `Votes`. Empty otherwise.
     QHash<const Server_Card *, int> voteCounts;
@@ -615,6 +618,9 @@ std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
                                                  const QList<Server_Card *> &cards,
                                                  bool skipUnmoved = false,
                                                  RememberMode mode = RememberMode::Append);
+/// `Cleanup | ClearNamedCard$ True`: forgets the card name @p source chose, with its "Chosen:" annotation line, when
+/// the plan runs (undone by the Choose family).
+std::shared_ptr<PlannedEffect> makeClearNameEffect(Server_Card *source);
 /// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
 /// undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);

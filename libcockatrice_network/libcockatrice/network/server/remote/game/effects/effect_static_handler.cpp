@@ -513,22 +513,24 @@ public:
                              Server_Card *_victim = nullptr,
                              Server_Player *_victimController = nullptr,
                              bool _gainsLife = false,
-                             bool _anyVictim = false)
+                             bool _anyVictim = false,
+                             int _amount = 0)
         : game(_game), player(_player), source(_source), name(_name), once(_once), victim(_victim),
-          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim)
+          victimController(_victimController), gainsLife(_gainsLife), anyVictim(_anyVictim), amount(_amount)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         EndOfTurnBuff shield;
-        // RX1: a shield on the caster, or on the one card the effect imprinted ("damage dealt to that creature").
-        shield.targetPlayerId = victim ? victimController->getPlayerId() : player->getPlayerId();
+        // RX1: a shield on the caster, on the one card the effect imprinted ("damage dealt to that creature"), or an
+        // amount shield's target (a player has no victim card, only victimController).
+        shield.targetPlayerId = (victimController ? victimController : player)->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
         // t8-407: a line with no ValidTarget$ stops the chosen source's damage to any victim.
         shield.preventAnyVictim = anyVictim;
         shield.sourceName = name;
-        shield.preventAmount = EndOfTurnBuff::kPreventAll;
+        shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
         shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
@@ -555,6 +557,7 @@ private:
     Server_Player *victimController;
     bool gainsLife;
     bool anyVictim;
+    int amount; ///< "the next N damage"; 0 prevents all
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -666,10 +669,27 @@ public:
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                 }
+                if (line.prevention.shieldAmount > 0) {
+                    const EffectTarget target = ctx.targets.value(0);
+                    if (target.card && target.card->getZone() &&
+                        target.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                        victim = target.card;
+                        victimController = qobject_cast<Server_Player *>(victim->getZone()->getPlayer());
+                    } else if (!target.card) {
+                        victimController = target.player;
+                    }
+                    if (ctx.targets.size() != 1 || !victimController) {
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        return QStringLiteral("what this shield protects is not known; apply it by hand");
+                    }
+                }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
-                    line.prevention.gainsLife, line.prevention.anyTarget));
+                    line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
+                    line.prevention.shieldAmount));
                 return {};
             }
         }

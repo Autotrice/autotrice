@@ -4112,6 +4112,18 @@ QString digestOf(const CombatState &state)
     return parts.join(QLatin1Char('|'));
 }
 
+/// The game as it stands now is what an undo of the deal has to find.
+void noteAfter(Server_Game *game, CombatAdvance &advance)
+{
+    const Print print = printOf(game);
+    advance.coreAfter = print.core;
+    advance.flagsAfter = print.flags;
+    advance.ptAfter = print.pt;
+    advance.effectFlagsAfter = effectFlagsOf(game);
+    advance.combatAfter = digestOf(game->getCombat());
+    advance.historyAfter = game->getTurnHistory();
+}
+
 } // namespace
 
 std::shared_ptr<CombatAdvance> begin(Server_Game *game)
@@ -4182,13 +4194,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 void finish(Server_Game *game, CombatAdvance &advance)
 {
     advance.phaseAfter = game->getActivePhase();
-    const Print print = printOf(game);
-    advance.coreAfter = print.core;
-    advance.flagsAfter = print.flags;
-    advance.ptAfter = print.pt;
-    advance.effectFlagsAfter = effectFlagsOf(game);
-    advance.combatAfter = digestOf(game->getCombat());
-    advance.historyAfter = game->getTurnHistory();
+    noteAfter(game, advance);
     advance.finished = true;
     if (!advance.blockedBy.isEmpty()) {
         return;
@@ -4250,6 +4256,45 @@ void noteExpired(Server_Game *game,
             work.removeAt(index);
         }
     }
+}
+
+bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths)
+{
+    if (record.kind == ResolveRecord::Snapshot || !record.advance || !record.advance->finished ||
+        !record.advance->blockedBy.isEmpty() || !deaths.undoBlockedBy.isEmpty() || !deaths.noSpell ||
+        !deaths.members.empty() || !deaths.endedEffects.empty()) {
+        return false;
+    }
+    // Only what the undo of the record takes back the same way as the undo of the state-based actions.
+    const bool isDeal = record.kind == ResolveRecord::CombatDamage;
+    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(), [isDeal](const ResolveUndoStep &step) {
+        // A token, a stolen card or one from a library comes back under a new id, which the earlier steps of a resolve
+        // don't know.
+        return step.kind == ResolveUndoStep::LeaveBattlefield &&
+               (isDeal || std::all_of(step.leftBattlefield.cbegin(), step.leftBattlefield.cend(),
+                                      [](const ResolveSnapshotCard &snap) {
+                                          return !snap.wasToken && snap.playerId == snap.ownerId &&
+                                                 snap.destinationZone != QLatin1String(ZoneNames::DECK);
+                                      }));
+    });
+}
+
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths)
+{
+    // As with a creature the damage itself killed: the undo puts it back into the combat once the card is back.
+    advance.combatWithDied = advance.combat;
+    for (const ResolveUndoStep &step : deaths.steps) {
+        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+            advance.combat.removeCard(snap.playerId, snap.cardId);
+            for (int i = int(advance.attacking.size()) - 1; i >= 0; --i) {
+                if (advance.attacking.at(i).playerId == snap.playerId &&
+                    advance.attacking.at(i).cardId == snap.cardId) {
+                    advance.attackingDied.append(advance.attacking.takeAt(i));
+                }
+            }
+        }
+    }
+    noteAfter(game, advance);
 }
 
 QString check(Server_Game *game, const CombatAdvance &advance)
@@ -4317,6 +4362,39 @@ void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ge
     for (int i = advance.buffs.size() - 1; i >= 0; --i) {
         game->insertEotBuffAt(advance.buffs.at(i).index, advance.buffs.at(i).buff);
     }
+}
+
+void putDiedBack(Server_Game *game,
+                 const CombatAdvance &advance,
+                 const QMap<QPair<int, int>, int> &restored,
+                 GameEventStorage &ges)
+{
+    const CombatState &before = advance.combatWithDied;
+    if (!before.isActive()) {
+        return; // nothing died
+    }
+    CombatState &state = game->getCombat();
+    state.setAttacks(mergeRestored(game, before, state, restored));
+    QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
+    for (const auto &key : before.getDealtFirstStrike()) {
+        if (restored.contains(key)) {
+            dealt.insert({key.first, restored.value(key)});
+        }
+    }
+    state.setDealtFirstStrike(dealt);
+    for (const auto &key : before.getTappedByDeclare()) {
+        if (restored.contains(key)) {
+            state.addTappedByDeclare(key.first, restored.value(key));
+        }
+    }
+    for (const CombatAdvance::Flag &flag : advance.attackingDied) {
+        const int cardId = restored.value({flag.playerId, flag.cardId}, flag.cardId);
+        if (Server_Player *player = findLivePlayer(game, flag.playerId);
+            player && tableCard(game, flag.playerId, cardId)) {
+            setAttr(ges, player, cardId, AttrAttacking, "1");
+        }
+    }
+    combat::sendChanged(game, ges);
 }
 
 } // namespace combatadvance
@@ -4480,9 +4558,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
                 break;
             }
-            case ResolveUndoStep::Damage:
-                creaturedamage::undoDamageStep(game, step, ges);
+            case ResolveUndoStep::Damage: {
+                // A creature that died as the combat ended may have come back under a new id.
+                ResolveUndoStep damage = step;
+                damage.cardId = restored.value({step.playerId, step.cardId}, step.cardId);
+                creaturedamage::undoDamageStep(game, damage, ges);
                 break;
+            }
             case ResolveUndoStep::CardCounter: {
                 // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
                 Server_Player *p = findLivePlayer(game, step.playerId);
@@ -4571,6 +4653,9 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         }
     }
     // Creatures that died come back into the combat where they were.
+    if (advance) {
+        combatadvance::putDiedBack(game, *advance, restored, ges);
+    }
     QSet<QPair<int, int>> dealtFirstStrike;
     for (const auto &key : record.dealtFirstStrikeBefore) {
         dealtFirstStrike.insert({key.first, restored.value(key, key.second)});

@@ -16,9 +16,24 @@ namespace
 void parseLook(const ScriptAbility &trigger, TriggerSpec &spec, TriggerSpec::Event event, const QString &mode)
 {
     spec.event = event;
-    eventparams::checkParams(trigger, spec, mode, {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    QSet<QString> known = {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
+    if (event == TriggerSpec::Event::Scry) {
+        known.insert(QStringLiteral("ToBottom"));
+    }
+    eventparams::checkParams(trigger, spec, mode, known);
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    // ToBottom$ True / False on Scry: whether one or more cards were put on the bottom of the library.
+    if (event == TriggerSpec::Event::Scry && trigger.has(QStringLiteral("ToBottom"))) {
+        const QString text = trigger.param(QStringLiteral("ToBottom")).trimmed();
+        if (text == QLatin1String("True")) {
+            spec.lookToBottom = 1;
+        } else if (text == QLatin1String("False")) {
+            spec.lookToBottom = -1;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Scry.ToBottom"));
+        }
     }
 }
 
@@ -34,6 +49,14 @@ void parseSurveil(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool lookMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (spec.lookToBottom != 0) {
+        if (!context.scryBottomKnown) {
+            return false;
+        }
+        if ((context.scryBottom > 0) != (spec.lookToBottom > 0)) {
+            return false;
+        }
+    }
     return spec.player == TriggerSpec::PlayerFilter::Any ||
            (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
 }
