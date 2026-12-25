@@ -173,12 +173,11 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
 }
 
 /// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
-/// activate from (server_abilities.cpp maps them: the battlefield, hand, graveyard, exile or command zone). A card
-/// kept in exile is activated from there, so `Exile` is not a restriction; a zone the server never activates from is.
+/// activate from. Granted abilities are only offered from the battlefield or exile (matching the trigger zone check),
+/// so any other zone is a restriction that stays manual.
 bool activationZoneReadable(const QString &value)
 {
-    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                      QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Command")};
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Exile")};
     for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString part = raw.trimmed();
         bool known = false;
@@ -441,7 +440,21 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                     continue;
                 }
                 bool ok = false;
-                const int amount = line.param(key).trimmed().toInt(&ok);
+                const QString text = line.param(key).trimmed();
+                const int amount = text.toInt(&ok);
+                static const QRegularExpression svarName(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+                if (!ok && !line.has(QStringLiteral("CharacteristicDefining")) && svarName.match(text).hasMatch()) {
+                    // A live count (`AddPower$ X`, X an SVar the board answers): followed on every recompute.
+                    const bool power = key == QLatin1String("AddPower");
+                    CountExpr expr = CountExpr::parse(QStringLiteral("SVar$") + text, svars);
+                    if (!expr.isSupported() || expr.usesTarget()) {
+                        refuse(spec, QStringLiteral("grants:staticAbilities"));
+                        continue;
+                    }
+                    (power ? spec.liveAddPower : spec.liveAddToughness) = true;
+                    (power ? spec.addPowerExpr : spec.addToughnessExpr) = expr;
+                    continue;
+                }
                 if (!ok || line.has(QStringLiteral("CharacteristicDefining"))) {
                     refuse(spec, QStringLiteral("grants:staticAbilities"));
                     continue;
@@ -627,6 +640,18 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
     if (!svars.contains(name)) {
         refuse(spec, QStringLiteral("svar-missing:") + name);
         return;
+    }
+    // "Doesn't untap during your untap step while it has a <TYPE> counter" (Glyph of Delusion, Mindbender Spores).
+    {
+        const QMap<QString, QString> untap = lineParams(svars, name, "Event", "Untap");
+        static const QRegularExpression held(QStringLiteral("^Card\\.Self\\+counters_GE1_([A-Za-z0-9_]+)$"));
+        const QRegularExpressionMatch m = held.match(untap.value(QStringLiteral("ValidCard")));
+        if (!untap.isEmpty() && m.hasMatch() && untap.size() == 3 &&
+            untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
+            untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
+            spec.untapHeldCounter = m.captured(1);
+            return;
+        }
     }
     QMap<QString, QString> event = lineParams(svars, name, "Event", "Moved");
     const QString bodyName = event.take(QStringLiteral("ReplaceWith"));
@@ -909,8 +934,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
+        } else if (key == QLatin1String("Zone") && isAnimateAll && (value == QLatin1String("Hand"))) {
+            spec.zoneHand = true;
+        } else if (key == QLatin1String("Zone") && isAnimateAll && value == QLatin1String("Battlefield")) {
+            continue; // the default, spelled out
         } else if (key == QLatin1String("Duration")) {
-            if (value == QLatin1String("UntilEndOfTurn")) {
+            if (value == QLatin1String("Perpetual")) {
+                spec.perpetual = true;
+            } else if (value == QLatin1String("UntilEndOfTurn")) {
                 spec.duration = EndOfTurn;
             } else if (value == QLatin1String("Permanent")) {
                 spec.duration = Permanent;
@@ -1032,6 +1063,26 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(spec, QStringLiteral("grants:staticAbilities"));
     }
 
+    if (spec.zoneHand || spec.perpetual) {
+        // ANIMATE-HAND-PERPETUAL: only "cards in hand perpetually gain a self cost reduction" is run; the buff holds
+        // nothing else, and every granted line prices a spell (not a special action).
+        bool plain = isAnimateAll && spec.zoneHand && spec.perpetual && !spec.statics.isEmpty() &&
+                     spec.triggers.isEmpty() && spec.abilities.isEmpty() && spec.keywords.isEmpty() &&
+                     spec.types.isEmpty() && spec.subTypes.isEmpty() && spec.colors.isEmpty() && !spec.hasPower &&
+                     !spec.hasToughness && !spec.removeAllAbilities && !spec.exileIfLeaves && !spec.exileIfDies &&
+                     spec.newName.isEmpty() && spec.atEot == TokenEffect::EndStep::None && !spec.addsPtStatic &&
+                     !spec.remembersAffected && !spec.optional && !spec.hasTargets;
+        for (const QString &name : spec.statics) {
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            plain = plain && line.isValid() && CostModifier::isCostModifier(line) &&
+                    CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
+        }
+        if (!plain) {
+            refuse(spec, attributedParamReason(
+                             ability.api, QStringLiteral("param:") +
+                                              (spec.zoneHand ? QStringLiteral("Zone") : QStringLiteral("Duration"))));
+        }
+    }
     if (isAnimateAll && spec.staticsNameSvars) {
         refuse(spec, QStringLiteral("grants:staticAbilities.svars"));
     }

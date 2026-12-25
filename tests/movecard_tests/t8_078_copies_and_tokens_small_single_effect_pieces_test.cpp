@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
@@ -102,6 +103,11 @@ const char *kScripts[][2] = {
     {"flare", "Name:Test Flare\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ Token | TokenScript$ r_x_1_elemental | TokenOwner$ You | TokenPower$ X\n"
               "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    // Inscription of Insight's token mode: the size is the targeted player's hand.
+    {"insight", "Name:Test Insight\nManaCost:U\nTypes:Sorcery\n"
+                "A:SP$ Token | ValidTgts$ Player | TokenScript$ u_x_x_illusion | TokenOwner$ TargetedPlayer | "
+                "TokenPower$ Z | TokenToughness$ Z\n"
+                "SVar:Z:TargetedPlayer$CardsInHand\n"},
 };
 
 QString scriptText(const char *path)
@@ -123,6 +129,7 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Brimaz", "main");
         deck.addCard("Test Flare", "main");
+        deck.addCard("Test Insight", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -148,6 +155,8 @@ protected:
                                                    "Types:Creature Cat\nPT:1/1\nOracle:\n");
         server.library.addTokenScript("r_x_1_elemental", "Name:Elemental Token\nManaCost:no cost\nColors:red\n"
                                                          "Types:Creature Elemental\nPT:*/1\nOracle:\n");
+        server.library.addTokenScript("u_x_x_illusion", "Name:Illusion Token\nManaCost:no cost\nColors:blue\n"
+                                                        "Types:Creature Illusion\nPT:*/*\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -393,6 +402,38 @@ TEST_F(T8078CopiesAndTokensTest, TokenPowerAloneKeepsTheScriptsToughness)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     undoGes.sendToGame(game);
     EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Elemental Token")), nullptr);
+}
+
+// Inscription of Insight: the opponent targeted gets the token, as big as their hand, not the caster's.
+TEST_F(T8078CopiesAndTokensTest, TokenSizeIsTheTargetedPlayersHand)
+{
+    startGame();
+    for (int i = 0; i < 2; ++i) {
+        CardToMove top;
+        top.set_card_id(0);
+        GameEventStorage drawGes;
+        ASSERT_EQ(players[1]->moveCard(drawGes, zone(players[1], ZoneNames::DECK), {&top},
+                                       zone(players[1], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
+    ASSERT_TRUE(spell);
+    const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    ASSERT_NE(hand, zone(players[0], ZoneNames::HAND)->getCards().size());
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(players[1]->getPlayerId());
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Illusion Token")), nullptr);
+    Server_Card *token = findIn(players[1], ZoneNames::TABLE, QStringLiteral("Illusion Token"));
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(token->getPT(), QStringLiteral("%1/%1").arg(hand));
 }
 
 TEST(ScriptSupportT8078, PowerOnlyAndToughnessOnlyTokensAreRead)

@@ -256,6 +256,7 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -278,6 +279,7 @@ private:
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
+    quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
     QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
@@ -460,6 +462,11 @@ public:
     int getGameId() const
     {
         return gameId;
+    }
+    /// #3187: a secret per-game seed mixed into draft offers so they cannot be predicted in advance.
+    quint64 getDraftSecret() const
+    {
+        return draftSecret;
     }
     QString getDescription() const
     {
@@ -681,6 +688,16 @@ public:
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// EXILED-BY-YOU: the controller of the effect being resolved right now, -1 outside a resolve. A card moved into
+    /// exile meanwhile is recorded as exiled by that player.
+    int getResolvingControllerId() const
+    {
+        return resolvingControllerId;
+    }
+    void setResolvingControllerId(int playerId)
+    {
+        resolvingControllerId = playerId;
+    }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
     {
@@ -715,6 +732,8 @@ public:
     /// CAST-OTHERS: removes the newest cast from this turn's history when it is @p playerId's; false when it is not
     /// (a later cast came after it, or the history dropped entries), changing nothing.
     bool forgetLastCast(int playerId);
+    /// How many spells @p playerId has cast this game (`Count$YouCastThisGame`).
+    int spellsCastThisGame(int playerId) const;
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
@@ -904,6 +923,10 @@ public:
     QSet<int> getCitysBlessingHolders() const;
     void setCitysBlessing(int playerId, bool has, GameEventStorage &ges);
     void clearAllCitysBlessing(GameEventStorage &ges);
+    /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
+    QSet<int> notedPlayers(const QString &name) const;
+    void notePlayer(const QString &name, int playerId);
+    void clearNotedPlayers(const QString &name);
     /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).
     void passDesignationsFrom(int playerId, GameEventStorage &ges);
     Response::ResponseCode
@@ -1011,6 +1034,9 @@ public:
     const QList<EffectStatic> &getEffectStatics() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
+    /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an
+    /// effect stays valid after the effect has ended.
+    void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
     void pruneEffectStatics();
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
@@ -1074,6 +1100,8 @@ public:
     }
     /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
     QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
+    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
+    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;

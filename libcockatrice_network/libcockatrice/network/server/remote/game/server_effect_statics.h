@@ -122,6 +122,10 @@ struct EffectStatic
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
+    /// #3083: the last known information of a copy of a spell that made this effect (CR 707.10a: the copy stops
+    /// existing once it has resolved). In no zone's card list; effectSourceCard returns it once the copy is gone.
+    /// Null for every other source. Not part of an entry's identity.
+    std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false; ///< its offer was made; it offers nothing more
@@ -187,8 +191,13 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 
 /// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
 /// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
-/// and any other effect follows the card too, or looks it up by id when the object isn't there.
+/// and any other effect follows the card too, or looks it up by id when the object isn't there. A retired spell
+/// copy's effect reads its @ref EffectStatic::spellCopy snapshot.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
+
+/// #3083: a snapshot of the spell copy @p copy for @ref EffectStatic::spellCopy. It names its owner's graveyard as its
+/// zone, where the card of any other resolved spell is, without being listed there.
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy);
 
 /// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
 /// source card itself has been retired (CR 707.10 / 603.7).
@@ -217,6 +226,11 @@ struct EffectStaticSource
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
+    /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
+    QList<const Server_Card *> rememberedCast = {};
+    /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
+    /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
+    QList<const Server_Card *> rememberedLeft = {};
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
@@ -274,6 +288,11 @@ Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
 /// Whether the card @p object names is still in its watched zone of a live player, under anyone's control and without
 /// having left it meanwhile (CR 400.7).
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
+
+/// Whether the card @p object names was cast from its watched zone and is now on the stack, one zone change on (CR
+/// 400.7: the spell is a new object, but the cast is the very act the effect's permission was for). The effect keeps
+/// it while it pays (Abstruse Appropriation's mana conversion); it is let go once the spell leaves the stack.
+bool rememberedObjectCast(Server_Game *game, const RememberedObject &object);
 
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
 /// unanswerable when the effect remembers nothing.

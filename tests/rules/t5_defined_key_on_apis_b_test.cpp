@@ -131,7 +131,7 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("Pump | Defined$ Self | ThisDefinedAndTgts$ Self | NumAtt$ +3")
                     .contains("param:Pump.ThisDefinedAndTgts"));
     // ChooseFromDefined$ is only read for forms the Defined$ resolver knows in that shape.
-    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | Shuffle$ True | Origin$ Library | "
+    EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
     // Manifest's DefinedPlayer$ is the caster, the opponents/every player or an earlier target's controller.
@@ -144,9 +144,9 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                     .contains("targets:ManifestDread"));
     EXPECT_TRUE(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ ChosenPlayer")
                     .contains("param:Manifest.DefinedPlayer"));
-    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is not read there.
+    // ChangeZoneAll acts on Defined$; DefinedPlayer$ is accepted only when it names the same player (#3095).
     EXPECT_TRUE(chain("LifeGained | ValidPlayer$ You",
-                      "DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ TriggeredPlayer | "
+                      "DB$ ChangeZoneAll | DefinedPlayer$ Opponent | Defined$ TriggeredPlayer | "
                       "Origin$ Hand | Destination$ Library | LibraryPosition$ -1")
                     .contains("param:ChangeZoneAll.DefinedPlayer"));
     // AddOrRemoveCounter moves counters between permanents; a player counter is not read.

@@ -382,4 +382,25 @@ bool AttachSpec::isSupported() const
     return true;
 }
 
+QList<SharesTypeWithHostChoice> parseSharesTypeWithHostChoices(const QString &choices)
+{
+    static const QString marker = QStringLiteral(".sharesCardTypeWith AttachedBy Targeted.");
+    QList<SharesTypeWithHostChoice> out;
+    for (const QString &alt : choices.split(QLatin1Char(','))) {
+        const int at = alt.indexOf(marker);
+        if (at <= 0) {
+            return {};
+        }
+        SharesTypeWithHostChoice one;
+        one.selector = alt.left(at).trimmed();
+        one.hostType = alt.mid(at + marker.size()).trimmed();
+        if (one.selector.isEmpty() || one.hostType.isEmpty() || one.hostType.contains(QLatin1Char('.')) ||
+            one.hostType.contains(QLatin1Char(' '))) {
+            return {};
+        }
+        out.append(one);
+    }
+    return out;
+}
+
 } // namespace rules

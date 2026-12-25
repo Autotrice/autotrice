@@ -100,7 +100,15 @@ struct Cost
     /// Tokens that were neither mana, `T`, `Q` nor `Name<...>` (`Mandatory`, `XMin1`, `Y:This ability ...`
     /// noise). They are also in parts, so nothing is dropped.
     QStringList unknownTokens;
+    /// `XMin<N>`: the announced X must be at least N (Forge: "X can't be zero" is `XMin1`). 0 when the cost has none.
+    int xMin = 0;
     bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
+    /// SetCost RaiseTo: the mana actually paid is at least this, whichever hybrid/Phyrexian reading the payer picks
+    /// (CR 601.2f: that choice comes before the floor applies). 0 when no such floor.
+    int minimumMana = 0;
+    /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
+    /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
+    int genericPaid = 0;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);
@@ -111,6 +119,8 @@ struct Cost
     [[nodiscard]] const CostPart *part(const QString &kind) const;
     /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
+    /// Whether a part adds or removes the source's own loyalty counters (a loyalty symbol in the cost, CR 606.1).
+    [[nodiscard]] bool hasLoyaltyCost() const;
     /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
@@ -131,6 +141,10 @@ struct Cost
         return unsupportedReasons().isEmpty();
     }
 };
+
+/// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
+/// counted as one and is never a mana ability (CR 605.1a).
+[[nodiscard]] bool isLoyaltyAbility(const ScriptAbility &line);
 
 } // namespace rules
 

@@ -118,14 +118,17 @@ TEST(TokenAmountSpecTest, TokenSizeFromACountStillWorks)
             .isEmpty());
 }
 
-TEST(TokenAmountSpecTest, TokenSizeReadingItsOwnTargetStaysRefused)
+// Inscription of Insight: the size reads the link's own target since #3032. Without a target it stays refused, below.
+TEST(TokenAmountSpecTest, TokenSizeReadsItsOwnTarget)
 {
-    const QStringList reasons =
-        reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
-                  "TokenToughness$ Z",
-                  "SVar:Z:TargetedPlayer$CardsInHand");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:Token.TokenPower")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("token-param:Token.TokenToughness")));
+    EXPECT_EQ(reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "
+                        "TokenToughness$ Z",
+                        "SVar:Z:TargetedPlayer$CardsInHand"),
+              QStringList{});
+    EXPECT_EQ(
+        reasonsOf("Token | TokenScript$ a | TokenPower$ Z | TokenToughness$ Z", "SVar:Z:TargetedPlayer$CardsInHand"),
+        (QStringList{QStringLiteral("token-param:Token.TokenPower"),
+                     QStringLiteral("token-param:Token.TokenToughness")}));
 }
 
 TEST(TokenAmountSpecTest, TokenSizeReadingATargetWithNoneStaysRefused)

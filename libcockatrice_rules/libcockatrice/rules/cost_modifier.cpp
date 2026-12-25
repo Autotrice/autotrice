@@ -165,12 +165,94 @@ bool parseTally(const QString &text, CostModifier &mod)
     return true;
 }
 
+/// Reads `Activator$` into @p mod.activator / activatorText.
+void parseActivator(const QString &text, CostModifier &mod)
+{
+    using Activator = CostModifier::Activator;
+    mod.activatorText = text;
+    if (mod.activatorText.isEmpty()) {
+        mod.activator = Activator::Any;
+    } else if (mod.activatorText == QLatin1String("You")) {
+        mod.activator = Activator::You;
+    } else if (mod.activatorText == QLatin1String("Player")) {
+        mod.activator = Activator::Any; // W23-1: every player who casts or activates
+    } else if (mod.activatorText == QLatin1String("Opponent") ||
+               mod.activatorText == QLatin1String("Player.Opponent")) {
+        mod.activator = Activator::Opponent;
+    } else if (mod.activatorText == QLatin1String("You.Active")) {
+        // Professor Hojo: the static's controller, during their own turn.
+        mod.activator = Activator::YouActive;
+    } else if (mod.activatorText == QLatin1String("Player.Active")) {
+        mod.activator = Activator::Active;
+    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
+        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
+        mod.activator = Activator::NotActive;
+    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
+        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
+        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
+        mod.activator = Activator::Remembered;
+    } else {
+        mod.activator = Activator::Other;
+    }
+}
+
 } // namespace
 
 bool CostModifier::isCostModifier(const ScriptAbility &ability)
 {
     return ability.isValid() && ability.kind == QLatin1String("Mode") &&
            (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
+}
+
+CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    Q_UNUSED(svars);
+    CostModifier mod;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("SetCost")) {
+        mod.reasons.append(QStringLiteral("not-set-cost"));
+        return mod;
+    }
+    if (ability.param(key("RaiseTo")).trimmed() != QLatin1String("True")) {
+        mod.reasons.append(QStringLiteral("set-cost:not-raise-to"));
+        return mod;
+    }
+    if (ability.param(key("Type")).trimmed() != QLatin1String("Spell")) {
+        mod.reasons.append(QStringLiteral("set-cost:type"));
+        return mod;
+    }
+    bool ok = false;
+    const int amount = ability.param(key("Amount")).trimmed().toInt(&ok);
+    if (!ok || amount < 0) {
+        mod.reasons.append(QStringLiteral("set-cost:amount"));
+        return mod;
+    }
+    // The server reads these against the spell and the static's source: `ValidCard$` picks the spells floored,
+    // `Activator$` the casters, `IsPresent$` (Trinisphere: its source untapped) when the floor is on. A form it can't
+    // read keeps the line manual.
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
+    mod.validCardText =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    if (!mod.validCard.isSupported()) {
+        mod.reasons.append(QStringLiteral("set-cost:valid-card"));
+        return mod;
+    }
+    if (mod.activator == Activator::Other || mod.activator == Activator::Remembered) {
+        mod.reasons.append(QStringLiteral("set-cost:activator"));
+        return mod;
+    }
+    mod.condition = StaticCondition::parseParams(ability);
+    for (const QString &why : mod.condition.reasons) {
+        mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
+    }
+    if (!mod.reasons.isEmpty()) {
+        return mod;
+    }
+    mod.kind = Kind::Raise;
+    mod.applies = Applies::Spell;
+    mod.amount = amount;
+    mod.minimumTotal = true;
+    return mod;
 }
 
 CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -191,6 +273,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     } else if (type == QLatin1String("Foretell")) {
         // `Type$ Foretell`: the cost of the foretell special action (CR 702.143a), read by the foretell payment.
         mod.applies = Applies::SpecialAction;
+        mod.specialActionKind = SpecialActionKind::Foretell;
     } else if (!type.isEmpty()) {
         mod.reasons.append(QStringLiteral("type:") + type);
     }
@@ -225,6 +308,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {
             // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
             // matches it; ordinary spell pricing skips it.
+            if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
+                mod.specialActionKind = SpecialActionKind::MorphUp;
+            }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
                    mod.validSpellSelector.isSupported() && !xCost) {
@@ -237,31 +323,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
         }
     }
-    mod.activatorText = ability.param(key("Activator")).trimmed();
-    if (mod.activatorText.isEmpty()) {
-        mod.activator = Activator::Any;
-    } else if (mod.activatorText == QLatin1String("You")) {
-        mod.activator = Activator::You;
-    } else if (mod.activatorText == QLatin1String("Player")) {
-        mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") ||
-               mod.activatorText == QLatin1String("Player.Opponent")) {
-        mod.activator = Activator::Opponent;
-    } else if (mod.activatorText == QLatin1String("You.Active")) {
-        // Professor Hojo: the static's controller, during their own turn.
-        mod.activator = Activator::YouActive;
-    } else if (mod.activatorText == QLatin1String("Player.Active")) {
-        mod.activator = Activator::Active;
-    } else if (mod.activatorText == QLatin1String("Player.!Active")) {
-        // Defense Grid: "except during its controller's turn", i.e. the caster is not the active player.
-        mod.activator = Activator::NotActive;
-    } else if (mod.activatorText == QLatin1String("Player.IsRemembered")) {
-        // An Effect object's static: only the players the effect remembers pay the change. The server reads the
-        // effect's remembered players; a static not hosted by an effect has none and stays unpriced.
-        mod.activator = Activator::Remembered;
-    } else {
-        mod.activator = Activator::Other;
-    }
+    parseActivator(ability.param(key("Activator")).trimmed(), mod);
 
     mod.validCardText =
         ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
@@ -537,6 +599,15 @@ CostModifier CostModifier::fromHarmonizeTap(int power)
     return mod;
 }
 
+CostModifier CostModifier::fromEmergeSacrifice(int manaValue)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.amount = qMax(0, manaValue);
+    return mod;
+}
+
 QString CostModifier::castAffinityOf(const ScriptAbility &ability)
 {
     if (ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
@@ -578,7 +649,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
     int minMana = 0;
     bool changed = false;
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Raise) {
+        if (mod.kind != CostModifier::Kind::Raise || mod.minimumTotal) {
             continue;
         }
         changed = true;
@@ -594,7 +665,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
     }
     for (const CostModifier &mod : modifiers) {
-        if (mod.kind != CostModifier::Kind::Reduce) {
+        if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
@@ -602,9 +673,28 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         minMana = qMax(minMana, mod.minMana);
     }
     // MinMana$: a reduction may not take the total below this (never above what the cost started at).
-    const int floor = qMin(minMana, startValue);
+    int floor = qMin(minMana, startValue);
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            floor = qMax(floor, mod.amount);
+        }
+    }
+    for (const CostModifier &mod : modifiers) {
+        if (mod.minimumTotal) {
+            result.minimumMana = qMax(result.minimumMana, mod.amount);
+        }
+    }
     if (result.mana.manaValue() < floor) {
         addGeneric(result.mana, floor - result.mana.manaValue());
+    }
+    // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
+    for (const CostModifier &mod : modifiers) {
+        if (mod.paysGeneric) {
+            changed = true;
+            const int removed = removeGeneric(result.mana, mod.amount);
+            result.minimumMana = qMax(0, result.minimumMana - removed);
+            result.genericPaid += mod.amount - removed; // left to generic mana that depends on how symbols are paid
+        }
     }
     if (changed && !result.mana.isEmpty()) {
         result.empty = false;

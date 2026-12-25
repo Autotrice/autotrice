@@ -895,9 +895,11 @@ TEST_F(ChooseTest, EntersChoiceStaysManualWhenItCannotBeRead)
     ASSERT_NE(fancy, nullptr);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
-    Server_Card *other = enter(players[0], QStringLiteral("Test Player")); // a choice of something else is not ours
+    // T8-157: a choice of a player is read now (see t8_157_rest_of_persist_chosen_player_on_permanent_test): asked.
+    Server_Card *other = enter(players[0], QStringLiteral("Test Player"));
     ASSERT_NE(other, nullptr);
-    EXPECT_EQ(pendingId(), 0u);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickPlayer);
     EXPECT_TRUE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
 }
 
@@ -921,7 +923,9 @@ TEST_F(ChooseTest, EntersChoiceSpecReadsOnlyTheSupportedShape)
     EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:A", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:B", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:A:Optional", face).isReadable());
-    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).present);
+    EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).isReadable()); // T8-157: a player choice
+    face.svars.insert("D", "DB$ ChoosePlayer | Defined$ You | Choices$ Player.withMostLife");
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:D", face).isReadable());
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Copy:A", face).present);
 }
 

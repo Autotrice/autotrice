@@ -330,7 +330,7 @@ TEST_F(ChangezoneCountersAttachedTest, SupportCheck)
     EXPECT_TRUE(reasons(std::string("DB$ ChangeZone | Defined$ Self | Origin$ Exile | Destination$ Battlefield | "
                                     "AttachedTo$ ParentTarget | WithCountersType$ P1P1"))
                     .contains(attachedTo));
-    EXPECT_TRUE(reasons(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1")).contains(attachedTo));
+    EXPECT_TRUE(reasons(line("AttachedTo$ Creature.YouCtrl | WithCountersType$ P1P1")).isEmpty());
     EXPECT_TRUE(reasons(line("AttachedTo$ ParentTarget | WithCountersType$ P1P1 | Tapped$ True")).contains(attachedTo));
 }
 

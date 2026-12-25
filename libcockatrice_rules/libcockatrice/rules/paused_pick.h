@@ -41,6 +41,9 @@ inline bool plainBeforePause(const QString &api)
         "PutCounterAll",
         "RemoveCounter",
         "Mill",
+        // T8-651: a Dig moves its cards when its steps run (its picks are asked before any step runs), so a later
+        // link that counts the cards it remembered is planned in the resumed segment, once they are where they go.
+        "Dig",
         "Discard",
         "Sacrifice",
         "Scry",
@@ -182,6 +185,12 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
     for (const auto &pair : clean.params) {
         const QString value = pair.second.trimmed();
         if (ignored.contains(pair.first)) {
+            continue;
+        }
+        // The cards the pick took are remembered when the resumed segment plans the link (the server's pick arm reads
+        // the flag for every planned link), so the flag asks nothing more of the player.
+        if (value == QLatin1String("True") &&
+            pair.first == (discard ? QStringLiteral("RememberDiscarded") : QStringLiteral("RememberSacrificed"))) {
             continue;
         }
         if (pair.first == validKey) {

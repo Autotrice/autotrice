@@ -96,6 +96,8 @@ public:
 
 const char *kScripts[][2] = {
     {"seekland", "Name:Test Seek Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Seek | Type$ Land\n"},
+    {"seektop", "Name:Test Seek Top\nManaCost:G\nTypes:Sorcery\n"
+                "A:SP$ Seek | DefinedCards$ Top_2_OfLibrary | Type$ Land\n"},
     {"seekbears", "Name:Test Seek Bears\nManaCost:G\nTypes:Sorcery\nA:SP$ Seek | Num$ 2 | Type$ Creature.Bear\n"},
     {"seeknone", "Name:Test Seek None\nManaCost:G\nTypes:Sorcery\nA:SP$ Seek | Type$ Planeswalker\n"},
     {"mkhand", "Name:Test Make Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
@@ -104,12 +106,13 @@ const char *kScripts[][2] = {
                 "Zone$ Graveyard\n"},
     {"mkfield", "Name:Test Make Field\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
                 "Zone$ Battlefield | Amount$ 2\n"},
-    {"mkart", "Name:Test Make Artifact\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Trinket | "
-              "Zone$ Battlefield\n"},
+    {"mkart",
+     "Name:Test Make Artifact\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Trinket | "
+     "Zone$ Battlefield\n"},
     {"mkland", "Name:Test Make Land\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Forest | "
                "Zone$ Battlefield\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
-    {"mkmissing","Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
+    {"mkmissing", "Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
                   "Card | Zone$ Hand\n"},
     // The link of Preponderant Pearl's conjure trigger, as written in its script, run as a spell.
     {"mkponder",
@@ -136,8 +139,9 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seek Land", "Test Seek Bears", "Test Seek None", "Test Make Hand", "Test Make Grave", "Test Make Field",
-                             "Test Make Artifact", "Test Make Land", "Test Make Missing", "Test Make Ponder"}) {
+    for (const char *name :
+         {"Test Seek Land", "Test Seek Top", "Test Seek Bears", "Test Seek None", "Test Make Hand", "Test Make Grave",
+          "Test Make Field", "Test Make Artifact", "Test Make Land", "Test Make Missing", "Test Make Ponder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -320,8 +324,11 @@ TEST_F(SeekMakeCardTest, SupportChecks)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Type$ Dragon")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Types$ Card.Land,Card.nonLand")), QStringList{});
+    // The top cards of the library are read since #3094; another set is not.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | DefinedCards$ Top_10_OfLibrary | Type$ Creature")),
+              QStringList{});
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ Seek | DefinedCards$ Top_10_OfLibrary | Type$ Creature")).isEmpty());
+        checkAbilityLink(ScriptAbility::parse("DB$ Seek | DefinedCards$ Remembered | Type$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Num$ Y | Type$ Land")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ Naturalize | Zone$ Hand")),
               QStringList{});
@@ -330,7 +337,8 @@ TEST_F(SeekMakeCardTest, SupportChecks)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ ChosenName | Zone$ Hand"))
                      .isEmpty());
-    EXPECT_FALSE(
+    // A lone link has no chain to judge the ChooseCard producer; checkChain refuses it without a one-pick producer.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand"))
             .isEmpty());
     EXPECT_TRUE(
@@ -362,6 +370,32 @@ TEST_F(SeekMakeCardTest, SeekTakesAMatchingCardAndUndoRestoresTheLibrary)
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), before);
     EXPECT_EQ(hand->getCard(before[2]), nullptr);
+}
+
+// "Seek a land card from among the top two cards of your library": one further down is never found.
+TEST_F(SeekMakeCardTest, SeekFromTheTopCardsLooksNoFurther)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = cast(p, "Test Seek Top");
+    Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+    arrange(p, {"Test Cheap", "Test Big", "Test Forest"});
+    const QList<int> deep = library(p);
+    GameEventStorage none;
+    ASSERT_EQ(resolve(p, spell, none), Response::RespOk);
+    EXPECT_EQ(library(p), deep) << "the only land near the top is the third card";
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+
+    arrange(p, {"Test Cheap", "Test Forest", "Test Big"});
+    const QList<int> before = library(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_NE(hand->getCard(before[1]), nullptr);
+    QList<int> expected = before;
+    expected.removeAt(1);
+    EXPECT_EQ(library(p), expected);
+    EXPECT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(library(p), before);
 }
 
 TEST_F(SeekMakeCardTest, SeekTwoTakesTwoDistinctCardsInOrder)

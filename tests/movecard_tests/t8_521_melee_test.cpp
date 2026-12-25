@@ -229,6 +229,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdResolveCard(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -239,6 +240,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdUndoResolve(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -254,6 +256,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -265,6 +268,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -354,10 +358,9 @@ TEST_F(MeleeTest, MeleeLeavesOutAPlaneswalker)
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0]).first();
-    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 1)
-        << "attacking a planeswalker attacks its controller, counted once";
-    ASSERT_EQ(resolveOffer(players[0], offer), Response::RespOk);
-    EXPECT_EQ(ptOf(melee), "2/2") << "base 1/1, +1/+1 for the planeswalker's controller";
+    EXPECT_EQ(offer->getOfferedEventOpponentsAttacked(), 0)
+        << "attacking a planeswalker does not count as attacking an opponent";
+    EXPECT_EQ(ptOf(melee), "1/1") << "base 1/1, no pump since only a planeswalker was attacked";
 }
 
 } // namespace

@@ -548,8 +548,7 @@ public:
         // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
         // one move per origin, each with its own undo step (the support check pairs every origin with the
         // destination).
-        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("UseAllOriginZones")) &&
+        if (link.api == QLatin1String("ChangeZoneAll") && !link.has(QStringLiteral("UseAllOriginZones")) &&
             link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
             const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
@@ -742,6 +741,12 @@ public:
             // T8-512: RememberChanged$ may be a selector; the memory write below reads it itself.
             if (link.has(QStringLiteral("RememberChanged"))) {
                 unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
+            }
+            // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
+            // Box); the support check refuses any other.
+            if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("DefinedPlayer")).trimmed() ==
+                                                           link.param(QStringLiteral("Defined")).trimmed()) {
+                unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
             }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
@@ -945,6 +950,10 @@ public:
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             facts.offBattlefield = !fromBattlefield;
+            // `TargetedPlayerCtrl`: the holder is the controller of a card in a hand or graveyard, as it is on the
+            // battlefield; known whenever the resolve has a targeted player.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer && ctx.targetPlayer == holder;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
@@ -968,6 +977,14 @@ public:
             // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (DigUntil ImprintFound$).
+            // An ImprintFound$ link does not set `produced` (only Remember* does), and the source permanent keeps the
+            // cards earlier resolves imprinted, so both are read; the answer is known whenever the resolve has a
+            // memory.
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {

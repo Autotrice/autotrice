@@ -115,13 +115,27 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
            (object.zoneChanges >= 0 ? card->getZoneChanges() == object.zoneChanges : card->getId() == object.cardId);
 }
 
+bool rememberedObjectCast(Server_Game *game, const RememberedObject &object)
+{
+    if (object.zone == QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+        return false;
+    }
+    const Server_Card *card = rememberedCard(game, object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::STACK) &&
+           card->getZoneChanges() - object.zoneChanges == 1;
+}
+
 namespace
 {
-/// A spell an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) that has since resolved onto a
-/// battlefield: the same object, one zone change on from when it was remembered.
+/// A card an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) or in a graveyard (`Targeted` by a
+/// return-from-graveyard link of the same chain) that has since entered a battlefield: the same object, one zone
+/// change on from when it was remembered. The enter replacement the effect carries (Winter Soldier's +1/+1 counter)
+/// reads it after the move.
 bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
 {
-    if (object.zone != QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+    if ((object.zone != QLatin1String(ZoneNames::STACK) && object.zone != QLatin1String(ZoneNames::GRAVE)) ||
+        object.zoneChanges < 0) {
         return false;
     }
     const Server_Card *card = rememberedCard(game, object);
@@ -271,6 +285,13 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);
+                } else if (rememberedObjectCast(game, object)) {
+                    source.rememberedCast.append(object.card);
+                } else if (object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0) {
+                    const Server_Card *left = rememberedCard(game, object);
+                    if (left && left->getZoneChanges() - object.zoneChanges == 1) {
+                        source.rememberedLeft.append(left);
+                    }
                 }
             }
             for (int playerId : entry.rememberedPlayers) {
@@ -475,10 +496,37 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
         }
         return holds ? source : nullptr;
     }
+    if (!source && entry.spellCopy) {
+        // Never by id: the copy is gone for good, and the snapshot's zone lives as long as its owner plays.
+        const auto *owner =
+            qobject_cast<Server_Player *>(game->getPlayers().value(entry.spellCopy->getOwnerPlayerId(), nullptr));
+        return owner && !owner->getConceded() ? entry.spellCopy.get() : nullptr;
+    }
     if (source || entry.delayed) {
         return source;
     }
     return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+}
+
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
+{
+    Server_Player *owner = copy->getZone() ? qobject_cast<Server_Player *>(copy->getZone()->getPlayer()) : nullptr;
+    Server_CardZone *graveyard = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!graveyard) {
+        return nullptr;
+    }
+    auto card =
+        std::make_shared<Server_Card>(CardRef{copy->getName(), copy->getProviderId()}, copy->getId(), 0, 0, graveyard);
+    card->setOwnerPlayerId(owner->getPlayerId());
+    card->moveToThread(owner->thread());
+    card->setActiveFace(copy->getActiveFace());
+    card->setColor(copy->getColor());
+    card->setCopyOf(copy->getCopyOf());
+    card->setCopyMods(copy->getCopyMods());
+    card->setChosenType(copy->getChosenType());
+    card->setChosenColor(copy->getChosenColor());
+    card->setChosenName(copy->getChosenName());
+    return card;
 }
 
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry)

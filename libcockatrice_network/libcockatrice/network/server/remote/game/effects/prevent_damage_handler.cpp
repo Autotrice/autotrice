@@ -203,17 +203,19 @@ public:
         if (link.has(QStringLiteral("DividedAsYouChoose"))) {
             return planDivided(link, ctx, out);
         }
-        if (ctx.targets.size() > 1) {
-            // Several arrows without a divided total: the shield would land on the first target only.
-            const QString reason = QStringLiteral("this effect takes one target; prevent the damage by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
-            return reason;
-        }
         // One shield per subject: a permanent (with the player whose zone it is in) or a player (card id -1).
         QList<EffectTarget> shields;
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
+            if (ctx.targeted && ctx.targets.size() > 1) {
+                // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.
+                for (const EffectTarget &each : ctx.targets) {
+                    if (each.card && ctx.targetZone != ZoneNames::TABLE) {
+                        return QStringLiteral(
+                            "this effect needs a permanent as its target; prevent the damage by hand");
+                    }
+                    shields.append(each.card ? each : EffectTarget{each.player, nullptr, each.player});
+                }
+            } else if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
                 // A player target: the shield is keyed to the player with card id -1.
                 shields.append({ctx.targetPlayer, nullptr, ctx.targetPlayer});
             } else if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
@@ -371,6 +373,7 @@ public:
         if (step.delta > 0) {
             EndOfTurnBuff rest = step.addedBuffs.first();
             rest.preventAmount = step.delta;
+            rest.preventSpent = rest.preventOnce && rest.preventAnyVictim;
             game->removeEotBuffs({rest});
         }
         game->addEotBuffs(step.addedBuffs);
