@@ -3970,6 +3970,7 @@ std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_
     left.activePlayer = activePlayer;
     left.phase = activePhase;
     left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
+    left.returnsBefore = int(returnedAs.size());
     const auto key = reinterpret_cast<quintptr>(card);
     const bool token = card->getDestroyOnZoneChange();
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
@@ -4016,14 +4017,15 @@ void Server_Game::noteReturned(const ResolveSnapshotCard &snap, Server_Card *car
         ReturnedAs{snap.playerId, snap.cardId, keyBefore, card->getZoneChanges(), card, key, card->getId()});
 }
 
-void Server_Game::nameReturned(EndOfTurnBuff &buff) const
+void Server_Game::nameReturned(EndOfTurnBuff &buff, int returnsBefore) const
 {
+    const auto end = returnedAs.crend() - returnsBefore;
     const auto onTable = [](const ReturnedAs &each) -> Server_Card * {
         auto *card = qobject_cast<Server_Card *>(each.now.data());
         const Server_CardZone *zone = card ? card->getZone() : nullptr;
         return zone && zone->getPlayer() && zone->getName() == QLatin1String(ZoneNames::TABLE) ? card : nullptr;
     };
-    for (auto it = returnedAs.crbegin(); buff.duration.sourceKey != 0 && it != returnedAs.crend(); ++it) {
+    for (auto it = returnedAs.crbegin(); buff.duration.sourceKey != 0 && it != end; ++it) {
         if (it->key == buff.duration.sourceKey && it->zoneChanges == buff.duration.sourceZoneChanges) {
             if (const Server_Card *card = onTable(*it)) {
                 buff.duration.sourceKey = reinterpret_cast<quintptr>(card);
@@ -4032,7 +4034,7 @@ void Server_Game::nameReturned(EndOfTurnBuff &buff) const
             }
         }
     }
-    for (auto it = returnedAs.crbegin(); buff.mustBlockAttackerCardId >= 0 && it != returnedAs.crend(); ++it) {
+    for (auto it = returnedAs.crbegin(); buff.mustBlockAttackerCardId >= 0 && it != end; ++it) {
         if (it->playerId == buff.mustBlockAttackerPlayerId && it->cardId == buff.mustBlockAttackerCardId) {
             if (const Server_Card *card = onTable(*it)) {
                 if (buff.recordedAttackerCardId < 0) {
@@ -4073,7 +4075,7 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
             if (buff.duration.kind == serverrules::Duration::Kind::Perpetual) {
                 buff.duration.card = card; // a token is a new object
             }
-            nameReturned(buff);
+            nameReturned(buff, snap->leftEffects->returnsBefore);
             putEotBuffBack(buff);
         }
         for (EndStepDuty duty : snap->leftEffects->duties) {
@@ -4117,7 +4119,8 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
                 continue;
             }
             // It ended with its source. One on a permanent that isn't back yet comes with that permanent.
-            for (auto it = returnedAs.crbegin(); it != returnedAs.crend(); ++it) {
+            const auto end = returnedAs.crend() - snap->leftEffects->returnsBefore;
+            for (auto it = returnedAs.crbegin(); it != end; ++it) {
                 const auto *target = qobject_cast<const Server_Card *>(it->now.data());
                 if (it->playerId == tied.targetPlayerId && it->cardId == tied.targetCardId && target &&
                     target->getZone() && target->getZone()->getPlayer()) {
@@ -4130,7 +4133,7 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
                     break;
                 }
             }
-            nameReturned(tied);
+            nameReturned(tied, snap->leftEffects->returnsBefore);
             Server_AbstractPlayer *holder = getPlayers().value(tied.targetPlayerId, nullptr);
             Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
             if (stillLasts(*snap->leftEffects, tied) &&
@@ -4244,6 +4247,7 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
                     left.activePlayer = activePlayer;
                     left.phase = advance->phaseBefore; // the undo goes back to it
                     left.combatsBegun = getTurnHistory() ? getTurnHistory()->combatsBegun : 0;
+                    left.returnsBefore = int(returnedAs.size());
                     const auto onIt = [&snap](const EndOfTurnBuff &buff) {
                         return buff.targetPlayerId == snap.playerId && buff.targetCardId == snap.cardId;
                     };

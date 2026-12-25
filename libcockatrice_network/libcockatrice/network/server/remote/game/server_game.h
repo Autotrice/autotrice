@@ -1188,8 +1188,9 @@ public:
     QList<ReturnedAs> returnedAs; ///< oldest first
     /// Undo put @p card back for @p snap: effects kept with other permanents find it under what it was before.
     void noteReturned(const ResolveSnapshotCard &snap, Server_Card *card);
-    /// Points what @p buff names besides its own permanent at the cards those are now.
-    void nameReturned(EndOfTurnBuff &buff) const;
+    /// Points what @p buff names besides its own permanent at the cards those are now. The returns before
+    /// @p returnsBefore are older than the names in it: a later token can have the address of one that is gone.
+    void nameReturned(EndOfTurnBuff &buff, int returnsBefore) const;
     /// The undo of effectsLeavingWith: each snapshot with the card that is back.
     void restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard *, Server_Card *>> &cards);
     /// The undo of @p step made its tokens again: what names one of them, in a running effect or in the undo history,
