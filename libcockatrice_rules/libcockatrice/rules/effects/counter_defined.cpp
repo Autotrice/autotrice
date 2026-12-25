@@ -60,7 +60,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         "TargetMin",     "TargetMax",      "Adapt",           "Monstrosity",         "Choices",
         "Bolster",       "CounterTypes",   "EachFromSource",  "ChoiceTitle",         "RememberCards",
         "RememberPut",   "ChoiceAmount",   "MinChoiceAmount", "DividedAsYouChoose",  "UpTo",
-        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser"};
+        "MaxFromEffect", "ChoiceOptional", "RememberAmount",  "EachExistingCounter", "Chooser",
+        "UniqueType",    "RandomType"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -126,6 +127,17 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("UpTo")) ||
             ability.has(QStringLiteral("DividedAsYouChoose"))) {
             reasons.append(QStringLiteral("param:PutCounter.EachExistingCounter-with-form"));
+        }
+    }
+    // RANDOM-UNIQUE-TYPE: `UniqueType$ True | RandomType$ True | CounterType$ A,B,C` puts one counter of a kind picked
+    // at random from the list that the subject does not hold yet. Only the pair, on a plain list, is read.
+    if (ability.has(QStringLiteral("UniqueType")) || ability.has(QStringLiteral("RandomType"))) {
+        const bool pair = ability.param(QStringLiteral("UniqueType")).trimmed() == QLatin1String("True") &&
+                          ability.param(QStringLiteral("RandomType")).trimmed() == QLatin1String("True");
+        if (!pair || !isListOfKinds(ability) || adapt || monstrosity || bolster || kindSet || fromSource ||
+            eachExisting || ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("UpTo")) ||
+            ability.has(QStringLiteral("DividedAsYouChoose"))) {
+            reasons.append(QStringLiteral("param:PutCounter.UniqueType"));
         }
     }
     if (ability.has(QStringLiteral("ChoiceTitle")) && !ability.has(QStringLiteral("Choices"))) {
@@ -315,7 +327,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("UpTo")) ||
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
-               ability.has(QStringLiteral("EachExistingCounter")) || targetsPlayerForCounters(ability);
+               ability.has(QStringLiteral("EachExistingCounter")) || ability.has(QStringLiteral("UniqueType")) ||
+               ability.has(QStringLiteral("RandomType")) || targetsPlayerForCounters(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }
