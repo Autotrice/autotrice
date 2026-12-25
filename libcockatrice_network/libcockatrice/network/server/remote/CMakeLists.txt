@@ -179,6 +179,7 @@ add_library(
   game/server_commander_party.cpp
   game/server_combat.cpp
   game/server_phasing.cpp
+  game/server_exile_by.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp

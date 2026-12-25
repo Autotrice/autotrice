@@ -34,6 +34,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
 #include "game/server_eval_cache.h"
+#include "game/server_exile_by.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
@@ -3581,6 +3582,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::checkPermanentAscend(this, *library, ges);
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
         syncHasteStatics(this, *library, ges);
+        exileby::sync(this, ges);
         // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
             !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !getEotBuffs().isEmpty();

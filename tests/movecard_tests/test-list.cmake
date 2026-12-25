@@ -183,6 +183,7 @@ set(MOVECARD_STANDARD_TESTS
   etbcopy_addsvars_test
   etb_counter_forms_test
   evasion_block_test
+  exiled_by_link_test
   f1_7_pause_multi_test
   dig_defined_player_test
   fabricate_test

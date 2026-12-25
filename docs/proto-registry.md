@@ -187,3 +187,4 @@ extendee, so the same number may appear under different extendees.
 - TARGET-META (target-meta, 2026-12-21): message-local only: Response_ValidTargets.CardRef field 4 `ward_costs`; Response_ValidTargets fields 8 `prompt_text`, 9 `target_zones`, 10 `allow_duplicate_targets`. No global numbers.
 - HAND-SIZE-HOLD (feat/hand-size-hold, 2026-12-21): GameCommand ext 1372 `Command_KeepHandSize` (KEEP_HAND_SIZE); NoticeType 77 `HAND_SIZE_KEPT`; Event_GameLogNotice field 10 `limit`; Event_GameStateChanged field 42 `hand_size_hold` (new message `HandSizeHold`, message-local). No others.
 - MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.
+- EXILED-BY (feat/exiled-by-link, 2026-12-24): CardAttribute AttrExiledBy = 14; ServerInfo_Card fields 51 `exiled_by_player_id`, 52 `exiled_by_card_id`, 53 `exiled_until_leaves`. No others.

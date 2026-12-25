@@ -238,6 +238,9 @@ struct CardRulesState
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
+    /// EXILED-BY: the AttrExiledBy value clients were last told for a card in exile ("": none), so a change is sent
+    /// once. Z: any zone change; R: exiled_by_*; U: no, kept live (resynced after the undo).
+    QString exiledByReported;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -2467,6 +2470,14 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    const QString &getExiledByReported() const
+    {
+        return rules.exiledByReported;
+    }
+    void setExiledByReported(const QString &value)
+    {
+        rules.exiledByReported = value;
     }
     quint64 getControlStamp() const
     {

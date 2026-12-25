@@ -27,6 +27,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_rules_support.h"
@@ -204,6 +205,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
 {
     rolledResults.clear();
     randomChoiceOffers.clear();
+    exiledByReported.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
@@ -436,6 +438,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
     const bool liveHasteReported = hasteReported;
+    const QString liveExiledByReported = exiledByReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -446,6 +449,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;
+    exiledByReported = liveExiledByReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -1027,6 +1031,15 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
         info->set_token_script(tokenScript.toStdString());
         if (!tokenTypes.isEmpty()) {
             info->set_types(tokenTypes.toStdString());
+        }
+    }
+    if (zone && zone->getName() == ZoneNames::EXILE) {
+        if (const auto link = exileby::linkOf(zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr, this)) {
+            info->set_exiled_by_player_id(link->playerId);
+            info->set_exiled_by_card_id(link->cardId);
+            if (link->untilLeaves) {
+                info->set_exiled_until_leaves(true);
+            }
         }
     }
     rules.fillInfo(info, hidden, zone && zone->getName() == ZoneNames::TABLE);
