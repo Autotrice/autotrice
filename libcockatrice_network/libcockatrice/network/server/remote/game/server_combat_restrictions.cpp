@@ -892,12 +892,14 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
 static bool attackBarredEverywhere(Server_Game *game,
                                    const rules::CardScriptLibrary &library,
                                    const Server_Card *attacker,
-                                   int skipDefender = -1)
+                                   int skipDefender = -1,
+                                   int onlyDefender = -1)
 {
     const int activePlayer = game->getActivePlayer();
     bool any = false;
     for (Server_Player *defender : serverrules::livePlayers(game)) {
-        if (defender->getPlayerId() == activePlayer || defender->getPlayerId() == skipDefender) {
+        if (defender->getPlayerId() == activePlayer || defender->getPlayerId() == skipDefender ||
+            (onlyDefender >= 0 && defender->getPlayerId() != onlyDefender)) {
             continue;
         }
         QList<int> targets{-1};
@@ -1264,15 +1266,19 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     for (const Server_Card *candidate :
                          activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
                         const rules::CardFacts facts = serverrules::factsOf(library, candidate, true, true);
-                        if (candidate->getTapped() || candidate->getFaceDown() ||
-                            declaredNow.contains({activePlayer, candidate->getId()}) || !facts.typesKnown ||
+                        // A creature declared against someone else is tapped now, but could have attacked the
+                        // controller.
+                        const bool declared = declaredNow.contains({activePlayer, candidate->getId()});
+                        const int mustDefender =
+                            restriction.defenderMask == rules::CombatRestriction::AnyDefender ? -1 : controllerId;
+                        if ((!declared && candidate->getTapped()) || candidate->getFaceDown() || !facts.typesKnown ||
                             !facts.types.contains(QStringLiteral("Creature")) ||
                             (combatKeywordsOf(library, candidate).contains(QStringLiteral("Defender")) &&
-                             !combatIgnoresDefender(game, library, candidate, activePlayer)) ||
-                            (candidate->getSummoningSick() &&
+                             !combatIgnoresDefender(game, library, candidate, activePlayer, mustDefender)) ||
+                            (!declared && candidate->getSummoningSick() &&
                              !combatKeywordsOf(library, candidate).contains(QStringLiteral("Haste")) &&
                              !combatAttacksAsThoughHaste(game, library, candidate, activePlayer, controllerId)) ||
-                            attackBarredEverywhere(game, library, candidate)) {
+                            attackBarredEverywhere(game, library, candidate, -1, mustDefender)) {
                             continue;
                         }
                         ctx.add(activePlayer, candidate->getId(),

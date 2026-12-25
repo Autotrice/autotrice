@@ -895,7 +895,8 @@ QString declareAttacker(Server_Game *game,
             return QStringLiteral("%1 is not a creature").arg(name);
         }
         if (hasKeyword(library, card, QStringLiteral("Defender")) &&
-            !combatIgnoresDefender(game, library, card, playerId, cmd.defender_player_id())) {
+            !combatIgnoresDefender(game, library, card, playerId,
+                                   cmd.defender_card_id() < 0 ? cmd.defender_player_id() : -1)) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
@@ -1033,7 +1034,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             }
         }
     }
-    if (!state.getAttacks().isEmpty()) {
+    if (!state.getAttacks().isEmpty() || game->getActivePhase() == DECLARE_ATTACKERS_PHASE) {
+        // (With no attackers declared in the declare attackers step, a must-attack static can still be unmet.)
         // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
