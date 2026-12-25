@@ -303,12 +303,13 @@ QString planPumpArm(PlanArmContext &arm,
                 return;
             }
             const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
+            // A negative value goes further down (CR 701.10c, 701.11c). The planned changes are +1/+1 and -1/-1
+            // counters, which move power and toughness alike.
             if (doubleAtt) {
-                proto.addPower =
-                    qMax(0, (facts.power + planned) * attMultiple); // doubling a negative power changes nothing
+                proto.addPower = (facts.power + planned) * attMultiple;
             }
             if (doubleDef) {
-                proto.addToughness = qMax(0, facts.toughness * defMultiple);
+                proto.addToughness = (facts.toughness + planned) * defMultiple;
             }
             hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
                       proto.canBlockAny || proto.canBlockExtra > 0;
@@ -425,6 +426,9 @@ QString planPumpArm(PlanArmContext &arm,
         QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (defined.isEmpty() && link.has(QStringLiteral("ValidCard"))) {
             defined = QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCard")).trimmed();
+        }
+        if (defined.isEmpty()) {
+            defined = QStringLiteral("Self"); // Forge's default subject of an untargeted Pump
         }
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         // PLAYER-HEXPROOF-2: a player part of `You & Valid ...` gets the Hexproof or Shroud among the keywords.
@@ -574,6 +578,11 @@ QString planPumpArm(PlanArmContext &arm,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
+                    // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).
+                    if (arm.remembered.produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = arm.remembered.cards.contains(each);
+                    }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,

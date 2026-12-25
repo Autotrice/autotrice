@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "restricted_mana.h"
 #include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
@@ -50,7 +51,10 @@ struct AltCastSpec
         Escape,      ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
         Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
+        RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
+                      ///< additional cost, any number of times, that is not kicker
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate,   ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
         Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
         Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
                      ///< `Megamorph:<cost>` is this kind with `megamorph` set
@@ -73,6 +77,8 @@ struct AltCastSpec
                    ///< later turn (CR 702.170)
         Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
                    ///< hand and pay the cost to add its effect to that spell (CR 702.46)
+        Disturb,   ///< `Disturb:<cost>`: cast from the graveyard transformed (the back face) for the cost (CR 702.146)
+        MoreThanMeetsTheEye, ///< `More Than Meets the Eye:<cost>`: cast from hand converted (the back face)
     };
 
     Kind kind = None;
@@ -333,6 +339,9 @@ struct AlternativeCostStatic
     /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
     /// spell impended, which its time counters and loss of creature type read
     bool impending = false;
+    /// `Prototype$ True`: made by CardScript::parse from `K:Prototype:<cost>:<P>:<T>` (CR 702.160); paying it marks the
+    /// spell prototyped, which makes the server read its mana cost, colour and P/T from the keyword
+    bool prototype = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
@@ -360,6 +369,11 @@ struct AlternativeCostStatic
     /// cost plus returning an unblocked attacker you control (the one pick): a permanent enters tapped and attacking
     /// the defender of that attacker.
     bool sneak = false;
+    /// `CastFace$ Back` (Disturb, More Than Meets the Eye; also made by forSpell from those keywords): paying this cost
+    /// casts the card as its back face. `castMode` is the `CastMode$` name recorded for the cast.
+    bool castBack = false;
+    /// `CastMode$` (Spectacle, Web-slinging): the mode the cast records on the spell when this cost is paid.
+    QString castMode;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
@@ -375,6 +389,9 @@ struct AlternativeCostStatic
     /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
     bool forOtherSpells = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
+    /// `ManaRestriction$ Treasure` ("Spend only mana produced by Treasures to cast it this way"): which sources may pay
+    /// for the spell cast with this cost; `present` is false when the static has none
+    SpendSourceRule manaRestriction;
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
 

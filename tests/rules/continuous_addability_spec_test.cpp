@@ -161,6 +161,19 @@ TEST(ContinuousAddabilitySpecTest, GrantedLoyaltyAbilityWithExtraCostOrWrongMark
     }
 }
 
+// The loyalty cost makes a loyalty ability (CR 606.1): the same rules apply without `Planeswalker$`.
+TEST(ContinuousAddabilitySpecTest, GrantedLoyaltyCostLineWithoutPlaneswalkerIsALoyaltyAbility)
+{
+    const CardFace f = CardScript::parse(QStringLiteral("Name:Host\nManaCost:2\nTypes:Artifact\n")).faces.value(0);
+    const ScriptAbility plain =
+        ScriptAbility::parse(QStringLiteral("AB$ Token | Cost$ SubCounter<2/LOYALTY> | TokenScript$ w_1_1_soldier"));
+    EXPECT_FALSE(grantedActivationRuns(f, plain));
+    EXPECT_TRUE(grantedActivationRuns(f, plain, true));
+    const ScriptAbility extra =
+        ScriptAbility::parse(QStringLiteral("AB$ Token | Cost$ T SubCounter<2/LOYALTY> | TokenScript$ w_1_1_soldier"));
+    EXPECT_FALSE(grantedActivationRuns(f, extra, true)) << "a loyalty ability pays its loyalty part and nothing else";
+}
+
 TEST(ContinuousAddabilitySpecTest, LoyaltyLinesAreReadOnlyOnTheContinuousGrantPath)
 {
     // A line gained from another card's abilities (the default) never reads a loyalty cost.

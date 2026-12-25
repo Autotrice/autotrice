@@ -172,7 +172,7 @@ public:
                     // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
                     card->setManaSpent(QList<int>(6, 0));
                     if (Server_Game *game = player->getGame()) {
-                        game->noteSpellCostPaid(card);
+                        game->noteSpellCostPaid(card, &ges);
                         // SPELLCAST-ORIGINS: the free cast is a cast like any other, but the prompt answer that
                         // finishes this resolve offers only the automated-command events, so its "whenever a spell
                         // is cast" triggers are raised here and kept with the undo below.

@@ -97,6 +97,9 @@ public:
 const char *kScripts[][2] = {
     {"adapter", "Name:Test Adapter\nManaCost:2 G\nTypes:Creature Crab\nPT:4/4\n"
                 "A:AB$ PutCounter | Cost$ 0 | Adapt$ 1\n"},
+    {"hued", "Name:Test Hued\nManaCost:G W\nTypes:Creature Elf\nPT:2/2\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNumPerDefined$ X\n"
+             "SVar:X:Count$CardNumColors\n"},
     {"monster", "Name:Test Monster\nManaCost:2 G\nTypes:Creature Hydra\nPT:5/5\n"
                 "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ X\n"
                 "SVar:X:Count$xPaid\n"
@@ -157,6 +160,11 @@ const char *kScripts[][2] = {
     {"squire", "Name:Test Squire\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:W\nTypes:Creature Wall\nPT:0/4\n"},
     {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\n"},
+    {"alaundo", "Name:Test Alaundo\nManaCost:1 U\nTypes:Sorcery\n"
+                "A:SP$ ChooseCard | Defined$ You | Choices$ Card.YouOwn | ChoiceZone$ Exile | RememberChosen$ True | "
+                "SubAbility$ Strip\n"
+                "SVar:Strip:DB$ RemoveCounterAll | ValidCards$ Card.YouOwn+!IsRemembered | ValidZone$ Exile | "
+                "CounterType$ TIME | CounterNum$ 1\n"},
 };
 
 std::string makeDeck(const QStringList &extra = {})
@@ -165,7 +173,7 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -174,7 +182,7 @@ std::string makeDeck(const QStringList &extra = {})
     for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
                              "Test Squire", "Test Wall", "Test Idol", "Test Kindset", "Test Sharer", "Test Bequeather",
                              "Test Sweeper", "Test Sweeper", "Test Scrubber", "Test Scrubber", "Test Nibbler",
-                             "Test Nibbler"}) {
+                             "Test Nibbler", "Test Alaundo"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -630,6 +638,19 @@ TEST_F(CounterDefinedTest, AdaptPutsCountersOnlyWithNone)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(crab, "+1/+1"), 0);
+}
+
+// CounterNumPerDefined$ reads the subject's own facts (Count$CardNumColors needs the source card on the board).
+TEST_F(CounterDefinedTest, PerDefinedAmountReadsTheSubjectsColors)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Hued", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], elf, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(elf, "+1/+1"), 2); // green and white
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(elf, "+1/+1"), 0);
 }
 
 TEST_F(CounterDefinedTest, MonstrosityPutsCountersOnceAndUndoes)
@@ -1179,6 +1200,57 @@ TEST_F(CounterDefinedTest, EachFromSourceCopiesTheSourcesCounters)
     EXPECT_EQ(countOf(bear, "P1P1"), 3);
     EXPECT_EQ(countOf(bear, "charge"), 2);
     EXPECT_EQ(countOf(sharer, "P1P1"), 3);
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllRespectsIsRemembered)
+{
+    startGame();
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *stripped = put(players[0], "Test Bear", ZoneNames::EXILE);
+    kept->setCounter(kept->counterIdForType("TIME"), 2);
+    stripped->setCounter(stripped->counterIdForType("TIME"), 3);
+    Server_Card *spell = cast(players[0], "Test Alaundo");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // ChooseCard prompts for which exiled card to remember; pick the first one (kept).
+    if (game->getPendingResolve() != nullptr) {
+        Command_PromptResponse ans;
+        ans.set_prompt_id(game->getPendingResolve()->promptId);
+        ans.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(ans, rc, ansGes), Response::RespOk) << refusalOf(ansGes).toStdString();
+    }
+    EXPECT_EQ(countOf(kept, "TIME") + countOf(stripped, "TIME"), 4)
+        << "kept=" << countOf(kept, "TIME") << " stripped=" << countOf(stripped, "TIME");
+    EXPECT_NE(countOf(kept, "TIME"), countOf(stripped, "TIME") - 1);
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllYouOwnIgnoresAnOpponentsExile)
+{
+    startGame();
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *stripped = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::EXILE);
+    kept->setCounter(kept->counterIdForType("TIME"), 2);
+    stripped->setCounter(stripped->counterIdForType("TIME"), 3);
+    theirs->setCounter(theirs->counterIdForType("TIME"), 5);
+    Server_Card *spell = cast(players[0], "Test Alaundo");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    if (game->getPendingResolve() != nullptr) {
+        Command_PromptResponse ans;
+        ans.set_prompt_id(game->getPendingResolve()->promptId);
+        ans.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(ans, rc, ansGes), Response::RespOk) << refusalOf(ansGes).toStdString();
+    }
+    EXPECT_EQ(countOf(theirs, "TIME"), 5) << "an opponent's exiled card is not YouOwn";
+    EXPECT_EQ(countOf(kept, "TIME") + countOf(stripped, "TIME"), 4)
+        << "kept=" << countOf(kept, "TIME") << " stripped=" << countOf(stripped, "TIME");
 }
 
 TEST_F(CounterDefinedTest, EachFromSourceReadsTheLastKnownCountersOfADeadCreature)

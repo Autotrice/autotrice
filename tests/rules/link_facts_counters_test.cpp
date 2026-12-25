@@ -47,7 +47,8 @@ TEST(LinkFactsCounters, DamageLeavesOtherCounterKindsAlone)
 
 TEST(LinkFactsCounters, FightAndEachDamageWriteEverything)
 {
-    for (const char *line : {"DB$ Fight | Defined$ Self | ValidTgts$ Creature", "DB$ EachDamage | ValidCards$ Creature"}) {
+    for (const char *line :
+         {"DB$ Fight | Defined$ Self | ValidTgts$ Creature", "DB$ EachDamage | ValidCards$ Creature"}) {
         EXPECT_TRUE(damageDisturbs(QString::fromLatin1(line), QStringLiteral("Permanent.YouCtrl+counters_GE1_POISON")))
             << line;
         EXPECT_TRUE(damageDisturbs(QString::fromLatin1(line), QStringLiteral("Creature.YouCtrl+counters_GE1_P1P1")))
@@ -64,4 +65,23 @@ TEST(LinkFactsCounters, SelectorsNameWhetherTheyReadTypesOrColours)
     for (const char *plain : {"Dragon.YouCtrl", "Card.YouCtrl+tapped", "Card.Self", "Goblin.counters_GE1_CHARGE"}) {
         EXPECT_FALSE(linkfacts::selectorFacts(QString::fromLatin1(plain)).types) << plain;
     }
+}
+
+// T8-667: a Defined$ Remembered return only follows an exile that remembers what it moved, asks nobody, and is the
+// only link that remembers.
+TEST(LinkFactsCounters, RememberedTailNeedsTheGuardedLinkAloneToRemember)
+{
+    const ScriptAbility exile = ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True"));
+    const ScriptAbility back = ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield"));
+    EXPECT_TRUE(linkfacts::Writes::rememberedTail(exile, back));
+    EXPECT_FALSE(linkfacts::Writes::rememberedTail(exile, back, true));
+    EXPECT_FALSE(linkfacts::Writes::rememberedTail(
+        exile, ScriptAbility::parse(
+                   QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile"))));
+    EXPECT_FALSE(linkfacts::Writes::rememberedTail(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Exile | Hidden$ True | "
+                                            "ChangeType$ Card | RememberChanged$ True")),
+        back));
 }

@@ -127,10 +127,11 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
         supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DB",
                   "SVar:DB:DB$ Surveil | Amount$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                   "Card.cmcLE3\n"));
-    EXPECT_TRUE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
-                          "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
-                          "Card.attacking\n")
-                    .contains(QStringLiteral("condition:after-destroy")));
+    // T8-643: a Destroy of the chain's target is the one write the plan-time read passes over, so this is supported.
+    EXPECT_FALSE(reasonsOf("Destroy | ValidTgts$ Creature | SubAbility$ DB",
+                           "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
+                           "Card.attacking\n")
+                     .contains(QStringLiteral("condition:after-destroy")));
     // A second pause behind the moved target is a resume-segment link with no plan-time measure, so it would read the
     // bounced card in hand: it stays manual (the first pause above is still supported).
     EXPECT_TRUE(reasonsOf("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | SubAbility$ DB",
