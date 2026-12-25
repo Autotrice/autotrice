@@ -3714,6 +3714,24 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
     }
+    if (p.sharesColorWithSource) {
+        if (!source || !victimCard) {
+            return false;
+        }
+        const rules::CardFacts sf = serverrules::factsOf(library, source, sourceControllerId == holderId, false, false);
+        const rules::CardFacts vf = serverrules::factsOf(library, victimCard, victim->getPlayerId() == holderId,
+                                                         false, false);
+        if (!sf.colorsKnown || !vf.colorsKnown) {
+            return false;
+        }
+        bool shared = false;
+        for (const QString &c : sf.colors) {
+            shared = shared || vf.colors.contains(c);
+        }
+        if (!shared) {
+            return false;
+        }
+    }
     if (!p.anyTarget) {
         bool hit = false;
         const bool mine = victim->getPlayerId() == holderId;

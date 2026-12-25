@@ -1914,13 +1914,25 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
                                        "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult"};
+                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult",
+                                       "RelativeToSource"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
         }
+    }
+    // "if they share a color": the victim card must share a colour with the source (the server compares both).
+    if (r.has(QStringLiteral("RelativeToSource"))) {
+        if (r.param(QStringLiteral("RelativeToSource")).trimmed() == QLatin1String("Creature.SharesColorWith") &&
+            r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Creature")) {
+            out.sharesColorWithSource = true;
+        } else {
+            reasons.append(QStringLiteral("prevent:RelativeToSource"));
+            perm.append(QStringLiteral("prevent:RelativeToSource"));
+        }
+        reasons.append(QStringLiteral("prevent:RelativeToSource")); // an Effect's line has no such check
     }
     // RX1: effectReplacementLine marks an Effect line whose self-exile tail it dropped.
     out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
