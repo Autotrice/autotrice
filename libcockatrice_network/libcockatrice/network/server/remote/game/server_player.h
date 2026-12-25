@@ -402,6 +402,8 @@ public:
     Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
 
+    /// Records on the mana action whose waiting rider is @p tokenId whether that rider's question has been asked.
+    void markRiderAsked(int tokenId, bool asked);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
     Response::ResponseCode advanceResolve(Server_Card *card,
