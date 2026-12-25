@@ -206,6 +206,9 @@ struct CardFacts
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
+    /// t8-697: the printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
+    bool baseLoyaltyKnown = false;
+    int baseLoyalty = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)

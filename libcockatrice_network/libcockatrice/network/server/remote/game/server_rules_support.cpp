@@ -3231,6 +3231,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
             }
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense in
+            // face->loyalty, which reads as 0 here.
+            if (bool loyaltyOk = false; true) {
+                const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
+                const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
+                if (!isPlaneswalker || face->loyalty.trimmed().isEmpty()) {
+                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                } else if (loyaltyOk) {
+                    facts.baseLoyaltyKnown = true;
+                    facts.baseLoyalty = loyalty;
+                }
+            }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {

@@ -851,7 +851,7 @@ bool parseNumeric(const QString &prop,
     static const QRegularExpression shape(QStringLiteral(
         // `totalPT` is written `totalPT_EQX` with an underscore in Forge scripts, the others without one: the
         // optional `_` after the stat group covers both.
-        "^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)_?"
+        "^(basePower|baseToughness|baseLoyalty|totalPT|numColors|toughness|power|cmc|numTypes)_?"
         "(GE|LE|EQ|LT|GT|NE|NOT)"
         "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
         "(?:basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)|[A-Z][A-Za-z0-9_]*)$"));
@@ -4603,6 +4603,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
                 statKnown = card.basePowerKnown;
                 have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+            } else if (stat == QLatin1String("baseLoyalty")) {
+                // t8-697: the printed loyalty (0 on a card without one); unknown until the facts carry it.
+                statKnown = card.baseLoyaltyKnown;
+                have = card.baseLoyalty;
             } else if (stat == QLatin1String("totalPT")) {
                 // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
                 statKnown = card.powerKnown;
