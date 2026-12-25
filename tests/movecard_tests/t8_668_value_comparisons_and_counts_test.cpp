@@ -621,3 +621,54 @@ TEST_F(ValueComparisonsTest, GrishnakhTakesOnlyACreatureNoStrongerThanTheArmy)
     ASSERT_EQ(resolveCard(p0, again, ges5), Response::RespOk);
     EXPECT_NE(reflexiveOnStack(p0), nullptr);
 }
+
+// The amassed Army left the battlefield before the reflexive trigger resolved: its power is not known, so the
+// comparison must stay manual rather than read the vanished Army as power 0 (which would refuse every creature).
+TEST_F(ValueComparisonsTest, GrishnakhDoesNotReadAnArmyThatLeftAsPowerZero)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *bear = moveFromDeck(p1, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *card = moveFromDeck(p0, QString::fromUtf8("Grishnákh, Brash Instigator"), ZoneNames::HAND);
+    ASSERT_TRUE(bear && card);
+    Server_Card *spell = castFromHand(p0, card);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(pay(p0, spell, 0, 2, {}, 1), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *etb = reflexiveOnStack(p0);
+    ASSERT_NE(etb, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, etb, ges2), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+
+    // The Army dies in response.
+    Server_Card *army = onTable(p0, QStringLiteral("Orc Army Token"));
+    ASSERT_NE(army, nullptr);
+    {
+        CardToMove move;
+        move.set_card_id(army->getId());
+        GameEventStorage mges;
+        ASSERT_EQ(p0->moveCard(mges, p0->getZones().value(ZoneNames::TABLE), {&move},
+                               p0->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+
+    drawArrow(p0, reflex, p1, ZoneNames::TABLE, bear); // power 2: refused as "not legal" only if the Army read as 0
+    GameEventStorage ges3;
+    EXPECT_NE(resolveCard(p0, reflex, ges3, true), Response::RespOk);
+    bool askedForManual = false;
+    for (const auto *item : ges3.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const QString reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            askedForManual = askedForManual || reason.contains(QStringLiteral("resolve it by hand"));
+        }
+    }
+    EXPECT_TRUE(askedForManual) << "the lost Army's power must leave the comparison unknown, not zero";
+    EXPECT_NE(onTable(p1, QStringLiteral("Test Bear")), nullptr);
+    EXPECT_EQ(onTable(p0, QStringLiteral("Test Bear")), nullptr); // nothing moved; nothing to undo
+}

@@ -1218,7 +1218,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // TriggerRemembered$CardPower / CardToughness / Amount: the cards the reflexive trigger carried (fixed when it
         // was put on the stack), apart from whatever its own chain remembers later.
         QList<rules::CardFacts> carried;
-        for (const Server_Card *card : ctx.spell->getRememberedCards()) {
+        // A carried card that has since left its zone is a new object and no last-known facts are kept for it: leave
+        // the list unset so the count stays manual instead of reading the lost card as zero.
+        const QList<Server_Card *> carriedCards = ctx.spell->getRememberedCards();
+        const bool carriedLost = carriedCards.size() != ctx.spell->getRememberedRecordCount();
+        for (const Server_Card *card : carriedCards) {
             if (!card) {
                 continue;
             }
@@ -1231,7 +1235,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             carried.append(facts);
         }
-        board.triggerRememberedCards = carried;
+        if (!carriedLost) {
+            board.triggerRememberedCards = carried;
+        }
     }
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
