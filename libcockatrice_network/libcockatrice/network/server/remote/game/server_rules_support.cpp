@@ -3194,6 +3194,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.wasDealtNonCombatDamageKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (!event.combat && event.amount > 0 && event.recipientPlayerId < 0 &&
+                        event.recipient == damageKey) {
+                        facts.wasDealtNonCombatDamage = true;
+                        break;
+                    }
+                }
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
                 // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
