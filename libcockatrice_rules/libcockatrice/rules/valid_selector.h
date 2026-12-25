@@ -135,6 +135,8 @@ struct CardFacts
     /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
     /// triggering spell or ability; -1 outside a trigger that supplies them.
     int triggeredCardControllerId = -1;
+    /// SHARES-OWNER: the owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
+    int triggeredCardOwnerId = -1;
     int triggeredTargetControllerId = -1;
     int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
