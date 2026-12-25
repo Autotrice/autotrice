@@ -101,6 +101,11 @@ struct CopySpec
     /// rewrites the value to `RepeatEachPlayer` and instantiate() writes the player's id, read here; -1 when the id
     /// isn't known (the support check) or the link isn't inside a pass.
     int attackingRememberedPlayerId = -1;
+    /// `MustAttackPlayer$ Remembered` (Encore): each new token attacks the player the RepeatEach pass is on this turn
+    /// if able. Same pass rewrite as @ref attackingRememberedPlayerId; the id is -1 when it isn't known (the support
+    /// check) or the link isn't inside a pass.
+    bool mustAttackPlayer = false;
+    int mustAttackPlayerId = -1;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order

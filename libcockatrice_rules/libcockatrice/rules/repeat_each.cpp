@@ -1105,7 +1105,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc",
         // When the spell may be cast (Mirror Match), enforced where it is cast, not by the loop.
-        "ActivationPhases"};
+        "ActivationPhases",
+        // Encore: where and how fast the keyword's ability is activated, read by the activation command.
+        "ActivationZone", "SorcerySpeed"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -1588,7 +1590,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
             } else if ((sub.api == QLatin1String("Token") || sub.api == QLatin1String("CopyPermanent")) &&
-                       key == QLatin1String("TokenAttacking") &&
+                       (key == QLatin1String("TokenAttacking") || key == QLatin1String("MustAttackPlayer")) &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
                 // Tokens (or token copies, Myriad) that enter attacking the player this iteration is on (and, when
@@ -1912,7 +1914,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
                      namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
-                } else if (pair.first == QLatin1String("TokenAttacking") &&
+                } else if ((pair.first == QLatin1String("TokenAttacking") ||
+                            pair.first == QLatin1String("MustAttackPlayer")) &&
                            pair.second.startsWith(QLatin1String(kRememberedPlayer)) &&
                            !pair.second.contains(QLatin1Char(':'))) {
                     // "RepeatEachPlayer" or "RepeatEachPlayer&PW" -> "RepeatEachPlayer:<id>[&PW]"

@@ -1469,6 +1469,36 @@ CardScript CardScript::parse(const QString &text)
                     .arg(cost)));
         }
     }
+    // KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
+    // create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the next
+    // end step. Activate only as a sorcery." Written as the RepeatEach over opponents it stands for: each pass copies
+    // the exiled card (the cost-paid record) with Haste and an end-step sacrifice, and `MustAttackPlayer$` binds
+    // each token to the pass's player (it attacks that player this turn if able).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Encore")) {
+                continue;
+            }
+            const QString cost = keyword.mid(colon + 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
+                continue; // a second line would share the first one's SVars; leave it for checkKeywords
+            }
+            face.svars.insert(QStringLiteral("DBEncoreCopy"),
+                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                               "PrecostDesc$ Encore")
+                    .arg(cost)));
+            break;
+        }
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked

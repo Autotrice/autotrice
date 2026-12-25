@@ -1768,6 +1768,39 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
     }
 
+    // Encore (CR 702.141): a token made for one opponent attacks that player this turn if able. Advisory like goad: the
+    // creature's attack is reported when it goes at anyone else, or when it stays home and could attack the player.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.mustAttackPlayerId < 0 || buff.targetPlayerId != activePlayer || attacks.isEmpty()) {
+            continue;
+        }
+        const Server_Card *token = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        bool playerLeft = true;
+        for (const Server_Player *live : serverrules::livePlayers(game)) {
+            playerLeft = playerLeft && live->getPlayerId() != buff.mustAttackPlayerId;
+        }
+        if (!token || token->getFaceDown() || playerLeft) {
+            continue; // a player who left has no one to attack
+        }
+        const CombatAttack *declared = nullptr;
+        for (const CombatAttack &candidate : attacks) {
+            if (candidate.attackerPlayerId == buff.targetPlayerId && candidate.attackerCardId == buff.targetCardId) {
+                declared = &candidate;
+                break;
+            }
+        }
+        if (!declared) {
+            if (!token->getTapped() &&
+                !combatKeywordsOf(library, token).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
+                ctx.add(buff.targetPlayerId, buff.targetCardId,
+                        QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
+            }
+        } else if (declared->defenderPlayerId != buff.mustAttackPlayerId) {
+            ctx.add(buff.targetPlayerId, buff.targetCardId,
+                    QStringLiteral("%1 must attack a specific player this turn if able").arg(nameOf(token)));
+        }
+    }
+
     // API-SMALL-4: Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
     // Advisory like the statics above; the detain is an EndOfTurnBuff::detainedBy that lapses when that turn begins.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {

@@ -158,6 +158,9 @@ struct EndOfTurnBuff
     /// API-SMALL-4: Detain. The player who detained the permanent (-1: not a detain). It can't attack or block and its
     /// activated abilities can't be activated until that player's next turn (`duration` ends with that player's turn).
     int detainedBy = -1;
+    /// Encore: the permanent attacks this player this turn if able (-1: not a must-attack-player buff). Advisory like
+    /// goad: combatRestrictionIssues reports an attack on anyone else, or none. Lapses with the buff (end of turn).
+    int mustAttackPlayerId = -1;
     /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
     int mustBlockAttackerPlayerId = -1;

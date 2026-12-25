@@ -432,6 +432,14 @@ public:
         attackCardId = _defenderCardId;
     }
 
+    /// `MustAttackPlayer$`: each new token attacks this player this turn if able (an end-of-turn buff the combat
+    /// check reads; undone with the tokens).
+    void armMustAttack(Server_Game *_game, int _playerId)
+    {
+        game = _game;
+        mustAttackPlayerId = _playerId;
+    }
+
     /// `TokenBlocking$ <card>`: the new tokens enter blocking this attacker. They were not declared as blockers,
     /// so their own "whenever this blocks" never fires; the attacker's "becomes blocked" abilities do (CR 509.3c).
     void armBlock(Server_Game *_game, int _attackerPlayerId, int _attackerCardId)
@@ -507,6 +515,14 @@ public:
                 game->addEotBuffs({buff});
                 undoStep.addedBuffs.append(buff);
             }
+            if (game && mustAttackPlayerId >= 0) {
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = caster->getPlayerId();
+                buff.targetCardId = token->getId();
+                buff.mustAttackPlayerId = mustAttackPlayerId;
+                game->addEotBuffs({buff});
+                undoStep.addedBuffs.append(buff);
+            }
             if (game && attackPlayerId >= 0) {
                 combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
             }
@@ -575,6 +591,7 @@ private:
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    int mustAttackPlayerId = -1;    ///< armMustAttack: the player each new token must attack this turn
     int blockAttackerPlayerId = -1; ///< armBlock: the attacker the new tokens block
     int blockAttackerCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
@@ -900,6 +917,9 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source);
+    if (spec.mustAttackPlayerId >= 0) {
+        effect->armMustAttack(ctx.game, spec.mustAttackPlayerId);
+    }
     if (!spec.removeKeywords.isEmpty()) {
         effect->armKeywordRemoval(ctx.game, spec.removeKeywords);
     }
@@ -1781,6 +1801,9 @@ public:
             (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
+            (spec.mustAttackPlayer &&
+             (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
+              (spec.mustAttackPlayerId >= 0 && !findLivePlayer(ctx.game, spec.mustAttackPlayerId)))) ||
             ((!spec.definedName.isEmpty() || !spec.validSupportedCopy.isEmpty()) &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking &&
