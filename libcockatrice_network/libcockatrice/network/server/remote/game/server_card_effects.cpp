@@ -6270,6 +6270,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         int earlyMax = 1;
                         targetRange(prev, earlyMin, earlyMax);
                         const QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                        if (earlyArrows.isEmpty() && (card->isOfferedTrigger() || charmModeChosen)) {
+                            // An offered trigger or chosen Charm mode has its targets picked at resolve, after this
+                            // prompt is built, so nobody can be named to decide yet (and "up to one" must not be read
+                            // as "no target"). Leave it to the players rather than skip the copy.
+                            const QString pickWhy = QStringLiteral(
+                                "the targets are picked as this resolves, so who decides on the copy isn't known; "
+                                "do it by hand");
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api,
+                                              pickWhy, QStringLiteral("resolve"));
+                            halted = true;
+                            prompts.refusal = pickWhy;
+                            return;
+                        }
                         QString why = arrowCountReason(prev, earlyMin, earlyMax, earlyArrows.size());
                         QList<Target> earlyTargets;
                         if (why.isEmpty()) {
