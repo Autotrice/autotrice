@@ -391,9 +391,9 @@ TEST_F(CommanderAttrTest, StolenPermanentBecomesItsOwnersCommander)
     CardToMove cardToMove;
     cardToMove.set_card_id(bear->getId());
     GameEventStorage stealEvents;
-    ASSERT_EQ(other->moveCard(stealEvents, zone(other, ZoneNames::TABLE), {&cardToMove}, zone(p, ZoneNames::TABLE), 0,
-                              0),
-              Response::RespOk);
+    ASSERT_EQ(
+        other->moveCard(stealEvents, zone(other, ZoneNames::TABLE), {&cardToMove}, zone(p, ZoneNames::TABLE), 0, 0),
+        Response::RespOk);
     Server_Card *stolen = nullptr;
     for (Server_Card *c : zone(p, ZoneNames::TABLE)->getCards()) {
         if (c->getName() == "Test Bear") {
