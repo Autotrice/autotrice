@@ -117,13 +117,18 @@ const char *kScripts[][2] = {
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                 "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage\n"},
+    // Triggers on the damage dealt to it.
+    {"dog", "Name:Test Dog\nManaCost:G\nTypes:Creature Dog\nPT:2/2\n"
+            "T:Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Card.Self | CombatDamage$ True | "
+            "Execute$ TrigLife | TriggerDescription$ Whenever CARDNAME is dealt combat damage, gain 1 life.\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Swans", "Test Swans", "Test Healer", "Test Shuffler", "Test Shuffler", "Test Bolt",
-                             "Test Bolt", "Test Torment", "Test Doubler"}) {
+                             "Test Bolt", "Test Torment", "Test Doubler", "Test Dog"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -456,6 +461,34 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsShuff
     EXPECT_EQ(bear->getDamage(), 0);
     // CR 510.2: the shuffler's damage moved the bear away, but the bear's combat damage is dealt all the same.
     EXPECT_EQ(shuffler->getDamage(), 2);
+}
+
+// CR 615.12: combat damage that can't be prevented is dealt, so the creature's own "is dealt damage" trigger is offered
+// before the rest of the body shuffles it away. Undo takes back both.
+TEST_F(T8482DamageToACreatureReplacedByOtherTest, UnpreventableCombatDamageTriggersBeforeTheShuffleAndUndoes)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Torment"), nullptr);
+    Server_Card *shuffler = put(players[1], "Test Shuffler");
+    Server_Card *dog = put(players[0], "Test Dog");
+    ASSERT_NE(shuffler, nullptr);
+    ASSERT_NE(dog, nullptr);
+    typePt(shuffler, "2/6");
+    typePt(dog, "2/2"); // the damage is lethal, but the dog is in the library before it could die
+    const int deck0 = size(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(fight({dog}, shuffler, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1) << "the dog's trigger";
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deck0 + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(shuffler->getDamage(), 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << noticeText(undone).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deck0);
+    EXPECT_EQ(shuffler->getDamage(), 0);
 }
 
 // CR 616.1 + 615.12: unpreventable combat damage still runs the shuffle, but another effect that changes the same
