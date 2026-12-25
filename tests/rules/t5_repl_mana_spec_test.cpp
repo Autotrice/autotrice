@@ -3,6 +3,7 @@
 // made-up cards except where a real line and body are quoted.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -130,6 +131,18 @@ TEST(T5ReplMana, ChoiceBodies)
         const ReplacementSpec mage = ReplacementSpec::parse(f, f.replacements[0]);
         EXPECT_EQ(mage.kind, ReplacementSpec::ManaProduceLine);
         EXPECT_TRUE(mage.manaProduce.replacesMana());
+    }
+
+    // The same Effect, read the way the support audit and the resolver read it (EffectStaticSpec::parse).
+    {
+        const QMap<QString, QString> svars = {
+            {"HarvestReplacement", "Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
+                                   "ReplaceWith$ HarvestProduce"},
+            {"HarvestProduce", "DB$ ReplaceMana | ReplaceMana$ Any"}};
+        const ScriptAbility link = ScriptAbility::parse(
+            "AB$ Effect | Cost$ G T Discard<1/Card> | ReplacementEffects$ HarvestReplacement | AILogic$ Never | "
+            "Stackable$ False");
+        EXPECT_TRUE(EffectStaticSpec::parse(link, svars).supported());
     }
 
     // Hall of Gemstone (a chosen colour the server does not keep): ReplaceColor$ Chosen.

@@ -2191,6 +2191,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         CardFace scratch;
         scratch.svars = svars;
+        // A ProduceMana line this Effect holds (Harvest Mage) is read as the Effect's, not as a Vanguard card's own.
+        scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
         if (names.isEmpty() || names.size() > 8) {

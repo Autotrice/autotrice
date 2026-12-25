@@ -21,8 +21,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -97,8 +99,8 @@ const char *kScripts[][2] = {
      "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
     // Harvest Mage: an activated Effect holds the line, active in the Command zone.
     {"mage", "Name:Test Mage\nTypes:Creature Elf\n"
-             "A:AB$ Effect | Cost$ T | ReplacementEffects$ HarvestReplacement | Duration$ EOT\n"
-             "SVar:HarvestReplacement:Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land.YouCtrl | "
+             "A:AB$ Effect | Cost$ T | ReplacementEffects$ HarvestReplacement | AILogic$ Never | Stackable$ False\n"
+             "SVar:HarvestReplacement:Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
              "ReplaceWith$ ProduceOne\n"
              "SVar:ProduceOne:DB$ ReplaceMana | ReplaceMana$ Any\n"},
 };
@@ -236,8 +238,28 @@ protected:
         return n;
     }
 
-    static Response::ResponseCode
-    tap(Server_Player *player, const Server_Card *card, const char *color = nullptr, Response *out = nullptr)
+    /// Activates the card's first ability and resolves it, as a player would (Test Mage's AB$ Effect).
+    void activateAndResolve(Server_Player *player, Server_Card *card)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
+        ASSERT_FALSE(stack.isEmpty());
+        Command_ResolveCard resolve;
+        resolve.set_card_id(stack.last()->getId());
+        ResponseContainer rc2(0);
+        GameEventStorage ges2;
+        ASSERT_EQ(player->cmdResolveCard(resolve, rc2, ges2), Response::RespOk);
+    }
+
+    static Response::ResponseCode tap(Server_Player *player,
+                                      const Server_Card *card,
+                                      const char *color = nullptr,
+                                      Response_TapForMana *out = nullptr)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card->getId());
@@ -248,7 +270,11 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode code = player->cmdTapForMana(cmd, rc, ges);
-        (void)out;
+        if (out) {
+            if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+                *out = *re;
+            }
+        }
         return code;
     }
 };
@@ -259,7 +285,10 @@ TEST_F(ReplManaTest, ColourChoiceAsksThenProducesTheChosenColour)
     put(players[0], "Test Pulse");
     Server_Card *forest = put(players[0], "Forest");
     ASSERT_NE(forest, nullptr);
-    tap(players[0], forest); // no colour yet: the server asks and changes nothing
+    Response_TapForMana asked;
+    tap(players[0], forest, nullptr, &asked); // no colour yet: the server asks and changes nothing
+    EXPECT_TRUE(asked.needs_choice());
+    EXPECT_EQ(asked.options_size(), 5);
     EXPECT_FALSE(forest->getTapped());
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_EQ(tap(players[0], forest, "U"), Response::RespOk);
@@ -287,20 +316,23 @@ TEST_F(ReplManaTest, ReplaceManaAnyMakesOneManaWhateverTheAmount)
     startGame();
     Server_Card *mage = put(players[0], "Test Mage");
     ASSERT_NE(mage, nullptr);
-    EffectStatic effect;
-    effect.controllerId = players[0]->getPlayerId();
-    effect.sourcePlayerId = players[0]->getPlayerId();
-    effect.sourceCardId = mage->getId();
-    effect.replacements = {"HarvestReplacement"};
-    game->addEffectStatic(effect);
+    activateAndResolve(players[0], mage); // the AB$ Effect puts the replacement in the Command zone
     Server_Card *twin = put(players[0], "Test Twin"); // makes two colourless
     ASSERT_NE(twin, nullptr);
-    tap(players[0], twin); // no colour yet: asks
+    Response_TapForMana asked;
+    tap(players[0], twin, nullptr, &asked); // no colour yet: asks
+    EXPECT_TRUE(asked.needs_choice());
+    EXPECT_EQ(asked.amount(), 1);
     EXPECT_FALSE(twin->getTapped());
     EXPECT_EQ(tap(players[0], twin, "R"), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 1);
     EXPECT_EQ(pool(players[0], "x"), 0);
     EXPECT_EQ(totalPool(players[0]), 1);
+    // ValidActivator$ You: an opponent's land is not changed.
+    Server_Card *theirs = put(players[1], "Test Twin");
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_EQ(tap(players[1], theirs), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "x"), 2);
 }
 
 TEST_F(ReplManaTest, ReplaceTypeAnyKeepsTheAmount)
@@ -319,7 +351,7 @@ TEST_F(ReplManaTest, AnInvalidColourAnswerChangesNothing)
     put(players[0], "Test Pulse");
     Server_Card *plains = put(players[0], "Plains");
     ASSERT_NE(plains, nullptr);
-    tap(players[0], plains, "C"); // only a colour of the five may be chosen
+    EXPECT_NE(tap(players[0], plains, "C"), Response::RespOk); // only a colour of the five may be chosen
     EXPECT_FALSE(plains->getTapped());
     EXPECT_EQ(totalPool(players[0]), 0);
 }

@@ -1245,8 +1245,10 @@ bool canReplaceProduced(Server_Game *game,
                         Server_Player *activator,
                         std::optional<int> amount)
 {
-    // Only whether anything would be refused matters: the letters are not used.
-    return replaceProduced(game, library, source, activator, QString(), QString(), amount).refuse.isEmpty();
+    // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
+    // is left out too: the auto-payer sends no colour, so the tap would be refused.
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
 
@@ -2567,6 +2569,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
             const QString answer = bonusPicks.value(0);
             const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
             if (colorIndex < 0 || colorIndex > 4) {
                 ManaTapResult r;
                 r.status = ManaTapResult::NeedsChoice;
@@ -2584,7 +2589,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                     opt.sacrificeCost = pickCostText(ability);
                     r.detailedOptions.append(opt);
                 }
-                r.amount = produced.size();
+                r.amount = 1; // one colour is asked, and it is the one consumed
                 r.abilityIndex = abilityIndex;
                 r.abilityKey = isGranted(ability) ? ability.source : QString();
                 r.restricted = ability.restricted;
