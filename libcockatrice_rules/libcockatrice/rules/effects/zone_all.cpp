@@ -194,6 +194,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
     }
+    // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
+    // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.
+    if (ability.has(QStringLiteral("ChangeNum")) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1") &&
+        ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("TopGraveyardCreature"))) {
+        allowedHere.insert(QStringLiteral("ChangeNum"));
+    }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.

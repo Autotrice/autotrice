@@ -4330,14 +4330,13 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             : card.isTopOfZone                        ? Match::Yes
                                                       : Match::No;
     } else if (prop == QLatin1String("TopGraveyardCreature")) {
-        // The top card of its graveyard (the last card kept there) and a creature card.
-        if (card.zoneName.isEmpty()) {
-            m = Match::Unknown;
-        } else if (card.zoneName != QLatin1String("grave") || !card.topOfZoneKnown) {
-            m = card.zoneName == QLatin1String("grave") ? Match::Unknown : Match::No;
-        } else {
-            m = both(card.isTopOfZone ? Match::Yes : Match::No, hasType(card, QStringLiteral("Creature")));
-        }
+        // The topmost creature card of its graveyard (the first one the server keeps there; noncreature cards above
+        // it do not count).
+        m = card.zoneName.isEmpty()                   ? Match::Unknown
+            : card.zoneName != QLatin1String("grave") ? Match::No
+            : !card.topCreatureKnown                  ? Match::Unknown
+            : card.isTopCreatureOfZone                ? hasType(card, QStringLiteral("Creature"))
+                                                      : Match::No;
     } else if (prop == QLatin1String("BottomLibrary") || prop == QLatin1String("BottomGraveyard")) {
         // The last card of its library / graveyard (the server keeps a library top first, and inserts into a
         // graveyard at the front, so the bottom is the last card of both); elsewhere a firm No.
