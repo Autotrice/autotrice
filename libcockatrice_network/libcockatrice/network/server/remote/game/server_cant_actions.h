@@ -38,6 +38,14 @@ bool canPhaseIn(const Server_Card *card);
 /// True while @p player may become the monarch: no `Mode$ CantBecomeMonarch` static names them.
 bool canBecomeMonarch(const Server_Player *player);
 
+/// True while the spell @p card on the stack may be copied: its own `Mode$ CantBeCopied | EffectZone$ Stack` line
+/// ("this spell can't be copied") is absent.
+bool canBeCopied(const Server_Card *card);
+
+/// True while an effect @p causePlayer controls may make @p player discard: no `Mode$ CantDiscard` static names them
+/// against that cause. A cause nobody recorded (null) is refused when the static names an opposing cause.
+bool canDiscard(const Server_Player *player, const Server_Player *causePlayer);
+
 /// True while @p card may transform: no `Mode$ ...CantTransform...` static covers it.
 bool canTransform(const Server_Card *card);
 
