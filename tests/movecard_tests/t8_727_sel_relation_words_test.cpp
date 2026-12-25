@@ -1,5 +1,5 @@
 /** @file t8_727_sel_relation_words_test.cpp
- *  @brief TRAIN-T8-727-SEL-RELATION-WORDS: the `DirectlyAbove` graveyard-order selector word. Made-up scripts only.
+ *  @brief TRAIN-T8-727-SEL-RELATION-WORDS: the `DirectlyAbove` graveyard-order selector word. Made-up scripts plus the real Death Spark and Krovikan Horror scripts.
  *  @ingroup Tests
  */
 
@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -308,6 +309,39 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static void setPool(Server_Player *player, const QString &name, int value)
+    {
+        for (Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == name) {
+                counter->setCount(value);
+                return;
+            }
+        }
+        ADD_FAILURE() << "no pool counter " << name.toStdString();
+    }
+
+    static int poolOf(Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == name) {
+                return counter->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -373,16 +407,63 @@ TEST_F(T8727SelRelationWordsTest, CreatureBelowTheSourceDoesNotOffer)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-TEST_F(T8727SelRelationWordsTest, RealDeathSparkOffersAtUpkeepThenLapsesWhenItLeavesTheGraveyard)
+TEST_F(T8727SelRelationWordsTest, RealDeathSparkPaysOneReturnsToHandAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *spark = put(players[0], "Death Spark", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE); // an opponent graveyard alongside
+    ASSERT_EQ(setPhase(players[0], 1), Response::RespOk);
+    setPool(players[0], "r", 1); // after the step change, which empties the pools
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, paid), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spark->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_EQ(poolOf(players[0], "r"), 0);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(spark->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(poolOf(players[0], "r"), 1);
+}
+
+// CR 603.4: the creature above Death Spark leaves while the trigger waits, so resolution does nothing: no question
+// about paying {1} and no mana spent.
+TEST_F(T8727SelRelationWordsTest, RealDeathSparkLapsedConditionAsksNothingAndSpendsNothing)
 {
     startGame();
     Server_Card *spark = put(players[0], "Death Spark", ZoneNames::GRAVE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    put(players[1], "Test Bear", ZoneNames::GRAVE); // an opponent graveyard alongside
     ASSERT_EQ(setPhase(players[0], 1), Response::RespOk);
+    setPool(players[0], "r", 1); // after the step change, which empties the pools
     ASSERT_EQ(offers(players[0]).size(), 1);
-    Server_Card *offer = offers(players[0]).first();
-    // The source leaves the graveyard while the trigger waits: the recheck must read "no", not "unknown".
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).isEmpty() ? nullptr : offers(players[0]).first(), ges),
+              Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no payment question once the condition is false";
+    EXPECT_EQ(spark->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(poolOf(players[0], "r"), 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(spark->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(poolOf(players[0], "r"), 1);
+}
+
+TEST_F(T8727SelRelationWordsTest, RealDeathSparkSourceLeavingTheGraveyardReadsKnownNegative)
+{
+    startGame();
+    Server_Card *spark = put(players[0], "Death Spark", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
     ASSERT_NE(spark, nullptr);
     CardToMove move;
     move.set_card_id(spark->getId());
@@ -390,24 +471,53 @@ TEST_F(T8727SelRelationWordsTest, RealDeathSparkOffersAtUpkeepThenLapsesWhenItLe
     ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::GRAVE), {&move},
                                    zone(players[0], ZoneNames::EXILE), 0, 0),
               Response::RespOk);
-    // Facts are read relative to the source: gone from the graveyard, nothing is above it, and that is known.
     const rules::CardFacts facts =
         serverrules::factsOf(*server.getCardScriptLibrary(), bear, true, false, false, spark);
     EXPECT_TRUE(facts.aboveSourceKnown);
     EXPECT_FALSE(facts.directlyAboveSource);
     EXPECT_EQ(rules::ValidSelector::parse("Creature.YouOwn+DirectlyAbove").matches(facts), rules::Match::No);
-    (void)offer;
 }
 
-TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorOffersAtAnyPlayersEndStep)
+TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorReturnsToHandAtAnyPlayersEndStepAndUndoes)
 {
     startGame();
-    put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
+    Server_Card *horror = put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
     put(players[0], "Test Bear", ZoneNames::GRAVE);
     put(players[1], "Test Bear", ZoneNames::GRAVE);
     game->setActivePlayer(players[1]->getPlayerId());
     game->setActivePhase(10);
-    EXPECT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    if (game->getPendingResolve()) {
+        GameEventStorage yes;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, yes), Response::RespOk);
+    }
+    EXPECT_EQ(horror->getZone()->getName(), QString(ZoneNames::HAND));
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(horror->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorLapsedConditionStaysInTheGraveyard)
+{
+    startGame();
+    Server_Card *horror = put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).isEmpty() ? nullptr : offers(players[0]).first(), ges),
+              Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(horror->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 } // namespace
