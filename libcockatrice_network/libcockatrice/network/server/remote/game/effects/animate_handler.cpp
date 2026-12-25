@@ -355,6 +355,10 @@ public:
                     }
                 }
             }
+            if (chosen.isEmpty() && spec.zoneHand) {
+                out.counts = true;
+                return {}; // no card in hand matches: a normal no-op, not a refusal
+            }
             if (chosen.isEmpty()) {
                 return QStringLiteral("no permanent matches; nothing to animate");
             }

@@ -1111,3 +1111,15 @@ TEST_F(AnimateTest, AnimateAllInHandPerpetuallyHoldsTheCostReductionOnTheCardObj
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
+
+TEST_F(AnimateTest, AnimateAllInHandWithNoMatchingCardResolvesAsNoOp)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Hand Rally", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    EXPECT_EQ(code, Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
