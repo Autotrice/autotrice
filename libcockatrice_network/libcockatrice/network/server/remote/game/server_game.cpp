@@ -102,10 +102,10 @@ bool changeController(Server_Game *game,
 } // namespace serverrules
 
 #include <QDebug>
-#include <QRandomGenerator>
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QMutexLocker>
+#include <QRandomGenerator>
 #include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
