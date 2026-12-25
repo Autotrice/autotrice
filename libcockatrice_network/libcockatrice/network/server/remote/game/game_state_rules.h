@@ -611,7 +611,7 @@ struct RulesCapture
     {
         effectsGroup effects;
         momentsGroup moments;
-        momentsGroup momentsAfter; ///< at the end of the delta; the game's differ when such a change was made since
+        int lastMoment = -1; ///< id of the last one at the end of the delta: a later one means such a change was made
     };
     std::optional<TurnBack> turnBack;
 };

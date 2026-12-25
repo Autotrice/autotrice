@@ -163,7 +163,9 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
     GAMESTATE_RULE_GROUPS(GAMESTATE_DIFF_GROUP)
 #undef GAMESTATE_DIFF_GROUP
     if (turnMoved && before.effects && before.moments && after.moments) {
-        delta->turnBack = RulesCapture::TurnBack{*before.effects, *before.moments, *after.moments};
+        const QList<PassedMoment> &passed = std::get<0>(*after.moments);
+        delta->turnBack =
+            RulesCapture::TurnBack{*before.effects, *before.moments, passed.isEmpty() ? -1 : passed.last().id};
         any = true;
     }
     return any ? std::shared_ptr<const RulesCapture>(delta) : nullptr;
@@ -172,9 +174,16 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
 void restoreRules(Server_Game *game, const RulesCapture &state)
 {
     RulesAccess::RulesState &r = RulesAccess::rulesOf(*game);
-    if (state.turnBack && !rsame(momentsGroup(RuleFields::moments(r)), state.turnBack->momentsAfter)) {
+    // A moment an undone record took back is no reason: that record gave back what had ended.
+    if (state.turnBack && std::any_of(r.passedMoments.cbegin(), r.passedMoments.cend(), [&state](const auto &moment) {
+            return !moment.takenBack && moment.id > state.turnBack->lastMoment;
+        })) {
         RuleFields::effects(r) = state.turnBack->effects;
         RuleFields::moments(r) = state.turnBack->moments;
+        // A creature that is still gone, sacrificed for mana, has its duty on that record.
+        r.endStepDuties.erase(std::remove_if(r.endStepDuties.begin(), r.endStepDuties.end(),
+                                             [game](const EndStepDuty &duty) { return !game->endStepDutyCard(duty); }),
+                              r.endStepDuties.end());
     }
 #define GAMESTATE_RESTORE_GROUP(g)                                                                                     \
     if (state.g) {                                                                                                     \

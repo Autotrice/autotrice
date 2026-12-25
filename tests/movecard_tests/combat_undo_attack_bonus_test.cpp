@@ -463,6 +463,24 @@ protected:
         return std::any_of(effects.cbegin(), effects.cend(), [id](const EffectStatic &each) { return each.id == id; });
     }
 
+    Response::ResponseCode sendNextTurn()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return send(players[0], command);
+    }
+
+    /// @p card of player 0 gets -0/-3 until the turn of player 1.
+    void shrinkUntilTheNextTurn(const Server_Card *card)
+    {
+        EndOfTurnBuff shrink;
+        shrink.targetPlayerId = players[0]->getPlayerId();
+        shrink.targetCardId = card->getId();
+        shrink.addToughness = -3;
+        shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+        game->addEotBuffs({shrink});
+    }
+
     /// Player 0 makes a 2/2 Test Bear token.
     Server_Card *bearToken()
     {
@@ -1838,6 +1856,71 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainWhenItsEndStepIsUndoneInTheNextT
     EXPECT_EQ(game->getEndStepDuties().size(), 2);
 }
 
+// Which rule groups an undone Snapshot entry (a step, an arrow, a cast) puts back. An entry holds the groups its
+// command changed. The effects (pumps, Effects, control, duties), the passed moments and the marks used to be one
+// group.
+//
+//   effects + moments  Apart. An effect that ends changes both, so both are in that entry. A new effect or a moment
+//                      that ended nothing changes one, and the other is still right.
+//   effects + marks    Apart. Every command changes the marks, and a record undone since can have put effects back on a
+//                      new token, which the old list doesn't name. No mark names an effect.
+//   moments + marks    Apart. No mark names a moment.
+//   effects, moments   Together, when a change of turn or phase since has no entry of its own (a death in it has the
+//     + turn, phase    record). The turn goes back over that change, so what ended in it has to as well. When a record
+//                      undone since took its moments back, it also gave back what ended: then they stay.
+//   timestamp, moment, combat numbers   Never go back: what stays can have a later one.
+//
+// Tests: the arrow in EndOfCombatDutyStaysOverWhenALaterDeathIsUndoneFirst and TiedPumpsOfTwoTokens..., and these
+// three.
+TEST_F(CombatUndoAttackBonusTest, WhatAnUndoneCombatGaveBackToATokenStaysWhenThePhaseGoesBackToo)
+{
+    startGame();
+    goTo(kMainOne);
+    Server_Card *token = bearToken();
+    ASSERT_NE(token, nullptr);
+    pumpWhile(token, put(players[0], "Test Squirrel"));
+    addDuty(token, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    attackAndBlock(put(players[0], "Test Ogre"), put(players[1], "Test Bear"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "1/1");
+    for (int i = 0; i < 8 && game->getActivePhase() != kMainOne; ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    ASSERT_EQ(game->getActivePhase(), kMainOne);
+    token = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "3/1");
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->endStepDutyCard(game->getEndStepDuties().first()), token);
+}
+
+// A creature sacrificed for mana between the two stays gone when the turn goes back. Its duty comes back with it, once.
+TEST_F(CombatUndoAttackBonusTest, DutyOfACreatureSacrificedForManaComesBackOnceAfterTheTurnWentBack)
+{
+    startGame();
+    goTo(kMainOne);
+    const Server_Card *altar = put(players[0], "Test Altar");
+    const Server_Card *creature = put(players[0], "Test Bear");
+    Server_Card *shrunk = put(players[0], "Test Squirrel");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(shrunk, "Test Growth")), Response::RespOk);
+    shrinkUntilTheNextTurn(shrunk);
+    const int turn = game->getTurnNumber();
+    goTo(kDeclareAttackers - 1);
+    ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
+    ASSERT_EQ(sendNextTurn(), Response::RespOk);
+    ASSERT_NE(game->getTurnNumber(), turn);
+    ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
+    for (int i = 0; i < 4 && (game->getTurnNumber() != turn || game->getActivePhase() != kMainOne); ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    ASSERT_EQ(game->getTurnNumber(), turn);
+    ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
+}
+
 // The death of a creature as the turn changes is the only entry of that change. The undo of the phase change before it
 // takes the turn back, so what ended with the turn is there again, also for a creature that died even earlier.
 TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierPhaseChangeIsUndone)
@@ -1850,20 +1933,13 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierP
     for (Server_Card *creature : {died, stays, shrunk}) {
         ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
     }
-    EndOfTurnBuff shrink;
-    shrink.targetPlayerId = players[0]->getPlayerId();
-    shrink.targetCardId = shrunk->getId();
-    shrink.addToughness = -3;
-    shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->addEotBuffs({shrink});
+    shrinkUntilTheNextTurn(shrunk);
     addDuty(stays, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
     ASSERT_EQ(game->getEotBuffs().size(), 3);
     const int turn = game->getTurnNumber();
     goTo(kDeclareAttackers - 1);
-    GameCommand next;
-    next.MutableExtension(Command_NextTurn::ext);
-    ASSERT_EQ(send(players[0], next), Response::RespOk);
+    ASSERT_EQ(sendNextTurn(), Response::RespOk);
     ASSERT_NE(game->getTurnNumber(), turn);
     ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
