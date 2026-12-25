@@ -4064,6 +4064,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 /// battlefield) that depends on it is known to be unaskable up front. Holds the first API to change each.
 struct ChainFlow
 {
+    /// TEMP-CHOOSER: set inside a picked GenericChoice / VillainousChoice branch: the chooser stays the remembered
+    /// player through the branch's SubAbility$ links (a bare `Remembered` only with TempRemember$ Chooser).
+    bool tempChooser = false;
+    bool tempChooserBare = false;
     QString hand;
     QString board;
     /// #2451: the first earlier link that changes hands or the board for all players as the resolver counts it: not a
@@ -5217,6 +5221,8 @@ void checkChain(const CardFace &face,
                 // The picked mode runs for the chooser: `Player.IsRemembered` in it names that player (a bare
                 // `Remembered` only when TempRemember$ Chooser says the chooser is the remembered one).
                 modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
+                modeFlow.tempChooser = true;
+                modeFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
@@ -5464,8 +5470,13 @@ void checkChain(const CardFace &face,
                               !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Valid")) &&
                               !ability.has(QStringLiteral("ValidZone")) &&
                               ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
+    // PLAY-STORED-MEMORY: `Defined$ Remembered` reads what the permanent kept from an earlier resolve (a card its
+    // ETB replacement exiled); the server's Play reads that stored set.
+    const bool playReadsStored =
+        (playDefined == QLatin1String("Remembered") || playDefined.startsWith(QLatin1String("Remembered."))) &&
+        readsStoredMemory(face);
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
-        !playChosenName && !playBare && !playValidExile &&
+        !playChosenName && !playBare && !playValidExile && !playReadsStored &&
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
@@ -5785,8 +5796,11 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1,
-               triggerScope);
+    ScriptAbility next = ScriptAbility::parse(face.svars.value(sub));
+    if (flow.tempChooser) {
+        next = bindTempRememberedChooser(next, -1, flow.tempChooserBare);
+    }
+    checkChain(face, next, reasons, targeted, playerChosen, flow, depth + 1, triggerScope);
 }
 
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)

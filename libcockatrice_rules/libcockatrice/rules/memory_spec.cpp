@@ -129,6 +129,16 @@ MemoryUse compute(const CardFace &face)
     for (const QString &keyword : face.keywords) {
         // `K:Chapter:3:DBOne,DBTwo,DBThree`: each SVar is the first link of one chapter.
         const QStringList parts = keyword.split(QLatin1Char(':'));
+        // ETB-REPLACEMENT-MEMORY: `K:ETBReplacement:<Type>:<SVar>` runs its SVar as the permanent enters, and what it
+        // remembers stays on the permanent for later abilities (the server keeps that memory), so it is a producer
+        // root like a chapter.
+        if (parts.size() >= 3 && parts[0] == QLatin1String("ETBReplacement")) {
+            const ScriptAbility entering = ScriptAbility::parse(face.svars.value(parts[2].trimmed()));
+            if (entering.isValid()) {
+                roots.append(classify(face, entering, {}));
+            }
+            continue;
+        }
         if (parts.size() < 3 || parts[0] != QLatin1String("Chapter")) {
             continue;
         }
