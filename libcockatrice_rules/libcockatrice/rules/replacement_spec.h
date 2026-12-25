@@ -1213,13 +1213,12 @@ struct ReplacementSpec
                kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
                kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
                kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == RollDicePtExchangeLine ||
-               kind == DamageCounterRemovalLine ||
-               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine || kind == ConniveDrawLine ||
-               kind == CopySpellAmountLine || kind == ScryAmountLine;
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
+               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

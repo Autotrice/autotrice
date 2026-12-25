@@ -17,7 +17,6 @@
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -31,6 +30,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -91,19 +91,21 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"swapper", "Name:Test Swapper\nManaCost:1 U\nTypes:Creature Vedalken\nPT:2/4\n"
-                  "R:Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll | "
-                  "Description$ You may exchange one result with base power or base toughness.\n"
-                  "SVar:SwapRoll:DB$ ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self\n"},
+    {"swapper",
+     "Name:Test Swapper\nManaCost:1 U\nTypes:Creature Vedalken\nPT:2/4\n"
+     "R:Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll | "
+     "Description$ You may exchange one result with base power or base toughness.\n"
+     "SVar:SwapRoll:DB$ ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self\n"},
     // Vedalken Squirrel-Whacker's script lines: its size comes from two rolls as it enters.
-    {"whacker", "Name:Test Whacker\nManaCost:2 U\nTypes:Creature Vedalken\nPT:*/*\n"
-                "K:ETBReplacement:Other:TrigRoll\n"
-                "SVar:TrigRoll:DB$ RollDice | ResultSVar$ diePwr | SubAbility$ RollTough\n"
-                "SVar:RollTough:DB$ RollDice | ResultSVar$ dieTgn | SubAbility$ DBAnimate\n"
-                "SVar:DBAnimate:DB$ Animate | Defined$ Self | Power$ diePwr | Toughness$ dieTgn | Duration$ Permanent\n"
-                  "R:Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll | "
-                  "Description$ You may exchange one result with base power or base toughness.\n"
-                  "SVar:SwapRoll:DB$ ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self\n"},
+    {"whacker",
+     "Name:Test Whacker\nManaCost:2 U\nTypes:Creature Vedalken\nPT:*/*\n"
+     "K:ETBReplacement:Other:TrigRoll\n"
+     "SVar:TrigRoll:DB$ RollDice | ResultSVar$ diePwr | SubAbility$ RollTough\n"
+     "SVar:RollTough:DB$ RollDice | ResultSVar$ dieTgn | SubAbility$ DBAnimate\n"
+     "SVar:DBAnimate:DB$ Animate | Defined$ Self | Power$ diePwr | Toughness$ dieTgn | Duration$ Permanent\n"
+     "R:Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll | "
+     "Description$ You may exchange one result with base power or base toughness.\n"
+     "SVar:SwapRoll:DB$ ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self\n"},
     {"plain", "Name:Test Plain Roll\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Sides$ 6 | ResultSVar$ R | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ R\n"},

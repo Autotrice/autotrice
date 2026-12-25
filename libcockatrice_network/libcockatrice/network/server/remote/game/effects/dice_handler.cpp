@@ -193,9 +193,10 @@ public:
             buff.duration = serverrules::Duration::permanent();
             basePt.append(buff);
         }
-        out.effects.append(std::make_shared<RollEffect>(
-            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
-            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt));
+        out.effects.append(
+            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
+                                         kept, link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"),
+                                         hasHighest ? highest : -1, basePt));
         return {};
     }
 
