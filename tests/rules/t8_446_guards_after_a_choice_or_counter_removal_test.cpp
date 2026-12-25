@@ -47,12 +47,12 @@ QString bidCard(const QString &subLinks)
 TEST(GuardsAfterBid, WinnerGateOnTheLinkAfterTheBidIsPlanned)
 {
     // Mages' Contest: the gate names the high bidder and the bid's own life loss cannot change it.
-    EXPECT_FALSE(afterReason(reasonsOf(bidCard(QStringLiteral(
-        "SVar:DBNext:DB$ Destroy | Defined$ Targeted | ConditionPlayerDefined$ Remembered | "
-        "ConditionPlayerContains$ You\n")))));
+    EXPECT_FALSE(afterReason(reasonsOf(
+        bidCard(QStringLiteral("SVar:DBNext:DB$ Destroy | Defined$ Targeted | ConditionPlayerDefined$ Remembered | "
+                               "ConditionPlayerContains$ You\n")))));
     // Pain's Reward: no gate at all stays as it was.
-    EXPECT_TRUE(reasonsOf(bidCard(QStringLiteral("SVar:DBNext:DB$ Draw | Defined$ Remembered | NumCards$ 4\n")))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(bidCard(QStringLiteral("SVar:DBNext:DB$ Draw | Defined$ Remembered | NumCards$ 4\n"))).isEmpty());
 }
 
 TEST(GuardsAfterBid, AGateTheBidChainDisturbsIsStillRefused)
