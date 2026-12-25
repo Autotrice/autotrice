@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "defined_resolver.h"
+#include "effects/exiled_with.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
 #include "server_arrow.h"
@@ -582,6 +583,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
     // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone (#2449).
     const Server_Player *controlledByTargeted = ctx.targetedController;
+    // `Count$ValidExile Card.ExiledWithSource`: looked up once, when there is an exiled card to judge.
+    std::optional<bool> exiledWithSourceKnown;
+    QSet<const Server_Card *> exiledWithSource;
     if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
         controlledByTargeted = ctx.targetPlayer;
     }
@@ -665,8 +669,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         if (player->getZones().value(ZoneNames::EXILE)) {
             for (const Server_Card *card : cardsIn(player, ZoneNames::EXILE)) {
+                if (!exiledWithSourceKnown) {
+                    exiledWithSourceKnown = ctx.library && ctx.game &&
+                                            effecthandlers::exiledWithSourceCards(ctx, exiledWithSource).isEmpty();
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine);
                 placeFacts(facts, card, player, ZoneNames::EXILE);
+                facts.exiledWithSourceKnown = *exiledWithSourceKnown;
+                facts.exiledWithSource = exiledWithSource.contains(card);
                 facts.ownerKnown = true; // an exiled card is listed under its owner
                 facts.youOwn = mine;
                 if (card->getFaceDown()) {

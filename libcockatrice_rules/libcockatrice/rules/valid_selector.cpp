@@ -2683,6 +2683,23 @@ Match ValidSelector::PlayerTerm::mostPermanentsMatch(std::optional<bool> hasMost
     return *hasMost ? Match::Yes : Match::No;
 }
 
+namespace
+{
+/// Whether the script variable @p name is a readable amount. A variable whose own text compares with itself
+/// (`X:Targeted$Valid Creature.powerLEX`) comes back here while it is being read: that one is not readable.
+bool variableReads(const QString &name, const QMap<QString, QString> &svars)
+{
+    thread_local QStringList reading;
+    if (reading.contains(name)) {
+        return false;
+    }
+    reading.append(name);
+    const bool supported = CountExpr::parseAmount(name, svars).isSupported();
+    reading.removeLast();
+    return supported;
+}
+} // namespace
+
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
@@ -2691,7 +2708,7 @@ ValidSelector ValidSelector::parseWithSVars(const QString &text,
     ValidSelector selector = parse(text, true, true, allowCombatRefs, true, false, false, allowAttackingRefs);
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
-        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        (!svars || !svars->contains(selector.xVar) || !variableReads(selector.xVar, *svars))) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
         selector = parse(text, false, false, allowCombatRefs, false, false, false, allowAttackingRefs);
         if (selector.unsupported.isEmpty()) {

@@ -1305,6 +1305,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasTriggeredNewCard = scope.hasTriggeredCard || event == TriggerSpec::Event::Dies ||
                                 event == TriggerSpec::Event::ZoneChanged || event == TriggerSpec::Event::Discarded ||
                                 event == TriggerSpec::Event::Sacrificed;
+    scope.triggeredCardDied = event == TriggerSpec::Event::Dies || event == TriggerSpec::Event::Sacrificed;
     // LKI-TRIGGERED: the attacking creature (for Blocks, the one the blocker blocks).
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
@@ -6231,6 +6232,18 @@ void checkTrigger(const CardFace &face,
             reasons.append(reason);
         }
     }
+    // A printed trigger has no remembered set when a spell or damage event is judged (only an Effect's or a delayed
+    // trigger's watcher does), so `Remembered.<prop>` can't be answered there.
+    if (!effectHosted && !delayed &&
+        (spec.event == TriggerSpec::Event::SpellCast || spec.event == TriggerSpec::Event::DamageDone)) {
+        for (const char *key : {"ValidCard", "ValidSource", "ValidTarget"}) {
+            const QString valid = trigger.param(QString::fromLatin1(key)).trimmed();
+            const QString reason = QStringLiteral("valid:") + valid;
+            if (valid.startsWith(QLatin1String("Remembered.")) && !reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
     // HOST-STAT-X: a moved-card selector's X (`powerGTX`) is the watcher's own power or toughness: the SVar must say
     // so, and an Effect-hosted trigger has no watcher card to read it from.
     if (spec.validCard.usesX()) {
@@ -6839,9 +6852,18 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
                                  triggerScope.hasTriggeredNewCard &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-        // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
-        // whether it can act on a stack card).
-        const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
+        // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it, but these handlers
+        // look for the card on the battlefield and would refuse every time.
+        const bool battlefieldOnly = ability.api == QLatin1String("Animate") ||
+                                     ability.api == QLatin1String("GainControl") ||
+                                     ability.api == QLatin1String("PutCounter");
+        const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell && !battlefieldOnly;
+        // Dies / Sacrificed: the card is in the graveyard when the trigger resolves, so a link that takes it from the
+        // battlefield is refused every time.
+        if (ability.api == QLatin1String("ChangeZone") && named.usesTriggered() && triggerScope.triggeredCardDied &&
+            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
+            triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        }
         if (named.usesSpawner() && !triggerScope.hasSpawner) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         } else if (named.usesOwnTriggered() &&

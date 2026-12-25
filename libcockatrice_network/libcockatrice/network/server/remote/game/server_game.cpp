@@ -3432,7 +3432,7 @@ int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *so
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.preventAmount > 0 &&
             (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
-            (!source || preventShieldFrom(buff, source))) {
+            (source ? preventShieldFrom(buff, source) : !(buff.preventAnyVictim && buff.preventsOnlyFromSource()))) {
             total += buff.preventAmount;
         }
     }
@@ -3947,9 +3947,21 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
             if (targetCard) {
                 if (targetCard->getZone() != nullptr && targetCard->getZone()->getPlayer() == player) {
                     toDelete.append(arrow);
+                    // The target leaves with its controller: the stack object remembers it had one (CR 608.2b).
+                    Server_Card *start = arrow->getStartCard();
+                    if (start && start != targetCard && arrow->countsWhenTargetLeaves() && start->getZone() &&
+                        start->getZone()->getName() == ZoneNames::STACK) {
+                        start->setVanishedTargets(start->getVanishedTargets() + 1);
+                    }
                 }
             } else if (arrow->getTargetItem() == player) {
                 toDelete.append(arrow);
+                // The targeted player leaves the game: the stack object remembers it had that target (CR 608.2b).
+                Server_Card *start = arrow->getStartCard();
+                if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
+                    start->getZone()->getName() == ZoneNames::STACK) {
+                    start->setVanishedTargets(start->getVanishedTargets() + 1);
+                }
             }
 
             // Don't use else here! It has to happen regardless of whether targetCard == 0.

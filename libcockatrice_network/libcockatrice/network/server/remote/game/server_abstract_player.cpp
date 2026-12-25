@@ -2491,6 +2491,17 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
+    if (!faceDown && zone->getName() == ZoneNames::TABLE) {
+        QList<EndOfTurnBuff> ended;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.whileFaceDown && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+                ended.append(buff);
+            }
+        }
+        if (!ended.isEmpty()) {
+            game->removeEotBuffs(ended);
+        }
+    }
     Event_FlipCard event;
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());

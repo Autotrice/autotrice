@@ -395,6 +395,7 @@ private:
         PileState state;
         state.before = ctx.remembered->cards;
         state.producedBefore = ctx.remembered->produced;
+        Server_Player *definedHolder = nullptr; // the player Defined$ names, asked for once
         const bool fromTargets = link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Targeted");
         if (fromTargets) {
             // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
@@ -422,8 +423,19 @@ private:
             if (!zoneName || !selector.isSupported() || !ctx.library) {
                 return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
             }
+            // The piles are made of the cards of the player Defined$ names (Fight or Flight, Death or Glory). A
+            // selector that names the pass's player itself (`RememberedPlayerCtrl`) looks at every player's cards.
+            QList<Server_Player *> holders = ctx.players;
+            if (!link.param(QStringLiteral("ValidCards")).contains(QLatin1String("RememberedPlayer"))) {
+                QString why;
+                bool waiting = false;
+                if (!playerFor(link.param(QStringLiteral("Defined")), ctx, definedHolder, why, waiting)) {
+                    return waiting ? QString() : why;
+                }
+                holders = {definedHolder};
+            }
             QList<Server_Card *> cards;
-            for (Server_Player *player : ctx.players) {
+            for (Server_Player *player : std::as_const(holders)) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
@@ -458,13 +470,13 @@ private:
         } else if (!ctx.remembered->produced) {
             return QStringLiteral("the cards to separate are not known here; resolve it by hand");
         }
-        Server_Player *chooserDefault = nullptr;
+        Server_Player *chooserDefault = definedHolder;
         Server_Player *separator = nullptr;
         Server_Player *chooser = nullptr;
         QString why;
         bool waiting = false;
         // Forge: Defined$ is the player who puts the piles to use (and chooses unless Chooser$ says otherwise).
-        if (!playerFor(link.param(QStringLiteral("Defined")), ctx, chooserDefault, why, waiting)) {
+        if (!chooserDefault && !playerFor(link.param(QStringLiteral("Defined")), ctx, chooserDefault, why, waiting)) {
             return waiting ? QString() : why;
         }
         if (!playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {

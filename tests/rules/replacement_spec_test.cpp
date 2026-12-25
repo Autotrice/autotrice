@@ -206,12 +206,13 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_TRUE(t.isApplied());
 
     // A battlefield-destination ChangeZone is not a graveyard redirect. #1972 reads the plain exile body as a
-    // MoveBodyLine (Containment Priest); a body payload the move verdict does not model (face-down) stays manual.
+    // MoveBodyLine (Containment Priest), but not about the entering card itself (nothing applies that one); a body
+    // payload the move verdict does not model (face-down) stays manual too.
     const ReplacementSpec bfExile =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard"));
     EXPECT_FALSE(bfExile.redirect.present);
-    EXPECT_EQ(bfExile.kind, ReplacementSpec::MoveBodyLine);
+    expectStillManual(bfExile);
     const ReplacementSpec bf =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard | FaceDown$ True"));
