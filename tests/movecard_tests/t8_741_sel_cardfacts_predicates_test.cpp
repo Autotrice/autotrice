@@ -64,16 +64,6 @@ TEST(T8741SelCardfactsTest, NonCopiedSpellNegatesCopiedSpell)
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.nonCopiedSpell")).matches(f), Match::No);
 }
 
-TEST(T8741SelCardfactsTest, HeronMoonShapeLeavesTheGapList)
-{
-    const QStringList why =
-        reasonsOf("Name:Test Moon\nTypes:Legendary Land\n"
-                  "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
-                  "TriggerZones$ Battlefield | Execute$ TrigPutCounter | TriggerDescription$ x\n"
-                  "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ RELEASE | Defined$ Self | CounterNum$ 1\n");
-    EXPECT_FALSE(why.join(',').contains(QLatin1String("nonCopiedSpell"))) << why.join(',').toStdString();
-}
-
 TEST(T8741SelCardfactsTest, NameListSemicolonIsAComma)
 {
     const ChooseSpec spec = ChooseSpec::parse(
@@ -83,25 +73,30 @@ TEST(T8741SelCardfactsTest, NameListSemicolonIsAComma)
     EXPECT_EQ(spec.options.first(), QStringLiteral("Emrakul, the Promised End"));
 }
 
-TEST(T8741SelCardfactsTest, NameAfterAGuardedRememberingSacrificeStaysManual)
+// The Heron Moon's shape: a guarded "sacrifice this, remembering it", then a name and a copy gated on that memory.
+#define TEST_MOON_SCRIPT(NAMES)                                                                                        \
+    "Name:Test Moon\nManaCost:no cost\nTypes:Legendary Land\n"                                                         \
+    "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "                   \
+    "TriggerZones$ Battlefield | Execute$ TrigPutCounter | TriggerDescription$ x\n"                                    \
+    "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ RELEASE | Defined$ Self | CounterNum$ 1 | SubAbility$ DBSac\n"  \
+    "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | RememberSacrificed$ True | ConditionPresent$ "                        \
+    "Card.Self+counters_GE13_RELEASE | SubAbility$ DBNameCard\n"                                                       \
+    "SVar:DBNameCard:DB$ NameCard | Defined$ You | ChooseFromList$ " NAMES                                             \
+    " | ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCast\n"                                  \
+    "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | Mandatory$ True | WithoutManaCost$ True | "                     \
+    "ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup\n"                                  \
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearNamedCard$ True\n"
+
+TEST(T8741SelCardfactsTest, NameAndCopyAfterAGuardedRememberingSacrificeAreSupported)
 {
-    // The full Heron Moon shape: the server refuses a guarded "sacrifice this, remembering it" that is followed by
-    // links reading what it remembered (guardedeffect::rememberedReadersBound), so the parser must refuse it too.
-    const QStringList why =
-        reasonsOf("Name:Test Moon\nTypes:Legendary Land\n"
-                  "T:Mode$ ChangesZoneAll | ValidCards$ Card.OppOwn+!token+nonCopiedSpell | Destination$ Exile | "
-                  "TriggerZones$ Battlefield | Execute$ TrigPutCounter | TriggerDescription$ x\n"
-                  "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ RELEASE | Defined$ Self | CounterNum$ 1 | "
-                  "SubAbility$ DBSac\n"
-                  "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | RememberSacrificed$ True | ConditionPresent$ "
-                  "Card.Self+counters_GE13_RELEASE "
-                  "| SubAbility$ DBNameCard\n"
-                  "SVar:DBNameCard:DB$ NameCard | Defined$ You | ChooseFromList$ Emrakul; the Promised End | "
-                  "ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCast\n"
-                  "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | Mandatory$ True | WithoutManaCost$ True | "
-                  "ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup\n"
-                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearNamedCard$ True\n");
-    EXPECT_FALSE(why.isEmpty());
+    const QStringList why = reasonsOf(TEST_MOON_SCRIPT("Test Titan; the End"));
+    EXPECT_TRUE(why.isEmpty()) << why.join(',').toStdString();
+}
+
+// A list the player picks from would ask even when the step is skipped, so it stays manual.
+TEST(T8741SelCardfactsTest, APickedNameAfterAGuardedRememberingSacrificeStaysManual)
+{
+    EXPECT_FALSE(reasonsOf(TEST_MOON_SCRIPT("Test Bear,Test Copy")).isEmpty());
 }
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
@@ -164,6 +159,8 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"moon", TEST_MOON_SCRIPT("Test Titan; the End")},
+    {"titan", "Name:Test Titan, the End\nManaCost:13\nTypes:Legendary Creature Eldrazi\nPT:13/13\n"},
     {"copy", "Name:Test Copy\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Names a card and stays; an unrelated SVar elsewhere on the card sacrifices it, which this chain never reaches.
     {"namer", "Name:Test Namer\nManaCost:no cost\nTypes:Legendary Land\n"
@@ -176,7 +173,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Namer", "Test Copy"}) {
+    for (const char *name : {"Test Namer", "Test Copy", "Test Moon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -351,4 +348,40 @@ TEST_F(SelCardfactsTest, AnUnrelatedSacrificeSVarDoesNotStopTheNameBeingKept)
     EXPECT_EQ(namer->getChosenName(), QStringLiteral("Test Copy"));
     EXPECT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(namer->getChosenName(), QString());
+}
+
+TEST_F(SelCardfactsTest, TheThirteenthCounterSacrificesTheSourceAndCopiesTheNamedCard)
+{
+    startGame();
+    Server_Card *moon = put(players[0], QStringLiteral("Test Moon"), ZoneNames::TABLE);
+    ASSERT_NE(moon, nullptr);
+    ASSERT_TRUE(moon->setCounterByType(QStringLiteral("RELEASE"), 12));
+    opponentBearExiled();
+    Server_Card *offer = theOffer();
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveOffer(offer), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getName(), QStringLiteral("Test Titan, the End"));
+    EXPECT_EQ(undo(), Response::RespOk) << uis[0]->reasons.join(" | ").toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(SelCardfactsTest, BelowThirteenCountersNothingIsSacrificedOrCopied)
+{
+    startGame();
+    Server_Card *moon = put(players[0], QStringLiteral("Test Moon"), ZoneNames::TABLE);
+    ASSERT_NE(moon, nullptr);
+    opponentBearExiled();
+    Server_Card *offer = theOffer();
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveOffer(offer), Response::RespOk);
+    EXPECT_EQ(moon->getCounter(moon->counterIdForType(QStringLiteral("RELEASE"))), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_NE(card->getName(), QStringLiteral("Test Titan, the End"));
+    }
+    EXPECT_EQ(undo(), Response::RespOk);
 }

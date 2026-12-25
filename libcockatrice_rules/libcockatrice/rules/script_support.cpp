@@ -1667,10 +1667,16 @@ static bool guardedWhenReached(const CardFace &face,
         }
         rememberedElsewhere = rememberedElsewhere || tailRemembers;
         // REFLEX-BOUND (mirrors guardedeffect::rememberedReadersBound): a guarded step that remembers cards records
-        // them only if it runs, so a later link may follow it only as a reflexive trigger bound to the step.
+        // them only if it runs, so a later link may follow it only as a step bound to it: a reflexive trigger, or a
+        // name or copy step that asks nobody (guardedeffect::boundRememberedStep).
+        const bool boundCopy = current.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True") &&
+                               current.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        const QString nameList = current.param(QStringLiteral("ChooseFromList")).trimmed();
+        const bool boundKind =
+            current.api == QLatin1String("ImmediateTrigger") || (current.api == QLatin1String("Play") && boundCopy) ||
+            (current.api == QLatin1String("NameCard") && !nameList.isEmpty() && !nameList.contains(QLatin1Char(',')));
         if (remembersStep && !ability.has(QStringLiteral("ConditionCheckSVar")) &&
-            !(current.api == QLatin1String("ImmediateTrigger") &&
-              current.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+            !(boundKind && current.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
               current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card"))) {
             return false;
         }

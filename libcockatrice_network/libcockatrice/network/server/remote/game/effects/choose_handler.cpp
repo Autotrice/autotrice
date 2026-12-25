@@ -461,6 +461,14 @@ public:
         if (isName && ctx.remembered && ctx.sourcePermanent && ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)) {
             // An earlier link of this chain sacrifices the source, so there is no permanent left to keep the name on:
             // it lasts for this resolve only, like a spell's name (The Heron Moon).
+            if (!rules::chosenNameSpellReaderReasons(link, svars).isEmpty()) {
+                return QStringLiteral(
+                    "a later part of this effect reads the chosen name in a way the server can't give "
+                    "it to; choose by hand");
+            }
+            if (randomName) {
+                out.effects.append(std::make_shared<RandomNameNotice>(source, controller, value));
+            }
             out.counts = false;
             return {};
         }
