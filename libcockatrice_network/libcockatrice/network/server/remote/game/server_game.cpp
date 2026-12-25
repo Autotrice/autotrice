@@ -4015,8 +4015,8 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
     for (const EndOfTurnBuff &buff : buffs) {
         // Only these come back under a new id, which a shield against that source doesn't know.
         const ResolveSnapshotCard *source = left(buff.preventSourcePlayerId, buff.preventSourceCardId);
-        if (source && (source->wasToken || source->playerId != source->ownerId ||
-                       source->destinationZone == QLatin1String(ZoneNames::DECK))) {
+        if (source && !source->wasToken &&
+            (source->playerId != source->ownerId || source->destinationZone == QLatin1String(ZoneNames::DECK))) {
             return reason;
         }
     }

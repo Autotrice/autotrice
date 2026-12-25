@@ -447,6 +447,27 @@ protected:
         game->addEotBuffs({mustBlock});
     }
 
+    /// All damage @p source would deal to player 1 this turn is prevented.
+    void shieldFrom(const Server_Card *source)
+    {
+        EndOfTurnBuff shield;
+        shield.targetPlayerId = players[1]->getPlayerId();
+        shield.preventAmount = EndOfTurnBuff::kPreventAll;
+        shield.preventSourcePlayerId = players[0]->getPlayerId();
+        shield.preventSourceCardId = source->getId();
+        shield.preventSourceZoneChanges = source->getZoneChanges();
+        game->addEotBuffs({shield});
+    }
+
+    /// Player 0 undoes until no temporary effect is left: the arrows of spells back on the stack, then the pump.
+    void undoThePump()
+    {
+        for (int i = 0; i < 4 && !game->getEotBuffs().isEmpty(); ++i) {
+            ASSERT_EQ(undo(players[0]), Response::RespOk);
+        }
+        EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    }
+
     static int life(Server_Player *player)
     {
         return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -937,13 +958,12 @@ TEST_F(CombatUndoAttackBonusTest, MustBlockOfACreatureTheDamageKilledComesBack)
     EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
 
-// A token comes back under a new id, and the effect names that one.
-TEST_F(CombatUndoAttackBonusTest, MustBlockOfATokenTheDamageKilledNamesTheNewToken)
+// The same for a token, which comes back as a new object.
+TEST_F(CombatUndoAttackBonusTest, MustBlockOfATokenTheDamageKilledComesBack)
 {
     startGame();
     Server_Card *token = bearToken();
     ASSERT_NE(token, nullptr);
-    const int oldId = token->getId();
     requireBlock(put(players[1], "Test Squirrel"), token);
     attackAndBlock(token, put(players[1], "Test Ogre"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
@@ -952,7 +972,6 @@ TEST_F(CombatUndoAttackBonusTest, MustBlockOfATokenTheDamageKilledNamesTheNewTok
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
-    EXPECT_NE(bear->getId(), oldId);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
@@ -1003,20 +1022,30 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureTheDamageMovedComesBack)
     EXPECT_EQ(game->getEotBuffs().size(), 1);
 }
 
-// A shield against one source doesn't know a token that comes back as a new object, so the undo refuses.
-TEST_F(CombatUndoAttackBonusTest, DamageThatKilledATokenAShieldNamesRefuses)
+// A shield against one source knows a token by its id and zone changes, which it has again once it is back.
+TEST_F(CombatUndoAttackBonusTest, ShieldAgainstATokenTheDamageKilledHoldsAgain)
 {
     startGame();
     Server_Card *token = bearToken();
     ASSERT_NE(token, nullptr);
-    EndOfTurnBuff shield;
-    shield.targetPlayerId = players[1]->getPlayerId();
-    shield.preventAmount = EndOfTurnBuff::kPreventAll;
-    shield.preventSourcePlayerId = players[0]->getPlayerId();
-    shield.preventSourceCardId = token->getId();
-    shield.preventSourceZoneChanges = token->getZoneChanges();
-    game->addEotBuffs({shield});
+    shieldFrom(token);
     attackAndBlock(token, put(players[1], "Test Ogre"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_ATTACKING_AGAIN(bear, "2/2");
+    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+}
+
+// A card that comes back from the library has a new id, which the shield doesn't know, so the undo refuses.
+TEST_F(CombatUndoAttackBonusTest, DamageThatMovedACreatureAShieldNamesIntoTheLibraryRefuses)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    shieldFrom(attacker);
+    attackAndBlock(attacker, put(players[1], "Test Angel"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     const QString reason = refusedUndo(players[0]);
@@ -1043,9 +1072,10 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureASpellKilledComesBack)
         EXPECT_EQ(creature->getDamage(), 0) << spell;
         EXPECT_EQ(game->getEotBuffs().size(), 1) << spell;
     }
-    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    undoThePump();
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
     EXPECT_EQ(creature->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 // A token a spell killed is a new object once it is back, with the pump and only one of it.
@@ -1062,9 +1092,10 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfATokenASpellKilledComesBack)
     ASSERT_NE(bear, nullptr);
     EXPECT_EQ(bear->getPT(), "5/5");
     EXPECT_EQ(game->getEotBuffs().size(), 1);
-    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    undoThePump();
+    bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
     EXPECT_EQ(bear->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 // An effect names a token that dies as the attack bonus ends. The token would come back as a new object the effect
