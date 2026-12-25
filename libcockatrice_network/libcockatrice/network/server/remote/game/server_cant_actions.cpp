@@ -472,18 +472,12 @@ bool canBeCopied(const Server_Card *card)
         return true;
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
-    const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
-    if (!face) {
-        return true;
-    }
-    Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-    if (!controller) {
-        return true;
-    }
     // CantCopy$ True on the activated or triggered line this stack object stands for: "this ability can't be copied".
-    if (card->isOfferedTrigger()) {
+    // The stack token has no face of its own, so this is read before the face check; the source's printed face is used
+    // because the ability on the stack stays as it was even if the source has since lost its abilities (CR 113.7a).
+    if (library && card->isOfferedTrigger()) {
         const Server_Card *source = card->getOfferedTriggerSource();
-        const rules::CardFace *sourceFace = source ? faceOf(*library, source) : nullptr;
+        const rules::CardFace *sourceFace = source ? printedFaceOf(*library, source) : nullptr;
         if (sourceFace) {
             rules::ScriptAbility line;
             bool found = false;
@@ -497,6 +491,14 @@ bool canBeCopied(const Server_Card *card)
                 return false;
             }
         }
+    }
+    const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
+    if (!face) {
+        return true;
+    }
+    Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    if (!controller) {
+        return true;
     }
     const QList<Server_Player *> players = livePlayers(game);
     for (const rules::ScriptAbility &ability : face->statics) {
