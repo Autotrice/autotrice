@@ -1134,29 +1134,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 // finishManualPlay judges the land after the move, so it is already on the battlefield and in the
                 // NonToken name set: the land must not share a name with itself, only with the other permanents.
                 if (played->getZone() && played->getZone()->getName() == ZoneNames::TABLE) {
-                    rules::CardFacts::NameRef others;
-                    others.known = facts.nonTokenNames.known;
+                    rules::CardFacts::NameRef others = nonTokenNamesExcluding(game, *library, played);
                     others.manaValues = facts.nonTokenNames.manaValues;
-                    for (Server_Player *p : livePlayers(game)) {
-                        for (const Server_Card *perm : permanentsOf(p)) {
-                            if (perm == played || perm->isOfferedTrigger() || perm->getFaceDown() ||
-                                !perm->getTokenScript().isEmpty() || perm->getDestroyOnZoneChange() ||
-                                perm->getName().isEmpty()) {
-                                continue;
-                            }
-                            QStringList parts = {perm->getName()};
-                            if (perm->getName().contains(QLatin1String(" // "))) {
-                                for (const QString &half : perm->getName().split(QStringLiteral(" // "))) {
-                                    parts.append(half.trimmed());
-                                }
-                            }
-                            for (const QString &part : parts) {
-                                if (!part.isEmpty() && !others.names.contains(part)) {
-                                    others.names.append(part);
-                                }
-                            }
-                        }
-                    }
                     facts.nonTokenNames = others;
                 }
                 if (spec.playedFilter.matches(facts) != rules::Match::Yes) {

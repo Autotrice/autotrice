@@ -4245,6 +4245,28 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded)
+{
+    rules::CardFacts::NameRef out;
+    bool known = true;
+    for (const Server_Player *p : livePlayers(game)) {
+        for (const Server_Card *perm : permanentsOf(p)) {
+            if (perm == excluded || perm->isOfferedTrigger()) {
+                continue;
+            }
+            bool tokenKnown = false;
+            if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                appendCardName(library, perm, out, known);
+            } else if (!tokenKnown) {
+                known = false;
+            }
+        }
+    }
+    out.known = known;
+    return out;
+}
+
 namespace
 {
 thread_local const RefCardsScope *activeRefCards = nullptr;

@@ -365,6 +365,20 @@ TEST_F(CantplaylandTest, SharedNameLandIsAllowedWhenNoPermanentHasItsName)
     EXPECT_EQ(limitNotices(0), 0);
 }
 
+TEST_F(CantplaylandTest, CopyPermanentMakesTheNameSetUnreadableSoAPlayedLandIsNotForbidden)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    Server_Card *copy = put(players[1], "Test Wonder"); // CR 707.2: a copy's name can't be read from its script
+    ASSERT_NE(copy, nullptr);
+    copy->setCopyOf(QStringLiteral("Test Wonder"));
+    Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::HAND);
+    ASSERT_NE(wonder, nullptr);
+    ASSERT_EQ(playLand(players[0], wonder), Response::RespOk);
+    ASSERT_EQ(wonder->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(limitNotices(0), 0) << "an unreadable name set never forbids the play";
+}
+
 TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)
 {
     startGame();
