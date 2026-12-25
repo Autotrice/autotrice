@@ -6,6 +6,7 @@
 
 #include "game/effect_support.h"
 #include "game/game_config.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_abstract_player.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -107,6 +108,8 @@ const char *kScripts[][2] = {
     {"human", "Name:Test Human\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\n"},
     {"changeling", "Name:Test Changeling\nManaCost:1 G\nTypes:Creature Shapeshifter\nPT:2/2\nK:Changeling\n"},
     {"shroud", "Name:Test Shroud\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
+    {"flicker", "Name:Test Flicker\nManaCost:U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | "
+                "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True\n"},
     {"mutator",
      "Name:Test Mutator\nManaCost:3 G G\nTypes:Creature Beast\nPT:4/4\nK:Mutate:2 G\n"
      "T:Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigMut\nSVar:TrigMut:DB$ GainLife | LifeAmount$ 3\n"},
@@ -115,7 +118,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Host", "Test Human", "Test Changeling", "Test Shroud", "Test Mutator"}) {
+    for (const char *name : {"Test Host", "Test Human", "Test Changeling", "Test Shroud", "Test Mutator", "Test Flicker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -610,18 +613,69 @@ TEST_F(T8587LeavingTest, UndoingAHandMoveOfAMergedPermanentKeepsEveryComponent)
     move->set_start_player_id(p->getPlayerId());
     move->set_start_zone(ZoneNames::TABLE);
     move->set_target_player_id(p->getPlayerId());
-    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_target_zone(ZoneNames::HAND);
     move->mutable_cards_to_move()->add_card()->set_card_id(host->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    const int before = handSize(p);
     ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
-    ASSERT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 2);
+    ASSERT_EQ(handSize(p), before + 2);
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
-    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(handSize(p), before);
     ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().first(), host);
     ASSERT_EQ(host->getMergedCards().size(), 1);
     EXPECT_EQ(host->getMergedCards().first()->getName(), QStringLiteral("Test Mutator"));
+}
+
+TEST_F(T8587LeavingTest, ACommanderMergedIntoAPermanentIsOfferedTheCommandZoneWhenItLeaves)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, "Test Host");
+    ASSERT_NE(host, nullptr);
+    CAST_MUTATE(mutator, p, host);
+    p->registerCommander(mutator, nullptr, false);
+    GameEventStorage mergeGes;
+    ASSERT_EQ(resolve(p, mutator, mergeGes), Response::RespOk);
+    answer(p, 0);
+    ASSERT_TRUE(host->isMerged());
+
+    CardToMove cardToMove;
+    cardToMove.set_card_id(host->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::TABLE), {&cardToMove}, zone(p, ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    QList<Event_GameLogNotice> notices;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMMANDER_ZONE_CHANGE) {
+            notices.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices.first().card_name(), "Test Mutator");
+    EXPECT_EQ(notices.first().card_id(), mutator->getId());
+}
+
+TEST_F(T8587LeavingTest, ARememberedMoveOfAMergedPermanentStaysManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+    CAST(flicker, "Test Flicker", p);
+    p->addArrow(new Server_Arrow(game->generateArrowId(), flicker, host, color(), 3, 3));
+    GameEventStorage ges;
+    resolve(p, flicker, ges);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_TRUE(host->isMerged());
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+    bool refused = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        refused = refused || gap.detail.contains(QLatin1String("merged permanent this effect may bring back"));
+    }
+    EXPECT_TRUE(refused);
 }
