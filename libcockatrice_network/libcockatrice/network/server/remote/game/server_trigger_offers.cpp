@@ -3330,6 +3330,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // BecomesPlotted: the plot special action or an AlterAttribute marked a card plotted.
+        Event::BecomesPlotted,
         // GiveGift: the gift a spell promised at cast time is given during its resolve.
         Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a

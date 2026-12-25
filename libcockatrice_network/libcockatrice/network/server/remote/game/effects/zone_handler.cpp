@@ -309,7 +309,8 @@ public:
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                     battlefield->getPlayerId(), card->getId()});
+                                                     battlefield->getPlayerId(), card->getId(),
+                                                     attached->isBestowed()});
             }
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
