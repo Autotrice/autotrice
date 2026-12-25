@@ -91,11 +91,16 @@ struct PlayPermission
     /// cast through it is priced by the mode's alternative cost, never the normal cost.
     QString castMode;
     bool withFlash = false; ///< MayPlayWithFlash$ True: a spell cast with it may be cast at instant speed
+    /// MayPlayLaterTurn$ True: listed only once the turn it was granted in (epoch) is over (Warp)
+    bool laterTurnOnly = false;
     int cardZoneChanges =
         -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
     int sourceZoneChanges = -1;
     std::shared_ptr<const PlayGate> gate; ///< null: not gated
+    /// A resolved Effect's grant: the card whose ability made it. It never ends the grant (see sourceCardId); it
+    /// tells that Effect's own cost statics the spell was cast through their permission.
+    QPointer<QObject> effectHost = {};
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -202,13 +207,20 @@ public:
     /// The cast mode (`ValidSA$ Spell.<mode>`) of the grant @p spell was cast by @p playerId through, or empty. Read
     /// like castAltManaOf.
     [[nodiscard]] QString castModeOf(int playerId, const Server_Card *spell) const;
+    /// Whether @p spell was cast by @p playerId through a play permission from its origin zone (or is currently
+    /// offered one while still in that zone, for a cost preview). Read like castAltManaOf.
+    [[nodiscard]] bool castPermittedOf(int playerId, const Server_Card *spell) const;
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
-    void noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources);
+    void noteCastSources(const Server_Card *card,
+                         const QList<QPointer<QObject>> &sources,
+                         const QList<QPointer<QObject>> &effectHosts = {});
     /// The sources noted for @p spell, empty unless it is the card noted, still one change after the move. Valid
     /// until the spell leaves its stack.
     [[nodiscard]] QList<const Server_Card *> castSourcesOf(const Server_Card *spell) const;
+    /// Whether @p spell, noted as above, was cast through a permission an Effect of @p host granted.
+    [[nodiscard]] bool castThroughEffectOf(const Server_Card *spell, const Server_Card *host) const;
 
 private:
     struct CastSources
@@ -216,6 +228,7 @@ private:
         QPointer<QObject> card;
         int zoneChanges = -1; ///< before the move
         QList<QPointer<QObject>> sources;
+        QList<QPointer<QObject>> effectHosts;
     };
     QList<CastSources> castSources;
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
@@ -257,8 +270,17 @@ constexpr int kUnlimitedLandPlays = -1;
 /// lifts the limit. @p fromZone is the Forge zone word of the zone the land is played from ("Hand", "Graveyard", ...,
 /// see affectedZoneWordOf) for a `CantPlayLand | Origin$` static: one is counted only when the zone is known and
 /// matches (the notice after a play passes it; the zone-less play state does not). Always 1 with automation off,
-/// where nothing is enforced anyway.
-int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone = QString());
+/// where nothing is enforced anyway. @p played is the land being played, for an Effect's `CantPlayLand | ValidCard$
+/// Card.NamedCard` static: it forbids only the land with the name the Effect's spell chose, and is not counted
+/// without a card.
+int maxLandPlays(Server_Game *game,
+                 int playerId,
+                 const QString &fromZone = QString(),
+                 const Server_Card *played = nullptr);
+
+/// FLASHBACK-GRANT: true when @p card has a payable mana cost for a bare granted Flashback (CR 118.6; for a split
+/// card away from the stack, either half having a payable mana cost suffices per CR 709.4).
+bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.
@@ -303,6 +325,14 @@ rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const
 /// MAYPLAY-FLASH: true when @p spell, now on the stack, was cast by @p casterId through a permission with
 /// `MayPlayWithFlash$ True`. Always false with automation off.
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell);
+
+/// A price-only MayPlay line (`MayPlayDontGrantZonePermissions$ True | MayPlayWithFlash$ True`: Aluren, Primal Prayers,
+/// Qasali Ambusher) lists no permission, so it is read straight from the lines of the battlefield and of @p spell
+/// itself: true when one names @p spell for @p casterId and its gate holds. Derived each time, nothing is stored.
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);

@@ -1,0 +1,177 @@
+{
+    "cards": [
+        "Balduvian Warlord",
+        "Plains",
+        "Forest",
+        "Mountain",
+        "Island",
+        "Swamp"
+    ],
+    "name": "balduvian-warlord-support-mismatch-773a64ca",
+    "origin": "found by sim_runner --probe-card \"Balduvian Warlord\" --policy first --seed 1: support_mismatch (ability 0 \"T\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Balduvian Warlord"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 19
+    },
+    "steps": [
+        {
+            "card": "Balduvian Warlord",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Balduvian Warlord",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 3
+            }
+        },
+        {
+            "card": "Balduvian Warlord",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Balduvian Warlord",
+            "do": "resolve"
+        },
+        {
+            "card": "Balduvian Warlord",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "773a64ca support_mismatch (Balduvian Warlord): ability \"T\" refused, code"
+}

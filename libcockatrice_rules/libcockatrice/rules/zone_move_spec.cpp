@@ -211,9 +211,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TargetMax"),
         QStringLiteral("TargetsForEachPlayer"),
         QStringLiteral("Mandatory"),
+        QStringLiteral("AnyNumber"),   // judged by the support check; the pick handler reads it
+        QStringLiteral("MinTotalCMC"), // CollectEvidence: the graveyard pick handler reads the least total
         QStringLiteral("ChangeTypeDesc"),
+        QStringLiteral(
+            "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
         QStringLiteral("IsCurse"),
-        QStringLiteral("ActivationZone"), // checked where the ability is activated
+        QStringLiteral("ActivationZone"),           // checked where the ability is activated
+        QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command
         QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
         QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
@@ -366,6 +371,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
+        } else if (key == QLatin1String("Foretold") || key == QLatin1String("ForetoldCost")) {
+            // The card exiled becomes foretold. Only the hand pick to face-down exile reads it (zone_handler removes
+            // this reason there); every other move keeps it unsupported.
+            isTrue(key, value, key == QLatin1String("Foretold") ? spec.foretold : spec.foretoldCost);
+            if (value == QLatin1String("True")) {
+                refuse(QStringLiteral("zone-param:") + key);
+            }
         } else if (key == QLatin1String("StaticEffect")) {
             spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -377,6 +389,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("Imprint")) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
+        } else if (key == QLatin1String("Unimprint") && !spec.all) {
+            // The cards imprinted before this move are dropped from the source (Duplicant, Distant Memories).
+            isTrue(key, value, spec.unimprint);
         } else if (key == QLatin1String("ImprintLast") && !spec.all) {
             isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
@@ -424,7 +439,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
         } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
-            spec.alternativeDecider = value;
+            spec.alternativeDecider =
+                value.trimmed() == QLatin1String("ThisTargetedOwner") ? QStringLiteral("TargetedOwner") : value;
         } else if (key == QLatin1String("DestinationAlternative") && !spec.all) {
             Zone zone;
             if (!ZoneMoveSpec::zoneFromName(value, zone)) {
@@ -635,7 +651,9 @@ gainControlReasons(const ScriptAbility &ability, const QString &destination, con
             break;
         case GainControlForms::NamedTaker:
             ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
-                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player) ||
+                        // t8-684: the player a delayed trigger carries beside the card it returns (Plague Reaver).
+                        who == QLatin1String("DelayTriggerRemembered"));
             break;
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};

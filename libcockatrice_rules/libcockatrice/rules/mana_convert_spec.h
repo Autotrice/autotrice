@@ -37,6 +37,12 @@ struct ManaConvertStatic
     /// ValidCard$ named `YouDontOwn` (taken out of the selector, which can't read it): the card must be owned by
     /// someone other than the payer. Only answered where the facts know the owner.
     bool notOwned = false;
+    /// ValidCard$ `<selector>.IsRemembered` (taken out of the selector): the spell must be a card the hosting Effect
+    /// remembers. Only an Effect's static can answer it, and the caller says so by setting `rememberedChecked` on the
+    /// purpose after finding the spell in the Effect's remembered cards.
+    bool remembered = false;
+    bool mayPlaySource =
+        false;              ///< ValidSA$ `Spell.MayPlaySource`: cast through a play permission (always the remembered)
     ValidSelector affected; ///< ValidCard$: the spell, or the ability's source
     QStringList reasons;
 

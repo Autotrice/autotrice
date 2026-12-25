@@ -475,6 +475,24 @@ bool devouredMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
+/// Mode$ BecomesPlotted (CR 702.170): a card became plotted, by the plot special action or an AlterAttribute. The
+/// plotted card is the subject; it waits in exile, so a printed trigger names TriggerZones$ Exile.
+void parseBecomesPlotted(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomesPlotted;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesPlotted"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool becomesPlottedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 /// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
 void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -595,8 +613,8 @@ bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
     return !spec.activatorEnchantedBy || context.casterIsEnchantedPlayer;
 }
 
-/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
-/// monarch as the turn began") is not read yet.
+/// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ You ("if you were the
+/// monarch as the turn began") reads only the word You (TurnHistory::monarchAtTurnStart).
 void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::BecomeMonarch;
@@ -607,8 +625,17 @@ void parseBecomeMonarch(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("BeginTurn"))) {
-        spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        if (trigger.param(QStringLiteral("BeginTurn")).trimmed() == QLatin1String("You")) {
+            spec.beginTurnMonarchYou = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:BecomeMonarch.BeginTurn"));
+        }
     }
+}
+
+bool becomeMonarchMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return (!spec.beginTurnMonarchYou || context.watcherWasMonarchAtTurnStart) && playerSubjectMatches(spec, context);
 }
 
 /// Mode$ Adapt: a permanent adapted (a PutCounter with `Adapt$ N` put counters on it). ValidCard$ judges it.
@@ -720,6 +747,8 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         QStringLiteral("Whenever a creature stations a Spacecraft."), true);
     add(QStringLiteral("Devoured"), TriggerSpec::Event::Devoured, devouredMatches, parseDevoured,
         QStringLiteral("Whenever a creature is devoured."), false);
+    add(QStringLiteral("BecomesPlotted"), TriggerSpec::Event::BecomesPlotted, becomesPlottedMatches,
+        parseBecomesPlotted, QStringLiteral("Whenever a card becomes plotted."), false);
     add(QStringLiteral("GiveGift"), TriggerSpec::Event::GiveGift, playerSubjectMatches, parseGiveGift,
         QStringLiteral("Whenever a player gives a gift."), false, true);
 }
@@ -797,7 +826,7 @@ void registerBecomeMonarchTrigger(TriggerModeRegistry &registry)
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::BecomeMonarch;
-    rule.matches = playerSubjectMatches;
+    rule.matches = becomeMonarchMatches;
     rule.subjectIsPlayer = true;
     rule.defaultText = QStringLiteral("Whenever a player becomes the monarch.");
     mode.events.append(rule);
@@ -1377,20 +1406,7 @@ void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
                              {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
-    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
-    if (!cause.isEmpty()) {
-        const QString base = cause.section(QLatin1Char('.'), 0, 0);
-        const QString who = cause.section(QLatin1Char('.'), 1);
-        if (base != QLatin1String("SpellAbility") ||
-            (who != QLatin1String("YouCtrl") && who != QLatin1String("OppCtrl") && !who.isEmpty())) {
-            spec.unsupported.append(QStringLiteral("trigger-param:Countered.ValidCause"));
-        } else {
-            spec.validCauseSpellAbility = true;
-            spec.validCausePlayer = who == QLatin1String("YouCtrl")   ? TriggerSpec::PlayerFilter::You
-                                    : who == QLatin1String("OppCtrl") ? TriggerSpec::PlayerFilter::Opponent
-                                                                      : TriggerSpec::PlayerFilter::Any;
-        }
-    }
+    eventparams::readValidCause(trigger, spec, QStringLiteral("Countered"));
     const QString sa = trigger.param(QStringLiteral("ValidSA")).trimmed();
     if (!sa.isEmpty()) {
         // `Spell` and `Spell.<props>` are the card the spell is (as SpellCast reads them); a card type stands alone.

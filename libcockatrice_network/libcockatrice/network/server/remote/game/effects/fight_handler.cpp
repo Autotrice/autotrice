@@ -86,12 +86,28 @@ public:
         QList<std::shared_ptr<PlannedEffect>> followUp;
     };
 
-    FightEffect(const Fighter &_first, const Fighter &_second) : first(_first), second(_second)
+    FightEffect(const Fighter &_first,
+                const Fighter &_second,
+                Server_Game *_game = nullptr,
+                const QList<EndOfTurnBuff> &_exileBuffs = {})
+        : first(_first), second(_second), game(_game), exileBuffs(_exileBuffs)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // ReplaceDyingDefined$: marked as the fight runs (inside any guard or Branch arm that skips the link), before
+        // the lethal-damage pass reads it.
+        if (game && !exileBuffs.isEmpty()) {
+            game->addEotBuffs(exileBuffs);
+            ResolveUndoStep buffStep;
+            buffStep.kind = ResolveUndoStep::Handler;
+            buffStep.handler = kFamily;
+            buffStep.playerId = exileBuffs.first().targetPlayerId;
+            buffStep.cardId = exileBuffs.first().targetCardId;
+            buffStep.addedBuffs = exileBuffs;
+            undoSteps.append(buffStep);
+        }
         noteFight(first.card, first.controller);
         noteFight(second.card, second.controller);
         for (const Fighter *fighter : {&first, &second}) {
@@ -177,6 +193,8 @@ private:
 private:
     Fighter first;
     Fighter second;
+    Server_Game *game;
+    QList<EndOfTurnBuff> exileBuffs;
 };
 
 class FightHandler : public EffectHandler
@@ -225,6 +243,11 @@ public:
                 !reason.isEmpty()) {
                 return reason;
             }
+        }
+        // "Up to one target" with none chosen: there is no fight (the earlier cases return the same way).
+        if (ctx.targeted && ctx.targets.isEmpty() &&
+            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            return {};
         }
         if (ctx.targeted) {
             fighterTargets.append(ctx.targets);
@@ -279,8 +302,10 @@ public:
                 *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
-        for (const FightEffect::Fighter &fighter : fighters) {
-            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
+        for (int i = 0; i < 2; ++i) {
+            const FightEffect::Fighter &fighter = fighters[i];
+            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId(),
+                                          fighters[1 - i].card) > 0) {
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand")
                     .arg(nameOf(fighter.card));
             }
@@ -412,17 +437,45 @@ public:
         if (!excessSVar.isEmpty() && ctx.setSVar) {
             ctx.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessTotal));
         }
-        out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1]));
+        // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
+        // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
+        QList<EndOfTurnBuff> exileBuffs;
+        const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+        if (!dying.isEmpty()) {
+            if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
+                const QString reason =
+                    QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(dying);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.card || !each.controller) {
+                    continue;
+                }
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = each.controller->getPlayerId();
+                buff.targetCardId = each.card->getId();
+                buff.exileIfDies = true;
+                buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                exileBuffs.append(buff);
+                if (ctx.markDyingExile) {
+                    ctx.markDyingExile(each.card);
+                }
+            }
+        }
+        out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1], ctx.game, exileBuffs));
         return {};
     }
 
     QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        return {}; // the fight records ordinary Damage steps; this handler never records a Handler step
+        return {}; // the Handler step is only the ReplaceDyingDefined$ buff; the rest are ordinary Damage steps
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        game->removeEotBuffs(step.addedBuffs);
     }
 };
 

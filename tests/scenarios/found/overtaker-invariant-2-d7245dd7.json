@@ -1,0 +1,166 @@
+{
+    "cards": [
+        "Swamp",
+        "Forest",
+        "Mountain",
+        "Plains",
+        "Overtaker",
+        "Island"
+    ],
+    "name": "overtaker-invariant-2-d7245dd7",
+    "origin": "found by sim_runner --probe-card \"Overtaker\" --policy alt --seed 1: invariant:2 (2 card conservation: seat A: extra Grizzly Bears in A.table (44 non-token cards, started with 43)\n  A.table: Plains#32(T), Plains#28(T), Plains#34(T), Plains#30)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Overtaker"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 19
+    },
+    "steps": [
+        {
+            "card": "Overtaker",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Overtaker",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Overtaker",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Overtaker",
+            "do": "resolve"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Overtaker",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "d7245dd7 invariant:2 (Overtaker): card conservation: seat A: extra Overtaker in A.table ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains(T), Plains(T), ..."
+}

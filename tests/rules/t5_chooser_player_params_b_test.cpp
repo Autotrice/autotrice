@@ -35,7 +35,12 @@ TEST(ChooserPlayerParamsB, CounterPlacerIsReadOnlyForTheController)
     EXPECT_TRUE(isSupported("A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You\n"));
     EXPECT_TRUE(isSupported("A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ Controller\n"));
     EXPECT_TRUE(isSupported("A:SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1 | Placer$ You\n"));
-    // Another placer would be attributed to them, which the server does not do.
+    // A targeted player puts them when the target is a player, this link's own or an earlier one's (#3071).
+    EXPECT_TRUE(isSupported("A:SP$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature.TargetedPlayerCtrl | "
+                            "CounterType$ P1P1 | Placer$ TargetedPlayer\n"));
+    EXPECT_TRUE(isSupported("A:SP$ LoseLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ C\n"
+                            "SVar:C:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | Placer$ TargetedPlayer\n"));
+    // Words that name no player here: no trigger, and a target that is a creature.
     for (const char *who : {"TriggeredPlayer", "TargetedPlayer", "Owner", "Nonsense"}) {
         EXPECT_TRUE(reasonsOf(QStringLiteral("A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ "
                                              "%1\n")

@@ -18,6 +18,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -168,6 +169,13 @@ public:
         } else {
             selectorTexts.append(link.param(QStringLiteral("Type"), QStringLiteral("Card")));
         }
+        int topN = 0;
+        if (link.has(QStringLiteral("DefinedCards"))) {
+            topN = rules::topNOfLibraryCount(link.param(QStringLiteral("DefinedCards")));
+            if (topN == 0) {
+                return manual;
+            }
+        }
         const bool remember = link.param(QStringLiteral("RememberFound")).trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
             return manual;
@@ -188,7 +196,12 @@ public:
                 selectorX = xv;
             }
             QList<Server_Card *> candidates;
+            int seen = 0;
             for (Server_Card *card : deck->getCards()) {
+                // DefinedCards$ Top_N_OfLibrary: only the top N cards of the library are looked at.
+                if (topN > 0 && seen++ >= topN) {
+                    break;
+                }
                 if ((ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) || taken.contains(card)) {
                     continue; // an earlier link of this plan, or an earlier selector of this link, already takes it
                 }

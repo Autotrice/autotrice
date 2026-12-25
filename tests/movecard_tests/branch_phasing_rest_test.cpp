@@ -234,6 +234,7 @@ const char *kScripts[][2] = {
                 "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"blackbolt", "Name:Test Black Bolt\nManaCost:B\nTypes:Instant\n"
                   "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"massphase", "Name:Test Mass Phase\nManaCost:2 U\nTypes:Instant\nA:SP$ Phases | AllValid$ Creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -244,7 +245,7 @@ std::string makeDeck()
          {"Test Sorcery Alpha", "Test Creature Bravo", "Test Equipment Charlie", "Test Instant Delta",
           "Test Instant Echo", "Test Creature Foxtrot", "Test Creature Golf", "Test Creature Hotel",
           "Test Creature India", "Test Giant", "Test Golem", "Test Hero", "Test Phaser", "Test Cloak", "Test Red Quake",
-          "Test Black Quake", "Test Red Bolt", "Test Black Bolt"}) {
+          "Test Black Quake", "Test Red Bolt", "Test Black Bolt", "Test Mass Phase"}) {
         deck.addCard(QString::fromUtf8(name), "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -606,7 +607,9 @@ TEST(BranchPhasingRestSupport, NearbyFormsStayManual)
     const auto reasons = [](const char *text) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(QString::fromLatin1(text)));
     };
-    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature").contains("param:Phases.AllValid"));
+    // A plain selector is read since #3170; one that reads the source card itself is not.
+    EXPECT_EQ(reasons("DB$ Phases | AllValid$ Creature"), QStringList{});
+    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Self").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | Defined$ Self | PhaseInOrOut$ True").contains("param:Phases.PhaseInOrOut"));
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature | PhaseInOrOut$ True").contains("param:Phases.AllValid"));
     EXPECT_TRUE(reasons("DB$ Phases | ValidTgts$ Player").contains("valid:Player"));
@@ -763,6 +766,26 @@ TEST_F(BranchPhasingRestTest, TheSwapPhasesBothGroupsAtOnceForEveryPlayerAndUndo
     EXPECT_TRUE(cloak->getPhasedOutIndirectly());
     EXPECT_TRUE(out->getPhasedOut());
     EXPECT_FALSE(in->getPhasedOut());
+}
+
+TEST_F(BranchPhasingRestTest, EveryCreaturePhasesOutForEveryPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *cloak = place(players[0], "Test Cloak", ZoneNames::TABLE);
+    cloak->setParentCard(bear);
+    Server_Card *theirs = place(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *land = place(players[2], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Mass Phase", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << refusal;
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(cloak->getPhasedOutIndirectly()) << "it goes with the creature it is attached to";
+    EXPECT_TRUE(theirs->getPhasedOut());
+    EXPECT_FALSE(land->getPhasedOut());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << refusal;
+    EXPECT_FALSE(bear->getPhasedOut());
+    EXPECT_FALSE(cloak->getPhasedOut());
+    EXPECT_FALSE(theirs->getPhasedOut());
 }
 
 TEST_F(BranchPhasingRestTest, UndoOfTheSwapIsRefusedWhenACreaturePhasedOutAgain)

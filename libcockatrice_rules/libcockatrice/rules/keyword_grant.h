@@ -15,6 +15,21 @@ namespace rules
 {
 
 /**
+ * SHARED-KEYWORDS: `SharedKeywordsZone$ <zones> | SharedRestrictions$ <selector>` on a Continuous grant or a Pump /
+ * PumpAll: a keyword is given only while some card in those zones matching the restriction has it. The library is
+ * hidden and stays unsupported. Shared by KeywordGrant::parse and the Pump / PumpAll reader.
+ */
+struct SharedKeywordSpec
+{
+    bool present = false;
+    QStringList zones;          ///< the zones named (All expanded), canonical capitalisation
+    ValidSelector restrictions; ///< which cards in those zones share their keywords
+    QStringList unsupported;    ///< `param:<Api>.SharedKeywordsZone` / `param:<Api>.SharedRestrictions`
+
+    static SharedKeywordSpec parse(const ScriptAbility &ability);
+};
+
+/**
  * What one `S:Mode$ Continuous | AddKeyword$ ...` line grants, as far as the server understands it.
  *
  * `Affected$ <selector>` names the cards, `AffectedDefined$ Self` the card itself, and
@@ -187,6 +202,17 @@ bool isChosenColorProtection(const QString &keyword);
 /// `Protection:ChosenType[:text]` or `Protection:<ValidCard>.ChosenType[:text]`: resolved from the grantor's chosen
 /// type.
 bool isChosenTypeProtection(const QString &keyword);
+
+/// `Protection:Player.PlayerUID_ChosenPlayerUID[:text]` (True-Name Nemesis): only a permanent's own static may grant
+/// it, as grantedKeywordsOf names the grantor's chosen player in its place (playerProtectionKeyword).
+bool isChosenPlayerProtection(const QString &keyword);
+
+/// `Affected$ You | AddKeyword$ Protection:ChosenName` (Runed Halo): PlayerKeywordStatic reads the host's chosen name
+/// for its controller. The same keyword on a permanent has no reader.
+bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword);
+
+/// Protection from the player with id @p playerId, as ProtectionSpec reads it.
+QString playerProtectionKeyword(int playerId);
 
 /// Substitutes @p chosenType into a `isChosenTypeProtection` keyword and returns `Protection:<resolved>` if valid, else
 /// empty.

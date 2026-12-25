@@ -251,6 +251,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::AtMaxSpeed;
     } else if (prop == QLatin1String("!MaxSpeed")) {
         spec.kind = K::NotAtMaxSpeed;
+    } else if (prop.startsWith(QLatin1String("NotedFor")) && prop.size() > 8) {
+        spec.kind = K::NotedFor;
+        spec.notedName = prop.mid(8);
     } else if (prop == QLatin1String("isMonarch")) {
         // `Player.isMonarch`: M'Baku's "if that player is the monarch" (ConditionPlayerContains$).
         spec.kind = K::IsMonarch;
@@ -399,6 +402,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         parsed.base = kind;
         spec.kind = parsed.kind;
         spec.selector = parsed.selector;
+        spec.notedName = parsed.notedName;
         spec.base = parsed.base;
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
@@ -414,6 +418,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         if (applyPlayerProperty(form.mid(1), parsed)) {
             spec.kind = parsed.kind;
             spec.selector = parsed.selector;
+            spec.notedName = parsed.notedName;
             spec.base = parsed.base;
             spec.negated = parsed.negated;
             spec.uniqueOnly = parsed.uniqueOnly;
@@ -665,6 +670,9 @@ bool PlayerSpec::namesOwner() const
         case Kind::TriggeredDefendingPlayer:
         case Kind::ActivePlayer:
             return true;
+        case Kind::NotedFor:
+            // Only the plain `Player.NotedFor<name>` form is judged (matchesOwner); a negated or narrowed one is not.
+            return !negated && base == Kind::Each;
         case Kind::Unsupported:
             // H10a: ParentTarget is read as the chain's targeted player.
             return form == QLatin1String("ParentTarget");
@@ -695,12 +703,20 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
             return single(facts.ownedBy.targeted);
         case Kind::TriggeredPlayer:
             return single(facts.ownedBy.triggered);
+        case Kind::TargetedController:
+            return single(facts.ownedBy.targetedController);
         case Kind::TriggeredTarget:
             return single(facts.ownedBy.triggeredTarget);
         case Kind::TriggeredDefendingPlayer:
             return single(facts.ownedBy.triggeredDefender);
         case Kind::ActivePlayer:
             return single(facts.activePlayerId);
+        case Kind::NotedFor:
+            // The owner is one of the players noted under the name (an unnoted name is nobody).
+            return (!facts.notedPlayersKnown || !facts.ownerKnown || facts.ownerId < 0 || negated || base != Kind::Each)
+                       ? Match::Unknown
+                   : facts.notedPlayers.value(notedName).contains(facts.ownerId) ? Match::Yes
+                                                                                 : Match::No;
         default:
             break;
     }

@@ -243,6 +243,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdResolveCard(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -253,6 +254,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdUndoResolve(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -269,6 +271,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -280,6 +283,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -293,6 +297,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdDeclareBlocker(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }
@@ -304,6 +309,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        game->recomputeStatics(ges); // as processGameCommand does after every command
         ges.sendToGame(game);
         return response;
     }

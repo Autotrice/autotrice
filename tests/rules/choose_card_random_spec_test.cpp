@@ -106,10 +106,11 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
                           "ControlledByPlayer$ Chooser")
                     .contains(zone));
-    // a reveal of the pick is not emitted
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
-    EXPECT_FALSE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
-                           "Reveal$ True"));
+    // the pick is revealed since #2989, but a reveal doesn't open the rest of the library
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
+                          "Reveal$ True"));
+    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | ChoiceZone$ Library | Reveal$ True"));
     // The sideboard (outside the game) is a readable choice zone now, like the command zone.
     EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
     EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));

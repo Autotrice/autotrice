@@ -393,6 +393,8 @@ protected:
         startGame();
         playerList = {players[0], players[1], players[2]};
         source = put(players[0], "Test Bear");
+        spec.event = QStringLiteral("Draw"); // the bodies here replace a draw, as the allow-list wants
+        spec.events = rules::ReplacementSpec::DrawEvent;
         outer.game = game;
         outer.caster = players[1];
         outer.library = &server.library;

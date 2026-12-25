@@ -8,7 +8,9 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
@@ -27,6 +29,35 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("TargetOnly");
+
+/// GRANT-TARGETONLY: the combat statics a `staticAbilities$` names, held by the targets until end of turn (the buff is
+/// the grant: StaticGrants::of reads it, and undoing the resolve removes it).
+class GrantStaticsEffect : public PlannedEffect
+{
+public:
+    GrantStaticsEffect(Server_Game *_game, QList<EndOfTurnBuff> _buffs) : game(_game), buffs(std::move(_buffs))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (buffs.isEmpty()) {
+            return;
+        }
+        game->addEotBuffs(buffs);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = buffs.first().targetPlayerId;
+        step.cardId = buffs.first().targetCardId;
+        step.addedBuffs = buffs;
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    QList<EndOfTurnBuff> buffs;
+};
 
 class TargetOnlyHandler : public EffectHandler
 {
@@ -112,23 +143,58 @@ public:
         // `ImprintCards$ Targeted` / `ThisTargetedCard`: the same own card targets go into the imprinted set, which a
         // later link reads as `Defined$ Imprinted` (and a static as `Card.IsImprinted`).
         const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
-        if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard")) && ctx.remembered) {
+        if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard") ||
+             imprint == QLatin1String("TargetedSource")) &&
+            ctx.remembered) {
             for (const EffectTarget &each : named) {
                 if (each.card && !ctx.remembered->imprinted.contains(each.card)) {
                     ctx.remembered->imprinted.append(each.card);
                 }
             }
         }
+        const QString grants = link.param(QStringLiteral("staticAbilities")).trimmed();
+        if (!grants.isEmpty()) {
+            // The SVars are the granting card's: the offer is a token of that card, as for an Animate.
+            if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
+                const QString reason =
+                    QStringLiteral("this grants statics from a card the server can't name; apply it by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            QStringList names;
+            for (const QString &name : grants.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                names.append(name.trimmed());
+            }
+            QList<EndOfTurnBuff> buffs;
+            for (const EffectTarget &each : named) {
+                const Server_CardZone *zone = each.card ? each.card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    continue;
+                }
+                EndOfTurnBuff buff;
+                buff.sourceName = ctx.spell->getName();
+                buff.targetPlayerId = holder->getPlayerId();
+                buff.targetCardId = each.card->getId();
+                buff.addStatics = names;
+                buff.grantProviderId = ctx.spell->getProviderId();
+                buffs.append(buff);
+            }
+            out.counts = true;
+            out.effects.append(std::make_shared<GrantStaticsEffect>(ctx.game, buffs));
+        }
         return {};
     }
 
     QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        return {}; // never records a step
+        return {}; // an Animate-style grant that already ended with the turn leaves nothing to take back
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        game->removeEotBuffs(step.addedBuffs);
     }
 };
 

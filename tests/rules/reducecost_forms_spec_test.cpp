@@ -164,12 +164,17 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
                   "Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | OnlyFirstSpell$ True | "
                   "Amount$ 1"),
               QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
-    // The server never offers a dash cast, so a price that names it would never apply: it stays a reason.
-    EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2"),
-              QStringList{"static:ReduceCost:validSpell:Spell.Dash"});
+    // The server reports a dash cast as a cast mode, so a price that names it is read.
+    EXPECT_TRUE(
+        effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2")
+            .isEmpty());
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
-                            {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
+                            {{"X", "Count$ValidLibrary Dragon.OppOwn"}}),
               QStringList{"static:ReduceCost:amount:X"});
+    // Your own library is counted (#3434).
+    EXPECT_TRUE(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
+                              {{"X", "Count$ValidLibrary Dragon.YouOwn"}})
+                    .isEmpty());
 }
 
 TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)

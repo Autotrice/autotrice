@@ -59,6 +59,9 @@ struct UnlessSpec
     /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
+    /// t8-644: with `perCounter`, how many times the pick-and-put payment of an AddCounter on another permanent is
+    /// repeated (the counters on the source, set by the server when it plans the payment). Unused otherwise.
+    int repeatPayments = 1;
     QStringList unsupported; ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
@@ -80,6 +83,11 @@ struct UnlessSpec
     /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
     /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
     bool manaX = false;
+    /// t8-721: the trigger root cost repeats a mana part `Mana<..\NumTimes>` and the link says `Announce$ NumTimes`:
+    /// the payer announces the count (0 up to timesMax) when asked, the server records it as the paid X and prices the
+    /// unit cost in `cost` that many times. @c timesMax is `AnnounceMax$` (-1 for none).
+    bool manaTimes = false;
+    int timesMax = -1;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;

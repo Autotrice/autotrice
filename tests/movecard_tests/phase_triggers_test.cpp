@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -137,6 +138,14 @@ const char *kScripts[][2] = {
     {"clock", "Name:Test Clock\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Teferi's Puzzle Box, as written.
+    {"box", "Name:Test Puzzle Box\nManaCost:4\nTypes:Artifact\n"
+            "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigChangeAll\n"
+            "SVar:TrigChangeAll:DB$ ChangeZoneAll | DefinedPlayer$ TriggeredPlayer | Defined$ TriggeredPlayer | "
+            "Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | RememberChanged$ True | "
+            "ForgetOtherRemembered$ True | SubAbility$ DBDraw\n"
+            "SVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ TriggeredPlayer | SubAbility$ DBCleanup\n"
+            "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
     {"watchman", "Name:Test Watchman\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Opponent | TriggerZones$ Battlefield | "
                  "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -234,11 +243,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bell",       "Test Bell",       "Test Clock",   "Test Watchman", "Test Herald",      "Test Odd",
-          "Test Sweeper",    "Test Swarm Bell", "Test Gated",   "Test Landgate", "Test History",     "Test Bear",
-          "Test Bear",       "Test Morbid",     "Test Tax",     "Test Quest",    "Test AnyLifeLost", "Test Leftgrave",
-          "Test Anvil",      "Test Granter",    "Test Emblem",  "Test Phoenix",  "Test Kodama",      "Test Hand Gate",
-          "Test Exile Gate", "Test Grave Gate", "Test Descent", "Test CZ Svar",  "Test Solved Gate"}) {
+         {"Test Puzzle Box", "Test Bell",       "Test Bell",        "Test Clock",      "Test Watchman",
+          "Test Herald",     "Test Odd",        "Test Sweeper",     "Test Swarm Bell", "Test Gated",
+          "Test Landgate",   "Test History",    "Test Bear",        "Test Bear",       "Test Morbid",
+          "Test Tax",        "Test Quest",      "Test AnyLifeLost", "Test Leftgrave",  "Test Anvil",
+          "Test Granter",    "Test Emblem",     "Test Phoenix",     "Test Kodama",     "Test Hand Gate",
+          "Test Exile Gate", "Test Grave Gate", "Test Descent",     "Test CZ Svar",    "Test Solved Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -635,7 +645,11 @@ TEST_F(PhaseTriggersTest, NoOfferForFaceDownUnsupportedChainsOrCleanup)
     put(players[0], "Test Sweeper");
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty());
+    // Test Bell is face-down so no offer; Test Odd has an unsupported ability (Bogus).
+    // Test Sweeper has a Cleanup trigger which IS now offered (phase 11 is supported).
+    auto p0offers = offers(players[0]);
+    EXPECT_EQ(p0offers.size(), 1);
+    EXPECT_EQ(p0offers.first()->getName(), QStringLiteral("Test Sweeper"));
 }
 
 TEST_F(PhaseTriggersTest, FloodCapLimitsOneTransition)
@@ -1003,6 +1017,85 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handTurnPlayer + 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handOwner);
+}
+
+// Teferi's Puzzle Box on another player's draw step: that player's hand goes under their library, in the order they
+// pick, and they draw that many. An empty hand draws nothing.
+TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
+{
+    for (const int handSize : {3, 0}) {
+        startGame();
+        put(players[0], "Test Puzzle Box");
+        Server_CardZone *hand = zone(players[1], ZoneNames::HAND);
+        Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
+        const auto empty = [&] {
+            while (!hand->getCards().isEmpty()) {
+                CardToMove move;
+                move.set_card_id(hand->getCards().first()->getId());
+                GameEventStorage ges;
+                ASSERT_EQ(players[1]->moveCard(ges, hand, {&move}, deck, -1, 0), Response::RespOk);
+            }
+        };
+        ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+        if (game->getActivePlayer() == 0) {
+            ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halted at a phase with a trigger
+        }
+        ASSERT_EQ(game->getActivePlayer(), 1);
+        empty();
+        for (int i = 0; i < handSize; ++i) {
+            place(players[1], "Forest", ZoneNames::HAND);
+        }
+        ASSERT_EQ(hand->getCards().size(), handSize);
+        const QList<Server_Card *> before = hand->getCards();
+        const QList<Server_Card *> library = deck->getCards();
+        const int mine = zone(players[0], ZoneNames::HAND)->getCards().size();
+        ASSERT_EQ(phase(players[1], 2), Response::RespOk);
+        Server_Card *token = nullptr;
+        for (Server_Card *each : offers(players[0])) {
+            token = each; // the newest one: this draw step's
+        }
+        ASSERT_NE(token, nullptr);
+        const int drawn = hand->getCards().size() - handSize; // the turn's own draw, if the server made it
+        Command_ResolveCard cmd;
+        cmd.set_card_id(token->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve() != nullptr, handSize > 0) << "only a hand of cards has an order";
+        if (const PendingResolve *pending = game->getPendingResolve()) {
+            EXPECT_EQ(pending->responderId, players[1]->getPlayerId()) << "the hand's owner picks the order";
+            Command_PromptResponse reply;
+            reply.set_prompt_id(pending->promptId);
+            for (int i = pending->spec.options.size() - 1; i >= 0; --i) {
+                reply.add_option(i);
+            }
+            GameEventStorage done;
+            ASSERT_EQ(players[1]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+        }
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(hand->getCards().size(), handSize + drawn);
+        for (Server_Card *each : before) {
+            EXPECT_FALSE(hand->getCards().contains(each)) << "the old hand is under the library";
+        }
+        for (Server_Card *each : hand->getCards()) {
+            EXPECT_TRUE(library.contains(each));
+        }
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), mine);
+        const QList<Server_Card *> bottom = deck->getCards().mid(deck->getCards().size() - handSize);
+        const QList<Server_Card *> reversed(before.crbegin(), before.crend());
+        EXPECT_EQ(bottom, reversed) << "in the order picked";
+        if (handSize > 0) {
+            Command_UndoResolve undo;
+            GameEventStorage undoGes;
+            ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+            for (Server_Card *each : before) {
+                EXPECT_TRUE(hand->getCards().contains(each));
+            }
+            EXPECT_EQ(hand->getCards().size(), handSize + drawn);
+            EXPECT_EQ(deck->getCards(), library.mid(drawn)) << "the drawn cards are back on top";
+        }
+        delete game;
+        game = nullptr;
+    }
 }
 
 // P5c: NotThisAbility$ -- only `True` is read; anything else keeps the trigger manual.

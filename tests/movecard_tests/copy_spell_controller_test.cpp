@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
+
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -34,6 +36,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -124,12 +128,25 @@ const char *kScripts[][2] = {
                 "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
                 "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
                 "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ TriggeredCardController\n"},
+    {"maywatcher", "Name:Test May Watcher\nManaCost:2 U\nTypes:Enchantment\n"
+                   "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
+                   "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                   "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | "
+                   "Controller$ TriggeredCardController | Optional$ True\n"},
+    {"targetedwatcher", "Name:Test Targeted Watcher\nManaCost:2 U\nTypes:Enchantment\n"
+                        "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
+                        "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                        "SVar:TrigCopy:DB$ GainLife | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 1 | LifeAmount$ 1 | "
+                        "SubAbility$ DBCopy\n"
+                        "SVar:DBCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ Targeted | "
+                        "Optional$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin You", "Test Twin Other", "Test Remember", "Test Watcher"}) {
+    for (const char *name : {"Test Bolt", "Test Twin You", "Test Twin Other", "Test Remember", "Test Watcher",
+                                "Test May Watcher", "Test Targeted Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -240,10 +257,20 @@ protected:
         return nullptr;
     }
 
+    Event_PromptRequest lastPrompt; ///< The prompt the last command asked, if any.
+
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        lastPrompt = Event_PromptRequest();
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                lastPrompt = event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
         ges.sendToGame(game);
         return response;
     }
@@ -412,6 +439,45 @@ TEST_F(CopySpellControllerTest, TriggeredCardControllerPutsTheCopyOnTheOriginals
     EXPECT_EQ(copiesOn(players[1]).first()->getName(), "Test Bolt");
 
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
+}
+
+TEST_F(CopySpellControllerTest, OptionalCopyIsAskedOfTheNamedControllerNotTheCaster)
+{
+    startGame();
+    place(players[0], "Test May Watcher", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_TRUE(lastPrompt.has_prompt()) << "the optional copy asks first";
+    EXPECT_EQ(lastPrompt.prompt().responder_player_id(), players[1]->getPlayerId())
+        << "the spell's controller (Controller$ TriggeredCardController) decides";
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty()) << "nothing is copied until answered";
+
+    Command_PromptResponse reply;
+    reply.set_prompt_id(lastPrompt.prompt().prompt_id());
+    reply.add_option(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+    done.sendToGame(game);
+    ASSERT_EQ(copiesOn(players[1]).size(), 1) << "the copy lands on the decider's stack";
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+}
+
+TEST_F(CopySpellControllerTest, ArrowlessOfferedTriggerWithUpToOneTargetIsNotSilentlySkipped)
+{
+    startGame();
+    place(players[0], "Test Targeted Watcher", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    resolveCmd(players[0], offer);
+    // Targets are picked as the trigger resolves, so with no arrow it can't be answered as "no target": it stays on
+    // the stack for the players instead of resolving as a no-op.
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(offer));
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
     EXPECT_TRUE(copiesOn(players[1]).isEmpty());
 }
 

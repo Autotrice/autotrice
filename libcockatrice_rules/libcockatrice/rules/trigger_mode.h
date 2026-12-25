@@ -29,6 +29,7 @@ struct TriggerContext
     bool turnPlayerIsMonarch = false;         ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
+    bool turnPlayerIsChosen = false;          ///< Phase events: the turn player is the one the watcher chose
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     /// Phase events: the turn player owns the card the trigger is about (`Player.CardOwner`): the source itself or
     /// a card a delayed trigger carries.
@@ -53,8 +54,6 @@ struct TriggerContext
     bool casterIsTurnPlayer = false;      ///< SpellCast events: the caster is the player whose turn it is
     bool casterIsEnchantedPlayer = false; ///< SpellCast events: the caster is the player the watcher (an Aura) enchants
     bool casterIsRemembered = false;      ///< SpellCast events: the watcher remembered the caster (`+!IsRemembered`)
-    /// SpellCast events: the caster is the player the watcher chose (`Player.Chosen`).
-    bool casterIsChosenPlayer = false;
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
@@ -73,6 +72,8 @@ struct TriggerContext
     bool activationHostKnown = false;
     int activationHostId = -1;
     int activationHostZoneChanges = 0;
+    /// BecomeMonarch events: the watcher's controller held the monarch designation as the turn began.
+    bool watcherWasMonarchAtTurnStart = false;
     bool subjectIsController =
         false; ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
@@ -106,9 +107,12 @@ struct TriggerContext
     /// Scry events: `ToBottom$ True/False` judged from whether any card went to the bottom; -1 unknown.
     bool scryBottomKnown = false;
     int scryBottom = -1;
-    bool sourceIsSpell = false;      ///< BecomesTarget events: that source is a spell on the stack, not an ability
-    bool targetIsPlayer = false;     ///< BecomesTarget events: the thing targeted is a player, not a permanent
-    bool targetPlayerIsYou = false;  ///< BecomesTarget events: that targeted player is the watcher's controller
+    bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
+    /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
+    bool sourceCardKnown = false;
+    CardFacts sourceCard;
+    bool targetIsPlayer = false;    ///< BecomesTarget events: the thing targeted is a player, not a permanent
+    bool targetPlayerIsYou = false; ///< BecomesTarget events: that targeted player is the watcher's controller
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
     QString originZone;      ///< zone name the batch left ("table", "grave", ...)
     QString destinationZone; ///< zone name it arrived in
@@ -133,6 +137,8 @@ struct TriggerContext
     /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
     /// (`ValidAttackingPlayer$ You/Opponent`).
     bool attackerIsController = false;
+    /// Attack events: the attacking player (-1 when the event names none).
+    int attackerPlayerId = -1;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
@@ -144,6 +150,9 @@ struct TriggerContext
     /// the list is the declaration's (empty or not), not merely unread.
     QList<int> attackedPlayerIds;
     bool attackedPlayersKnown = false;
+    /// AttackersDeclared events: the player who declared the attackers (`ControlledBy TriggeredAttackingPlayer`);
+    /// -1 when the event does not say.
+    int attackerControllerId = -1;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
@@ -161,6 +170,9 @@ struct TriggerContext
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
     bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player is one the card that granted the trigger remembered
+    /// (`Player.OriginalHostRemembered`).
+    bool damageTargetIsOriginalHostRemembered = false;
     /// DamageDone events: the damaged player controls more lands than the watcher's controller
     /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
     bool damageTargetMoreLandsThanYou = false;
@@ -177,12 +189,12 @@ struct TriggerContext
     bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
-    QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
-    int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
-    int rolledSides = 0;          ///< RolledDie events: sides of the die rolled
-    int rollNumber = -1;          ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
-    int lifeLostAmount = 0;       ///< LifeLost events: the life the player lost (LifeAmount$)
-    bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
+    QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
+    int rolledResult = -1;       ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
+    int rolledSides = 0;         ///< RolledDie events: sides of the die rolled
+    int rollNumber = -1;         ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
+    int lifeLostAmount = 0;      ///< LifeLost events: the life the player lost (LifeAmount$)
+    bool clashWon = false;       ///< Clashed events: whether the player this event is about won the clash
     /// PayCumulativeUpkeep events: whether the expanded cumulative upkeep cost was paid (Paid$ True/False).
     bool upkeepPaid = false;
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn

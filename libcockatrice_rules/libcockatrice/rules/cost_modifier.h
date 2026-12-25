@@ -36,21 +36,33 @@ struct CostModifier
         Any,          ///< no `Type$` and no `ValidSpell$`
         Spell,        ///< `Type$ Spell`
         Ability,      ///< `Type$ Ability`, or `ValidSpell$ Activated...`
-        SpecialAction ///< `ValidSpell$ Static...`: a special action (turning a morph face up), never a spell or ability
+        SpecialAction ///< `Type$ Foretell` or `ValidSpell$ Static...`: a special action, never a spell or ability
     };
+
+    /// Which special action a cost static prices. Only meaningful when applies == Applies::SpecialAction.
+    enum class SpecialActionKind
+    {
+        Any,      ///< no specific kind named (e.g. generic `ValidSpell$ Static...`)
+        Foretell, ///< `Type$ Foretell` â only discounts the foretell special action
+        MorphUp,  ///< `ValidSpell$ Static.MorphUp` â only discounts turning a morph face up
+    };
+
     enum class Activator
     {
-        Any,       ///< no `Activator$`
-        You,       ///< `You`: the controller of the static
-        Opponent,  ///< `Opponent`, `Player.Opponent`
-        YouActive, ///< `You.Active`: the controller of the static, during their own turn
-        Active,    ///< `Player.Active`: whoever is the active player
-        NotActive, ///< `Player.!Active`: whoever is not the active player
-        Other,     ///< anything else, kept in activatorText
+        Any,        ///< no `Activator$`
+        You,        ///< `You`: the controller of the static
+        Opponent,   ///< `Opponent`, `Player.Opponent`
+        YouActive,  ///< `You.Active`: the controller of the static, during their own turn
+        Active,     ///< `Player.Active`: whoever is the active player
+        NotActive,  ///< `Player.!Active`: whoever is not the active player
+        Remembered, ///< `Player.IsRemembered`: a player the hosting effect remembers (Will Kenrith, Academy Loremaster)
+        EnchantedBy, ///< `Player.EnchantedBy`: the player the static's Aura source enchants (Curse of Silence)
+        Other,       ///< anything else, kept in activatorText
     };
 
     Kind kind = Kind::Reduce;
     Applies applies = Applies::Any;
+    SpecialActionKind specialActionKind = SpecialActionKind::Any;
     Activator activator = Activator::Any;
     QString activatorText;
     ValidSelector validCard; ///< `ValidCard$`; every card when absent
@@ -81,8 +93,13 @@ struct CostModifier
         OpponentsAttacked,   ///< `PlayerCountPropertyYou$OpponentsAttackedThisTurn`: distinct opponents your creatures
                              ///< attacked
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
+        SharedTypesExiled,   ///< `Count$TypesSharedWith ValidExile Card.ExiledWithSource`: card types the spell being
+                             ///< priced shares with the cards exiled with the static's source
+        TargetedObjects,     ///< `TargetedObjects$Amount`: targets of the spell being priced (needs Relative$)
+        TargetedObjectsDistinct, ///< `TargetedObjectsDistinct$Amount`: different objects it targets (needs Relative$)
     };
     Tally tally = Tally::None;
+    int tallyOffset = 0;    ///< `/Minus.N`: added to the tally before it is clamped at 0 (target counts only)
     int tallyTimes = 1;     ///< a `/Twice` or `/Times.N` suffix
     QStringList tallyZones; ///< `Battlefield`, `Graveyard`, `Exile`, `Hand`; at least one of the last two
     ValidSelector tallySelector;
@@ -90,10 +107,18 @@ struct CostModifier
     ManaCost colors;
     /// Raise: the mana shards of `Cost$` (`B`), added once.
     ManaCost addMana;
+    /// Raise with both `Cost$` mana and `Amount$`: the amount counts how many times `addMana` is added, and it adds no
+    /// generic mana of its own (Officious Interrogation: {W}{U} more for each target beyond the first).
+    bool scaleAddMana = false;
     /// Raise: the non-mana parts of `Cost$` (`PayLife<3>`) added as written.
     QList<CostPart> extraParts;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
+    /// SetCost RaiseTo$ True | Amount$ N: every spell costs at least N, applied after all other cost changes.
+    bool minimumTotal = false;
+    /// Reduce: this pays generic mana of the total cost (a card exiled for Delve, an artifact tapped for Improvise)
+    /// instead of making the spell cheaper, so it comes after every minimum. Made by the payment, never parsed.
+    bool paysGeneric = false;
     /// KW-HARMONIZE: this reduction is paid by tapping one creature the payer controls; `amount` is that creature's
     /// power, read from the board when the cost is paid. Made by fromHarmonizeTap, never parsed from a script.
     bool tapCreatureForPower = false;
@@ -118,6 +143,8 @@ struct CostModifier
     /// enchanting a player). It is a player word, not a card selector, so the server matches it against the arrows'
     /// player targets instead of ValidSelector.
     bool validTargetEnchantedPlayer = false;
+    /// `ValidTarget$ You,...`: the target may be the static's controller (a player word, matched on player arrows).
+    bool validTargetController = false;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 
@@ -134,6 +161,10 @@ struct CostModifier
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
     /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+
+    /// Parses the supported `SetCost RaiseTo$ True | Type$ Spell | Amount$ N` form (Trinisphere). Other forms get
+    /// reasons and remain manual.
+    static CostModifier parseSetCost(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
     static bool isCostModifier(const ScriptAbility &ability);
 
     /// Everything that keeps a ReduceCost/RaiseCost static manual: parse() reasons, an activator the server can't read
@@ -160,6 +191,9 @@ struct CostModifier
     /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
     /// read by the server; 0 or less changes nothing).
     static CostModifier fromHarmonizeTap(int power);
+    /// KW-EMERGE (CR 702.119): the spell costs @p manaValue less generic mana, the mana value of the creature
+    /// sacrificed for it. Made by the payment once the sacrifice is picked, never parsed from a script.
+    static CostModifier fromEmergeSacrifice(int manaValue);
 
     /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
     /// Spell.MayPlaySource` ("if you cast it this way, it has affinity for ..."): the Affinity keyword line a spell
@@ -176,7 +210,8 @@ struct CostModifier
  * can eat a raise. Generic mana never goes below zero; reductions with `Color$` remove matching
  * coloured shards, then generic mana (unless IgnoreGeneric$); a raise adds generic mana and the
  * coloured shards of its `Cost$`/`Color$`, and any non-mana parts. X, hybrid and Phyrexian shards
- * are left alone. `noCost` costs are returned unchanged. The caller picks which modifiers apply.
+ * are left alone. Minimums (`MinMana$`, SetCost) come next, and what pays generic mana (paysGeneric) last. `noCost`
+ * costs are returned unchanged. The caller picks which modifiers apply.
  */
 Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers);
 

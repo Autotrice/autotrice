@@ -100,6 +100,7 @@ const char *kScripts[][2] = {
               "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | Defined$ You | ConditionDefined$ Targeted | "
               "ConditionPresent$ Card.tapped\n"},
+    {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     // F1-5: a plain PutCounter behind another counter reads its gate when it is reached (the first counter counts).
     {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBMore\n"
@@ -114,7 +115,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bounce", "Test Smite", "Test Rally", "Test High Rally"}) {
+    for (const char *name : {"Test Bounce", "Test Smite", "Test Shield", "Test Rally", "Test High Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -344,11 +345,12 @@ TEST_F(LinkFactsTest, BouncedUntappedTargetSkipsTheGain)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// F1-5 (#1069) let the parser accept a plain GainLife behind the Destroy, and the guard then read the bear in the
-// graveyard, untapped, although it was tapped when it died (CR 608.2h). A condition on the spell's target stays manual.
-TEST_F(LinkFactsTest, DestroyThenTappedStaysManual)
+// A gate on the target of a Destroy is read before the Destroy runs: the target is judged as it was (CR 608.2h), not as
+// the untapped card in the graveyard.
+TEST_F(LinkFactsTest, DestroyedTappedTargetUsesLastKnownState)
 {
-    EXPECT_TRUE(afterReason(reasonsOf(server.library, "Test Smite")));
+    EXPECT_TRUE(reasonsOf(server.library, "Test Smite").isEmpty())
+        << reasonsOf(server.library, "Test Smite").join(' ').toStdString();
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     bear->setTapped(true);
@@ -356,9 +358,47 @@ TEST_F(LinkFactsTest, DestroyThenTappedStaysManual)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     const int before = life(players[0]);
     GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(life(players[0]), before + 3) << "it was tapped when it was destroyed";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(LinkFactsTest, DestroyedUntappedTargetSkipsTheGain)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+// A regenerated permanent stays, tapped, so what it was before the Destroy isn't the answer: the spell stays manual.
+TEST_F(LinkFactsTest, DestroyThenTappedStaysManualWhenTheTargetMayRegenerate)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *shield = put(players[0], "Test Shield", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], shield, bear), Response::RespOk);
+    GameEventStorage shieldGes;
+    ASSERT_EQ(resolve(players[0], shield, shieldGes), Response::RespOk) << refusalOf(shieldGes).toStdString();
+    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty()) << "a destroyed permanent may regenerate, tapped";
+    EXPECT_FALSE(refusalOf(ges).isEmpty()) << "the bear would regenerate, tapped";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "a refusal changes nothing";
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
     EXPECT_EQ(life(players[0]), before);
 }
 

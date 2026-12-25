@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -142,12 +143,29 @@ const char *kScripts[][2] = {
              "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ 4 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3 | "
              "OrOtherConditionSVarCompare$ GE5\n"
              "SVar:X:Count$ResolvedThisTurn\n"},
+    // Soulbright Flamekin's chain (its pump aimed at itself): on the third resolution you may add eight red mana.
+    {"flamekin", "Name:Test Flamekin\nManaCost:1 R\nTypes:Creature Elemental Shaman\nPT:2/1\n"
+                 "A:AB$ Pump | Cost$ 0 | Defined$ Self | KW$ Trample | SubAbility$ SoulbrightMana\n"
+                 "SVar:SoulbrightMana:DB$ Mana | Produced$ R R R R R R R R | ConditionCheckSVar$ SoulbrightNum | "
+                 "ConditionSVarCompare$ EQ3 | Optional$ True\n"
+                 "SVar:SoulbrightNum:Count$ResolvedThisTurn\n"},
+    // Bounty of the Luxa's chain, as an activated ability.
+    {"luxa", "Name:Test Luxa\nManaCost:2 G U\nTypes:Enchantment\n"
+             "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ FLOOD | CounterNum$ All | RememberRemoved$ True | "
+             "SubAbility$ DBPutCounter\n"
+             "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | "
+             "CounterType$ FLOOD | CounterNum$ 1 | SubAbility$ DBDraw\n"
+             "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ DBGetMana\n"
+             "SVar:DBGetMana:DB$ Mana | Produced$ C G U | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Count$RememberedSize\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Pony", "main");
+    for (const char *name : {"Test Pony", "Test Flamekin", "Test Luxa"}) {
+        deck.addCard(name, "main");
+    }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -370,9 +388,24 @@ protected:
         ASSERT_EQ(resolveCmd(players[0], stack.last()), Response::RespOk);
     }
 
+    int mana(char letter) const
+    {
+        return players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char(letter)))->getCount();
+    }
+
     int red() const
     {
-        return players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('R')))->getCount();
+        return mana('R');
+    }
+
+    /// Answers the pending yes/no question.
+    Response::ResponseCode answer(bool yes)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        cmd->add_option(yes ? 0 : 1);
+        return send(players[0], command);
     }
 };
 
@@ -412,6 +445,72 @@ TEST_F(RegisteredConditionTest, TheOrOtherCompareRunsTheLinkToo)
     EXPECT_EQ(red(), 8);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(red(), 4);
+}
+
+TEST_F(RegisteredConditionTest, OnlyTheThirdFlamekinResolutionAddsTheMana)
+{
+    startGame();
+    Server_Card *flamekin = watcher("Test Flamekin");
+    ASSERT_NE(flamekin, nullptr);
+    // The "you may" is asked before the count is read, so a yes on another resolution must add nothing.
+    for (int i = 1; i <= 4; ++i) {
+        activate(flamekin);
+        resolveAbility();
+        if (game->getPendingResolve()) {
+            ASSERT_EQ(answer(true), Response::RespOk) << i;
+        }
+        ASSERT_EQ(game->getPendingResolve(), nullptr) << i;
+        EXPECT_EQ(red(), i >= 3 ? 8 : 0) << i;
+    }
+}
+
+TEST_F(RegisteredConditionTest, TheFlamekinManaCanBeDeclined)
+{
+    startGame();
+    Server_Card *flamekin = watcher("Test Flamekin");
+    ASSERT_NE(flamekin, nullptr);
+    for (int i = 1; i <= 3; ++i) {
+        activate(flamekin);
+        resolveAbility();
+        EXPECT_TRUE(i < 3 || game->getPendingResolve()) << "the third resolution asks";
+        if (game->getPendingResolve()) {
+            ASSERT_EQ(answer(false), Response::RespOk) << i;
+        }
+        EXPECT_EQ(red(), 0) << i;
+    }
+}
+
+TEST_F(RegisteredConditionTest, LuxaDrawsWithoutCountersAndAddsManaWithThem)
+{
+    startGame();
+    Server_Card *luxa = watcher("Test Luxa");
+    ASSERT_NE(luxa, nullptr);
+    const auto flood = [&]() {
+        int count = 0;
+        for (const int each : luxa->getCounters()) {
+            count += each;
+        }
+        return count;
+    };
+    const auto hand = [&]() { return int(zone(players[0], ZoneNames::HAND)->getCards().size()); };
+    const int before = hand();
+    // No counter was removed: one goes on and a card is drawn, no mana.
+    activate(luxa);
+    resolveAbility();
+    EXPECT_EQ(flood(), 1);
+    EXPECT_EQ(hand(), before + 1);
+    EXPECT_EQ(mana('C') + mana('G') + mana('U'), 0);
+    // The counter is removed: mana only, no new counter and no card.
+    activate(luxa);
+    resolveAbility();
+    EXPECT_EQ(flood(), 0);
+    EXPECT_EQ(hand(), before + 1);
+    EXPECT_EQ(mana('C'), 1);
+    EXPECT_EQ(mana('G'), 1);
+    EXPECT_EQ(mana('U'), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(flood(), 1);
+    EXPECT_EQ(mana('C') + mana('G') + mana('U'), 0);
 }
 
 TEST_F(RegisteredConditionTest, TheFaceIsSupported)

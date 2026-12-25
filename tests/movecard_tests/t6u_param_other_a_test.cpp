@@ -317,10 +317,10 @@ TEST(T6uParamOtherASupport, GainControlVariantKeepsPerPlayerChoicesManual)
         checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
                                               "ChooseNextPlayerInChosenDirection"))
             .isEmpty());
-    // Assigning each permanent to a random player is not read either.
+    // Assigning each permanent to a random player is read since #3212 (Scrambleverse).
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ GainControlVariant | AllValid$ Permanent.nonLand | ChangeController$ Random"))
-                    .contains(QStringLiteral("param:GainControlVariant.AllValid")));
+                    .isEmpty());
 }
 
 TEST(T6uParamOtherASupport, ImmediateTriggerMarkersChangeNothing)

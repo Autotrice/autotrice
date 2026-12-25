@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// LosesGame, WinsGame, SetLife, Poison and ExchangeLife: the support side. The resolve side is
-// game/effects/life_end_handler.cpp in the network library.
+// LosesGame, WinsGame, GameDrawn (a notice only, like the two before it), SetLife, Poison and ExchangeLife: the support
+// side. The resolve side is game/effects/life_end_handler.cpp in the network library.
 //
 // All four act on players: `Defined$` (You when absent) or a player `ValidTgts$`. LosesGame and WinsGame never end the
 // game themselves; the handler only posts a notice and offers a concede. SetLife needs `LifeAmount$` and Poison `Num$`,
@@ -88,6 +88,10 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
         return checkExchangeVariant(ability, playerChosen, svars);
     }
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    if (ability.api == QLatin1String("GameDrawn")) {
+        // The whole game is drawn: no player is named, so nothing is read besides the shared gate parameters.
+        allowed.clear();
+    }
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
         // REMEMBER-LIFE: the difference the exchange made, or how much the caster lost, for
@@ -165,7 +169,8 @@ void registerLifeEndChecks(EffectRegistry &registry)
     check.checkWithSvars = checkLifeEnd;
     check.changesBoard = false;
     check.definedNamesPlayers = true; // #2283: Defined$ is the player; a damaged permanent names nobody
-    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison", "ExchangeLife", "ExchangeLifeVariant"}) {
+    for (const char *api :
+         {"LosesGame", "WinsGame", "GameDrawn", "SetLife", "Poison", "ExchangeLife", "ExchangeLifeVariant"}) {
         registry.add(QString::fromLatin1(api), check);
     }
 }

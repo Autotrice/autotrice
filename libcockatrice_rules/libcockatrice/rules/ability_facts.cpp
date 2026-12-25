@@ -106,13 +106,6 @@ ManaReach manaReachOf(const CardFace &face, const ScriptAbility &line)
     return reach;
 }
 
-/// CR 606: a loyalty ability is never a mana ability.
-bool isLoyaltyLine(const ScriptAbility &line)
-{
-    return line.param(QStringLiteral("Planeswalker")).trimmed() == QLatin1String("True") ||
-           line.param(QStringLiteral("Cost")).contains(QLatin1String("/LOYALTY>"));
-}
-
 /// `Affected$ You` / `Player.Opponent`: a keyword a player has gives no card an ability.
 bool affectsPlayersOnly(const ScriptAbility &line)
 {
@@ -142,6 +135,12 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
     return false;
 }
 } // namespace
+
+bool isManaAbility(const CardFace &face, const ScriptAbility &line)
+{
+    return (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) &&
+           !isLoyaltyAbility(line) && !manaReachOf(face, line).targets;
+}
 
 KeywordAbility keywordAbility(const QString &keyword)
 {
@@ -441,6 +440,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
     });
     askingLines += asks ? 1 : 0;
     hasOther = hasOther || !asks || askingLines > 1;
+    hasExhaust = hasExhaust || line.param(QStringLiteral("Exhaust")).trimmed() == QLatin1String("True");
     if (Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
         hasTap = true;
     } else {
@@ -453,7 +453,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
         manaKnown = manaKnown && !reach.unread;
         return;
     }
-    if (reach.targets || isLoyaltyLine(line)) {
+    if (reach.targets || isLoyaltyAbility(line)) {
         // CR 605.1a: not a mana ability, though the permanent can make mana with it, so no type is ruled out.
         producedKnown = false;
         return;
@@ -499,6 +499,7 @@ void AbilityFacts::dropActivated()
     askingLines = 0;
     hasTap = false;
     hasNonTap = false;
+    hasExhaust = false;
     activatedKnown = false;
 }
 

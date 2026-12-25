@@ -74,11 +74,25 @@ TEST(BookkeepingStoresvar, BookkeepingMemoryLinks)
     EXPECT_FALSE(supported("DB$ Bookkeeping | ImprintCards$ Foobar"));
 }
 
+// Played in t8_175_noted_players_resolve_test.cpp.
+TEST(BookkeepingStoresvar, PlayersAreNotedAndClearedByName)
+{
+    EXPECT_TRUE(supported("DB$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ BattleBolas"));
+    EXPECT_TRUE(supported("DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas"));
+    EXPECT_TRUE(supported("DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas,BattleUgin"));
+}
+
 TEST(BookkeepingStoresvar, BookkeepingFormsThatStayManual)
 {
-    // Notes are Forge's per-player note store, which the server does not keep.
-    for (const char *line : {"DB$ Bookkeeping | NoteCards$ Self | NoteCardsFor$ BattleBolas",
-                             "DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas", "DB$ Bookkeeping | NoteNumber$ 2"}) {
+    // The server keeps the players noted under a name (#3261), but no noted numbers and no noted cards. A note without
+    // a Defined$ player or a name stays manual too.
+    for (const char *line :
+         {"DB$ Bookkeeping | NoteNumber$ 2", "DB$ Bookkeeping | NoteCards$ Self | NoteCardsFor$ BattleBolas",
+          "DB$ Bookkeeping | Defined$ You | NoteCards$ Remembered | NoteCardsFor$ BattleBolas",
+          "DB$ Bookkeeping | Defined$ You | NoteCards$ Self",
+          "DB$ Bookkeeping | Defined$ You | NoteCardsFor$ BattleBolas",
+          "DB$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ ",
+          "DB$ Bookkeeping | ClearNotedCardsFor$ "}) {
         EXPECT_FALSE(supported(line)) << line;
     }
     // #2404 made ForgetObjects$ supported, ChosenCard and Imprinted included (the server drops them from the resolve's

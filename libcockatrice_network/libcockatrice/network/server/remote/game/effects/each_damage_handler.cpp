@@ -388,7 +388,8 @@ public:
                     }
                     return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));
                 }
-                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
+                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId(),
+                                              damager.card) > 0) {
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
@@ -424,7 +425,7 @@ public:
                     return refuse(QStringLiteral("%1 has no poison counter; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }
-                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1) > 0) {
+                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1, damager.card) > 0) {
                     return refuse(QStringLiteral("%1 has a damage prevention shield; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }
@@ -500,6 +501,14 @@ public:
         for (Hit &hit : hits) {
             if (hit.damage <= 0) {
                 continue;
+            }
+            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
+                // #2992: a counter line the server can't apply keeps all of the damage by hand.
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, hit.card)) {
+                    return refuse(
+                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
+                }
             }
             const Server_Player *sourceController = nullptr;
             for (const Server_Player *p : ctx.players) {

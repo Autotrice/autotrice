@@ -34,6 +34,7 @@ struct SpellAbilityFacts
     bool isTapCost = false;
     bool isEquipAbility = false;
     bool isCyclingAbility = false;
+    bool isPowerUpAbility = false;
     /// The spell's card facts, for the ordinary `Spell.<prop>` words (the Spell base is already known to hold).
     CardFacts spell;
     /// `Spell.IsTargeting <sel>`: the spell's chosen targets. targetsKnown is false before they are chosen (the
@@ -132,6 +133,7 @@ private:
         Tri tapCost = Tri::Unset;
         Tri equip = Tri::Unset;
         Tri cycling = Tri::Unset;
+        Tri powerUp = Tri::Unset;
         bool morphUp = false;    ///< `Static.MorphUp`
         bool foretell = false;   ///< `Static.Foretelling`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`

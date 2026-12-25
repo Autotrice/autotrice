@@ -394,13 +394,11 @@ public:
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
-            // The spell's arrows, by whoever drew them, in the order they were drawn.
+            // The spell's arrows from the controller only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
-            for (auto *player : ctx.game->getPlayers()) {
-                for (Server_Arrow *candidate : player->getArrows()) {
-                    if (candidate->getStartCard() == spell) {
-                        arrows.append({spell, candidate});
-                    }
+            for (Server_Arrow *candidate : controller->getArrows()) {
+                if (candidate->getStartCard() == spell) {
+                    arrows.append({spell, candidate});
                 }
             }
             std::sort(arrows.begin(), arrows.end(),

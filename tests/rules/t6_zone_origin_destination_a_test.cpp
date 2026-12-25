@@ -131,8 +131,8 @@ TEST(T6ZoneOriginDestinationA, ChangeZoneAllMultiOriginNeedsUseAllOriginZones)
     EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True | UseAllOriginZones$ True"));
-    // The remembered cards from among a mill, from two zones, are not resolved either.
-    EXPECT_FALSE(
+    // Two origin zones moved one after the other (t8-216): resolved as one move per origin.
+    EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Elf.IsRemembered"));
     // A single origin keeps working.
     EXPECT_TRUE(supported("SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"));

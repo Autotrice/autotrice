@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -230,9 +231,13 @@ public:
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                        (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                             const_cast<Server_Card *>(entered), eachType.trimmed(),
-                                                             counterAmount);
+                        const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
+                                                                              eachType.trimmed(), counterAmount);
+                        if (landing > 0) {
+                            (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
+                                                                 const_cast<Server_Card *>(entered), eachType.trimmed(),
+                                                                 landing);
+                        }
                     }
                 }
                 if (entered && attachHost) {
@@ -470,7 +475,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const bool topOrBottom = !spec.hasLibraryPosition || spec.libraryPosition == 0 || spec.libraryPosition == -1;
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
             mode = SearchMode::Remember;
-        } else if (topOrBottom && !spec.rememberChanged && !spec.tapped) {
+        } else if (topOrBottom && !spec.tapped) {
+            // `RememberChanged$ True` with a position: the pick is remembered where it was put, for a later link.
             mode = SearchMode::Position;
         } else {
             return manual;
@@ -488,6 +494,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     Server_Player *receiver = nullptr;
     if (spec.gainControl && spec.destination == Zone::Battlefield) {
         receiver = ctx.caster;
+        // `GainControl$ Targeted | ParentTarget | <one player>`: the named player takes the found card (Yavimaya
+        // Dryad).
+        const QString who = spec.gainControlWho.trimmed();
+        if (who != QLatin1String("True") && who != QLatin1String("You")) {
+            QList<Server_Player *> named;
+            if (who == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who gets the found card; resolve it by hand");
+            }
+            receiver = named.first();
+        }
         if (!receiver || receiver->getConceded()) {
             return QStringLiteral("can't tell who gets the found card; resolve it by hand");
         }
@@ -637,8 +660,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return deck;
     };
     QList<Server_Card *> pool;
+    // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
+    const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
+    if (!spec.chooseFromDefined.isEmpty() && topDivisor == 0) {
+        return manual;
+    }
     for (Server_CardZone *zone : sources) {
-        pool.append(zone->getCards());
+        if (topDivisor > 0 && zone == deck) {
+            pool.append(zone->getCards().mid(0, rules::topFractionOfLibraryCount(topDivisor, zone->getCards().size())));
+        } else {
+            pool.append(zone->getCards());
+        }
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
@@ -670,7 +702,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          searcher ? searcher->getPlayerId() : -1);
+                                          searcher ? searcher->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -773,7 +805,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // narrower pool this search doesn't read).
         const bool mustTake =
             mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
-                                             spec.chooseFromDefined.isEmpty()));
+                                             (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
@@ -1065,8 +1097,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
             !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
             return manual;
         }
-        if (counterAmount < 1) {
+        if (counterAmount < 0) {
             return manual;
+        }
+        if (const Server_Card *replacer = counterAmount > 0
+                                              ? effectsupport::blockingReplacer(*ctx.library, ctx.players,
+                                                                                rules::ReplacementSpec::AddCounterEvent)
+                                              : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
     out.effects.append(std::make_shared<LibrarySearchEffect>(

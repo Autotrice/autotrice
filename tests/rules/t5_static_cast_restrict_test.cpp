@@ -53,8 +53,12 @@ TEST(T5StaticCastRestrict, CasterSuffixFormsAreRead)
 
 TEST(T5StaticCastRestrict, CasterSuffixNeedsThePlainPlayerWordAlone)
 {
-    // Activations are not read, the base word must be `Player`, and a further property is not enforced.
-    EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.EnchantedBy").isEmpty());
+    // Activations read only `EnchantedBy` (#3031), the base word must be `Player`, and a further property is not
+    // enforced.
+    EXPECT_TRUE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.EnchantedBy").isEmpty());
+    EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.EnchantedController").isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.attackedBySourceThisCombat").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ You.EnchantedBy").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.EnchantedBy.Active").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.SomethingElse").isEmpty());

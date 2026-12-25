@@ -210,11 +210,46 @@ public:
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(definedForm);
             // No ConditionDefined$: Forge counts the permanents on the battlefield. Self: the source permanent.
             // Remembered (and its LKI spellings): the cards an earlier link remembered, else the source's stored
-            // memory (F3-5). Any other form is left to the players: the resolver never runs it wrongly.
+            // memory (F3-5). ChosenCard, Imprinted and Sacrificed (the cards the cost sacrificed): the cards they
+            // name. Any other form is left to the players: the resolver never runs it wrongly.
             const bool overBattlefield = definedForm.isEmpty();
             const bool overSelf = !overBattlefield && defined.kind == rules::DefinedSpec::Kind::Self;
             const bool overRemembered = !overBattlefield && defined.kind == rules::DefinedSpec::Kind::Remembered;
-            if (!overBattlefield && !overSelf && !overRemembered) {
+            const bool overNamed = !overBattlefield && (defined.kind == rules::DefinedSpec::Kind::ChosenCard ||
+                                                        defined.kind == rules::DefinedSpec::Kind::Imprinted ||
+                                                        defined.kind == rules::DefinedSpec::Kind::Sacrificed);
+            QList<Server_Card *> namedCards;
+            if (overNamed) {
+                // The source forgets its cards as it leaves the battlefield, so an empty list there says nothing.
+                bool known = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                if (defined.kind == rules::DefinedSpec::Kind::ChosenCard) {
+                    if (ctx.remembered && ctx.remembered->chosenProduced) {
+                        namedCards = ctx.remembered->chosen;
+                        known = true;
+                    } else if (ctx.sourcePermanent) {
+                        namedCards = ctx.sourcePermanent->getChosenCards();
+                    }
+                } else if (defined.kind == rules::DefinedSpec::Kind::Imprinted) {
+                    if (ctx.sourcePermanent) {
+                        namedCards = ctx.sourcePermanent->getImprintedCards();
+                    }
+                } else {
+                    known = ctx.spell && !ctx.spell->getPaidSacrificedObjects().isEmpty();
+                    if (known) {
+                        for (const RememberedObject &object : ctx.spell->getPaidSacrificedObjects()) {
+                            namedCards.append(sameObject(object));
+                        }
+                    }
+                }
+                if (!known || namedCards.contains(nullptr)) {
+                    *reason = QStringLiteral("this reflexive trigger reads a card (%1) that isn't known any more; "
+                                             "resolve it by hand")
+                                  .arg(definedForm);
+                    return -1;
+                }
+            }
+            if (!overBattlefield && !overSelf && !overRemembered && !overNamed) {
                 *reason = QStringLiteral("this reflexive trigger's condition (%1) isn't automated; resolve it by hand")
                               .arg(definedForm);
                 return -1;
@@ -328,13 +363,13 @@ public:
                     return {};
                 };
                 const QStringList zones = zoneList.isEmpty() ? QStringList{QStringLiteral("Battlefield")} : zoneList;
-                if (overRemembered) {
+                if (overRemembered || overNamed) {
                     // Forge ignores the zone when ConditionDefined$ names the objects.
-                    for (const Server_Card *card : remembered) {
+                    for (const Server_Card *card : overNamed ? namedCards : remembered) {
                         if (!card) {
                             continue;
                         }
-                        if (const QString why = tally(card, true); !why.isEmpty()) {
+                        if (const QString why = tally(card, overRemembered); !why.isEmpty()) {
                             *reason = why;
                             return -1;
                         }
@@ -349,15 +384,10 @@ public:
                                                  "resolve it by hand");
                         return -1;
                     }
-                    for (const QString &zoneName : zones) {
-                        Server_CardZone *selfZone = self->getZone();
-                        if (!selfZone || selfZone->getName() != zoneKey(zoneName)) {
-                            continue;
-                        }
-                        if (const QString why = tally(self, false); !why.isEmpty()) {
-                            *reason = why;
-                            return -1;
-                        }
+                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the battlefield.
+                    if (const QString why = tally(self, false); !why.isEmpty()) {
+                        *reason = why;
+                        return -1;
                     }
                 } else {
                     for (const QString &zoneName : zones) {

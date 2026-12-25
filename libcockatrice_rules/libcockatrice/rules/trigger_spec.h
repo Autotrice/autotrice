@@ -19,6 +19,11 @@ namespace rules
 /// What a Forge `T:` line waits for, as far as the server understands it. Parsed once per line; `unsupported`
 /// holds the stable reasons (`trigger:<Mode>`, `trigger-zone:...`, `trigger-valid:...`, `trigger-param:...`) that
 /// keep the trigger manual. The Execute$ chain is checked separately.
+/// The Forge zone names a `T:` line watches from: its `TriggerZones$` list, or, when it writes none, the single
+/// `EffectZone$` zone. Empty when the line names neither (the battlefield). Every place that decides where a trigger is
+/// active reads it, so a watcher is looked for where its line's zone check will accept it.
+QStringList triggerZoneNames(const ScriptAbility &trigger);
+
 struct TriggerSpec
 {
     enum class Event
@@ -133,6 +138,7 @@ struct TriggerSpec
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
+        BecomesPlotted,    ///< a card became plotted (CR 702.170; trigger_mode.cpp; the plotted card is the subject)
     };
     enum class PlayerFilter
     {
@@ -146,8 +152,8 @@ struct TriggerSpec
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
-        CardOwner,              ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
-        Chosen                  ///< `Player.Chosen` / `ChosenPlayer`: the player the watcher chose (ChoosePlayer)
+        Chosen,                 ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
+        CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
 
     /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
@@ -211,6 +217,7 @@ struct TriggerSpec
     /// server knows its controller when an effect discards (false: the cause is not read).
     bool validCauseSpellAbility = false;
     PlayerFilter validCausePlayer = PlayerFilter::Any; ///< ... and whose it must be, against the watcher's controller
+    bool notFirstLand = false; ///< LandPlayed triggers: only a land that was not its player's first land play this turn
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Drawn triggers: `FirstCardInDrawStep$ True` (only the first card its drawer draws in a draw step) or `False`
     /// (every card but that one). The server knows the ordinal within the draw step from the turn history.
@@ -274,6 +281,25 @@ struct TriggerSpec
     {
         return kResolvedKeyBase + triggerIndex;
     }
+    /// Count$ResolvedThisTurn: the trigger whose count @p triggerIndex shares. A `Secondary$ True` line is the other
+    /// half of one printed ability (Sahir's damage and life-loss halves), so it counts under the first earlier line
+    /// that runs the same Execute$ SVar; every other line counts under its own index.
+    static int resolvedCountIndex(const QList<ScriptAbility> &triggers, int triggerIndex)
+    {
+        const auto isSecondary = [](const ScriptAbility &line) {
+            return line.param(QStringLiteral("Secondary")).trimmed() == QLatin1String("True");
+        };
+        if (triggerIndex < 0 || triggerIndex >= triggers.size() || !isSecondary(triggers.at(triggerIndex))) {
+            return triggerIndex;
+        }
+        const QString execute = triggers.at(triggerIndex).param(QStringLiteral("Execute")).trimmed();
+        for (int i = 0; i < triggerIndex; ++i) {
+            if (!isSecondary(triggers.at(i)) && triggers.at(i).param(QStringLiteral("Execute")).trimmed() == execute) {
+                return i;
+            }
+        }
+        return triggerIndex;
+    }
     /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
     /// judged by the server from the previous turn's spells.
     enum class WerewolfCondition
@@ -298,7 +324,10 @@ struct TriggerSpec
         /// each other player (the type is in TriggerSpec::designationType).
         PlayerWithMostType,
         /// `TriggeredDefender.withMostLife`: no other player has more life than the attacked player.
-        DefenderHasMostLife
+        DefenderHasMostLife,
+        /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
+        /// opponent this declaration does not attack.
+        AttackerHasUnattackedOpponent
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
@@ -427,6 +456,8 @@ struct TriggerSpec
     /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
     /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
+    /// BecomeMonarch triggers: `BeginTurn$ You`, the watcher's controller held the monarchy as the turn began.
+    bool beginTurnMonarchYou = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
     bool sourceSpellOnly = false;

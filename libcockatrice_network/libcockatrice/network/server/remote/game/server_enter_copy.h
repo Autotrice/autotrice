@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QPointer>
+#include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <optional>
@@ -164,6 +165,14 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+/// Amplify: the cards in @p controller's hand that share a creature type with the permanent @p entering describes (a
+/// changeling shares every type), except @p excluded: a card entering at the same time can't be revealed (CR 702.38a).
+/// Read through the card facts, never the subtype text.
+QList<Server_Card *> handCardsToReveal(const rules::CardScriptLibrary &library,
+                                       const QString &selectorText,
+                                       Server_Player *controller,
+                                       const rules::CardFacts &entering,
+                                       const QSet<const Server_Card *> &excluded);
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,

@@ -1,0 +1,623 @@
+/** @file combat_undo_attack_bonus_test.cpp
+ *  @brief Undoing combat damage once a bonus that only applies while attacking has ended with combat (#3172), played
+ *         with the commands a client sends (processGameCommand). Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &cont) override
+    {
+        for (const GameEvent &event : cont.event_list()) {
+            if (event.HasExtension(Event_SetCardAttr::ext) &&
+                event.GetExtension(Event_SetCardAttr::ext).attribute() == AttrPT) {
+                ptSent.append(QString::fromStdString(event.GetExtension(Event_SetCardAttr::ext).attr_value()));
+            }
+        }
+    }
+    QStringList ptSent; ///< every P/T this client was told
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"squirrel", "Name:Test Squirrel\nManaCost:G\nTypes:Creature Squirrel\nPT:1/1\n"},
+    {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
+    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
+               "Duration$ UntilEndOfCombat\n"},
+    {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"riddle", "Name:Test Riddle\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ X | "
+               "Description$ Attacking creatures you control get +X/+0.\nSVar:X:Count$TestNothingTheServerReads\n"},
+    {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
+               "Description$ Attacking creatures you control get +1/+1.\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const auto &script : kScripts) {
+        const QString text = QString::fromLatin1(script[1]);
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(text.section(QLatin1Char('\n'), 0, 0).mid(5), "main");
+        }
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class CombatUndoAttackBonusTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from the hand or library to @p to.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != name) {
+                    continue;
+                }
+                const QList<Server_Card *> before = zone(player, to)->getCards();
+                CardToMove move;
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
+                for (Server_Card *moved : zone(player, to)->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static constexpr int kDeclareAttackers = 5;
+    static constexpr int kDeclareBlockers = 6;
+    static constexpr int kCombatDamage = 7;
+    static constexpr int kMainTwo = 9;
+
+    /// Sends @p command the way a client does, with everything the server does after a command.
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Moves the game to @p phase, unless the server's own step advance already did.
+    void goTo(int phase)
+    {
+        if (game->getActivePhase() != phase) {
+            GameCommand command;
+            command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
+            ASSERT_EQ(send(players[0], command), Response::RespOk);
+        }
+        ASSERT_EQ(game->getActivePhase(), phase);
+    }
+
+    Response::ResponseCode attack(const Server_Card *card, int defender = 1)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_DeclareAttacker::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_defender_player_id(players[defender]->getPlayerId());
+        cmd->set_defender_card_id(-1);
+        return send(players[0], command);
+    }
+
+    Response::ResponseCode block(const Server_Card *blocker, const Server_Card *attacker)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_DeclareBlocker::ext);
+        cmd->set_card_id(blocker->getId());
+        cmd->set_attacker_player_id(players[0]->getPlayerId());
+        cmd->set_attacker_card_id(attacker->getId());
+        return send(players[1], command);
+    }
+
+    Response::ResponseCode confirm(Server_Player *player, bool blockers)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ConfirmCombat::ext)
+            ->set_step(blockers ? Command_ConfirmCombat::BLOCKERS : Command_ConfirmCombat::ATTACKERS);
+        return send(player, command);
+    }
+
+    Response::ResponseCode dealDamage()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DealCombatDamage::ext)->set_preview(false);
+        return send(players[0], command);
+    }
+
+    Response::ResponseCode resolve(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode undo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return send(player, command);
+    }
+
+    /// Sends an undo that has to be refused; the reason the player is given.
+    QString refusedUndo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_NE(player->processGameCommand(command, rc, ges), Response::RespOk);
+        QString reason;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::UNDO_RESOLVE_FAILED) {
+                reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        ges.sendToGame(game);
+        return reason;
+    }
+
+    /// The player types @p pt on their own creature.
+    Response::ResponseCode edit(Server_Player *player, const Server_Card *card, const char *pt)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrPT);
+        cmd->set_attr_value(pt);
+        return send(player, command);
+    }
+
+    /// Player 0 casts Test Charge on @p target (one of their creatures): the spell on the stack, aimed.
+    Server_Card *castOn(const Server_Card *target, const char *name = "Test Charge")
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        EXPECT_EQ(send(players[0], command), Response::RespOk);
+        return spell;
+    }
+
+    static Server_Card *onTableCalled(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    /// @p attacker attacks player 1 and @p blocker blocks it, up to the combat damage step.
+    void attackAndBlock(Server_Card *attacker, Server_Card *blocker)
+    {
+        goTo(kDeclareAttackers);
+        ASSERT_EQ(attack(attacker), Response::RespOk);
+        ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+        goTo(kDeclareBlockers);
+        ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+        ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    }
+};
+
+/// The state right before the damage: the attack is on, with its bonus.
+#define EXPECT_ATTACKING_AGAIN(card, pt)                                                                               \
+    EXPECT_EQ(game->getActivePhase(), kCombatDamage);                                                                  \
+    EXPECT_TRUE(game->getCombat().isActive());                                                                         \
+    EXPECT_TRUE((card)->getAttacking());                                                                               \
+    EXPECT_EQ((card)->getDamage(), 0);                                                                                 \
+    EXPECT_EQ((card)->getPT(), pt)
+
+TEST_F(CombatUndoAttackBonusTest, UndoBringsLifeAndBonusBackAndTheCombatCanBeDoneAgain)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo) << "the server moves on by itself";
+        EXPECT_EQ(life(players[1]), 37);
+        EXPECT_EQ(bear->getPT(), "2/2");
+        uis[2]->ptSent.clear();
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(uis[2]->ptSent, QStringList{"3/3"}) << "the other clients are told";
+        EXPECT_EQ(life(players[1]), 40);
+        EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    }
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 37);
+    EXPECT_EQ(bear->getPT(), "2/2");
+}
+
+TEST_F(CombatUndoAttackBonusTest, BlockerThatDiedComesBack)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    attackAndBlock(bear, put(players[1], "Test Squirrel"));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        EXPECT_EQ(onTableCalled(players[1], "Test Squirrel"), nullptr);
+        EXPECT_EQ(bear->getDamage(), 1);
+        EXPECT_EQ(bear->getPT(), "2/2");
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *squirrel = onTableCalled(players[1], "Test Squirrel");
+        ASSERT_NE(squirrel, nullptr);
+        EXPECT_EQ(squirrel->getDamage(), 0);
+        EXPECT_EQ(squirrel->getPT(), "1/1");
+        EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    }
+}
+
+// Two attack, so the bonus of the one that lives ends with the step change.
+TEST_F(CombatUndoAttackBonusTest, AttackerThatDiedComesBackWithItsBonus)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    Server_Card *giant = put(players[1], "Test Giant");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(squirrel), Response::RespOk);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(block(giant, bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(giant->getDamage(), 3);
+    EXPECT_EQ(life(players[1]), 38);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *back = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(back, nullptr);
+    EXPECT_ATTACKING_AGAIN(back, "3/3");
+    EXPECT_ATTACKING_AGAIN(squirrel, "2/2");
+    EXPECT_EQ(giant->getDamage(), 0);
+    EXPECT_EQ(life(players[1]), 40);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(giant->getDamage(), 3);
+}
+
+// 2 damage does not kill the attacking 3/3, but it is lethal for the 2/2 it is after combat. The server puts it into
+// the graveyard with the next command; until then the damage can be undone.
+TEST_F(CombatUndoAttackBonusTest, DamageThatIsLethalOnceTheBonusEndsUndoes)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    attackAndBlock(bear, put(players[1], "Test Bear"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), bear);
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
+    const Server_Card *blocker = onTableCalled(players[1], "Test Bear");
+    ASSERT_NE(blocker, nullptr);
+    EXPECT_EQ(blocker->getDamage(), 0);
+}
+
+// Once it has died of that, the step change can't be taken back exactly: refused, and nothing changes.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiedAsTheBonusEndedRefuses)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    attackAndBlock(put(players[0], "Test Bear"), put(players[1], "Test Bear"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    const QString squirrelPt = squirrel->getPT();
+    ASSERT_EQ(edit(players[0], squirrel, "3/3"), Response::RespOk); // any command: the bear is found dead after it
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 2 damage";
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "its death is an undo step of its own";
+    const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(squirrel->getPT(), "3/3");
+    ASSERT_EQ(undo(players[0]), Response::RespOk) << "and so are the typed numbers (#3230)";
+    EXPECT_EQ(squirrel->getPT(), squirrelPt);
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("history changed")) << "the death, not the typed numbers: " << reason.toStdString();
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), bear);
+    EXPECT_EQ(bear->getDamage(), 2);
+    EXPECT_EQ(bear->getPT(), "2/2");
+    EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_FALSE(game->getCombat().isActive());
+}
+
+TEST_F(CombatUndoAttackBonusTest, NumbersTypedBeforeTheDamageAreKept)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(edit(players[0], bear, "4/5"), Response::RespOk);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "5/6");
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35);
+    EXPECT_EQ(bear->getPT(), "4/5");
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_ATTACKING_AGAIN(bear, "5/6");
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 35);
+    EXPECT_EQ(bear->getPT(), "4/5");
+}
+
+TEST_F(CombatUndoAttackBonusTest, NumbersTypedAfterTheDamageAreTakenBackFirst)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(edit(players[0], bear, "7/7"), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "7/7");
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "2/2");
+    EXPECT_EQ(life(players[1]), 37) << "only the typed numbers so far";
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
+}
+
+// Numbers changed without an undo step of their own: the board is not as the step change left it.
+TEST_F(CombatUndoAttackBonusTest, NumbersChangedOutsideTheHistoryRefuse)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    bear->setPT("7/7");
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("a player acted")) << reason.toStdString();
+    EXPECT_EQ(life(players[1]), 37);
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// The server can't count this bonus, so during the combat the bear only keeps the number it showed. The undo could not
+// work that number out again.
+TEST_F(CombatUndoAttackBonusTest, NumbersTheServerCantWorkOutInCombatRefuse)
+{
+    startGame();
+    put(players[0], "Test Riddle");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(bear, "Test Growth")), Response::RespOk);
+    ASSERT_EQ(bear->getPT(), "2/2") << "kept: the pump can't be added to an unknown number";
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(life(players[1]), 38);
+    ASSERT_EQ(bear->getPT(), "5/5");
+    const QString reason = refusedUndo(players[0]);
+    EXPECT_TRUE(reason.contains("can't work out again")) << reason.toStdString();
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(bear->getPT(), "5/5");
+    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+}
+
+// A pump that ends with combat and the attack bonus end in the same step change.
+TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatComesBackToo)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *bear = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(bear)), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), "6/3");
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        EXPECT_EQ(life(players[1]), 34);
+        EXPECT_EQ(bear->getPT(), "2/2");
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(life(players[1]), 40);
+        EXPECT_ATTACKING_AGAIN(bear, "6/3");
+    }
+}
+
+} // namespace

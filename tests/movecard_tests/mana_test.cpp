@@ -1221,10 +1221,10 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
     EXPECT_FALSE(badSub[0].isSupported());
     EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:Mana.SubAbility")));
 
-    const auto badDmgTarget = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
-                                    "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
-    ASSERT_EQ(badDmgTarget.size(), 1);
-    EXPECT_FALSE(badDmgTarget[0].isSupported());
+    const auto targetedDamage = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
+                                      "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
+    // With a target it is no mana ability (CR 605.1a): it resolves on the stack (#3080).
+    EXPECT_TRUE(targetedDamage.isEmpty());
 
     const auto verge = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
                              "IsPresent$ Plains.YouCtrl,Island.YouCtrl\n");

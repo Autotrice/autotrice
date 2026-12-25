@@ -229,7 +229,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // Several colours stored (or a pick nobody sees) are fine only for an Animate to read; both together are not
         // a form the server knows.
         const bool unread = !svars || !readOnlyByAnimate(link, *svars);
-        if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
+        // A colour the game rolls alone (`Random$ True`, Gem Bazaar) is one stored colour like any other: the server
+        // draws it with its own RNG (ChooseEffect) and every reader sees the same single colour.
+        if ((spec.anyNumber && spec.random) || (spec.anyNumber && unread)) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
         // Only the source's own colours are read (Opulent Clomper); every other colour source stays manual. The
@@ -735,18 +737,49 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
-         link.api != QLatin1String("NameCard"))) {
+         link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
         return out; // some other "as it enters" choice: not this spec
     }
     out.present = true;
     out.svar = parts.value(2).trimmed();
     out.link = link;
+    // A chained SubAbility$ (Riptide Replicator: ChooseColor, then ChooseType) is a second choice the enter paths do
+    // not ask: the card stays manual rather than entering with half its choices missing.
+    if (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        out.unsupported.append(QStringLiteral("etbchoose:subability"));
+    }
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
+    }
+    if (link.api == QLatin1String("ChoosePlayer")) {
+        // The controller picks one player (everyone, or the opponents) and the permanent keeps it.
+        out.playerChoice = true;
+        static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("Choices"),
+                                              QStringLiteral("AILogic"), QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                out.unsupported.append(QStringLiteral("etbchoose:player-param"));
+                break;
+            }
+        }
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
+        }
+        const QString choices = link.param(QStringLiteral("Choices"), QStringLiteral("Player")).trimmed();
+        if (choices == QLatin1String("Player.Opponent") || choices == QLatin1String("Opponent")) {
+            out.opponentsOnly = true;
+        } else if (choices != QLatin1String("Player")) {
+            out.unsupported.append(QStringLiteral("etbchoose:player-choices"));
+        }
+        return out;
     }
     // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
     if (link.has(QStringLiteral("AtRandom"))) {
         out.unsupported.append(QStringLiteral("etbchoose:name-atrandom"));
+    }
+    // A random colour is drawn by the game, which neither enter path does: entering would ask the controller.
+    if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+        out.unsupported.append(QStringLiteral("etbchoose:color-random"));
     }
     // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {
@@ -755,6 +788,17 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     // CHOOSE-DEFINED: another chooser is asked through the resolve's prompt, which an enters-choice does not have.
     if (isRememberedPlayer(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())) {
         out.unsupported.append(QStringLiteral("etbchoose:chooser"));
+    }
+    return out;
+}
+
+QList<int> EtbChooseSpec::choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const
+{
+    QList<int> out;
+    for (int id : livePlayerIds) {
+        if (!opponentsOnly || id != controllerId) {
+            out.append(id);
+        }
     }
     return out;
 }
@@ -1288,7 +1332,13 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.chooserRemembered = true;
         spec.chooserId = rememberedPlayerId(defined);
     } else if (defined != QLatin1String("You")) {
-        spec.reasons.append(QStringLiteral("choosenumber:defined"));
+        // The enchanted permanent's controller is one player the server finds when the choice is made, and they
+        // answer; any other named player or group stays manual.
+        if (PlayerSpec::parse(defined).kind == PlayerSpec::Kind::EnchantedController) {
+            spec.chooserDefined = defined;
+        } else {
+            spec.reasons.append(QStringLiteral("choosenumber:defined"));
+        }
     }
     // RANDOM-PICKS: the server draws the number from the range; only True is read.
     if (link.has(QStringLiteral("Random"))) {

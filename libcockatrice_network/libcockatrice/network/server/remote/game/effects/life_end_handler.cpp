@@ -223,8 +223,8 @@ private:
 class RedistributeLifeEffect : public PlannedEffect
 {
 public:
-    RedistributeLifeEffect(QList<Server_Player *> _players, QList<int> _totals)
-        : players(std::move(_players)), totals(std::move(_totals))
+    RedistributeLifeEffect(QList<Server_Player *> _players, QList<int> _totals, Server_Game *_game, int _causeId)
+        : players(std::move(_players)), totals(std::move(_totals)), game(_game), causeId(_causeId)
     {
     }
 
@@ -233,6 +233,7 @@ public:
         for (int i = 0; i < players.size(); ++i) {
             Server_Player *p = players.at(i);
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, totals.at(i) - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -248,13 +249,16 @@ public:
 private:
     QList<Server_Player *> players;
     QList<int> totals;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// SetLife: puts each player's life total at the amount. Undone by the resolver's own life step.
 class SetLifeEffect : public PlannedEffect
 {
 public:
-    SetLifeEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    SetLifeEffect(QList<Server_Player *> _players, int _amount, Server_Game *_game, int _causeId)
+        : players(std::move(_players)), amount(_amount), game(_game), causeId(_causeId)
     {
     }
 
@@ -262,6 +266,7 @@ public:
     {
         for (Server_Player *p : players) {
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, amount - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -277,6 +282,8 @@ public:
 private:
     QList<Server_Player *> players;
     int amount;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// ExchangeLife: the two players swap life totals (CR 701.12). All or nothing: the totals are read when it runs, both
@@ -284,7 +291,8 @@ private:
 class ExchangeLifeEffect : public PlannedEffect
 {
 public:
-    ExchangeLifeEffect(Server_Player *_first, Server_Player *_second) : first(_first), second(_second)
+    ExchangeLifeEffect(Server_Player *_first, Server_Player *_second, Server_Game *_game, int _causeId)
+        : first(_first), second(_second), game(_game), causeId(_causeId)
     {
     }
 
@@ -303,6 +311,7 @@ public:
         }
         for (Server_Player *p : {first, second}) {
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, (p == first ? b : a) - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -318,6 +327,8 @@ public:
 private:
     Server_Player *first;
     Server_Player *second;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// ExchangeLifeVariant: one player's life total and the source permanent's power (or toughness) are exchanged (CR
@@ -365,6 +376,7 @@ public:
             return; // a lock stops half of the exchange: nothing changes
         }
         ResolveUndoStep lifeStep;
+        const Server_Game::LifeLossCauseScope cause(game, caster ? caster->getPlayerId() : -1);
         mutators::changeLife(player, ges, delta, &lifeStep);
         if (lifeStep.lifeDelta == 0) {
             return;
@@ -439,6 +451,14 @@ public:
             step.data.insert(QStringLiteral("delta"), now->getCount() - before);
             step.data.insert(QStringLiteral("after"), now->getCount());
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame()) {
+                const int change = now->getCount() - before;
+                if (change > 0) {
+                    game->notePlayerCounterEvent(p->getPlayerId(), QStringLiteral("poison"), change);
+                } else {
+                    game->notePlayerCountersRemoved(p->getPlayerId(), QStringLiteral("poison"), -change);
+                }
+            }
         }
     }
 
@@ -519,13 +539,10 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("LosesGame"),
-                QStringLiteral("WinsGame"),
-                QStringLiteral("SetLife"),
-                QStringLiteral("Poison"),
-                QStringLiteral("Draw"),
-                QStringLiteral("ExchangeLife"),
-                QStringLiteral("ExchangeLifeVariant")};
+        return {QStringLiteral("LosesGame"),    QStringLiteral("WinsGame"),
+                QStringLiteral("GameDrawn"),    QStringLiteral("SetLife"),
+                QStringLiteral("Poison"),       QStringLiteral("Draw"),
+                QStringLiteral("ExchangeLife"), QStringLiteral("ExchangeLifeVariant")};
     }
 
     bool multipleTargets() const override
@@ -548,6 +565,18 @@ public:
         }
         if (link.api == QLatin1String("SetLife") && link.has(QStringLiteral("Redistribute"))) {
             return planRedistribute(link, ctx, out);
+        }
+        if (link.api == QLatin1String("GameDrawn")) {
+            // The game is drawn: like WinsGame it never ends the game itself. Every player gets the notice and
+            // nothing changes, so there is nothing to undo.
+            QList<int> everyone;
+            for (const Server_Player *p : ctx.players) {
+                everyone.append(p->getPlayerId());
+            }
+            const Server_Card *sourceCard = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            out.effects.append(std::make_shared<GameEndEffect>(ctx.game, sourceCard ? nameOf(sourceCard) : link.api,
+                                                               QStringLiteral("draws"), everyone, QList<int>()));
+            return {};
         }
         if (ctx.targets.size() > 1) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
@@ -612,7 +641,8 @@ public:
                     return why; // nothing has changed yet
                 }
             }
-            out.effects.append(std::make_shared<SetLifeEffect>(affected, target));
+            out.effects.append(std::make_shared<SetLifeEffect>(affected, target, ctx.game,
+                                                               ctx.caster ? ctx.caster->getPlayerId() : -1));
         } else {
             // Poison counters put on a player go through the player-counter replacements (CR 122.6); removal doesn't.
             QList<int> amounts;
@@ -750,7 +780,8 @@ private:
                 return refuse(why);
             }
         }
-        out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals));
+        out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals, ctx.game,
+                                                                    ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
@@ -815,7 +846,8 @@ private:
                 ctx.remembered->produced = true;
             }
         }
-        out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
+        out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1], ctx.game,
+                                                                ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 

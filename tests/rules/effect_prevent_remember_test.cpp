@@ -15,6 +15,7 @@ const QMap<QString, QString> kSvars{
     {"To", "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsRemembered+YouCtrl"},
     {"Mixed", "Event$ DamageDone | Prevent$ True | ValidTarget$ You,Card.IsRemembered"},
     {"Who", "Event$ DamageDone | Prevent$ True | ValidTarget$ Player.IsRemembered"},
+    {"Free", "Event$ Untap | Layer$ CantHappen | ValidCard$ Land.YouCtrl"},
     {"Stuck", "Event$ Untap | Layer$ CantHappen | ValidCard$ Card.IsRemembered"},
 };
 
@@ -44,8 +45,10 @@ TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
     EXPECT_TRUE(who.targetRemembered);
     EXPECT_EQ(who.line.param("ValidTarget"), QString("Player"));
     EXPECT_FALSE(parse("Who").reasons.contains("replacement:remembered"));
-    // An untap line that names no step also stops untap effects, which an Effect's hold doesn't do.
-    EXPECT_TRUE(parse("Stuck").reasons.contains("replacement:Untap"));
+    // t8-408: a stepless untap line on the remembered cards holds them through untap effects too (Spider-Woman).
+    EXPECT_FALSE(parse("Stuck").reasons.contains("replacement:Untap"));
+    // Without a remembered subject there is no permanent whose untap effects an Effect could stop.
+    EXPECT_TRUE(parse("Free").reasons.contains("replacement:Untap"));
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
 }
 

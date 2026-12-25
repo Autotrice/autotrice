@@ -108,23 +108,27 @@ TEST(T8_286CardValuedReferencesPart2P4, LostLifeThisTurnKeepsItsBaseAndCount)
     EXPECT_EQ(PlayerSpec::parse(QStringLiteral("Opponent.LostLifeThisTurn soon")).kind, PlayerSpec::Kind::Unsupported);
 }
 
-// Wheel of Potential / Turtles in Time: the noted-for-* players are Forge's Bookkeeping notes, which
-// the server does not keep. The Draw form stays manual, and so does the note that would produce it.
-TEST(T8_286CardValuedReferencesPart2P4, NotedForPlayersStayManual)
+// Wheel of Potential / Turtles in Time: the noted-for-* players are Forge's Bookkeeping notes, which the server keeps
+// by name (#3261). Both the note and the Draw that reads it are read.
+TEST(T8_286CardValuedReferencesPart2P4, NotedForPlayersAreRead)
 {
     for (const char *noter : {"Player.NotedForExileDraw", "Player.NotedForStargate"}) {
         const FaceSupport support =
             checkCard(QStringLiteral("A:SP$ Draw | Defined$ %1 | NumCards$ 1").arg(QString::fromLatin1(noter)));
         ASSERT_EQ(support.abilities.size(), 1);
-        EXPECT_FALSE(support.abilities[0].supported) << noter;
-        EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:Draw.") + QString::fromLatin1(noter)))
-            << noter << ": " << reasonsOf(support).toStdString();
+        EXPECT_TRUE(support.abilities[0].supported) << noter << ": " << reasonsOf(support).toStdString();
     }
-    // The Bookkeeping note itself is not read: without it there is no noted player to name.
     const FaceSupport note =
         checkCard(QStringLiteral("A:SP$ Bookkeeping | Defined$ You | NoteCards$ Self | NoteCardsFor$ ExileDraw"));
     ASSERT_EQ(note.abilities.size(), 1);
-    EXPECT_FALSE(note.abilities[0].supported) << reasonsOf(note).toStdString();
+    EXPECT_TRUE(note.abilities[0].supported) << reasonsOf(note).toStdString();
+    // A note that names no player, and a Draw for players noted under no name, stay manual.
+    for (const char *line :
+         {"A:SP$ Bookkeeping | NoteCards$ Self | NoteCardsFor$ ExileDraw", "A:SP$ Draw | Defined$ Player.NotedFor"}) {
+        const FaceSupport manual = checkCard(QString::fromLatin1(line));
+        ASSERT_EQ(manual.abilities.size(), 1);
+        EXPECT_FALSE(manual.abilities[0].supported) << line;
+    }
 }
 
 // Gollum, Obsessed Stalker: the players who lost life are the opponents with a named Effect in the

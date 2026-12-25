@@ -199,6 +199,18 @@ const char *kScripts[][2] = {
      "T:Mode$ BecomeRenowned | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"renown_hero", "Name:Test Renown Hero\nManaCost:1 W\nTypes:Creature Human Warrior\nPT:2/2\nK:Renown:1\n"},
+    {"renown_solemnity", "Name:Test Renown Solemnity\nManaCost:2\nTypes:Artifact\n"
+                         "S:Mode$ CantPutCounter | ValidCard$ Creature.YouCtrl | CounterType$ P1P1 | Description$ no "
+                         "counters\n"},
+    {"renown_doubler", "Name:Test Renown Doubler\nManaCost:2 G\nTypes:Enchantment\n"
+                       "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
+                       "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                       "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                       "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"renown_opaque", "Name:Test Renown Opaque\nManaCost:2\nTypes:Artifact\n"
+                      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
+                      "ReplaceWith$ Mystery | Description$ unreadable\n"
+                      "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"copy_watcher", "Name:Test Copy Watcher\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ SpellCopy | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -236,6 +248,9 @@ std::string makeDeck()
                              "Test Adapter",
                              "Test Renown Watcher",
                              "Test Renown Hero",
+                             "Test Renown Solemnity",
+                             "Test Renown Doubler",
+                             "Test Renown Opaque",
                              "Test Copy Watcher",
                              "Test Copy Target",
                              "Test Copier"}) {
@@ -261,6 +276,20 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
     ResponseContainer rc{0};
+
+    void dealRenownCombat(Server_Card *hero)
+    {
+        game->setActivePhase(kDeclareAttackers);
+        ASSERT_EQ(declare(players[0], hero, 1), Response::RespOk);
+        ASSERT_EQ(confirm(players[0]), Response::RespOk);
+        game->setActivePhase(6); // declare blockers
+        ASSERT_EQ(confirmBlocks(players[1]), Response::RespOk);
+        GameCommand command;
+        command.MutableExtension(Command_DealCombatDamage::ext);
+        GameEventStorage dealGes;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, dealGes), Response::RespOk);
+        dealGes.sendToGame(game);
+    }
 
     void SetUp() override
     {
@@ -1037,6 +1066,45 @@ TEST_F(TriggerModes4Test, RenownCombatDamageMakesTheCreatureRenownedAndOffers)
     }
     EXPECT_EQ(renownedSteps, 1) << "the resolve records the renowned flag for undo";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_FALSE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
+}
+
+TEST_F(TriggerModes4Test, RenownCountersGoThroughCounterReplacementsAndStillRenown)
+{
+    // CR 614.5: a doubler applies to the renown counters.
+    startGame();
+    place(players[0], "Test Renown Doubler", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    hero->setPT(QStringLiteral("2/2"));
+    dealRenownCombat(hero);
+    EXPECT_TRUE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 2);
+}
+
+TEST_F(TriggerModes4Test, RenownStillBecomesRenownedWhenTheCountersAreReducedToZero)
+{
+    // CR 702.112a / CR 609.3: no counters land (can't be put), yet the creature becomes renowned and triggers.
+    startGame();
+    place(players[0], "Test Renown Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Renown Solemnity", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    hero->setPT(QStringLiteral("2/2"));
+    dealRenownCombat(hero);
+    EXPECT_TRUE(hero->isRenowned());
+    EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "Mode$ BecomeRenowned";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_FALSE(hero->isRenowned());
+}
+
+TEST_F(TriggerModes4Test, RenownLeavesAnUnreadableCounterReplacementToThePlayers)
+{
+    startGame();
+    place(players[0], "Test Renown Opaque", ZoneNames::TABLE);
+    Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
+    hero->setPT(QStringLiteral("2/2"));
+    dealRenownCombat(hero);
     EXPECT_FALSE(hero->isRenowned());
     EXPECT_EQ(hero->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
 }

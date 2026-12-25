@@ -184,7 +184,9 @@ struct GameScalars
     int serverUntapTurn = -1;
     QSet<int> serverUntapKeptTapped;
     int turnNumber = 0;
-    int dayTime = 0; ///< Server_Game::DayTime
+    int dayTime = 0;                   ///< Server_Game::DayTime
+    QSet<int> enduringStory;           ///< Storied latch
+    bool enduringStoryTracked = false; ///< whether the game tracks the latch
     int startingPlayerId = -1;
     QHash<int, int> turnsTaken;
     int rolledFirstPlayer = -1;

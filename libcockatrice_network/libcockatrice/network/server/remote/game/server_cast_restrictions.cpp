@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -97,7 +98,8 @@ bool eachProvider(Server_Game *game,
         }
         for (const rules::ScriptAbility &line : face->statics) {
             rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
-            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone) || spec.commandZone) {
+            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone) || spec.commandZone ||
+                spec.stackZone) {
                 continue;
             }
             if (visit({controller, card, face, spec})) {
@@ -110,6 +112,56 @@ bool eachProvider(Server_Game *game,
         for (const Server_Card *card : permanentsOf(player)) {
             if (scan(player, card, false)) {
                 return true;
+            }
+        }
+    }
+    // A card in the command zone (a vanguard or scheme card) works through its `EffectZone$ Command` statics.
+    for (Server_Player *player : livePlayers(game)) {
+        Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        for (const Server_Card *card : command->getCards()) {
+            if (!card || card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
+                if (spec.kind != kind || !spec.isSupported() || !spec.commandZone || spec.everyZone) {
+                    continue;
+                }
+                if (visit({player, card, face, spec})) {
+                    return true;
+                }
+            }
+        }
+    }
+    // SPLIT-SECOND: the statics of every spell on any player's stack work while that spell is there.
+    for (Server_Player *player : livePlayers(game)) {
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        if (!stack) {
+            continue;
+        }
+        for (const Server_Card *card : stack->getCards()) {
+            if (!card || card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
+                if (spec.kind != kind || !spec.isSupported() || !spec.stackZone) {
+                    continue;
+                }
+                if (visit({player, card, face, spec})) {
+                    return true;
+                }
             }
         }
     }
@@ -151,6 +203,11 @@ bool eachProvider(Server_Game *game,
         }
     }
     return false;
+}
+
+QString providerName(const Provider &p)
+{
+    return p.card ? p.card->getName() : (p.effect ? p.effect->sourceName : QString());
 }
 
 bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, const Provider &p)
@@ -202,14 +259,14 @@ bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
         case S::None:
             return true;
         case S::EnchantedBy:
-            return p.card->getEnchantedPlayerId() == casterId;
+            return p.card && p.card->getEnchantedPlayerId() == casterId;
         case S::EnchantedController: {
-            const Server_Card *host = p.card->getParentCard();
+            const Server_Card *host = p.card ? p.card->getParentCard() : nullptr;
             return host && host->getZone() && host->getZone()->getPlayer()->getPlayerId() == casterId;
         }
         case S::AttackedBySourceThisCombat: {
             const Server_Card *attacker = p.card;
-            if (!attacker->getZone()) {
+            if (!attacker || !attacker->getZone()) {
                 return false;
             }
             const CombatAttack *attack =
@@ -220,7 +277,8 @@ bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
     return false;
 }
 
-bool cardMatches(const rules::CardScriptLibrary &library,
+bool cardMatches(Server_Game *game,
+                 const rules::CardScriptLibrary &library,
                  const Provider &p,
                  const Server_Card *card,
                  int cardControllerId)
@@ -229,11 +287,40 @@ bool cardMatches(const rules::CardScriptLibrary &library,
         return true;
     }
     // `ValidCard$ Card.EffectSource`: the card the hosting Effect came from is the line's own source.
-    if (p.spec.effectSource && card != p.card) {
+    if (p.spec.effectSource && (!p.card || card != p.card)) {
         return false;
     }
-    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
-                                     p.card->getParentCard() == card, p.card);
+    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
+                                     p.card && card == p.card, p.card && p.card->getParentCard() == card, p.card);
+    // `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` / `ValidExile Card.ExiledWithSource`: the cards the
+    // hosting permanent exiled and still holds in exile; `sharesNameWith RememberedLKI`: the cards a hosting Effect
+    // remembered. A slot nobody fills stays Unknown, so the restriction is never judged against a guessed set.
+    if (!p.effect && game && p.card) {
+        facts.exiledRef.names.known = true;
+        for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
+            const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
+            if (cf.nameKnown) {
+                if (!facts.exiledRef.names.names.contains(cf.name)) {
+                    facts.exiledRef.names.names.append(cf.name);
+                }
+            } else if (!cf.nameless) {
+                facts.exiledRef.names.known = false;
+            }
+        }
+    } else if (p.effect && p.effect->remembers) {
+        facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
+        for (const Server_Card *remembered : p.effect->remembered) {
+            const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
+            if (cf.nameKnown) {
+                if (!facts.rememberedRef.names.names.contains(cf.name)) {
+                    facts.rememberedRef.names.names.append(cf.name);
+                }
+            } else if (!cf.nameless) {
+                facts.rememberedRef.names.known = false;
+            }
+        }
+    }
     if (p.effect) {
         markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
         // 504: `Card.NamedCard` / `Card.ChosenColor` read the choice the Effect's spell made; the source card that
@@ -271,7 +358,7 @@ bool spellCmcExceeds(Server_Game *game,
         if (anyTypeChangingStatic(livePlayers(game), library)) {
             // Fails open (the cast stays allowed), but on record: a static may have turned permanents into or out of
             // lands.
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
                               QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
             return false;
         }
@@ -286,7 +373,7 @@ bool spellCmcExceeds(Server_Game *game,
                 if (!facts.typesKnown || facts.typesMutable) {
                     // Fails open (the cast stays allowed), but on record: the land count can't be read.
                     gaplog::recordGap(
-                        game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+                        game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
                         QStringLiteral("cmcGT$ Land: a permanent's types can't be read"), QStringLiteral("cast"));
                     return false;
                 }
@@ -294,7 +381,7 @@ bool spellCmcExceeds(Server_Game *game,
             }
         }
         if (limit < 0) {
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
                               QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
             return false;
         }
@@ -340,7 +427,8 @@ QString activationRefusal(Server_Game *game,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
-                          bool manaAbilityTaps)
+                          bool manaAbilityTaps,
+                          const rules::CardFace *face)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -355,11 +443,12 @@ QString activationRefusal(Server_Game *game,
         }
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
-    const bool isMana = !ability || ability->api == QLatin1String("Mana");
-    const bool isLoyalty =
+    static const rules::CardFace noFace;
+    const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
+    const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
+    const bool isPowerUp =
         ability &&
-        ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-            0;
+        ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
     // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
     const bool hasTapCost = ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
@@ -383,19 +472,24 @@ QString activationRefusal(Server_Game *game,
             facts.isManaAbility = isMana;
             facts.isLoyaltyAbility = isLoyalty;
             facts.isTapCost = hasTapCost;
+            facts.isPowerUpAbility = isPowerUp;
+            facts.isCyclingAbility = ability && ability->api == QLatin1String("Cycling");
             if (p.spec.saSelector.matches(facts) == rules::Match::No) {
                 return false;
             }
+        }
+        if (!casterSuffixHolds(game, p, activatorId)) {
+            return false; // `Activator$ Player.EnchantedBy`
         }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }
         if (!p.spec.affectedZones.contains(zone) ||
             !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) ||
-            !cardMatches(library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
+            !cardMatches(game, library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
             return false;
         }
-        reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), p.card->getName());
+        reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), providerName(p));
         return true;
     });
     return reason;
@@ -417,7 +511,7 @@ bool activationHasFlash(Server_Game *game,
         return kindMatches &&
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
-               cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+               cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
 
@@ -429,7 +523,7 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     bool twice = false;
     int additional = 0;
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
-        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
+        if (cardMatches(game, library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
             conditionHolds(game, library, p)) {
             // OnlySourceAbs$: the extra activations are the source card's alone.
             if (p.spec.onlySourceAbs && p.card != source) {
@@ -466,7 +560,7 @@ QString castRestriction(Server_Game *game,
         if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
-            !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
+            !cardMatches(game, library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
         if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None &&
@@ -514,7 +608,7 @@ QString castRestriction(Server_Game *game,
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
                 return false;
             }
-            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spellName);
+            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(providerName(p), spellName);
             return true;
         }
         if (p.spec.numLimit > 0) {
@@ -539,11 +633,10 @@ QString castRestriction(Server_Game *game,
             if (priorCasts < p.spec.numLimit) {
                 return false;
             }
-            reason =
-                QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
+            reason = QStringLiteral("%1 limits spells cast each turn to %2").arg(providerName(p)).arg(p.spec.numLimit);
             return true;
         }
-        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spellName);
+        reason = QStringLiteral("%1 forbids casting %2").arg(providerName(p), spellName);
         return true;
     });
     return reason;
@@ -604,12 +697,17 @@ bool flashPermission(Server_Game *game,
             return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
-                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   cardMatches(game, library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   (p.spec.flashPhase < 0 || game->getActivePhase() == p.spec.flashPhase) &&
+                   (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::Any ||
+                    (game->getActivePlayer() == p.controller->getPlayerId()) ==
+                        (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::You)) &&
                    // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
-    return flash || castFlashThroughPermission(game, casterId, spell);
+    return flash || castFlashThroughPermission(game, casterId, spell) ||
+           castFlashThroughPriceOnlyStatic(game, library, casterId, spell);
 }
 } // namespace
 

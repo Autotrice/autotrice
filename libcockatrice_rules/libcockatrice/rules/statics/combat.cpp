@@ -19,11 +19,24 @@ namespace statics
 /// and bit 8 for Station when the stationed permanent is a Spacecraft (`Activated.Station+Spacecraft`; the caller
 /// knows that type). Returns false, with @p reasons filled, for any form that is not read (`Value$ X`, another
 /// ValidCard, ...).
-bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons)
+bool readTapPowerValue(const ScriptAbility &ability,
+                       int &kinds,
+                       bool &toughness,
+                       int &bonus,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars,
+                       QString *validCard,
+                       int *powerMultiple)
 {
     kinds = 0;
     toughness = false;
     bonus = 0;
+    if (validCard) {
+        validCard->clear();
+    }
+    if (powerMultiple) {
+        *powerMultiple = 0;
+    }
     const size_t before = size_t(reasons.size());
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
@@ -55,7 +68,15 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
     if (kinds == 0 && size_t(reasons.size()) == before) {
         reasons.append(QStringLiteral("static:TapPowerValue:ValidSA"));
     }
-    if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+    // Which creatures the static speaks for: itself, or the creatures its controller controls (every one, or those
+    // whose toughness is above their power). The server judges the selector per paying creature.
+    const QString validWord = ability.param(QStringLiteral("ValidCard")).trimmed();
+    if (validWord == QLatin1String("Card.Self") || validWord == QLatin1String("Creature.YouCtrl") ||
+        validWord == QLatin1String("Creature.powerLTtoughness+YouCtrl")) {
+        if (validCard) {
+            *validCard = validWord;
+        }
+    } else {
         reasons.append(QStringLiteral("static:TapPowerValue:ValidCard$ ") + ability.param(QStringLiteral("ValidCard")));
     }
     const QString value = ability.param(QStringLiteral("Value")).trimmed();
@@ -65,6 +86,9 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
         toughness = true;
     } else if (numeric && amount >= 0 && amount <= 1000) {
         bonus = amount;
+    } else if (svars && powerMultiple && svars->contains(value) &&
+               svars->value(value).trimmed() == QLatin1String("Count$CardPower/Twice")) {
+        *powerMultiple = 2; // "as though its power were tripled": twice its power more
     } else {
         reasons.append(QStringLiteral("static:TapPowerValue:Value$ ") + value);
     }
@@ -92,7 +116,9 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         int kinds = 0;
         int bonus = 0;
         bool toughness = false;
-        readTapPowerValue(ability, kinds, toughness, bonus, reasons);
+        int multiple = 0;
+        QString validCard;
+        readTapPowerValue(ability, kinds, toughness, bonus, reasons, &face.svars, &validCard, &multiple);
         return true;
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {
@@ -191,8 +217,8 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
-    if (const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
-        combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
+    const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
+    if (combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
         combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
         // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual.
@@ -214,6 +240,22 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
             reasons.append(QStringLiteral("static:mode.") + mode);
         }
         return true;
+    }
+    // A combat restriction whose gate or selector the combat check cannot judge: name why, so the blocker is the
+    // specific piece rather than the bare mode. Anything that names no reason stays with the caller's veto.
+    if (combat.kind != CombatRestriction::None) {
+        const size_t before = size_t(reasons.size());
+        const QString prefix = QStringLiteral("static:") + ability.api + QLatin1Char(':');
+        for (const QString &reason : combat.reasons) {
+            reasons.append(prefix + reason);
+        }
+        for (const QString &reason : combat.condition.unmeasurable(face.svars)) {
+            reasons.append(prefix + reason);
+        }
+        for (const QString &reason : combat.unreadableX(face.svars)) {
+            reasons.append(prefix + reason);
+        }
+        return size_t(reasons.size()) != before;
     }
     return false;
 }

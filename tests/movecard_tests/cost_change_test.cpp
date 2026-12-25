@@ -171,6 +171,27 @@ const char *kScripts[][2] = {
     {"tither", "Name:Test Tither\nManaCost:1 W\nTypes:Creature Human\nPT:2/1\n"
                "S:Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
                "Amount$ 1 | Condition$ PlayerTurn\n"},
+    // Curse of Silence, without the chosen name.
+    {"curse", "Name:Test Curse\nManaCost:W\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
+              "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Player.EnchantedBy | Amount$ 2\n"},
+    // Hinata, Dawn-Crowned.
+    {"counter", "Name:Test Target Counter\nManaCost:1 U R W\nTypes:Creature Spirit\nPT:4/4\n"
+                "S:Mode$ ReduceCost | Activator$ You | Type$ Spell | Amount$ X | Relative$ True\n"
+                "S:Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ X | Relative$ True\n"
+                "SVar:X:TargetedObjectsDistinct$Amount\n"},
+    // Fireball's and Officious Interrogation's own raises.
+    {"beyond", "Name:Test Beyond\nManaCost:3 R\nTypes:Sorcery\n"
+               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | TargetMin$ 0 | TargetMax$ 5\n"
+               "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ IncreaseCost | Relative$ True | "
+               "EffectZone$ All\nSVar:IncreaseCost:TargetedObjects$Amount/Minus.1\n"},
+    {"colored", "Name:Test Colored Beyond\nManaCost:W U\nTypes:Sorcery\n"
+                "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | TargetMin$ 0 | TargetMax$ 5\n"
+                "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ IncreaseCost | Relative$ True | "
+                "Cost$ W U | EffectZone$ All\nSVar:IncreaseCost:TargetedObjects$Amount/Minus.1\n"},
+    // Monastery Siege, Dragons.
+    {"siege", "Name:Test Siege\nManaCost:2 U\nTypes:Enchantment\n"
+              "S:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | "
+              "Type$ Spell | Amount$ 2\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -221,7 +242,12 @@ std::string makeDeck(bool withBanner)
                              "Test Morph Tax",
                              "Test Dasher",
                              "Test Blitzer",
-                             "Test Tither"}) {
+                             "Test Tither",
+                             "Test Curse",
+                             "Test Target Counter",
+                             "Test Beyond",
+                             "Test Colored Beyond",
+                             "Test Siege"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1210,8 +1236,9 @@ TEST_F(CostChangeTest, AMorphCostStaticLeavesAbilitiesAndSpellsAlone)
     EXPECT_EQ(spell.response.adjustments_size(), 0);
 }
 
-/// #2564: the server never offers a dash or blitz cast, so a discount for one is not applied but the payer is told.
-TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
+/// #2564: a dash or blitz discount is read from how the spell is cast, so an ordinary cast neither gets it nor is
+/// left to the payer.
+TEST_F(CostChangeTest, ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast)
 {
     for (const char *source : {"Test Dasher", "Test Blitzer"}) {
         delete game;
@@ -1223,7 +1250,7 @@ TEST_F(CostChangeTest, ADashOrBlitzDiscountIsLeftToThePayer)
         GameEventStorage preview;
         const Paid planned = pay(p, charm, preview, Pay{.preview = true});
         ASSERT_EQ(planned.code, Response::RespOk);
-        EXPECT_TRUE(planned.hasIssueContaining(source)) << source;
+        EXPECT_FALSE(planned.hasIssueContaining("may be changed")) << source;
         EXPECT_EQ(planned.response.adjustments_size(), 0) << source;
     }
 }
@@ -1259,4 +1286,118 @@ TEST_F(CostChangeTest, AUnionTaxPricesSpellsAndLeavesAbilitiesToThePayer)
     const Paid ability = preview(opponent, zone(opponent, ZoneNames::STACK)->getCards().last());
     ASSERT_EQ(ability.code, Response::RespOk);
     EXPECT_TRUE(ability.hasIssueContaining("Test Tither"));
+}
+
+Response::ResponseCode aimAtPlayer(Server_Player *player, Server_Card *spell, Server_Player *target)
+{
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(player->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(target->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdCreateArrow(cmd, rc, ges);
+}
+
+/// `Activator$ Player.EnchantedBy`: only the enchanted player pays more, whoever controls the Aura.
+TEST_F(CostChangeTest, ACurseRaisesOnlyTheEnchantedPlayersSpells)
+{
+    startGame();
+    Server_Card *curse = put(players[0], "Test Curse");
+    const auto cost = [](Server_Player *player, Server_Card *spell) {
+        GameEventStorage ges;
+        return pay(player, spell, ges, Pay{.preview = true}).response.cost();
+    };
+    Server_Card *own = put(players[0], "Test Charm", ZoneNames::STACK);
+    Server_Card *other = put(players[1], "Test Charm", ZoneNames::STACK);
+    curse->setEnchantedPlayerId(players[1]->getPlayerId());
+    EXPECT_EQ(cost(players[0], own), "2 W");
+    EXPECT_EQ(cost(players[1], other), "4 W");
+    curse->setEnchantedPlayerId(players[0]->getPlayerId());
+    EXPECT_EQ(cost(players[0], own), "4 W");
+    EXPECT_EQ(cost(players[1], other), "2 W");
+}
+
+/// `TargetedObjectsDistinct$Amount`: {1} less for your spells and {1} more for an opponent's, for each target.
+TEST_F(CostChangeTest, APriceByTargetsFollowsTheArrows)
+{
+    startGame();
+    put(players[0], "Test Target Counter");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *king = put(players[1], "Test King");
+    for (int i = 0; i < 2; ++i) {
+        Server_Player *p = players[i];
+        Server_Card *spell = put(p, "Test Aimed", ZoneNames::STACK);
+        ASSERT_EQ(aimAt(p, spell, king), Response::RespOk);
+        GameEventStorage g1;
+        const Paid one = pay(p, spell, g1, Pay{.preview = true});
+        EXPECT_EQ(one.response.cost(), i == 0 ? "2 W" : "4 W");
+        EXPECT_FALSE(one.hasIssueContaining("may be changed"));
+    }
+    // The raise of Test Beyond itself counts the same two targets: 3 R + 1 beyond the first, then -2 or +2.
+    for (int i = 0; i < 2; ++i) {
+        Server_Player *p = players[i];
+        Server_Card *spell = put(p, "Test Beyond", ZoneNames::STACK);
+        ASSERT_EQ(aimAt(p, spell, king), Response::RespOk);
+        ASSERT_EQ(aimAt(p, spell, bear), Response::RespOk);
+        GameEventStorage g2;
+        EXPECT_EQ(pay(p, spell, g2, Pay{.preview = true}).response.cost(), i == 0 ? "2 R" : "6 R");
+    }
+}
+
+/// `TargetedObjects$Amount/Minus.1`: nothing for the first target, one more (or one more `Cost$`) for each after it.
+TEST_F(CostChangeTest, TargetsBeyondTheFirstRaiseTheCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *king = put(players[1], "Test King");
+    const auto preview = [p](Server_Card *spell) {
+        GameEventStorage ges;
+        return pay(p, spell, ges, Pay{.preview = true});
+    };
+    Server_Card *generic = put(p, "Test Beyond", ZoneNames::STACK);
+    EXPECT_TRUE(preview(generic).hasIssueContaining("Test Beyond")); // no target yet: the cost isn't known
+    const char *genericCosts[] = {"3 R", "4 R", "5 R"};
+    Server_Card *colored = put(p, "Test Colored Beyond", ZoneNames::STACK);
+    const char *coloredCosts[] = {"W U", "W U W U", "W U W U W U"};
+    for (int i = 0; i < 3; ++i) {
+        for (Server_Card *spell : {generic, colored}) {
+            ASSERT_EQ(i == 0   ? aimAt(p, spell, bear)
+                      : i == 1 ? aimAt(p, spell, king)
+                               : aimAtPlayer(p, spell, players[1]),
+                      Response::RespOk);
+            const Paid priced = preview(spell);
+            EXPECT_EQ(priced.response.cost(), spell == generic ? genericCosts[i] : coloredCosts[i]) << i;
+            EXPECT_FALSE(priced.hasIssueContaining("may be changed")) << i;
+        }
+    }
+}
+
+/// `ValidTarget$ You,Card.YouCtrl+inZoneBattlefield`: an opponent's spell aimed at you or your permanent costs {2}
+/// more.
+TEST_F(CostChangeTest, ATaxOnSpellsAimedAtYouReadsPlayerTargets)
+{
+    startGame();
+    put(players[0], "Test Siege");
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    const auto cost = [this](auto aim, int caster) {
+        Server_Card *spell = put(players[caster], "Test Beyond", ZoneNames::STACK);
+        EXPECT_EQ(aim(players[caster], spell), Response::RespOk);
+        GameEventStorage ges;
+        return pay(players[caster], spell, ges, Pay{.preview = true}).response.cost();
+    };
+    const auto at = [](Server_Card *card) {
+        return [card](Server_Player *p, Server_Card *spell) { return aimAt(p, spell, card); };
+    };
+    const auto atPlayer = [](Server_Player *target) {
+        return [target](Server_Player *p, Server_Card *spell) { return aimAtPlayer(p, spell, target); };
+    };
+    EXPECT_EQ(cost(atPlayer(players[0]), 1), "5 R");
+    EXPECT_EQ(cost(at(mine), 1), "5 R");
+    EXPECT_EQ(cost(atPlayer(players[1]), 1), "3 R");
+    EXPECT_EQ(cost(at(theirs), 1), "3 R");
+    EXPECT_EQ(cost(atPlayer(players[0]), 0), "3 R"); // your own spell
 }

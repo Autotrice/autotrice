@@ -294,6 +294,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         affected = definedOrder;
     }
     for (Server_Player *p : affected) {
+        // CANT-ACTION: a `Mode$ CantDiscard` static names this player against the caster's effect, so nothing is
+        // discarded from them.
+        if (discard && !serverrules::canDiscard(p, caster)) {
+            continue;
+        }
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
@@ -527,6 +532,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
                             : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
                             : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
+                            : destroy ? QStringLiteral("Destroy %1 permanent(s)").arg(amount)
                                       : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
                 for (Server_Card *c : candidates) {
                     PromptOption o;
@@ -759,7 +765,7 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
     QList<Server_Card *> toGrave;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *exileZone = p->getZones().value(ZoneNames::EXILE);
-    QList<Server_Card *> exiledInstead; // F2-5: exiled by another line the owner picked (no madness, no discard)
+    QList<Server_Card *> exiledInstead; // exiled by another line (F2-5: or one the owner picked), not by madness
     QList<Server_Card *> onTop;         // DISCARD-LIBRARY: the owner chose the top of the library, in discard order
     Server_CardZone *deckZone = p->getZones().value(ZoneNames::DECK);
     for (Server_Card *c : step.discarded) {
@@ -786,10 +792,16 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
+                continue;
+            }
+            // Another permanent's redirect (Rest in Peace, Leyline of the Void): exiled, and still discarded.
+            if (!verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                exiledInstead.append(c);
                 continue;
             }
         }

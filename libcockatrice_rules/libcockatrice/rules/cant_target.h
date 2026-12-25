@@ -41,7 +41,7 @@ struct CantTargetStatic
     /// the target of spells that can target only Walls"). The server reads the targeting object's own target line.
     bool hasSourceCanOnlyTarget = false;
     ValidSelector sourceCanOnlyTarget;
-    QStringList zones;                     ///< AffectedZone$ words, lower case; battlefield when absent
+    QStringList zones; ///< AffectedZone$ words, lower case; battlefield when absent
     StaticCondition condition;
     QStringList reasons;
 
@@ -65,6 +65,75 @@ struct CantTargetStatic
     }
 
     static CantTargetStatic parse(const ScriptAbility &ability);
+};
+
+/**
+ * MUST-TARGET: `S:Mode$ MustTarget | ValidSA$ Spell.OppCtrl,Activated.OppCtrl | ValidTarget$ <sel> | ValidZone$
+ * Battlefield` ("while an opponent is choosing targets for a spell or ability they control, they must choose at least
+ * one <sel> on the battlefield if able", Coalition Flag). Pure parse; the server reads the board whenever the targets
+ * of a spell or activated ability are read, so nothing is stored. A param, selector or zone it can't read is a reason.
+ */
+struct MustTargetStatic
+{
+    bool present = false;
+    ValidSelector card; ///< ValidTarget$: what at least one target must be
+    bool spell = false;
+    bool activated = false;
+    bool fromYou = false; ///< some ValidSA$ part says YouCtrl: the static's controller's own spells and abilities
+    bool fromOpp = false; ///< some part says OppCtrl
+    bool fromAny = false; ///< some part names no controller
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether a spell or ability controlled by the caster binds them, given whether the caster controls the static.
+    [[nodiscard]] bool bindsCaster(bool casterControls) const
+    {
+        return fromAny || (fromYou && casterControls) || (fromOpp && !casterControls);
+    }
+    static MustTargetStatic parse(const ScriptAbility &ability);
+};
+
+/**
+ * IGNORE-PROTECTION: `Mode$ IgnoreHexproof | IgnoreShroud | Activator$ <who> | ValidEntity$ <sel>[,<player word>]`
+ * hosted by an Effect ("until end of turn, your opponents and creatures they control with hexproof can be the targets
+ * of spells and abilities you control as though they didn't have hexproof"). The targeting check skips the named
+ * keyword on what ValidEntity$ names when the caster is one Activator$ names. Only the Effect-hosted form is read by
+ * the server, so a printed line stays manual. `Card.EffectSource` is the card that made the Effect.
+ */
+struct IgnoreProtectionStatic
+{
+    bool present = false;
+    bool hexproof = false; ///< Mode$ IgnoreHexproof (else IgnoreShroud)
+    ValidSelector card;    ///< the card part of ValidEntity$ (with EffectSource taken out)
+    bool hasCard = false;
+    bool effectSource = false; ///< the card part named `EffectSource`: the card that made the Effect
+    bool hasPlayer = false;    ///< ValidEntity$ lists a player word
+    ValidSelector::PlayerWord players = ValidSelector::PlayerWord::Player;
+    bool hasActivator = false;
+    ValidSelector::PlayerWord activator = ValidSelector::PlayerWord::Player;
+    bool rememberedActivator = false; ///< `Activator$ Player.IsRemembered`: the players the Effect remembered
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    [[nodiscard]] bool activatorMatches(bool casterControls) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return !hasActivator || activator == W::Player || (activator == W::You && casterControls) ||
+               (activator == W::Opponent && !casterControls);
+    }
+    [[nodiscard]] bool playerMatches(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return hasPlayer && (players == W::Player || (players == W::You && playerIsController) ||
+                             (players == W::Opponent && !playerIsController));
+    }
+    static IgnoreProtectionStatic parse(const ScriptAbility &ability);
 };
 
 /**

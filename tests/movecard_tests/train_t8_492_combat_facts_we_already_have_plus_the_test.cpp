@@ -101,13 +101,21 @@ TEST(T8_492CombatFacts, AttackingYouOrYourPWLKIReadsTheSameFact)
     attacker.attackingYouKnown = true;
     attacker.attackingYou = true;
     EXPECT_EQ(plain.matches(attacker), Match::Yes);
+    attacker.attackingYouLkiKnown = true;
+    attacker.attackingYouLki = true;
     EXPECT_EQ(lki.matches(attacker), Match::Yes);
-
+    // plain still reads the live fact, which is unchanged: attackingYou is still true.
+    EXPECT_EQ(plain.matches(attacker), Match::Yes);
+    // Now simulate the creature leaving combat: attackingYou becomes false but LKI stays true.
     attacker.attackingYou = false;
+    EXPECT_EQ(plain.matches(attacker), Match::No);
+    EXPECT_EQ(lki.matches(attacker), Match::Yes);
+    attacker.attackingYouLki = false;
     EXPECT_EQ(plain.matches(attacker), Match::No);
     EXPECT_EQ(lki.matches(attacker), Match::No);
 
-    // An unread attack is Unknown for both spellings, never a wrong No.
+    attacker.attackingYouLkiKnown = false;
+    EXPECT_EQ(lki.matches(attacker), Match::Unknown);
     attacker.attackingYouKnown = false;
     EXPECT_EQ(plain.matches(attacker), Match::Unknown);
     EXPECT_EQ(lki.matches(attacker), Match::Unknown);
@@ -124,6 +132,8 @@ TEST(T8_492CombatFacts, ValidAllLeavesOutHandAndLibraryForCombatSelectors)
     board.viewerId = 0;
     board.opponentIds = {1};
     CardFacts attacker = creature({QStringLiteral("Creature")});
+    attacker.attackingYouLkiKnown = true;
+    attacker.attackingYouLki = true;
     attacker.youControl = true;
     attacker.attacking = true;
     attacker.attackingYouKnown = true;
@@ -434,6 +444,6 @@ TEST_F(CombatLkiTest, AttackingYouSurvivesTheAttackerLeavingCombat)
     EXPECT_FALSE(bear->getAttacking());
     serverrules::invalidateActiveEvalCache(game);
     const CardFacts after = factsFor(game, server.library, players[1], everyone, bear);
-    EXPECT_TRUE(after.attackingYouKnown);
-    EXPECT_TRUE(after.attackingYou) << "the turn history keeps the declared attack";
+    EXPECT_FALSE(after.attackingYou) << "the creature left combat so it is no longer attacking";
+    EXPECT_TRUE(after.attackingYouLki) << "the turn history keeps the declared attack";
 }

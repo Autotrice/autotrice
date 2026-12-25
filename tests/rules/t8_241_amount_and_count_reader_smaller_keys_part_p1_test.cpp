@@ -50,17 +50,21 @@ TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, AttackersGreatestCardPower)
     EXPECT_TRUE(expr.usesTriggerAttackerCount()); // the declaration is the only event that supplies the list
     BoardView board;
     EXPECT_EQ(expr.evaluate(board), std::nullopt); // unset outside an attack trigger: no guess
-    board.triggeredAttackers = twoAttackers;
+    board.triggeredAttackers = {attacker(9)};
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // full declaration list alone is not read
+    board.triggeredMatchedAttackers = twoAttackers;
     EXPECT_EQ(expr.evaluate(board), 5);
 }
 
-// Witch-king, Sky Scourge: `SVar:X:TriggerObjectsAttackers$CardPower`, the attackers' total power.
+// Witch-king, Sky Scourge: `SVar:X:TriggerObjectsAttackers$CardPower`, the matched attackers' total power.
 TEST(T8_241AmountAndCountReaderSmallerKeysPartP1, AttackersCardPowerSums)
 {
     const CountExpr expr = parse("TriggerObjectsAttackers$CardPower");
     BoardView board;
     EXPECT_EQ(expr.evaluate(board), std::nullopt);
-    board.triggeredAttackers = twoAttackers;
+    board.triggeredAttackers = {attacker(9)};
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // full declaration list alone is not read
+    board.triggeredMatchedAttackers = twoAttackers;
     EXPECT_EQ(expr.evaluate(board), 7);
 }
 

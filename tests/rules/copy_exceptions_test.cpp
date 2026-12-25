@@ -98,14 +98,19 @@ TEST(CopyRememberTokens, ALaterLinkThatReadsThemStaysManual)
     EXPECT_TRUE(countersRead.unsupported.isEmpty()) << countersRead.unsupported.join(",").toStdString();
     EXPECT_TRUE(countersRead.tokensReadLater);
     EXPECT_TRUE(checkLine(head, counters).isEmpty());
-    // Any other link reading them stays manual.
+    // So is a goad on them (#3035).
     const QMap<QString, QString> goad{{"DBGoad", "DB$ Goad | Defined$ Remembered"}};
     const QString goadHead = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBGoad";
-    EXPECT_EQ(parseLine(goadHead, goad).unsupported, (QStringList{"param:CopyPermanent.RememberTokens"}));
-    EXPECT_FALSE(checkLine(goadHead, goad).isEmpty());
+    EXPECT_TRUE(parseLine(goadHead, goad).tokensReadLater);
+    EXPECT_EQ(checkLine(goadHead, goad), QStringList{});
+    // Any other link reading them stays manual.
+    const QMap<QString, QString> tap{{"DBTap", "DB$ Tap | Defined$ Remembered"}};
+    const QString tapHead = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap";
+    EXPECT_EQ(parseLine(tapHead, tap).unsupported, (QStringList{"param:CopyPermanent.RememberTokens"}));
+    EXPECT_FALSE(checkLine(tapHead, tap).isEmpty());
     // The reader may sit deeper in the chain, behind a link that reads nothing.
-    const QMap<QString, QString> deep{{"DBDraw", "DB$ Draw | NumCards$ 1 | SubAbility$ DBGoad"},
-                                      {"DBGoad", "DB$ Goad | Defined$ Remembered"}};
+    const QMap<QString, QString> deep{{"DBDraw", "DB$ Draw | NumCards$ 1 | SubAbility$ DBTap"},
+                                      {"DBTap", "DB$ Tap | Defined$ Remembered"}};
     EXPECT_FALSE(
         parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", deep).isSupported());
     // A condition on the remembered tokens, a delayed trigger that remembers them, or a link the check can't read.

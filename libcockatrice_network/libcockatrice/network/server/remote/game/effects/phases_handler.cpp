@@ -18,6 +18,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -32,6 +33,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -275,6 +277,23 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
     if (action == rules::TokenEffect::EndStep::None) {
         return QStringLiteral("EndOfTurn has an AtEOT$ the server does not run; resolve it by hand");
     }
+    if (link.has(QStringLiteral("ConditionActivationLimit"))) {
+        // This turn's activations of the ability that reached the link, this one included (counted at activation).
+        rules::ConditionCompare compare;
+        const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        Server_Card *activated = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
+        if (!rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionActivationLimit")).trimmed(),
+                                            compare) ||
+            !compare.operandSVar.isEmpty() || compare.op == rules::ConditionCompare::Mod || index < 0 || !activated) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
+            return QStringLiteral("EndOfTurn counts activations of an ability that was not activated here; resolve it "
+                                  "by hand");
+        }
+        if (!compare.test(activated->getActivationCount(index, ctx.game->getTurnEpoch()), compare.value)) {
+            return {}; // the condition failed: the link does nothing
+        }
+    }
     QList<EffectTarget> subjects;
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
     if (const QString reason = definedresolver::resolveCards(
@@ -401,6 +420,41 @@ QString planTargetPlayer(const EffectPlanContext &ctx, QList<EffectTarget> &subj
     return {};
 }
 
+/// "All nontoken artifacts phase out": every permanent on any battlefield that matches the link's AllValid$ selector.
+/// A card the selector can't be judged on refuses the whole link, so nothing is half phased out.
+QString planMass(const EffectPlanContext &ctx, const QString &selectorText, QList<EffectTarget> &subjects)
+{
+    if (!ctx.library) {
+        return QStringLiteral("no card scripts; resolve it by hand");
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
+    if (!selector.isSupported()) {
+        return QStringLiteral("the AllValid$ selector is not one the server can read; resolve it by hand");
+    }
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            // `Other` leaves out the resolving source; `IsRemembered` reads what earlier links remembered.
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                          ctx.sourcePermanent && card == ctx.sourcePermanent);
+            facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+            facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            const rules::Match match = selector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                    .arg(nameOf(card), selectorText);
+            }
+            if (match == rules::Match::Yes) {
+                subjects.append({nullptr, card, player});
+            }
+        }
+    }
+    if (subjects.size() > kMassCap) {
+        subjects.clear();
+        return QStringLiteral("too many permanents to phase out at once; resolve it by hand");
+    }
+    return {};
+}
+
 /// "All phased-out creatures phase in and all creatures with phasing phase out". A creature that phased out indirectly
 /// phases in with its host, never by itself (CR 702.26g).
 QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QList<EffectTarget> &returning)
@@ -476,8 +530,12 @@ public:
         QList<EffectTarget> subjects;
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
+            const bool massBySelector = !link.has(QStringLiteral("PhaseInOrOut")) &&
+                                        !link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"));
             const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
-                                                                            : planTargetPlayer(ctx, subjects);
+                                   : massBySelector
+                                       ? planMass(ctx, link.param(QStringLiteral("AllValid")).trimmed(), subjects)
+                                       : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }

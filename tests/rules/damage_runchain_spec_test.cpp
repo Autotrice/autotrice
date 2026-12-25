@@ -356,8 +356,9 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
              "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
              // Anthem of Rakdos
              "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
-             "ValidSource$ Creature.EquippedBy",                                                // Mjölnir
-             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl",                                    // Fire Servant
+             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting (#3119)
+             "ValidSource$ Creature.EquippedBy",             // Mjölnir
+             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl", // Fire Servant
          }) {
         const ReplacementSpec spec = twice(QString::fromLatin1(filters));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
@@ -369,8 +370,6 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
 
 TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFilter)
 {
-    // Curse of Bloodletting: the player the Aura enchants is no target form the damage check reads.
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::Unsupported);
     // Bitter Feud: a source controlled by a chosen or remembered player, and the other chosen player.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.RememberedPlayerCtrl,Emblem.RememberedPlayerCtrl | "
                                    "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen"))
