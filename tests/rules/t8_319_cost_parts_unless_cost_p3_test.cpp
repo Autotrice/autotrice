@@ -100,10 +100,14 @@ TEST(T8319CostPartsUnlessCostP3, GainControlPicksAPermanentTheTriggersPlayerDoes
     EXPECT_EQ(links[0].param(QStringLiteral("RememberChosen")), QStringLiteral("True"));
     EXPECT_EQ(links[1].api, QStringLiteral("GainControl"));
     EXPECT_EQ(links[1].param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
-    // Each age counter is its own pick.
+    // Each age counter is one more distinct permanent: one ChooseCard of that many, then one GainControl.
     UnlessSpec twice = spec;
     twice.repeatPayments = 2;
-    EXPECT_EQ(twice.paymentLinks().size(), 4);
+    const QList<ScriptAbility> pair = twice.paymentLinks();
+    ASSERT_EQ(pair.size(), 2);
+    EXPECT_EQ(pair[0].param(QStringLiteral("Amount")), QStringLiteral("2"));
+    EXPECT_EQ(pair[1].api, QStringLiteral("GainControl"));
+    EXPECT_FALSE(links[0].has(QStringLiteral("Amount")));
     EXPECT_FALSE(specOf(QStringLiteral("GainControl<2/Land.YouDontCtrl>")).isSupported());
 }
 

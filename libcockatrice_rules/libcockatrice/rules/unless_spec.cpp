@@ -1082,9 +1082,18 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
             const bool counterOnOther = takesControl || (each.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
                                                          where != QLatin1String("CARDNAME"));
             // t8-644: a per-counter cost on another permanent is one pick and PutCounter for each counter.
-            const int rounds = counterOnOther && !perCounter.isEmpty() ? qMax(0, repeatPayments) : 1;
+            // t8-319: control of several permanents is one ChooseCard of that many distinct ones (a pick per counter
+            // would each be planned against the board before any of them changed hands, so one could repeat).
+            const int rounds = counterOnOther && !takesControl && !perCounter.isEmpty() ? qMax(0, repeatPayments) : 1;
+            const int takenCount = takesControl && !perCounter.isEmpty() ? qMax(0, repeatPayments) : 1;
             for (int round = 0; round < rounds; ++round) {
+                if (takesControl && takenCount < 1) {
+                    break;
+                }
                 links.append(linkOf(each, who));
+                if (takesControl && takenCount > 1) {
+                    links.last().params.append({QStringLiteral("Amount"), QString::number(takenCount)});
+                }
                 if (counterOnOther && round > 0) {
                     // A repeated pick (one per counter) leaves only its own card remembered for its PutCounter.
                     links.last().params.append({QStringLiteral("ForgetOtherRemembered"), QStringLiteral("True")});

@@ -430,6 +430,21 @@ protected:
         ges.sendToGame(game);
     }
 
+    /// Answers whatever prompt is pending (the pay question, then a pick of a permanent) with option 0, until none is.
+    void answerAll(Server_Player *player)
+    {
+        for (int guard = 0; game->getPendingResolve() && guard < 8; ++guard) {
+            const PendingResolve *pending = game->getPendingResolve();
+            Command_PromptResponse response;
+            response.set_prompt_id(pending->promptId);
+            response.add_option(0);
+            GameEventStorage ges;
+            ResponseContainer rc2(0);
+            ASSERT_EQ(player->cmdPromptResponse(response, rc2, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+    }
+
     void undoResolve(Server_Player *player)
     {
         GameCommand command;
@@ -746,6 +761,57 @@ TEST_F(CumulativeUpkeepTest, GainingControlOfALandPaysTheUpkeepAndUndoes)
         taken = taken || card->getName() == QStringLiteral("Forest");
     }
     EXPECT_TRUE(taken) << "the opponent's land is now under the payer's control";
+}
+
+// t8-319: with two age counters each pick takes a different land, so the payer ends up with all three.
+TEST_F(CumulativeUpkeepTest, GainingControlIsPaidOncePerAgeCounterWithDifferentLands)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Grab Wall");
+    ASSERT_NE(wall, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(put(players[1], "Forest"), nullptr);
+    }
+    const auto forestsOf = [this](int who) {
+        int count = 0;
+        for (const Server_Card *card : zone(players[who], ZoneNames::TABLE)->getCards()) {
+            count += card->getName() == QStringLiteral("Forest") ? 1 : 0;
+        }
+        return count;
+    };
+    const auto payUpkeep = [this]() {
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+        answerAll(players[0]);
+    };
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    payUpkeep();
+    EXPECT_EQ(forestsOf(0), 1);
+    toNextUpkeepOfPlayerZero();
+    payUpkeep();
+    EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(forestsOf(0), 3) << "two age counters take two different lands";
+    EXPECT_EQ(forestsOf(1), 0);
+}
+
+// t8-319: two age counters owe two lands; with only one left the cost can't be paid and the permanent is sacrificed.
+TEST_F(CumulativeUpkeepTest, GainingControlNeedsAsManyLandsAsAgeCounters)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Grab Wall");
+    ASSERT_NE(wall, nullptr);
+    ASSERT_NE(put(players[1], "Forest"), nullptr);
+    ASSERT_NE(put(players[1], "Forest"), nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    answerAll(players[0]);
+    ASSERT_EQ(ageOf(wall), 1);
+    toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    answerAll(players[0]);
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, wall)) << "one land left for two age counters: not payable";
 }
 
 TEST_F(CumulativeUpkeepTest, ALifeCostDeclinedSacrificesAndLosesNoLife)
