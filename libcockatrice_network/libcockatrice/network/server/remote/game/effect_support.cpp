@@ -3576,7 +3576,8 @@ bool effectPreventsDamage(Server_Game *game,
                 return true;
             }
         }
-        const rules::Match colored = serverrules::playerProtectedFrom(game, library, victim, source);
+        const rules::Match colored =
+            serverrules::playerProtectedFrom(game, library, victim, source, sourceControllerId);
         if (colored == rules::Match::Yes) {
             if (effectName) {
                 *effectName = QStringLiteral("protection");
