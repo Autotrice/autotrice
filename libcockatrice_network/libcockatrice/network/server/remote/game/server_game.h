@@ -800,7 +800,7 @@ public:
     noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     /// A spell's cost was just paid (CostPayer): offers the SpellCast triggers whose `ValidSA$` reads what was spent
     /// (`Spell.ManaSpent GE4`, `Spell.Kicked`), now that it is known.
-    void noteSpellCostPaid(Server_Card *spell);
+    void noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCast = nullptr);
     void noteEntered(QObject *card);
     /// True when @p card entered via a manual move already tapped on arrival (not by an automated card effect).
     bool wasManuallyTappedOnMove(const QObject *card, int zoneChanges) const;

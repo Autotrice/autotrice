@@ -559,6 +559,9 @@ public:
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
     static rules::ManaConversion
     unlessConversion(Server_Game *game, const rules::CardScriptLibrary *library, Server_Player *payer);
+    /// Tells the players when @p spell, cast by an effect without paying its mana cost, still costs mana because of a
+    /// minimum (Trinisphere) or an increase (Thalia): the effect charged nothing, so they pay it by hand.
+    void noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const;
     /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
     /// All six pool counters as a ManaPool, restricted mana included.

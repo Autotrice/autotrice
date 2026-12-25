@@ -16,8 +16,10 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_granted_abilities.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QMap>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -28,6 +30,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -174,6 +177,52 @@ void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, 
     ges.enqueueGameEvent(event, playerId);
 }
 
+/// Panharmonicon-style `ValidMode$ RoomEntered` statics (Hama Pashar, Ruin Seeker): how many of them cover the room
+/// ability of @p dungeon, each making the ability trigger one more time. ValidCard$ is judged against the dungeon, as
+/// seen by the static's controller.
+int roomEnteredDoublers(Server_Game *game, const Server_Player *caster, const Server_Card *dungeon)
+{
+    Server_Room *room = game ? game->getRoom() : nullptr;
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !dungeon || !game->getAutomateCardEffects()) {
+        return 0;
+    }
+    const StaticGrants grants(game, *library, false, false, false, true);
+    int count = 0;
+    auto read = [&](const rules::ScriptAbility &line, const Server_Player *controller) {
+        const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(line);
+        if (!st.isSupported() || st.disable || st.cause != rules::PanharmoniconStatic::Cause::Room ||
+            st.condition.conditional || st.watcherRemembered || !st.modes.contains(QStringLiteral("RoomEntered"))) {
+            return;
+        }
+        const rules::CardFacts facts =
+            serverrules::factsOf(*library, dungeon, controller->getPlayerId() == caster->getPlayerId());
+        if (st.validCard.matches(facts) == rules::Match::Yes) {
+            ++count;
+        }
+    };
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        for (const Server_Card *host : serverrules::permanentsOf(controller)) {
+            if (host->getFaceDown()) {
+                continue;
+            }
+            if (const rules::CardFace *face = serverrules::faceOf(*library, host)) {
+                for (const rules::ScriptAbility &line : face->statics) {
+                    read(line, controller);
+                }
+            }
+            if (!grants.empty()) {
+                for (const GrantedStatic &granted : grants.of(host)) {
+                    if (!granted.uncertain) {
+                        read(granted.ability, controller);
+                    }
+                }
+            }
+        }
+    }
+    return count;
+}
+
 class VentureEffect : public PlannedEffect
 {
 public:
@@ -226,19 +275,33 @@ public:
         }
         mutators::setCardCounterByType(ges, playerId, command, dungeon, kRoomCounter, roomIndex);
 
-        // The room's ability triggers (309.4c): a trigger token whose effect is the room's SVar.
-        Server_Card *offer = caster->createTokenCard(
-            stack, {spec.name, QString()}, int(stack->getCards().size()), 0,
-            QStringLiteral("Room: %1. Resolve it, or move it away to decline.").arg(spec.roomNames.value(room)), true,
-            ges, false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
-        offer->setTokenScript(spec.key);
-        offer->setOfferedTriggerSvar(room);
+        // The room's ability triggers (309.4c): a trigger token whose effect is the room's SVar, once more for each
+        // `Mode$ Panharmonicon | ValidMode$ RoomEntered` static covering the dungeon.
+        const int offers = 1 + roomEnteredDoublers(caster->getGame(), caster, dungeon);
+        QVariantList extraOffers;
+        Server_Card *offer = nullptr;
+        for (int i = 0; i < offers; ++i) {
+            Server_Card *made = caster->createTokenCard(
+                stack, {spec.name, QString()}, int(stack->getCards().size()), 0,
+                QStringLiteral("Room: %1. Resolve it, or move it away to decline.").arg(spec.roomNames.value(room)),
+                true, ges, false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+            made->setTokenScript(spec.key);
+            made->setOfferedTriggerSvar(room);
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-        notice.set_card_id(offer->getId());
-        notice.set_card_name(spec.name.toStdString());
-        ges.enqueueGameEvent(notice, playerId);
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+            notice.set_card_id(made->getId());
+            notice.set_card_name(spec.name.toStdString());
+            ges.enqueueGameEvent(notice, playerId);
+            if (i == 0) {
+                offer = made;
+            } else {
+                extraOffers.append(made->getId());
+            }
+        }
+        if (!extraOffers.isEmpty()) {
+            step.data.insert(QStringLiteral("extraOffers"), extraOffers);
+        }
 
         step.cardId = offer->getId();
         undoSteps.append(step);
@@ -515,6 +578,9 @@ public:
     {
         if (step.cardId >= 0) {
             effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
+        }
+        for (const QVariant &extra : step.data.value(QStringLiteral("extraOffers")).toList()) {
+            effectsupport::withdrawOffers(game, {{step.playerId, extra.toInt()}}, ges);
         }
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (!p) {
