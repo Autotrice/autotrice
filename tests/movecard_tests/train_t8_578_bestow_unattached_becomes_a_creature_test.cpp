@@ -381,4 +381,31 @@ TEST_F(BestowUnattachedTest, AnUnbestowedBestowCardIsNeverReportedAsAnUnattached
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
 }
 
+TEST_F(BestowUnattachedTest, BestowedMarkLeftOnAnUnattachedPermanentEndsAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Eidolon");
+    ASSERT_NE(card, nullptr);
+    card->setBestowed(true); // a stale mark: nothing is attached
+    ASSERT_EQ(card->getParentCard(), nullptr);
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    ges.sendToGame(game);
+    ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+    EXPECT_FALSE(card->isBestowed());
+    const rules::CardFace *face = serverrules::faceOf(server.library, card);
+    ASSERT_NE(face, nullptr);
+    EXPECT_TRUE(face->types.contains(QStringLiteral("Creature")));
+    EXPECT_FALSE(face->types.contains(QStringLiteral("Aura")));
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_TRUE(game->hasResolveHistory());
+    EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(card->isBestowed());
+    EXPECT_EQ(card->getParentCard(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+}
+
 } // namespace

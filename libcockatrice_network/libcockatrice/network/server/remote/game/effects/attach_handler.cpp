@@ -1395,6 +1395,9 @@ public:
             if (source->getParentCard()) {
                 return QStringLiteral("the permanent has been attached somewhere since");
             }
+            if (!step.data.contains(QStringLiteral("beforeCard"))) {
+                return {}; // a stale bestowed mark ended with no host: only the mark comes back
+            }
             Server_Player *beforeOwner = findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
             Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
             if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
@@ -1524,6 +1527,10 @@ public:
                     source->setBestowed(true);
                     serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
                 }
+            }
+            // A stale bestowed mark that was cleared with nothing attached: the mark is all there is to put back.
+            if (!step.data.contains(QStringLiteral("beforeCard"))) {
+                return;
             }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
