@@ -360,6 +360,9 @@ inline QString playerCounterName(const QString &forgeType)
         t == QLatin1String("ticket") || t == QLatin1String("radiation")) {
         return t;
     }
+    if (t == QLatin1String("rad")) {
+        return QStringLiteral("radiation"); // `CounterType$ RAD` is Forge's name for a rad counter
+    }
     return {};
 }
 

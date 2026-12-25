@@ -516,6 +516,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
+        /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
+        int shieldAmount = 0;
         /// With @ref chosenSource: @ref source holds colour / type words the chosen source must fit (judged by the
         /// server when the shield is made).
         bool narrowsSource = false;
@@ -540,7 +543,7 @@ struct ReplacementSpec
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
         /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
         bool sharesColorWithSource = false;
-        bool hellbent = false;        ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+        bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
         bool playerTurn = false; ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         /// `IsPresent$` / `CheckSVar$` gate of a permanent's own `Prevent$ True` line ("as long as you control another
         /// creature, prevent all damage ..."), measured from the holder's side of the table. An Effect's line keeps it
