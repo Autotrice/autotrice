@@ -20,7 +20,11 @@ on:
       - develop
       - main
   # No path filter: "Headless server tests" is meant to be a required check, and a PR it never runs on could not merge.
+  # Draft PRs are not built: every job is skipped and takes no runner, so an agent that pushes a draft again and again
+  # does not hold up everyone else's checks. Marking the PR ready for review (ready_for_review) starts the real run,
+  # and a draft cannot be merged before then.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - develop
       - main
@@ -42,6 +46,7 @@ env:
 jobs:
   libraries:
     name: Libraries ${{ matrix.part }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -81,6 +86,7 @@ jobs:
   shards:
     name: Shard ${{ matrix.shard }}
     needs: libraries
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -182,10 +188,11 @@ jobs:
           overwrite: true
 
   result:
-    # The one check to require: it always runs, and anything but success above makes it fail.
+    # The one check to require: it always runs, and anything but success above makes it fail. On a draft PR it is
+    # skipped with the rest, and the run that marking the PR ready starts gives the result.
     name: Headless server tests
     needs: [libraries, shards]
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
