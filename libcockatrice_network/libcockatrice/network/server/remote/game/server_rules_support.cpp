@@ -5378,6 +5378,19 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.ownedCommandersKnown = true;
         }
+        // `Count$ValidSideboard`: the controller's own cards outside the game. Only the count leaves the server.
+        if (mine) {
+            if (const Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD)) {
+                QList<rules::CardFacts> sideboardFacts;
+                for (const Server_Card *card : sideboard->getCards()) {
+                    rules::CardFacts facts = factsOf(library, card, true);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    sideboardFacts.append(facts);
+                }
+                board.yourSideboard = sideboardFacts;
+            }
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
@@ -5612,8 +5625,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }
-    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
-    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield,
+    // and read from a spell on the stack by its own `if you do` cast trigger.
+    if (source && source->getZone() &&
+        (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+         source->getZone()->getName() == QLatin1String(ZoneNames::STACK)) &&
         source->getXPaid() >= 0) {
         board.xPaid = source->getXPaid();
     }

@@ -288,6 +288,9 @@ struct AltCostPick
     /// must reach minTotalPower. Set by the payment, never by the parser.
     bool anyCount = false;
     int minTotalPower = 0;
+    /// A spell's `Sac<X/...>` whose X is `Count$xPaid`: any number, none included, and that number is X. Set by the
+    /// payment, never by the parser.
+    bool countsX = false;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;

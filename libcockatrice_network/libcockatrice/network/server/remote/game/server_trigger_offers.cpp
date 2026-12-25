@@ -81,6 +81,7 @@ struct Watcher
     QString zone = ZoneNames::TABLE;
     bool printedLost = false;
     bool lossUnknown = false;
+    int paidX = -1; ///< a spell's own trigger offered on its paid event: the X its offer carries
 };
 
 struct Candidate
@@ -2841,7 +2842,7 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || event.spellPaidEvent ||
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent ||
             !rule || !caster || caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) ||
             event.faceDown) {
             continue;
@@ -2849,7 +2850,7 @@ void offerTriggers(Server_Game *game,
         // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One
         // granted watcher per grantor, offered in the grantor's name (its face holds the trigger and `DB$ Cascade`).
         if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
-            spellCard && !event.faceDown && spellCard->getZone() &&
+            spellCard && !event.spellPaidEvent && !event.faceDown && spellCard->getZone() &&
             spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
             for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
                 const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
@@ -2890,19 +2891,31 @@ void offerTriggers(Server_Game *game,
         for (rules::SpellFacts &past : context.castHistory) {
             past.card.youControl = true;
         }
+        context.spellPaidEvent = event.spellPaidEvent;
         const Server_Card *selfSpell = qobject_cast<Server_Card *>(event.subject.data());
         for (int i = 0; i < prep.specs.size(); ++i) {
             const rules::TriggerSpec &spec = prep.specs[i];
+            // The paid event offers only the `if you do` triggers that wait for the X paid.
+            if (spec.paidXGate != event.spellPaidEvent) {
+                continue;
+            }
             // X binding (t8-191): a self-cast filter's SVar test reads the spell's own face.
             bindSpellX(context.spell, spec, *prep.face, selfSpell, caster);
             if (!spec.selfOnly || !spec.matches(event.kind) || spec.hasTargetsValid || !rule->matches(spec, context)) {
                 continue;
             }
-            if (spec.gate.conditional &&
-                serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, nullptr) == rules::Match::No) {
+            if (spec.paidXGate) {
+                // Never offered on a guess: an X the server didn't record leaves the trigger to the player.
+                if (!selfSpell || serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, selfSpell) !=
+                                      rules::Match::Yes) {
+                    continue;
+                }
+            } else if (spec.gate.conditional && serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster,
+                                                                           nullptr) == rules::Match::No) {
                 continue;
             }
             Watcher spellWatcher{nullptr, e, event.name, event.providerId, event.activeFace, caster};
+            spellWatcher.paidX = spec.paidXGate ? selfSpell->getXPaid() : -1;
             // The self watcher is the spell itself, so it sits on the stack: a line that names Stack watches from
             // there (a line with no TriggerZones keeps the battlefield default, which this watcher still answers).
             if (spec.watchZones.contains(QLatin1String(ZoneNames::STACK))) {
@@ -3291,6 +3304,8 @@ void offerTriggers(Server_Game *game,
             !fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
+        } else if (watcher.paidX >= 0) {
+            offer->setXPaid(watcher.paidX);
         }
         TriggerEventRecord record = recordFor(game, c, event);
         noteDepartedSource(record, watcher, c, event);

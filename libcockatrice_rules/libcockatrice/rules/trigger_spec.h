@@ -436,6 +436,9 @@ struct TriggerSpec
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
     bool needsCostFacts = false;
+    /// A spell's own cast trigger gated on `CheckSVar$ CastSA>Count$xPaid` ("if you do"): judged on the paid event
+    /// (needsCostFacts), offered only when the server recorded an X that passes, and the offer carries that X.
+    bool paidXGate = false;
     /// ChangesZone `ManaSpent$ <colour>` (CS3): the colour index (`WUBRG` = 0..4) of mana that must have been spent to
     /// cast the moved card; -1 when the trigger has none.
     int movedManaSpentColor = -1;
