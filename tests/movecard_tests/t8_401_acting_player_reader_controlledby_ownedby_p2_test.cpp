@@ -181,3 +181,16 @@ TEST(T8_401ControlledByOwnedByP2, SelectorAnswersFromFacts)
     owned.ownedBy.targetedController = 1;
     EXPECT_EQ(targetedCtrl.matches(owned), Match::No);
 }
+
+// A hand count reads only the caster's hand, so `OwnedBy TargetedController` (an opponent's hand) must stay refused
+// rather than silently counting 0.
+TEST(T8_401ControlledByOwnedByP2, ValidHandOwnedByTargetedControllerStaysRefused)
+{
+    const QStringList reasons = faceReasons(
+        QStringLiteral("Name:Test Hierarchy\nManaCost:2 U\nTypes:Instant\n"
+                       "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library | "
+                       "LibraryPosition$ 0 | SubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X\n"
+                       "SVar:X:Count$ValidHand Creature.OwnedBy TargetedController\n"));
+    EXPECT_TRUE(mentions(reasons, QStringLiteral("ValidHand"))) << reasons.join(" || ").toStdString();
+}

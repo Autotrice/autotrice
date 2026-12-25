@@ -138,10 +138,10 @@ struct TokenPlan
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     rules::TokenEffect::EndStepCondition atEotCondition =
-        rules::TokenEffect::EndStepCondition::None;                        ///< AtEOTCondition$
-    bool rememberTokens = false;                                           ///< RememberTokens$ True
-    bool chosenType = false;     ///< TokenTypes$ ChosenType: the source's chosen creature type
-    bool chosenColor = false;    ///< TokenColors$ ChosenColor: the source's chosen colour
+        rules::TokenEffect::EndStepCondition::None; ///< AtEOTCondition$
+    bool rememberTokens = false;                    ///< RememberTokens$ True
+    bool chosenType = false;                        ///< TokenTypes$ ChosenType: the source's chosen creature type
+    bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
@@ -780,8 +780,8 @@ int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &pl
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
-/// `ControlledBy ChoosingPlayer` (the caster: a Charm with another Chooser$ is refused by the support check, so it
-/// never reaches here) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers;
+/// `ControlledBy ChoosingPlayer` (left unknown: the chooser can be an opponent and the server doesn't record who
+/// chose) and `ControlledBy DelayTriggerRemembered` (the players the offered trigger @p offer remembers;
 /// left unknown when it carries no readable memory).
 void applyTargetPlayerRefFacts(rules::CardFacts &facts,
                                const Server_Game *game,

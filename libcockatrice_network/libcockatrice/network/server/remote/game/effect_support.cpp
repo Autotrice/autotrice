@@ -180,13 +180,13 @@ int nextOpponentLeftId(const EffectPlanContext &ctx)
 }
 
 /// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
-/// `ControlledBy NextOpponentToYourLeft` and `ControlledBy ChoosingPlayer`. Only the caster's own choice is modelled
-/// for the last (a Charm with another Chooser$ is refused), as in the Defined$ reader.
+/// `ControlledBy NextOpponentToYourLeft`. `ControlledBy ChoosingPlayer` is left unanswerable (-1): the chooser can be
+/// an opponent (Chooser$ Opponent) and the server doesn't record who chose, so assuming the caster would be wrong.
 void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Player *targetedController)
 {
     facts.ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
     facts.nextOpponentLeftId = nextOpponentLeftId(ctx);
-    facts.choosingPlayerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+    facts.choosingPlayerId = -1;
 }
 
 } // namespace
@@ -235,7 +235,7 @@ void applyTargetPlayerRefFacts(rules::CardFacts &facts,
         facts.controllerId = controller->getPlayerId();
     }
     facts.nextOpponentLeftId = nextOpponentLeftOf(game, players, caster);
-    facts.choosingPlayerId = caster ? caster->getPlayerId() : -1;
+    facts.choosingPlayerId = -1;
     if (offer && offer->isRememberedKnown() && controller) {
         facts.rememberedPlayerKnown = true;
         facts.controlledByRememberedPlayer = offer->getRememberedPlayers().contains(controller->getPlayerId());

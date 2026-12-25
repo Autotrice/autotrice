@@ -254,20 +254,20 @@ TEST_F(TargetPlayerRefTest, NextOpponentToYourLeftFollowsReseatedSeatOrder)
     EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy NextOpponentToYourLeft"), wrong), rules::Match::No);
 }
 
-TEST_F(TargetPlayerRefTest, ChoosingPlayerIsTheCaster)
+TEST_F(TargetPlayerRefTest, ChoosingPlayerIsNotAssumedToBeTheCaster)
 {
     startGame();
     const QList<Server_Player *> all{players[0], players[1], players[2]};
-    rules::CardFacts facts;
-    facts.typesKnown = true;
-    facts.types = {QStringLiteral("Creature")};
-    effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[1], nullptr, players[1]);
-    EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), facts), rules::Match::Yes);
-    rules::CardFacts other;
-    other.typesKnown = true;
-    other.types = {QStringLiteral("Creature")};
-    effectsupport::applyTargetPlayerRefFacts(other, game, all, players[1], nullptr, players[2]);
-    EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), other), rules::Match::No);
+    // The chooser may be an opponent (Fatal Lore, Misfortune: Chooser$ Opponent); the server doesn't track who chose,
+    // so the reference stays unanswerable instead of reading the caster.
+    for (Server_Player *controller : {players[1], players[2]}) {
+        rules::CardFacts facts;
+        facts.typesKnown = true;
+        facts.types = {QStringLiteral("Creature")};
+        effectsupport::applyTargetPlayerRefFacts(facts, game, all, players[1], nullptr, controller);
+        EXPECT_EQ(facts.choosingPlayerId, -1);
+        EXPECT_EQ(judge(QStringLiteral("Creature.ControlledBy ChoosingPlayer"), facts), rules::Match::Unknown);
+    }
 }
 
 TEST_F(TargetPlayerRefTest, DelayTriggerRememberedReadsTheOffersPlayers)
