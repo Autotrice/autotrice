@@ -85,13 +85,18 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         }
         return false;
     };
-    const bool handChoices = ability.api == QLatin1String("Manifest") && namesOwnHand(choices) &&
-                             ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Hand") &&
-                             !ability.has(QStringLiteral("DefinedPlayer")) &&
-                             !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined"));
+    // Cloak's `Choices$` names the hand without a `ChoiceZone$` (Vannifar); Manifest writes it out.
+    const QString choiceZone = ability.param(QStringLiteral("ChoiceZone")).trimmed();
+    const bool handChoices =
+        (ability.api == QLatin1String("Manifest") || cloak) && namesOwnHand(choices) &&
+        (choiceZone == QLatin1String("Hand") || (cloak && !ability.has(QStringLiteral("ChoiceZone")))) &&
+        !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
+        !ability.has(QStringLiteral("Defined"));
     if (handChoices) {
         allowed.insert(QStringLiteral("Choices"));
-        allowed.insert(QStringLiteral("ChoiceZone"));
+        if (ability.has(QStringLiteral("ChoiceZone"))) {
+            allowed.insert(QStringLiteral("ChoiceZone"));
+        }
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (handChoices) {

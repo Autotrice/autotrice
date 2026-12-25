@@ -97,7 +97,8 @@ public:
 
 const char *kScripts[][2] = {
     {"ward", "Name:Test Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 2\n"},
-    {"bigward", "Name:Test Big Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 5\n"},
+    {"bigward",
+     "Name:Test Big Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 5\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"vampire", "Name:Test Vampire\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/3\nK:Lifelink\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
@@ -108,6 +109,9 @@ const char *kScripts[][2] = {
                     "A:AB$ PreventDamage | Cost$ 0 | Defined$ Enchanted | Amount$ 2\n"},
     {"equipward", "Name:Test Equip Ward\nManaCost:2\nTypes:Artifact Equipment\n"
                   "A:AB$ PreventDamage | Cost$ 0 | Defined$ Equipped | Amount$ 3\n"},
+    {"randward",
+     "Name:Test Random Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | Random$ True | CardChoices$ Creature | "
+     "PlayerChoices$ Player | Amount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -119,6 +123,7 @@ std::string makeDeck()
         deck.addCard("Test Big Ward", "main");
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Bear", "main");
+        deck.addCard("Test Random Ward", "main");
         deck.addCard("Test Vampire", "main");
         deck.addCard("Test Wall", "main");
         deck.addCard("Test Any Bolt", "main");
@@ -612,6 +617,48 @@ TEST_F(PreventDamageTest, RealHoldAtBayAndMendingHandsShieldAPlayerAndACreature)
     ASSERT_EQ(resolve(players[0], mend, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 4);
     EXPECT_EQ(game->preventShieldOf(1, -1), 7);
+}
+
+TEST_F(PreventDamageTest, RandomRecipientShieldsACreatureOrAPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ward = put(players[0], "Test Random Ward", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // The test RNG takes the first candidate: the creature comes before the players.
+    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), bear->getId()), 3);
+    EXPECT_EQ(game->preventShieldOf(players[0]->getPlayerId(), -1), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), bear->getId()), 0);
+}
+
+TEST_F(PreventDamageTest, RandomRecipientFallsToAPlayerWithNoCreature)
+{
+    startGame();
+    Server_Card *ward = put(players[0], "Test Random Ward", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    int shielded = 0;
+    for (Server_Player *p : players) {
+        shielded += game->preventShieldOf(p->getPlayerId(), -1);
+    }
+    EXPECT_EQ(shielded, 3);
+}
+
+TEST_F(PreventDamageTest, RandomRecipientSupportIsExact)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ PreventDamage | Random$ True | CardChoices$ Creature | PlayerChoices$ Player | Amount$ 3")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Random$ True | CardChoices$ Creature | Amount$ 3"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "SP$ PreventDamage | CardChoices$ Creature | PlayerChoices$ Player | Amount$ 3"))
+                     .isEmpty());
 }
 
 } // namespace

@@ -99,6 +99,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;
@@ -146,6 +149,9 @@ struct BoardView
     /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
     std::optional<int> triggeredSpellReplicated;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -202,6 +208,8 @@ struct BoardView
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The players a damage batch's trigger recorded as damaged (`TriggeredPlayersTargets$Amount`); unset elsewhere.
+    std::optional<int> triggerTargetPlayersCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -314,7 +322,7 @@ struct BoardView
     /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
     /// you. Unset when the board cannot say who they were (the amount stays manual).
     std::optional<QList<int>> attackedPlayerIds;
-    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredAttackedTargetId; ///< `DefinedTriggeredAttackedTarget`: the attacked player
     /// `ControlledBy TriggeredAttackingPlayer` in a gate count: the controller of the attackers the declaration made.
     std::optional<int> triggeredAttackerControllerId;
     std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
@@ -518,6 +526,8 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads how many players a damage batch's trigger damaged (`TriggeredPlayersTargets$Amount`).
+    [[nodiscard]] bool usesTriggerTargetPlayersCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     /// `Count$Devotion.Chosen`: the value depends on BoardView::chosenColor.
     [[nodiscard]] bool usesChosenColor() const;

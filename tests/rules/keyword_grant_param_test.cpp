@@ -38,7 +38,7 @@ TEST(KeywordGrantParam, AnimateAndEffectStaticsKeepTheOldVeto)
 TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
 {
     for (const char *k :
-         {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from cardColors",
+         {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from NotCommanderColorID",
           "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents", "Protection:Card.cmcChosenEvenOdd",
           "Protection:Card.cmcNEChosenNumber", "Protection:ChosenName", "Ward:X", "Ward:Sac<1/Permanent>",
           "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {

@@ -83,6 +83,9 @@ struct CostPart
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
     [[nodiscard]] bool isLoyaltyX() const;
+    /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
+    /// of the type, and `SVar$CostCountersRemoved` reads how many.
+    [[nodiscard]] bool isCountersAll() const;
 
     [[nodiscard]] bool targetsSelf() const
     {

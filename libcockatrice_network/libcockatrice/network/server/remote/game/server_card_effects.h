@@ -66,6 +66,7 @@ struct ResolveSnapshotCard
     /// undo with the rest of the offer.
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
+    bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
@@ -137,6 +138,9 @@ struct EndOfTurnBuff
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
     /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
+    /// `AnimateAll | CantHaveKeyword$`: keywords the permanent can't have while the buff stands; they go after every
+    /// grant whatever its timestamp (also listed in removeKeywords).
+    QStringList cantHaveKeywords;
     /// `Animate | RemoveAllAbilities$ True`: the permanent has no abilities while the buff stands (abilityLossOf reads
     /// it like a `RemoveAllAbilities$` static stamped with `timestamp`).
     bool removeAllAbilities = false;
@@ -313,17 +317,18 @@ struct EndOfTurnBuff
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
-               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
-               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
-               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
-               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               untapHeldCounter == o.untapHeldCounter && preventAmount == o.preventAmount &&
-               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
-               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
-               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
-               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
+               goadedBy == o.goadedBy && detainedBy == o.detainedBy && sameAttackerAs(o) &&
+               canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
+               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
+               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
+               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&

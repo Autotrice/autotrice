@@ -133,6 +133,13 @@ struct EndStepDuty
     const Server_Card *card = nullptr; ///< the permanent's identity; a card that left and came back is not this object
     int action = 0; ///< a rules::TokenEffect::EndStep value: what is done (Exile/Sacrifice/Destroy) and when
     bool madeInEndStep = false; ///< made during an end step: it waits for the next one
+    /// AtEOTCondition$: a rules::TokenEffect::EndStepCondition value (0 for none): the action is done only while it
+    /// holds as the step begins; the duty is spent either way. SourceNotRingBearer reads the permanent that made the
+    /// duty, named by (player, card, zone changes) so a copy of this struct never holds a pointer to it.
+    int condition = 0;
+    int conditionSourcePlayerId = -1;
+    int conditionSourceCardId = -1;
+    int conditionSourceZoneChanges = 0;
     QString source;             ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
@@ -268,8 +275,8 @@ private:
     QSet<int> enduringStory;
     bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
-    int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
-    QHash<int, int> turnsTaken; ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
+    int startingPlayerId = -1;         ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
+    QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -286,7 +293,7 @@ private:
     int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
-    quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
+    quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
     QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
@@ -712,8 +719,13 @@ public:
     void noteNonCombatDamage(const rules::TurnDamage &damage);
     /// ATTACKED-BY-SOURCE: remembers (or, undeclaring, forgets) for the rest of the turn that @p source declared an
     /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
-    /// opponents attacked this turn when @p attackerPlayerId >= 0.
-    void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
+    /// opponents attacked this turn when @p attackerPlayerId >= 0. @p playerItself: the attack is on the player, not on
+    /// a permanent of theirs. Returns whether undeclaring forgot such a direct attack.
+    bool noteAttackedPlayer(QPair<quintptr, int> source,
+                            int playerId,
+                            bool attacked,
+                            int attackerPlayerId = -1,
+                            bool playerItself = true);
     /// REGEN-THIS-TURN: tallies a use of a regeneration shield on @p source (identity and zone-change count) for the
     /// `Count$RegeneratedThisTurn` amount.
     void noteRegenerated(QPair<quintptr, int> source);
@@ -897,6 +909,34 @@ public:
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    /// ValidCause$ of a LifeLost event: the controller of the LoseLife spell or ability now resolving, -1 when none.
+    /// Set only for the span of that effect (see LifeLossCauseScope).
+    int lifeLossCauseController = -1;
+    /// Names @p causeId as the controller of the spell or ability whose life loss runs in this scope (-1: none), and
+    /// puts the earlier value back on exit, so nothing stays set after the effect.
+    class LifeLossCauseScope
+    {
+    public:
+        LifeLossCauseScope(Server_Game *_game, int causeId) : game(_game)
+        {
+            if (game) {
+                saved = game->lifeLossCauseController;
+                game->lifeLossCauseController = causeId;
+            }
+        }
+        ~LifeLossCauseScope()
+        {
+            if (game) {
+                game->lifeLossCauseController = saved;
+            }
+        }
+        LifeLossCauseScope(const LifeLossCauseScope &) = delete;
+        LifeLossCauseScope &operator=(const LifeLossCauseScope &) = delete;
+
+    private:
+        Server_Game *game;
+        int saved = -1;
+    };
     /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
     /// for a player. Nothing when automation is off or @p amount is not positive.
     void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);
@@ -988,6 +1028,8 @@ public:
     void clearAllCitysBlessing(GameEventStorage &ges);
     /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
     QSet<int> notedPlayers(const QString &name) const;
+    /// Every name with its noted players, for the card facts a `NotedFor<name>` selector reads.
+    QHash<QString, QSet<int>> allNotedPlayers() const;
     void notePlayer(const QString &name, int playerId);
     void clearNotedPlayers(const QString &name);
     /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).
@@ -1281,7 +1323,8 @@ public:
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
-    /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it back.
+    /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
+    /// back.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
     void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
