@@ -280,6 +280,9 @@ struct CardFacts
     struct CombatRefs
     {
         bool attackingDefenderKnown = false;
+        /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
+        bool attackingPlayerKnown = false;
+        bool attackingPlayer = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -463,6 +466,10 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
@@ -626,6 +633,8 @@ struct CardFacts
     bool hasOtherActivatedAbility = false;
     bool hasTapAbility = false;
     bool hasNonTapActivatedAbility = false;
+    /// `hasAbility Activated.Exhaust`: an exhaust ability (`Exhaust$ True`) among the activated ones.
+    bool hasExhaustAbility = false;
     bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;

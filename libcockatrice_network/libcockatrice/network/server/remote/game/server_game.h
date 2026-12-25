@@ -1034,6 +1034,9 @@ public:
     const QList<EffectStatic> &getEffectStatics() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
+    /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an
+    /// effect stays valid after the effect has ended.
+    void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
     void pruneEffectStatics();
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
@@ -1097,6 +1100,8 @@ public:
     }
     /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
     QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
+    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
+    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;

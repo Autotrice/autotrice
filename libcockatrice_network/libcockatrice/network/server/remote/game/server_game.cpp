@@ -4139,6 +4139,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
     }
     ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
+    rules->currentTurnIsExtra = rules->startingExtraTurn;
     if (!rules->startingExtraTurn) {
         rules->lastRegularTurnPlayer = _activePlayer;
     }
@@ -8312,6 +8313,11 @@ const QList<EffectStatic> &Server_Game::getEffectStatics() const
     return rules->effectStatics;
 }
 
+void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)
+{
+    rules->keptSpellCopies.append(card);
+}
+
 int Server_Game::addEffectStatic(EffectStatic entry)
 {
     entry.id = rules->nextEffectId++;
@@ -8388,6 +8394,11 @@ QList<serverrules::DurationMoment> Server_Game::turnStartMoments() const
     }
     moments.append({serverrules::DurationMoment::TurnStart, activePlayer});
     return moments;
+}
+
+bool Server_Game::isExtraTurn() const
+{
+    return rules->currentTurnIsExtra;
 }
 
 QPair<quint64, quint64> Server_Game::getUpkeepMarks(int playerId) const

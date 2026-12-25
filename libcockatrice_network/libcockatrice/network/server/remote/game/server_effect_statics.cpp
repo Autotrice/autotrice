@@ -459,10 +459,37 @@ Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
         }
         return holds ? source : nullptr;
     }
+    if (!source && entry.spellCopy) {
+        // Never by id: the copy is gone for good, and the snapshot's zone lives as long as its owner plays.
+        const auto *owner =
+            qobject_cast<Server_Player *>(game->getPlayers().value(entry.spellCopy->getOwnerPlayerId(), nullptr));
+        return owner && !owner->getConceded() ? entry.spellCopy.get() : nullptr;
+    }
     if (source || entry.delayed) {
         return source;
     }
     return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+}
+
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
+{
+    Server_Player *owner = copy->getZone() ? qobject_cast<Server_Player *>(copy->getZone()->getPlayer()) : nullptr;
+    Server_CardZone *graveyard = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!graveyard) {
+        return nullptr;
+    }
+    auto card =
+        std::make_shared<Server_Card>(CardRef{copy->getName(), copy->getProviderId()}, copy->getId(), 0, 0, graveyard);
+    card->setOwnerPlayerId(owner->getPlayerId());
+    card->moveToThread(owner->thread());
+    card->setActiveFace(copy->getActiveFace());
+    card->setColor(copy->getColor());
+    card->setCopyOf(copy->getCopyOf());
+    card->setCopyMods(copy->getCopyMods());
+    card->setChosenType(copy->getChosenType());
+    card->setChosenColor(copy->getChosenColor());
+    card->setChosenName(copy->getChosenName());
+    return card;
 }
 
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry)

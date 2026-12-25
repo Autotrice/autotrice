@@ -615,12 +615,14 @@ QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Ca
 /// last-known copiable values once it has left), or the one card an earlier link remembered, imprinted or chose.
 /// @p copied stays null when nothing is named (nothing happens) or when an `Optional$` "you may" was declined or is
 /// waiting on the answer. @p checked: the card is already known to be copyable, no copyBlock is wanted.
+/// @p askMay false leaves an `Optional$` "you may" to the caller (the resolver's generic prompt asks the caster once).
 QString planCloneDefinedSource(const rules::CopySpec &spec,
                                const EffectPlanContext &ctx,
                                Server_Card *source,
                                Server_Card *&copied,
                                bool &lastKnown,
-                               bool &checked)
+                               bool &checked,
+                               bool askMay = true)
 {
     const auto refuse = [&](const QString &why) {
         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
@@ -648,7 +650,8 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         const QString defined =
             spec.defined.startsWith(QLatin1String("Remembered")) ? QStringLiteral("Remembered") : spec.defined;
         QList<EffectTarget> found;
-        for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        // A library too: a card an earlier link revealed and remembered stays there (Deceiver of Form).
+        for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::DECK}) {
             QList<EffectTarget> here;
             if (!definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, zone, here).isEmpty()) {
                 continue; // not in this zone (a card elsewhere is found by another pass)
@@ -676,7 +679,7 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         }
         checked = true;
     }
-    if (spec.optional) {
+    if (spec.optional && askMay) {
         const Server_Player *owner =
             source && source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
         PromptSpec may;
@@ -691,6 +694,16 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         }
     }
     return {};
+}
+
+/// `CloneTarget$ Remembered` / `Imprinted` beside a `Defined$` card (Clone, no target, no `Choices$`): the one
+/// remembered (or imprinted) card becomes a copy of the `Defined$` card. Inside a RepeatEach pass the resolver frames
+/// the iteration card as that remembered (or, with UseImprinted$, imprinted) card, so one pass copies onto one card.
+bool namesFramedBecomer(const rules::CopySpec &spec)
+{
+    return spec.api == rules::CopySpec::Api::Clone &&
+           (spec.cloneTarget == QLatin1String("Remembered") || spec.cloneTarget == QLatin1String("Imprinted")) &&
+           !spec.cloneTargetIsValid && !spec.defined.isEmpty() && spec.validTgts.isEmpty() && spec.choices.isEmpty();
 }
 
 /// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick),
@@ -714,6 +727,9 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
         // by planLink); the selector names the permanents that become copies.
         return spec.defined == QLatin1String("Targeted") && spec.choices.isEmpty() && spec.targetMin != 0 &&
                spec.cloneTargetSelector.isSupported();
+    }
+    if (namesFramedBecomer(spec)) {
+        return rules::DefinedSpec::parse(spec.defined).isSupported();
     }
     if (spec.validTgts.isEmpty()) {
         return false;
@@ -1263,8 +1279,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         const QString pt = (mods.setsPower || mods.setsToughness) ? QStringLiteral("%1/%2")
                                                                         .arg(mods.setsPower ? mods.power : p)
                                                                         .arg(mods.setsToughness ? mods.toughness : t)
-                           : printedPt                            ? face->pt
-                                                                  : QString();
+                           : printedPt ? face->pt
+                                       : QString();
         const QString note =
             mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
         int numCopies = spec.numCopies;
@@ -1369,6 +1385,54 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
         return QStringLiteral("the chosen permanent can no longer be copied; copy it by hand");
     }
     return planCopiesOfCards(spec, ctx, out, {copied}, false);
+}
+
+/// `CloneTarget$ Remembered` / `Imprinted`: see namesFramedBecomer. Both cards are checked before anything changes.
+QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    const QString subject = spec.cloneTarget;
+    if (subject == QLatin1String("Remembered") &&
+        (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty())) {
+        return QStringLiteral("the server doesn't know which card was remembered; copy it by hand");
+    }
+    QList<EffectTarget> found;
+    for (const QString &zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        QList<EffectTarget> here;
+        if (!definedresolver::resolveCards(rules::DefinedSpec::parse(subject), ctx, zone, here).isEmpty()) {
+            continue;
+        }
+        found.append(here);
+    }
+    if (found.isEmpty()) {
+        return {}; // nothing named: nothing becomes a copy
+    }
+    if (found.size() > 1) {
+        return QStringLiteral("this Clone names more than one card to change; copy it by hand");
+    }
+    Server_Card *const becomer = found.first().card;
+    if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+        return reason;
+    }
+    Server_Card *copied = nullptr;
+    bool lastKnown = false;
+    bool checked = false;
+    // The "you may" of an `Optional$` link is the caster's, asked once by the resolver before the link is planned; the
+    // source permanent (often none, for a spell) is not the card that becomes the copy, so no second prompt here.
+    if (const QString reason =
+            planCloneDefinedSource(spec, ctx, ctx.sourcePermanent, copied, lastKnown, checked, false);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    if (!copied) {
+        return {};
+    }
+    if (ctx.isLeaving && (ctx.isLeaving(copied) || ctx.isLeaving(becomer))) {
+        return QStringLiteral("%1 is leaving the battlefield; copy by hand")
+            .arg(nameOf(ctx.isLeaving(copied) ? copied : becomer));
+    }
+    out.effects.append(std::make_shared<CloneEffect>(
+        becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    return {};
 }
 
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
@@ -1873,6 +1937,9 @@ public:
                 subject.kind == rules::DefinedSpec::ValidZone) {
                 return planValidCopy(spec, ctx, out);
             }
+        }
+        if (namesFramedBecomer(spec)) {
+            return planFramedBecomer(spec, ctx, out);
         }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid) {
             return planCloneOfTarget(spec, ctx, out);

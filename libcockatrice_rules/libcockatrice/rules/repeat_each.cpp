@@ -266,10 +266,11 @@ bool choosesFromIteration(const QString &value)
 /// Inner keys whose value is a card set the iteration supplies (the iteration card is the remembered one).
 bool namesIterationCard(const QString &key)
 {
-    // CloneTarget$ is not here (#2465): the server copies onto a CloneTarget$ only beside a ValidTgts$ (or `Self`
-    // beside a Defined$ card), so a remembered iteration card there is refused at resolve.
-    static const QSet<QString> keys = {"AttachedTo",  "Object",         "ConditionDefined", "ValidCard",
-                                       "CardChoices", "TokenAttacking", "TokenBlocking",    "DefinedName"};
+    // CloneTarget$ (Clone): the server turns the one remembered / imprinted card into a copy of the `Defined$` card
+    // (copy_permanent_handler.cpp planFramedBecomer), so the framed iteration card is that card.
+    static const QSet<QString> keys = {"AttachedTo",    "Object",      "ConditionDefined",
+                                       "ValidCard",     "CardChoices", "TokenAttacking",
+                                       "TokenBlocking", "DefinedName", "CloneTarget"};
     return keys.contains(key);
 }
 
@@ -1070,6 +1071,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap", "ChangeZoneTable", "Cost", "RepeatCards",
         "RepeatTypesFrom", "DefinedCards", "Zone", "ChooseOrder", "Planeswalker", "Ultimate", "StartingWith",
         "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
+        // `ClearRememberedBeforeLoop$ True`: read only over named players (checked below).
+        "ClearRememberedBeforeLoop",
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
@@ -1114,8 +1117,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.over = Over::Cards;
         plan.cardsValid = cards;
         // COMBAT-REFS: the pool is the battlefield, where the resolver fills the combat facts of every card (its
-        // attack's defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted here
-        // (Holga, Mirror Match).
+        // attack's recorded defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted
+        // here (Holga, Mirror Match, `attacking <player>`).
         const ValidSelector selector = ValidSelector::parse(cards, false, false, true);
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
@@ -1185,6 +1188,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
+    }
+    if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
+        (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
+         plan.over != Over::Players || link.kind == QLatin1String("DB") ||
+         (players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
+          players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
+        // A pass over players frames its own player as the remembered one, so clearing the set first changes
+        // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
+        // clear the set, so only the head of a chain (SP/AB: nothing remembered yet) may carry it.
+        r << QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop");
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {
         const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
@@ -1574,10 +1587,6 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
-            } else if (sub.api == QLatin1String("TwoPiles") && key == QLatin1String("ValidCards")) {
-                // #2527: the handler separates the remembered cards or `DefinedCards$` and never reads ValidCards$
-                // (Make an Example, Stand or Fall), so the resolver refuses this link.
-                r << QStringLiteral("repeat:TwoPiles.ValidCards");
             } else if (namesRememberedPlayerCounters(value, svars)) {
                 // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
@@ -1861,7 +1870,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
                 if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
                      pair.first == QLatin1String("ChoiceOwner") || pair.first == QLatin1String("TokenOwner") ||
                      pair.first == QLatin1String("DefinedPlayer") || pair.first == QLatin1String("Chooser") ||
-                     pair.first == QLatin1String("UnlessPayer") || namesIterationPlayer(pair.first)) &&
+                     pair.first == QLatin1String("UnlessPayer") || pair.first == QLatin1String("Separator") ||
+                     namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&

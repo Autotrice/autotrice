@@ -220,8 +220,11 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
+    // T8-629: a targeted card in exile returns to the battlefield with counters (the server's planFromExile puts them
+    // on).
     if (origin == QLatin1String("Graveyard") || origin == QLatin1String("Battlefield") ||
-        origin == QLatin1String("Stack")) {
+        origin == QLatin1String("Stack") ||
+        (origin == QLatin1String("Exile") && destination == QLatin1String("Battlefield"))) {
         return counterShapeReasons(ability, {origin}, destination, svars);
     }
     return {QStringLiteral("param:ChangeZone.WithCounters")};
@@ -710,12 +713,17 @@ QStringList atRandomReasons(const ScriptAbility &ability)
     // control change like the hand pick does.
     const bool gainControlOk = ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
                                origin == QLatin1String("Graveyard");
+    // A random card from a targeted player's graveyard (Tariel): the server takes it from that player's zone.
+    const bool playerTargetBad =
+        ability.has(QStringLiteral("ValidTgts")) &&
+        (origin != QLatin1String("Graveyard") || !targetsPlayersOnly(ability) ||
+         ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DefinedPlayer")));
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard") &&
          origin != QLatin1String("Sideboard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || playerTargetBad) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
@@ -1280,9 +1288,13 @@ QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin",       "Destination",    "LibraryPosition", "ChangeNum",       "ChangeType",  "Mandatory", "Hidden",
-        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",   "RememberChanged", "RememberLKI", "Optional"};
+        "Origin",          "Destination", "LibraryPosition", "ChangeNum",        "ChangeType",
+        "Mandatory",       "Hidden",      "SelectPrompt",    "ChangeTypeDesc",   "DefinedPlayer",
+        "RememberChanged", "RememberLKI", "Optional",        "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // T8-629: the picked permanents are exiled with counters on them ("exile a creature you control and put a takeover
+    // counter on it"); the server's pick puts them on in the same step (planChosen). Another destination stays manual.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile"), svars));
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
     for (const char *key : {"RememberChanged", "RememberLKI"}) {
@@ -1450,6 +1462,11 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // t8-628: `Origin$ All` ("exile it, then return it under an opponent's control": Solkanar the Tainted, Zuko) is
     // wherever the earlier link left the card; the server reads the single named player it enters under.
     if (origin == QLatin1String("All")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin == QLatin1String("Graveyard") &&
+               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("DelayTriggerRemembered")) {
+        // t8-684: a delayed trigger that carries the card and a player (Plague Reaver) returns it under that player.
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     } else if (origin != QLatin1String("Hand")) {
