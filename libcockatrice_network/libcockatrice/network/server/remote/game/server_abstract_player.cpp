@@ -1059,8 +1059,8 @@ static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Serv
     for (Server_Card *component : components) {
         if (component->getDestroyOnZoneChange()) {
             // CR 707.10f / 730.3a / 704.5d: a copy (token or spell copy) that changes zones ceases to exist.
+            // retire() deletes it, or parks it while an undo entry still names it.
             SnapshotRegistry::retire(targetzone->getPlayer()->getGame(), component);
-            component->deleteLater();
             continue;
         }
         record.oldIds.append(component->getId());

@@ -767,6 +767,12 @@ public:
         int oldTop = 0;
         QList<int> oldIds; ///< each component's id while merged, oldest first
         QList<int> newIds; ///< the id it has in the zone
+
+        bool operator==(const DepartedMerge &o) const
+        {
+            return hostChanges == o.hostChanges && ownerId == o.ownerId && zone == o.zone && oldTop == o.oldTop &&
+                   oldIds == o.oldIds && newIds == o.newIds;
+        }
     };
     DepartedMerge departedMerge;
 

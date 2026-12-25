@@ -598,3 +598,30 @@ TEST_F(T8587LeavingTest, ReanimatingTheHostLaterDoesNotMergeAgain)
 }
 
 } // namespace
+
+TEST_F(T8587LeavingTest, UndoingAHandMoveOfAMergedPermanentKeepsEveryComponent)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MERGE(host, p);
+
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(p->getPlayerId());
+    move->set_start_zone(ZoneNames::TABLE);
+    move->set_target_player_id(p->getPlayerId());
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(host->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 0);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().first(), host);
+    ASSERT_EQ(host->getMergedCards().size(), 1);
+    EXPECT_EQ(host->getMergedCards().first()->getName(), QStringLiteral("Test Mutator"));
+}
