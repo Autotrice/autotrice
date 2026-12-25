@@ -3027,6 +3027,18 @@ ValidSelector ValidSelector::parse(const QString &text,
         // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with
         // the trigger's card". Rewrite them to the shares-<attr> tests that name the reference; the base named the
         // reference, not the candidate, so it is dropped. Other properties stay on the candidate.
+        // Tectonic Instability: `TriggeredCard.sharesControllerWith` is "controlled by the trigger card's controller".
+        if (!term.stackAbility && term.base == QLatin1String("TriggeredCard") &&
+            term.props.contains(QStringLiteral("sharesControllerWith"))) {
+            QStringList props;
+            for (const QString &prop : std::as_const(term.props)) {
+                props.append(prop == QLatin1String("sharesControllerWith")
+                                 ? QStringLiteral("ControlledBy TriggeredCardController")
+                                 : prop);
+            }
+            term.base = QStringLiteral("Card");
+            term.props = props;
+        }
         if (!term.stackAbility &&
             (term.base == QLatin1String("Remembered") || term.base == QLatin1String("Triggered")) &&
             !term.props.isEmpty()) {

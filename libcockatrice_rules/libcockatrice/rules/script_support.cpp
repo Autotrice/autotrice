@@ -2834,7 +2834,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
-            !triggeredCounterForm && !triggeredSourceForm) {
+            !triggeredCounterForm && !triggeredSourceForm && !removesPlayerCounters(ability)) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             const DefinedSpec defined = DefinedSpec::parse(value);
             reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
@@ -3145,8 +3145,10 @@ void checkParams(const ScriptAbility &ability,
             const bool chosenForm = playerChosen && ability.has(QStringLiteral("Choices")) &&
                                     (PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenPlayer ||
                                      PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenAndYou);
+            // Final Act: `RemoveCounter | Defined$ Opponent` takes player counters off each opponent.
+            const bool playerCountersForm = removesPlayerCounters(ability);
             if (DefinedSpec::parse(who).kind != DefinedSpec::Self && !triggeredForm && !triggeredSourceForm &&
-                !resolverForm && !pickedForm && !chosenForm) {
+                !playerCountersForm && !resolverForm && !pickedForm && !chosenForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;

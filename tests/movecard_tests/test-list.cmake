@@ -1027,6 +1027,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
   train_t8_808_draw_ability_mana_restriction_test
+  t8_806_single_card_and_player_reader_words_test
   t8_799_zone_origin_lists_and_command_test
   train_t8_795_player_keyword_grants_test
   twisted_fates_test
