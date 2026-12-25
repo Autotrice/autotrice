@@ -4384,7 +4384,7 @@ void checkChain(const CardFace &face,
             // Destroy is the only link that chooses targets and nothing else written disturbs the gate. The server
             // refuses a target that holds a regeneration shield (it would stay, changed).
             const bool destroyedTargetGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
-                                             !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                                             !flow.paused && !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                                              flow.targetDestroys == 1 && flow.writes.targetLinks == 1 &&
                                              !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
             const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
@@ -4438,7 +4438,7 @@ void checkChain(const CardFace &face,
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
                   pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
-            } else if (targetMovedGate && !destroyedTargetGate && flow.targetMoved && flow.paused && isPausingLink) {
+            } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
                 // read the moved target where it now is (CR 608.2h). It stays manual.
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);

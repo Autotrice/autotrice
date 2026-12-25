@@ -282,7 +282,11 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         int targeting = 0;
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
-            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                          links.at(i).has(QStringLiteral("ValidTgts")))
+                             ? 1
+                             : 0;
             if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
                 ++destroys;
             } else {
@@ -864,7 +868,11 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
-                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                          links.at(i).has(QStringLiteral("ValidTgts")))
+                             ? 1
+                             : 0;
                 writes.add(links.at(i));
             }
             if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {

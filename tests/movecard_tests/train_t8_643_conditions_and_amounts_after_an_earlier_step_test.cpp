@@ -65,3 +65,25 @@ TEST(T8_643, AnotherWriterBetweenStillRefuses)
                        "ConditionPresent$ Card.!attacking\n");
     EXPECT_TRUE(reasonsOfCard(text).join(',').contains(QStringLiteral("condition:after-")));
 }
+
+TEST(T8_643, DestroyedTargetGateAfterAPauseStillRefuses)
+{
+    // The resume segment runs after the Destroy moved the card, so the gate would read it in the graveyard.
+    const QString text =
+        QStringLiteral("Name:T\nManaCost:W\nTypes:Instant\n"
+                       "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBScry\n"
+                       "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Card.!attacking\n");
+    EXPECT_TRUE(reasonsOfCard(text).join(',').contains(QStringLiteral("condition:after-")));
+}
+
+TEST(T8_643, TargetOnlyBeforeTheDestroyIsNotACountedTargetLink)
+{
+    // A neutral TargetOnly writes nothing; the resolver counts it as support does, so the gate stands.
+    const QString text =
+        QStringLiteral("Name:T\nManaCost:W\nTypes:Instant\n"
+                       "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDestroy\n"
+                       "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Card.!attacking\n");
+    EXPECT_EQ(reasonsOfCard(text), QStringList());
+}
