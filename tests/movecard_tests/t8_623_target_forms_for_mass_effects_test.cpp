@@ -372,4 +372,19 @@ TEST_F(T8623MassTargetsTest, TokensCountTheCreaturesOfEveryTargetedOpponent)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
 }
 
+TEST_F(T8623MassTargetsTest, WithNoTargetedPermanentNothingMoves)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, players[0], bear);
+    Server_Card *spell = put(players[0], "Test Hubris", ZoneNames::STACK);
+    const int table = count(players[0], ZoneNames::TABLE);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), table);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
+
 } // namespace
