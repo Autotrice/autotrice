@@ -705,6 +705,115 @@ inline std::optional<bool> svarGateResult(const rules::ScriptAbility &link, int 
     return holds("OrOtherConditionSVarCompare");
 }
 
+/// True when nothing in @p earlier (the links in front of it) can change what the count @p text reads.
+inline bool countSettled(const QString &text, const QList<rules::ScriptAbility> &earlier, const EffectPlanContext &ctx)
+{
+    rules::linkfacts::Writes writes;
+    bool monarchMayChange = false;
+    bool costPaid = false;
+    for (const rules::ScriptAbility &link : earlier) {
+        writes.add(link);
+        // what an `UnlessCost$` makes the player pay (life, a sacrifice) isn't among the link's own writes
+        costPaid = costPaid || link.has(QStringLiteral("UnlessCost"));
+        // the links that name a new monarch, or hold chains of their own that may
+        monarchMayChange = monarchMayChange || link.api == QLatin1String("BecomeMonarch") ||
+                           link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("Repeat") ||
+                           link.api == QLatin1String("GenericChoice") || link.api == QLatin1String("Branch");
+    }
+    const QString body = text.trimmed();
+    bool literal = false;
+    body.toInt(&literal);
+    if (!writes.any || literal || body == QLatin1String("Count$ResolvedThisTurn") ||
+        rules::linkfacts::eventFixedCount(body)) {
+        return true;
+    }
+    if (costPaid) {
+        return false;
+    }
+    if (body.startsWith(QLatin1String("Count$Monarch."))) {
+        return !monarchMayChange;
+    }
+    // A player property other than the land ones (lost life this turn, ...) reads more than the battlefield.
+    static const QRegularExpression playerProperty(
+        QStringLiteral("^PlayerCount(Registered)?Opponents\\$HasProperty(.+)$"));
+    if (const QRegularExpressionMatch property = playerProperty.match(body);
+        property.hasMatch() && !property.captured(2).contains(QLatin1String("Land"))) {
+        return false;
+    }
+    // `Number$` may be the placeholder of a value an earlier link stores when it runs.
+    rules::linkfacts::Reads reads;
+    return !body.startsWith(QLatin1String("Number$")) && rules::linkfacts::svarReads(body, reads) &&
+           !rules::linkfacts::conflicts(reads, writes) &&
+           !(reads.facts.types && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
+}
+
+/// #2744: true when the condition of @p link is known to fail before anything of the resolve has happened, so its "you
+/// may" need not be asked. @p earlier are the chain's links in front of it. False when the condition holds, can't be
+/// read yet (targets and remembered or chosen cards aren't known while the chain is expanded), or may be changed by an
+/// earlier link.
+inline bool
+knownToFail(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &earlier, const EffectPlanContext &ctx)
+{
+    static const QRegularExpression word(QStringLiteral("[^A-Za-z0-9_]+"));
+    static const QRegularExpression chainState(
+        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    const QMap<QString, QString> svars = ctx.svars ? *ctx.svars : QMap<QString, QString>();
+    const auto bodyOf = [&](const QString &name) { return svars.value(name, name).trimmed(); };
+
+    // Everything the condition's text names, through the SVars it goes by.
+    QStringList open;
+    for (const auto &pair : link.params) {
+        if (pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.startsWith(QLatin1String("OrOtherCondition"))) {
+            open.append(pair.second);
+        }
+    }
+    if (open.isEmpty() || !ctx.library) {
+        return false;
+    }
+    QSet<QString> seen;
+    while (!open.isEmpty()) {
+        const QString text = open.takeLast();
+        if (chainState.match(text).hasMatch()) {
+            return false;
+        }
+        for (const QString &name : text.split(word, Qt::SkipEmptyParts)) {
+            // a comparison (`GEX`) names its operand behind two letters
+            for (const QString &key : {name, name.mid(2)}) {
+                if (svars.contains(key) && !seen.contains(key)) {
+                    seen.insert(key);
+                    open.append(svars.value(key));
+                }
+            }
+        }
+    }
+
+    // A condition that can't be read here is read, and reported, when the link is planned.
+    const gaplog::QuietProbe quiet;
+    if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+        bool settled = countSettled(bodyOf(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()), earlier, ctx);
+        for (const char *key : {"ConditionSVarCompare", "OrOtherConditionSVarCompare"}) {
+            rules::ConditionCompare compare;
+            if (link.has(QLatin1String(key)) &&
+                rules::ConditionCompare::parse(link.param(QLatin1String(key)), compare) &&
+                !compare.operandSVar.isEmpty()) {
+                settled = settled && countSettled(bodyOf(compare.operandSVar), earlier, ctx);
+            }
+        }
+        int left = 0;
+        if (settled && conditionAmount(link, ctx, &left) && !svarGateResult(link, left, ctx).value_or(true)) {
+            return true;
+        }
+    }
+    // The city's blessing may come from the tokens an earlier link makes, which aren't planned yet.
+    if (rules::LinkGate::parse(link).blessing && !earlier.isEmpty()) {
+        return false;
+    }
+    QList<rules::ScriptAbility> links = earlier;
+    links.append(link);
+    return linkgate::check(links, int(links.size()) - 1, ctx) == linkgate::skip();
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
