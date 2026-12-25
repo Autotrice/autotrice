@@ -19,6 +19,7 @@
 #include <deque>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -99,6 +100,11 @@ const char *kScripts[][2] = {
             "SpellDescription$ Flip five coins.\n"
             "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"
             "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ X\n"},
+    {"ralt", "Name:Test Ral Target Spell\nManaCost:1 R\nTypes:Sorcery\n"
+             "A:SP$ FlipCoin | ValidTgts$ Opponent | Amount$ 5 | NoCall$ True | HeadsSubAbility$ DBHit | "
+             "TailsSubAbility$ DBGain | SpellDescription$ Flip five coins.\n"
+             "SVar:DBHit:DB$ LoseLife | Defined$ Targeted | LifeAmount$ X\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
     {"giant", "Name:Test Giant Spell\nManaCost:1 R\nTypes:Sorcery\n"
               "A:SP$ FlipCoin | Amount$ 2 | NoCall$ True | HeadsSubAbility$ DBHeads | TailsSubAbility$ DBTails | "
               "SpellDescription$ Flip two coins.\n"
@@ -115,6 +121,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Ral Spell", "main");
+    deck.addCard("Test Ral Target Spell", "main");
     deck.addCard("Test Giant Spell", "main");
     deck.addCard("Test Urza Spell", "main");
     for (int i = 0; i < 30; ++i) {
@@ -299,4 +306,28 @@ TEST_F(DiceFlipCountXTest, SupportCheckAcceptsTheCountAsX)
     const rules::CardFace &face = script->faces.first();
     EXPECT_TRUE(face.svars.contains(rules::rollResultKey(QStringLiteral("X"))));
     EXPECT_TRUE(rules::DiceSpec::parse(face.abilities.first(), &face.svars).headsCountOnce);
+}
+
+TEST_F(DiceFlipCountXTest, TargetedFlipTakesOneTargetAndUndoRestores)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Ral Target Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    testRng.results = {1, 2, 1, 1, 2}; // heads x3 hit the target, tails x2 gain
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges).size(), 5);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }

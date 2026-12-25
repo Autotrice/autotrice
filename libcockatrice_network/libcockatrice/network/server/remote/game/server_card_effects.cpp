@@ -5737,10 +5737,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!dice.resultSVar.isEmpty()) {
                 expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
             }
-            chain.append(rolled);
             if (link.has(QStringLiteral("ValidTgts"))) {
                 expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
             }
+            if (dice.headsCountOnce && flip > 0) {
+                // COIN-COUNT-X: one spell target, taken by the first flip; the later flips are the same flip of the
+                // same ability, so they must not each ask for another.
+                for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "TgtZone"}) {
+                    rolled.params.removeIf([&](const auto &pair) { return pair.first == QLatin1String(key); });
+                }
+            }
+            chain.append(rolled);
             const auto runBranch = [&](int branchResult) {
                 const QString branch = dice.branchFor(branchResult);
                 if (branch.isEmpty()) {
