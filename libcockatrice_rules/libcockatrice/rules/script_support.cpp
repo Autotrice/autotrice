@@ -4092,8 +4092,8 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
-    /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The server
-    /// plans those counters ahead of the amounts, so `Count$CardPower` / `Count$CardToughness` read the result.
+    /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The
+    /// server plans those counters ahead of the amounts, so `Count$CardPower` / `Count$CardToughness` read the result.
     bool onlySelfPowerCounters = true;
     bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
     bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
@@ -4833,12 +4833,11 @@ void checkChain(const CardFace &face,
         bool literal = false;
         ability.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&literal);
         const QString counter = ability.param(QStringLiteral("CounterType")).trimmed().toUpper();
-        flow.onlySelfPowerCounters =
-            ability.api == QLatin1String("PutCounter") && literal &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
-            (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
-            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
-            conditionTextOf(ability).isEmpty();
+        flow.onlySelfPowerCounters = ability.api == QLatin1String("PutCounter") && literal &&
+                                     ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+                                     (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
+                                     !ability.has(QStringLiteral("ValidTgts")) &&
+                                     !ability.has(QStringLiteral("Optional")) && conditionTextOf(ability).isEmpty();
     }
     flow.writes.add(ability);
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
