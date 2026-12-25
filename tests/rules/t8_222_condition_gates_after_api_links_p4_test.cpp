@@ -168,10 +168,12 @@ TEST(T8_222ConditionGates, CounterGateAfterTheCounterItReads)
     EXPECT_TRUE(dragster.isEmpty()) << dragster.join(' ').toStdString();
 }
 
+// The gate after the counter and the choice is fine. The energy to pay is the chosen number, though, and an
+// UnlessCost$ is asked before the ChooseNumber link has run, so only that keeps the card manual.
 TEST(T8_222ConditionGates, GateAfterAPlayerCounterAndAChoice)
 {
     const QStringList reasons = reasonsFor(card("Localized Destruction"));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
+    EXPECT_EQ(reasons, QStringList{QStringLiteral("unless:cost:ChosenNumber")}) << reasons.join(' ').toStdString();
 }
 
 // The mana is counted from its power when the link is planned, before the counter is on it: it would come up short.

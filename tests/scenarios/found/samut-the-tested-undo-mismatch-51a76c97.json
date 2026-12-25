@@ -1,0 +1,202 @@
+{
+    "cards": [
+        "Island",
+        "Forest",
+        "Plains",
+        "Swamp",
+        "Samut, the Tested",
+        "Mountain"
+    ],
+    "name": "samut-the-tested-undo-mismatch-51a76c97",
+    "origin": "found by sim_runner --probe-card \"Samut, the Tested\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Samut, the Tested did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history c)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Samut, the Tested"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 53
+    },
+    "steps": [
+        {
+            "card": "Samut, the Tested",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "r": 1,
+                "w": 2
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Samut, the Tested",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 7
+        }
+    ],
+    "xfail": "51a76c97 undo_mismatch (Samut, the Tested): undo probe: undo-resolve of Samut, the Tested did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+}

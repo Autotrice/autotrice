@@ -1305,6 +1305,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasTriggeredNewCard = scope.hasTriggeredCard || event == TriggerSpec::Event::Dies ||
                                 event == TriggerSpec::Event::ZoneChanged || event == TriggerSpec::Event::Discarded ||
                                 event == TriggerSpec::Event::Sacrificed;
+    scope.triggeredCardDied = event == TriggerSpec::Event::Dies || event == TriggerSpec::Event::Sacrificed;
     // LKI-TRIGGERED: the attacking creature (for Blocks, the one the blocker blocks).
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
@@ -4091,6 +4092,9 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    /// an earlier ExchangeControl link swaps controllers; a later ChooseCard would be planned against the old ones
+    /// (CR 608.2c) and the resolve does not pause for it, so it stays manual.
+    QString exchanged;
     bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
     bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
@@ -4105,6 +4109,9 @@ struct ChainFlow
     QString movedOffBoard;
     bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
     bool targetMoved = false;  ///< an earlier link does more than pump or add counters, so the target may have left
+    /// The resolve pauses after a link that may have moved the target. The links after the pause are planned in a new
+    /// segment, where the target has already left, so its last-known facts are not recorded there.
+    bool pausedAfterMove = false;
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
     /// `ConditionDefined$ Remembered` gate reads the same set when its step is reached.
     bool rememberedPlanned = false;
@@ -4573,9 +4580,10 @@ void checkChain(const CardFace &face,
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
             // A pausing link is resumed in a later segment that carries no record, so it keeps the refusal.
+            // So does any link after a pause that follows the move: its segment has no record either.
             // A link that changes the target before another moves it would leave the planned record stale: refused.
             const bool targetRecorded = !gate.parentTarget && flow.writes.targetLinks <= 1 && !isPausingLink &&
-                                        !flow.writes.alteredBeforeRemoval;
+                                        !flow.pausedAfterMove && !flow.writes.alteredBeforeRemoval;
             const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                                          !targetMoveStable && !ownTargetLink && !targetRecorded &&
                                          (flow.targetMoved || flow.writes.targetLinks > 1);
@@ -4779,6 +4787,7 @@ void checkChain(const CardFace &face,
     if (!flow.movedOffBoard.isEmpty() && linkfacts::countsRememberedInZone(ability, chainSvars)) {
         if (flow.plain && !ability.has(QStringLiteral("Optional")) && runsStraight(face, ability)) {
             flow.paused = true;
+            flow.pausedAfterMove = flow.pausedAfterMove || flow.targetMoved;
         } else {
             reasons.append(QStringLiteral("amount:after-") + flow.movedOffBoard);
         }
@@ -4834,6 +4843,7 @@ void checkChain(const CardFace &face,
     }
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
+    const bool movedBefore = flow.targetMoved; // by the links before this one
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
@@ -4879,6 +4889,12 @@ void checkChain(const CardFace &face,
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
+        if (api == QLatin1String("ChooseCard") && !flow.exchanged.isEmpty()) {
+            reasons.append(QStringLiteral("prompt:after-") + flow.exchanged);
+        }
+        if (api == QLatin1String("ExchangeControl") && flow.exchanged.isEmpty()) {
+            flow.exchanged = name;
+        }
         const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
         if (api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("AmountFromVotes")) &&
             !flow.votedObjects) {
@@ -4908,6 +4924,7 @@ void checkChain(const CardFace &face,
         }
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
+            flow.pausedAfterMove = flow.pausedAfterMove || movedBefore;
         }
         // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
@@ -5146,7 +5163,8 @@ void checkChain(const CardFace &face,
             ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
             // #2443: the resolver splices the chosen modes into the chain, and the server only pauses a chain it can
             // follow link by link from the first (pausableChain), so a pick inside a mode after an earlier board or
-            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow.
+            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow. Only a Charm
+            // that opens the chain can be followed (T8-678, headCharm).
             modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice")) {
@@ -6231,6 +6249,18 @@ void checkTrigger(const CardFace &face,
             reasons.append(reason);
         }
     }
+    // A printed trigger has no remembered set when a spell or damage event is judged (only an Effect's or a delayed
+    // trigger's watcher does), so `Remembered.<prop>` can't be answered there.
+    if (!effectHosted && !delayed &&
+        (spec.event == TriggerSpec::Event::SpellCast || spec.event == TriggerSpec::Event::DamageDone)) {
+        for (const char *key : {"ValidCard", "ValidSource", "ValidTarget"}) {
+            const QString valid = trigger.param(QString::fromLatin1(key)).trimmed();
+            const QString reason = QStringLiteral("valid:") + valid;
+            if (valid.startsWith(QLatin1String("Remembered.")) && !reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
     // HOST-STAT-X: a moved-card selector's X (`powerGTX`) is the watcher's own power or toughness: the SVar must say
     // so, and an Effect-hosted trigger has no watcher card to read it from.
     if (spec.validCard.usesX()) {
@@ -6839,9 +6869,18 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
                                  triggerScope.hasTriggeredNewCard &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-        // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
-        // whether it can act on a stack card).
-        const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
+        // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it, but these handlers
+        // look for the card on the battlefield and would refuse every time.
+        const bool battlefieldOnly = ability.api == QLatin1String("Animate") ||
+                                     ability.api == QLatin1String("GainControl") ||
+                                     ability.api == QLatin1String("PutCounter");
+        const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell && !battlefieldOnly;
+        // Dies / Sacrificed: the card is in the graveyard when the trigger resolves, so a link that takes it from the
+        // battlefield is refused every time.
+        if (ability.api == QLatin1String("ChangeZone") && named.usesTriggered() && triggerScope.triggeredCardDied &&
+            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
+            triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        }
         if (named.usesSpawner() && !triggerScope.hasSpawner) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         } else if (named.usesOwnTriggered() &&

@@ -1,0 +1,100 @@
+{
+    "cards": [
+        "Plains",
+        "Mountain",
+        "Forest",
+        "Wrenn and Realmbreaker",
+        "Island",
+        "Swamp"
+    ],
+    "name": "wrenn-and-realmbreaker-undo-mismatch-90cbe7d1",
+    "origin": "found by sim_runner --probe-card \"Wrenn and Realmbreaker\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Wrenn and Realmbreaker did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_hist)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Wrenn and Realmbreaker",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Wrenn and Realmbreaker"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 34
+    },
+    "steps": [
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Wrenn and Realmbreaker",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 7
+        }
+    ],
+    "xfail": "90cbe7d1 undo_mismatch (Wrenn and Realmbreaker): undo probe: undo-resolve of Wrenn and Realmbreaker did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+}

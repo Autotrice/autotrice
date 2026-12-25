@@ -3520,9 +3520,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.overloadRecorded ||
-         record.mutateRecorded ||         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
-         record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
+         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.warpRecorded ||
+         record.overloadRecorded || record.mutateRecorded || record.kickRecorded || record.paidRecorded ||
+         record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded ||
+         record.exileRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -3561,6 +3562,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.mutateRecorded) {
                     spell->setMutateCast(false);
+                }
+                if (record.warpRecorded) {
+                    spell->setWarped(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -3783,6 +3787,13 @@ rules::BoardView costBoard(Server_Game *game,
     }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - 1;
+    // buildBoard may already have listed the opponents (automated games); list each once.
+    board.opponentIds.clear();
+    for (const Server_Player *other : players) {
+        if (other != controller) {
+            board.opponentIds.append(other->getPlayerId());
+        }
+    }
     if (pricing && board.turnHistory && !pricing->getCastFromZone().isEmpty()) {
         // The spell being priced is already a cast in the history; a relative count reads the casts before it.
         auto history = std::make_shared<rules::TurnHistory>(*board.turnHistory);
@@ -3932,13 +3943,14 @@ std::optional<int> costTally(const rules::CostModifier &mod,
             }
             continue;
         }
-        const char *zoneName = name == QLatin1String("Hand")    ? ZoneNames::HAND
-                               : name == QLatin1String("Exile") ? ZoneNames::EXILE
-                                                                : ZoneNames::GRAVE;
+        const char *zoneName = name == QLatin1String("Hand")      ? ZoneNames::HAND
+                               : name == QLatin1String("Exile")   ? ZoneNames::EXILE
+                               : name == QLatin1String("Library") ? ZoneNames::DECK
+                                                                  : ZoneNames::GRAVE;
         for (const Server_Player *player : serverrules::livePlayers(game)) {
             // The selector for a hand names only your own cards; nobody else's hand is looked at.
             const Server_CardZone *zone = player->getZones().value(zoneName);
-            if (!zone || (zoneName == ZoneNames::HAND && player != controller)) {
+            if (!zone || ((zoneName == ZoneNames::HAND || zoneName == ZoneNames::DECK) && player != controller)) {
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
@@ -4208,6 +4220,26 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    // CR 109.2: a card whose own ability is priced from hand or graveyard (Cycling, Unearth) is not on the battlefield,
+    // so "creatures" or "Equipment" does not include it (Heartstone). A static that names the zone (`AffectedZone$`,
+    // judged above, or `Creature.YouOwn+inZoneGraveyard`, Embalmer's Tools) or says "cards" (`Card...`) does.
+    if (forAbility && !spell->isOfferedAbility() && spell->getZone() &&
+        spell->getZone()->getName() != QLatin1String(ZoneNames::TABLE) &&
+        spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        facts.offBattlefield = true;
+        facts.ownerKnown = true; // it is in its owner's zone
+        facts.youOwn = spell->getZone()->getPlayer() == controller;
+        const QStringList alternatives = mod.validCardText.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const bool permanentsOnly =
+            !alternatives.isEmpty() &&
+            std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &alternative) {
+                return alternative.section(QLatin1Char('.'), 0, 0).trimmed() != QLatin1String("Card") &&
+                       !alternative.contains(QLatin1String("inZone"));
+            });
+        if (permanentsOnly && mod.affectedZone.isEmpty()) {
+            return;
+        }
+    }
     if (rememberedCards) {
         // `Card.IsRemembered` (an Effect's static): the spell is one of the cards the effect remembers.
         facts.rememberedKnown = true;
@@ -5416,10 +5448,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             static const rules::CardFace noFace;
             castFacts.turnUpKeyword = request.turnUpKeyword;
             changes = costChanges(game, *library, spell, player, noFace, false, PricedFor::SpecialAction, castFacts);
-            if (!changes.vetoer.isEmpty()) {
-                result.costMayChange = true;
-                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
-            }
+        } else if (library && request.purposeKind == rules::SpendPurpose::Ability) {
+            // Cycling and unearth are activated abilities, so the statics that price abilities change them too.
+            static const rules::CardFace noFace;
+            const rules::CardFace *printed = serverrules::faceOf(*library, spell);
+            changes = costChanges(game, *library, spell, player, printed ? *printed : noFace, false, PricedFor::Ability,
+                                  castFacts);
+        }
+        if (!changes.vetoer.isEmpty()) {
+            result.costMayChange = true;
+            result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
         }
     } else if (spell->getFaceDown()) {
         // KW-MORPH (CR 702.37c, 702.168a): a face-down spell of a card with Morph or Disguise was cast for {3},
@@ -5810,6 +5848,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             castFacts.modes.insert(QStringLiteral("Surge"));
                         }
                     }
+                    if (dashAlts.size() == 1 && dashAlts.first().warp) {
+                        castFacts.modes.insert(QStringLiteral("Warp"));
+                    }
                 }
                 // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
@@ -5897,15 +5938,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
-                return alt.dash || alt.impending || alt.prototype;
+                return alt.dash || alt.impending || alt.prototype || alt.warp;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash, impending or prototype beside another alternative "
+                              QStringLiteral("dash, impending, prototype or warp beside another alternative "
                                              "cost: the payer can't pick which"),
                               QStringLiteral("mana"));
-            return refusedPayment(result, QStringLiteral("alt-cost: dash and another alternative cost are both "
-                                                         "possible: pay by hand"));
+            return refusedPayment(
+                result, QStringLiteral("alt-cost: dash, impending, prototype or warp beside another alternative "
+                                       "cost: pay by hand"));
         }
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
@@ -6035,6 +6077,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        result.warpCharged = chosen->warp;
         result.prototypeCharged = chosen->prototype;
         if (chosen->prototype) {
             spell->setPrototyped(true);
@@ -7755,6 +7798,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.mutateCharged) {
         spell->setMutateCast(true);
         record.mutateRecorded = true;
+    }
+    if (result.warpCharged) {
+        spell->setWarped(true);
+        record.warpRecorded = true;
     }
     if (!result.backFaceCharged.isEmpty()) {
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face

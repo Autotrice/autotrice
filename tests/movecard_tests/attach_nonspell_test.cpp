@@ -502,6 +502,8 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick | Object$ Self | Optional$ True",
           "DB$ Attach | Choices$ Equipment.YouCtrl | Defined$ Self | Optional$ True | Move$ True",
           "DB$ Attach | Object$ Remembered | Choices$ Creature.YouCtrl | Chooser$ You",
+          // A `Valid <selector>` host is read like any other card set (the handler refuses when it names several).
+          "DB$ Attach | Defined$ Valid Creature",
           "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | "
           "Move$ True",
           // ATTACH-PLAYER: a Curse's player host, named or picked.

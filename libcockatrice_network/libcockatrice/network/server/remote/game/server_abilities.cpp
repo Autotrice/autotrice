@@ -823,7 +823,12 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        const bool equipAbility = abilityIndex >= face.abilities.size(); // an Equip keyword ability
+        // An Equip keyword ability; the Crew, Station, Saddle and Craft keywords are indexed after the Equip ones.
+        rules::ScriptAbility keywordAbility;
+        rules::AttachSpec::Equip equip;
+        const bool equipAbility = abilityIndex >= face.abilities.size() &&
+                                  rules::AttachSpec::activatedAbility(face, abilityIndex, keywordAbility, &equip) &&
+                                  !equip.costText.isEmpty() && !equip.fortify;
         const bool instantSpeed =
             (loyaltyAbility || equipAbility) &&
             serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);

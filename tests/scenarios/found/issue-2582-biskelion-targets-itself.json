@@ -1,0 +1,55 @@
+{
+  "name": "issue-2582-biskelion-targets-itself",
+  "origin": "#2582: Serrated Biskelion puts a -1/-1 counter on itself and one on target creature; targeting itself, the card text gives it two counters (a 2/2 becomes 0/0 and dies)",
+  "cards": [
+    "Serrated Biskelion"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Serrated Biskelion",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Serrated Biskelion",
+      "from": "battlefield",
+      "target": {
+        "player": "A",
+        "card": "Serrated Biskelion",
+        "zone": "battlefield"
+      }
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Serrated Biskelion",
+      "index": 0,
+      "pay_cost": true
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Serrated Biskelion",
+      "expect": {
+        "zones": {
+          "A.graveyard": [
+            "Serrated Biskelion"
+          ]
+        }
+      }
+    }
+  ],
+  "xfail": "#2582: the PutCounter branch skips the source when it is already among the targets, so it gets one -1/-1 counter (a 1/1) and survives"
+}

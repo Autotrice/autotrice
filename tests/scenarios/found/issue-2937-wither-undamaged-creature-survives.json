@@ -1,0 +1,95 @@
+{
+  "name": "issue-2937-wither-damaged-creature-survives",
+  "origin": "#2937 control: a 4/4 with no damage takes 3 wither damage: it becomes a 1/1 with the counters and survives",
+  "cards": [
+    "Puncture Blast",
+    "Air Elemental",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Puncture Blast"
+      ],
+      "battlefield": [
+        "Mountain",
+        "Mountain",
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Air Elemental",
+          "damage": 0,
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Puncture Blast",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Puncture Blast",
+      "from": "stack",
+      "target": {
+        "player": "B",
+        "card": "Air Elemental",
+        "zone": "battlefield"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Puncture Blast",
+      "from": "stack",
+      "payment": {
+        "r": 3
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Puncture Blast",
+      "expect": {
+        "cards": [
+          {
+            "name": "Air Elemental",
+            "owner": "B",
+            "zone": "battlefield",
+            "pt": "1/1",
+            "damage": 0
+          }
+        ]
+      }
+    }
+  ]
+}

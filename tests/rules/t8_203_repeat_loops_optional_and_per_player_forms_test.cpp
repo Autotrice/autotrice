@@ -55,15 +55,24 @@ TEST(RepeatLoopsOptionalPlayerForms, ChooseOrderOnDirectRememberedLoopIsOrdered)
     EXPECT_TRUE(plan.directRemembered);
 }
 
-TEST(RepeatLoopsOptionalPlayerForms, ChooseOrderOnTheOtherDeferredLoopsStaysManual)
+TEST(RepeatLoopsOptionalPlayerForms, ChooseOrderOnTheRememberedLoopStaysManual)
 {
-    // The plain remembered set and the chosen cards are spliced later without an order prompt.
-    for (const char *header :
-         {"DefinedCards$ Remembered | ChooseOrder$ True", "DefinedCards$ ChosenCard | ChooseOrder$ True"}) {
+    // The plain remembered set is spliced later without an order prompt.
+    const RepeatEachPlan plan = planFor(QStringLiteral("DefinedCards$ Remembered | ChooseOrder$ True"));
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.ChooseOrder:targeted")))
+        << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatLoopsOptionalPlayerForms, ChooseOrderOnTheChosenCardsIsAccepted)
+{
+    // Sylvan Library: the resolver orders the chosen cards when it expands the marker.
+    for (const char *header : {"DefinedCards$ ChosenCard | ChooseOrder$ True",
+                               "RepeatCards$ Card.ChosenCard | Zone$ Hand | ChooseOrder$ True"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
-        EXPECT_FALSE(plan.isSupported()) << header;
-        EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.ChooseOrder:targeted")))
-            << header << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.isSupported()) << header << ": " << plan.reasons.join(",").toStdString();
+        EXPECT_TRUE(plan.chooseOrder) << header;
+        EXPECT_TRUE(plan.fromChosen) << header;
     }
 }
 

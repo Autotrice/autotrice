@@ -166,6 +166,12 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             if (ability.param(key).trimmed() != QLatin1String("True")) {
                 result.reasons.append(QStringLiteral("mayplay:param.CharacteristicDefining"));
             }
+        } else if (key == QLatin1String("MayPlayLaterTurn")) {
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.laterTurn = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.MayPlayLaterTurn"));
+            }
         } else if (key == QLatin1String("MayPlayWithFlash")) {
             if (ability.param(key).trimmed() == QLatin1String("True")) {
                 result.withFlash = true;

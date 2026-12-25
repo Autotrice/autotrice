@@ -1,0 +1,191 @@
+{
+    "cards": [
+        "Plains",
+        "Mountain",
+        "Forest",
+        "Island",
+        "Swamp",
+        "Krav, the Unredeemed"
+    ],
+    "name": "krav-the-unredeemed-support-mismatch-72455241",
+    "origin": "found by sim_runner --probe-card \"Krav, the Unredeemed\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Krav, the Unredeemed code 11: this spell has no draw amount the server can work out; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Krav, the Unredeemed"
+            ],
+            "library_top": [
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Swamp",
+                "Mountain",
+                "Island",
+                "Island",
+                "Forest",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 28
+    },
+    "steps": [
+        {
+            "card": "Krav, the Unredeemed",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Krav, the Unredeemed",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "w": 4
+            },
+            "x": 1
+        },
+        {
+            "card": "Krav, the Unredeemed",
+            "do": "resolve"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Krav, the Unredeemed",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true,
+            "x": 1
+        }
+    ],
+    "xfail": "72455241 support_mismatch (Krav, the Unredeemed): RESOLVE_REFUSED: Krav, the Unredeemed code : this spell has no draw amount the server can work out; resolve it by hand"
+}
