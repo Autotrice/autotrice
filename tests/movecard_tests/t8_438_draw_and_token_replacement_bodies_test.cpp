@@ -329,7 +329,7 @@ TEST_F(T8438DrawAndTokenReplacementBodiesTest, TheRealTokenReplacementLinesAreSu
         for (const auto &ability : support.abilities) {
             all += ability.reasons;
         }
-        EXPECT_TRUE(all.filter(QStringLiteral("CreateToken")).isEmpty()) << file << ": " << all.join(",").toStdString();
+        EXPECT_TRUE(all.isEmpty()) << file << ": " << all.join(",").toStdString();
     }
 }
 
