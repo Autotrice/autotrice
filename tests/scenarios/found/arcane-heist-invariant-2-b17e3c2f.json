@@ -1,0 +1,185 @@
+{
+    "cards": [
+        "Plains",
+        "Arcane Heist",
+        "Forest",
+        "Swamp",
+        "Island",
+        "Divination",
+        "Mountain"
+    ],
+    "name": "arcane-heist-invariant-2-b17e3c2f",
+    "origin": "found by sim_runner --probe-card \"Arcane Heist\" --policy first --seed 1: invariant:2 (2 card conservation: seat A: extra Divination in A.stack (48 non-token cards, started with 47)\n  A.table: Plains#38(T), Plains#35(T), Plains#32, Plains#36, Isla)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Arcane Heist"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+                "Divination"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Arcane Heist",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Arcane Heist",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Divination",
+                "player": "B",
+                "zone": "graveyard"
+            }
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Arcane Heist",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 2,
+                "w": 2
+            }
+        },
+        {
+            "card": "Arcane Heist",
+            "do": "resolve"
+        },
+        {
+            "do": "answer_prompt",
+            "expect": {
+                "invariants": true
+            },
+            "options": [
+                0
+            ]
+        }
+    ],
+    "xfail": "b17e3c2f invariant:2 (Arcane Heist): card conservation: seat A: extra Divination in A.stack ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, Island(T), ..."
+}

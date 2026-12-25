@@ -1,7 +1,7 @@
 /** @file t6_effect_static_continuous_test.cpp
  *  @brief T6 Effect-hosted Continuous statics, second pass: an informational keyword a zone grant carries, and a
- *         type-changing P/T static whose selector tests no type. A prevention-sentence keyword stays manual: the
- *         damage path reads it only from an end-of-turn buff, never from a Continuous static's live grant.
+ *         type-changing P/T static whose selector tests no type. The prevention sentences the damage path knows are
+ *         read from a battlefield grant; any other sentence stays manual.
  *         Made-up SVars.
  *  @ingroup Tests
  */
@@ -39,20 +39,24 @@ bool hasPrefix(const QStringList &reasons, const QString &prefix)
 }
 } // namespace
 
-TEST(T6EffectStaticContinuous, PreventionSentenceKeywordOnBattlefieldStaysManual)
+TEST(T6EffectStaticContinuous, PreventionSentenceKeywordOnBattlefieldIsRead)
 {
-    // Hunter's Ambush / Undergrowth: the damage path (effectPreventsDamage, PUMP-PREVENT) reads these sentences only
-    // from Pump / Debuff end-of-turn buffs. A Continuous static's live keyword grant never becomes one, so marking it
-    // supported would report the prevention automated while the damage is still dealt.
+    // Hunter's Ambush / Undergrowth: the damage check (effectPreventsDamage) reads these sentences from the keywords
+    // the affected permanent has, granted ones included.
+    const auto specFor = [](const char *sentence) {
+        return parseOne(QStringLiteral("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ "
+                                       "Creature.nonGreen | AddKeyword$ ") +
+                        QString::fromLatin1(sentence));
+    };
     for (const char *sentence : {"Prevent all combat damage that would be dealt by CARDNAME.",
                                  "Prevent all damage that would be dealt by CARDNAME."}) {
-        const EffectStaticSpec spec =
-            parseOne(QStringLiteral("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ "
-                                    "Creature.nonGreen | AddKeyword$ ") +
-                     QString::fromLatin1(sentence));
-        EXPECT_FALSE(spec.supported()) << sentence << ' ' << joined(spec).toStdString();
-        EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
+        const EffectStaticSpec spec = specFor(sentence);
+        EXPECT_TRUE(spec.supported()) << sentence << ' ' << joined(spec).toStdString();
     }
+    // A sentence the damage check doesn't know stays manual.
+    const EffectStaticSpec other = specFor("Prevent all damage that would be dealt by Goblins.");
+    EXPECT_FALSE(other.supported());
+    EXPECT_TRUE(hasPrefix(other.reasons, QStringLiteral("static:keyword"))) << joined(other).toStdString();
 }
 
 TEST(T6EffectStaticContinuous, PreventionSentenceOutsideTheBattlefieldStaysManual)

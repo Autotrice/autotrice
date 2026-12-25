@@ -63,6 +63,11 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// Scry events: cards put on the bottom of the library (TriggerCount$ScryBottom); -1 when not applicable.
+    int scryBottom = -1;
+    /// Die triggers: the highest result of the roll (TriggerCountMax$Result). Z: n/a (on the offer token); R: no; U:
+    /// yes (whole record).
+    int rollHighest = -1;
     /// ImmediateTrigger RememberSVarAmount$: the number the SVar held, read by the reflex chain as a remembered
     /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
     /// TriggerAmount$ fills (TriggerCount$Amount).
@@ -450,6 +455,9 @@ struct CardRulesState
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
+    /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
+    /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
+    bool escapeCast = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -477,10 +485,16 @@ struct CardRulesState
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
     /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
+    /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
+    /// (-1: none or paid by hand). Z, R, U as xPaid.
+    int costCountersRemoved = -1;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
+    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
+    bool spendMatchesPrintedCost = false;
     /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
     rules::SpentProvenance spentFrom;
@@ -541,6 +555,13 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
+    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
+    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
+    bool bestowed = false;
+    /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
+    /// Z, R, U as evoked.
+    bool warped = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -631,15 +652,20 @@ struct CardRulesState
     /// "if tribute wasn't paid" reads. Z: any reset and any move off the battlefield; R: no (server-only); U: yes
     /// (whole-struct snapshot; the tribute undo step clears it).
     bool tributePaid = false;
-    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid" reads
-    /// this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled prompt)
-    /// never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
+    /// KW-TRIBUTE: the opponent was asked and declined to pay (the "no counters" answer). "If tribute wasn't paid"
+    /// reads this, not the absence of tributePaid, so a Tribute left to the player (several opponents, a cancelled
+    /// prompt) never fires it on its own. Z: same as tributePaid; R: no; U: yes (the tribute undo step clears it).
     bool tributeDeclined = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
     /// triggers); U: yes (whole-struct snapshot; the Saddle step's own undo puts it back).
     int saddledEpoch = -1;
+    /// KW-SADDLE: the turn epoch in which this creature was tapped to saddle a Mount (-1 never), and the ids of the
+    /// Mounts it saddled then. "A creature that saddled it this turn" reads these. Z: any move off the battlefield;
+    /// R: no; U: yes (whole-struct snapshot; the Saddle cost's own undo puts the record back).
+    int saddlerEpoch = -1;
+    QList<int> saddledMountIds;
     /// KW-CREW (CR 702.122): the game's turn epoch in which this Vehicle was crewed, -1 when it never was. It was
     /// crewed this turn while that epoch is the current one, so the record ends with the turn without a cleanup step.
     /// Z: any move off the battlefield (a new object was not crewed); R: no (server-only, factsOf exposes it to
@@ -682,6 +708,9 @@ struct CardRulesState
     /// became attached, turned face up/down, or transformed (0: off the battlefield or unstamped).
     /// Z: cleared on leaving the battlefield; R: no (server-only); U: yes (restore() copies the struct).
     quint64 timestamp = 0;
+    /// MUST-TARGET (CR 601.2c): game timestamp when this object last arrived on the stack (0: unknown), so a static
+    /// that came after it was cast doesn't bind the targets it already chose. Z: no; R: no (server-only); U: yes.
+    quint64 stackStamp = 0;
     /// LAYER-2-CONTROL (CR 110.2): the player id that controlled this permanent when it entered the battlefield,
     /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
     /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
@@ -843,6 +872,7 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
+    bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
     /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
@@ -997,6 +1027,10 @@ public:
     {
         return rules.zoneChanges;
     }
+    quint64 getStackStamp() const
+    {
+        return rules.stackStamp;
+    }
     quint64 getTimestamp() const
     {
         return rules.timestamp;
@@ -1102,6 +1136,24 @@ public:
     bool isSaddled(int epoch) const
     {
         return rules.saddledEpoch >= 0 && rules.saddledEpoch == epoch;
+    }
+    /// KW-SADDLE: this creature was tapped to saddle the Mount with id @p mountId in the turn with epoch @p epoch.
+    bool hasSaddledMount(int epoch, int mountId) const
+    {
+        return rules.saddlerEpoch >= 0 && rules.saddlerEpoch == epoch && rules.saddledMountIds.contains(mountId);
+    }
+    int getSaddlerEpoch() const
+    {
+        return rules.saddlerEpoch;
+    }
+    const QList<int> &getSaddledMountIds() const
+    {
+        return rules.saddledMountIds;
+    }
+    void setSaddlerRecord(int epoch, const QList<int> &mountIds)
+    {
+        rules.saddlerEpoch = epoch;
+        rules.saddledMountIds = mountIds;
     }
     int getSaddledEpoch() const
     {
@@ -1245,6 +1297,14 @@ public:
     {
         return rules.suspendCastBy;
     }
+    bool getEscapeCast() const
+    {
+        return rules.escapeCast;
+    }
+    void setEscapeCast(bool value)
+    {
+        rules.escapeCast = value;
+    }
     bool getExileInsteadOfGrave() const
     {
         return rules.exileInsteadOfGrave;
@@ -1294,6 +1354,14 @@ public:
     {
         rules.xPaid = value;
     }
+    int getCostCountersRemoved() const
+    {
+        return rules.costCountersRemoved;
+    }
+    void setCostCountersRemoved(int value)
+    {
+        rules.costCountersRemoved = value;
+    }
     const QList<int> &getManaSpent() const
     {
         return rules.manaSpent;
@@ -1301,6 +1369,14 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    bool getSpendMatchesPrintedCost() const
+    {
+        return rules.spendMatchesPrintedCost;
+    }
+    void setSpendMatchesPrintedCost(bool value)
+    {
+        rules.spendMatchesPrintedCost = value;
     }
     const rules::SpentProvenance &getSpentFrom() const
     {
@@ -1493,6 +1569,14 @@ public:
     {
         return rules.dashed;
     }
+    bool isBestowed() const
+    {
+        return rules.bestowed;
+    }
+    void setBestowed(bool value)
+    {
+        rules.bestowed = value;
+    }
     void setDashed(bool value)
     {
         rules.dashed = value;
@@ -1504,6 +1588,14 @@ public:
     void setImpended(bool value)
     {
         rules.impended = value;
+    }
+    bool isWarped() const
+    {
+        return rules.warped;
+    }
+    void setWarped(bool value)
+    {
+        rules.warped = value;
     }
     void setBlitzed(bool value)
     {
@@ -2150,6 +2242,16 @@ public:
     {
         offeredChosenPlayerId = id;
     }
+    /// CR 113.7a: `CantCopy$ True` on the line this ability token stands for, latched when the token is made (see
+    /// serverrules::latchOfferedCantCopy) so it holds after the source leaves, is deleted or loses its copy state.
+    bool getOfferedCantCopy() const
+    {
+        return offeredCantCopy;
+    }
+    void setOfferedCantCopy(bool value)
+    {
+        offeredCantCopy = value;
+    }
     Server_Card *getOfferedTriggerSource() const
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
@@ -2305,6 +2407,14 @@ public:
     void setOfferedEventAmount(int amount)
     {
         offeredEvent.amount = amount;
+    }
+    int getOfferedEventScryBottom() const
+    {
+        return offeredEvent.scryBottom;
+    }
+    void setOfferedEventScryBottom(int bottom)
+    {
+        offeredEvent.scryBottom = bottom;
     }
     /// ImmediateTrigger RememberSVarAmount$: the carried remembered number (-1 when none).
     int getOfferedEventRememberedAmount() const

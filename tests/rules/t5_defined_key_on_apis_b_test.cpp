@@ -107,17 +107,17 @@ TEST(T5DefinedKeyOnApisB, DefinedPlayerYouRestatesTheMoverOnDefinedMoves)
 // The forms the server does not read stay manual with their reason, so a later slice can pick them up.
 TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
 {
-    // DamageSource$: only the source itself, the attached/triggered permanents, an earlier target or the link's own.
+    // DamageSource$: the event's source needs a damage trigger, and the imprinted card needs a link that imprints one.
     EXPECT_TRUE(spell("DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredSource", "")
                     .contains("param:DealDamage.DamageSource"));
     EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted")
-                    .contains("param:DamageAll.DamageSource"));
+                    .contains("defined:DamageAll.Imprinted-without-producer"));
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.
     EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ ReplacedCard").contains("param:Clone.CloneTarget"));
-    // CopySpellAbility's own target is not read.
+    // CopySpellAbility's own DefinedTarget$ is read only as Self (t8-746).
     EXPECT_TRUE(chain("SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You",
-                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self")
+                      "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted")
                     .contains("param:CopySpellAbility.DefinedTarget"));
     // A Play of randomly copied cards from every supported card is not something the server picks.
     EXPECT_TRUE(spell("Play | Cost$ 3 Discard<1/Card> | AnySupportedCard$ Instant | RandomCopied$ True | "

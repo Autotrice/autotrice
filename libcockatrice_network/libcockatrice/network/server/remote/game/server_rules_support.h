@@ -111,6 +111,12 @@ bool mergeCardInto(Server_Game *game,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in
+/// its type line (@p tokenTypes, "Creature Elf") and the chosen colour letter in @p color (w/u/b/r/g). Folds both into
+/// @p facts once the script's own types and colours are read: the type line replaces the types, a single colour letter
+/// replaces the colours. An empty @p tokenTypes or a multi-colour/empty @p color ("m") changes nothing.
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts);
+
 /// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
 /// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements
 /// cleared; types, cost, P/T and SVars kept).
@@ -235,7 +241,8 @@ public:
                           bool triggeredCardsKnown = false,
                           std::optional<int> xValue = std::nullopt,
                           const QString &producedMana = QString(),
-                          bool producedKnown = false);
+                          bool producedKnown = false,
+                          bool triggeredAttackerKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -243,6 +250,9 @@ public:
 
     const Server_Card *triggeredCard = nullptr;
     const Server_Card *triggeredAttacker = nullptr;
+    /// The event recorded an attacker, even if it has since left (triggeredAttacker is then null): no live card is
+    /// it, so `NotDefinedTriggeredAttacker` stays answerable (CR 400.7).
+    bool triggeredAttackerKnown = false;
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
@@ -280,6 +290,13 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// The names of the non-token permanents in the game other than @p excluded (the `NonToken` name set of a
+/// `sharesNameWith NonToken` check, minus the card being judged). Names come from the same readers as factsOf, so a
+/// copy (CR 707.2) leaves the set unknown and a split card's halves count only off the stack (CR 712.8e / 709.5d).
+/// Mana values are not filled.
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded);
+
 /// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
 /// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
 /// the legend rule read this; script lookups keep Server_Card::getName().
@@ -307,7 +324,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId);
+                          int youId,
+                          const Server_Card *source = nullptr);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller

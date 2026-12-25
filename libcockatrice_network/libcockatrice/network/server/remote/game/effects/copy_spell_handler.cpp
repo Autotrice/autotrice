@@ -15,6 +15,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
+#include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -213,6 +214,7 @@ public:
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());
             copy->setPrototyped(original->isPrototyped());
+            copy->setWarped(original->isWarped());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
             copy->setOverloaded(original->isOverloaded());
@@ -373,7 +375,8 @@ private:
 QString forEachTargets(const rules::CopySpec &spec,
                        const EffectPlanContext &ctx,
                        const QList<Server_Card *> &originals,
-                       QList<Server_Card *> &out)
+                       QList<Server_Card *> &out,
+                       Server_Card *only = nullptr)
 {
     if (originals.size() != 1 || !originals.first() || !ctx.library) {
         return QStringLiteral("this copy per target needs one spell; copy by hand");
@@ -432,11 +435,15 @@ QString forEachTargets(const rules::CopySpec &spec,
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
         // creature stays: factsOf reads it as the 2/2 colorless creature it is (CR 708.2).
         for (Server_Card *card : serverrules::permanentsOf(owner)) {
-            if (already.contains(card)) {
+            // `DefinedTarget$ Self`: the one object is named, so only the spell's own targeting rules judge it.
+            if (only && card != only) {
+                continue;
+            }
+            if (!only && already.contains(card)) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, owner == ctx.caster);
-            const rules::Match chosen = spec.copyForEachSelector.matches(facts);
+            const rules::Match chosen = only ? rules::Match::Yes : spec.copyForEachSelector.matches(facts);
             if (chosen == rules::Match::No) {
                 continue;
             }
@@ -641,8 +648,21 @@ public:
         }
         // COPY-FOR-EACH: the objects the spell could target besides the ones it targets now.
         QList<Server_Card *> eachTargets;
-        const bool forEach = !spec.copyForEachCanTarget.isEmpty();
-        if (forEach) {
+        const bool forEach = !spec.copyForEachCanTarget.isEmpty() || spec.definedTargetSelf;
+        if (spec.definedTargetSelf) {
+            // DefinedTarget$ Self: the copy is aimed at the trigger's source if it can still be a target.
+            if (!ctx.sourcePermanent || ctx.sourcePermanent->getFaceDown()) {
+                return QStringLiteral("the source to aim the copy at has left play; copy by hand");
+            }
+            if (const QString reason = forEachTargets(spec, ctx, originals, eachTargets, ctx.sourcePermanent);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (eachTargets.isEmpty()) {
+                return QStringLiteral("%1 can't be the target of that spell; copy by hand")
+                    .arg(nameOf(ctx.sourcePermanent));
+            }
+        } else if (forEach) {
             if (const QString reason = forEachTargets(spec, ctx, originals, eachTargets); !reason.isEmpty()) {
                 return reason;
             }
@@ -651,6 +671,8 @@ public:
             amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
+        // CANT-ACTION: "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
+        originals.removeIf([](const Server_Card *c) { return c && !serverrules::canBeCopied(c); });
         for (Server_Card *original : originals) {
             if (!original) {
                 return QStringLiteral("the spell to copy can't be found; move this away");

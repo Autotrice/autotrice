@@ -62,7 +62,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     } else if (spec.duration == ControlSpec::Duration::NextTurn) {
         reasons.append(QStringLiteral("duration:GainControl"));
     }
-    if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
+    if ((spec.endOfTurn || spec.untilNextTurnEnd || spec.endOfCombat) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
     // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not

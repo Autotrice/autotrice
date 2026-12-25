@@ -459,6 +459,55 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
     }
 }
 
+void Server_Player::unregisterCommander(Server_Card *card, GameEventStorage *ges)
+{
+    if (!commanders.contains(card)) {
+        return;
+    }
+    commanders.removeAll(card);
+    card->setCommander(false);
+    const int taxId = commanderTaxCounters.value(card, -1);
+    if (taxId != -1) {
+        removeCounterById(taxId, ges);
+    }
+    commanderTaxCounters.remove(card);
+    for (Server_AbstractPlayer *other : game->getPlayers()) {
+        auto *opponent = qobject_cast<Server_Player *>(other);
+        if (opponent && opponent != this) {
+            const int damageId = opponent->commanderDamageCounters.value(card, -1);
+            if (damageId != -1) {
+                opponent->removeCounterById(damageId, ges);
+            }
+            opponent->commanderDamageCounters.remove(card);
+        }
+    }
+}
+
+void Server_Player::removeCounterById(int counterId, GameEventStorage *ges)
+{
+    Server_Counter *counter = counters.value(counterId, nullptr);
+    if (!counter) {
+        return;
+    }
+    counters.remove(counterId);
+    delete counter;
+    syncRestrictedMana();
+    syncPersistentMana();
+    for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
+        for (auto it = links->begin(); it != links->end();) {
+            it = it.value() == counterId ? links->erase(it) : std::next(it);
+        }
+    }
+    for (auto it = detachedCommanderDamage.begin(); it != detachedCommanderDamage.end();) {
+        it = it.value() == counterId ? detachedCommanderDamage.erase(it) : std::next(it);
+    }
+    if (ges) {
+        Event_DelCounter event;
+        event.set_counter_id(counterId);
+        ges->enqueueGameEvent(event, playerId);
+    }
+}
+
 void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
@@ -1012,7 +1061,8 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
-                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                if (mod.activator == rules::CostModifier::Activator::Remembered ||
+                    mod.activator == rules::CostModifier::Activator::EnchantedBy) {
                     out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
                     continue;
                 }
@@ -1297,6 +1347,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                               .toStdString());
                     }
                     ges.enqueueGameEvent(notice, playerId);
+                    game->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card); // Mode$ BecomesPlotted
                 }
             }
         }
@@ -3321,7 +3372,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         qint64 sum = 0;
         for (int i = 0; i < cmd.amount_size(); ++i) {
             const qint32 amount = cmd.amount(i);
-            if (amount < 0 || amount > pending.spec.options[i].max) {
+            if (amount < pending.spec.options[i].minAmount || amount > pending.spec.options[i].max) {
                 return Response::RespContextError;
             }
             sum += amount;
@@ -4453,6 +4504,20 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             rc.setResponseExtension(re);
             return Response::RespContextError;
         }
+        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0 &&
+            !spell->getFaceDown() && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
+            // A required "sacrifice or discard" question that was lost (another question was open, it timed out or it
+            // was cancelled) is asked again.
+            const rules::CardScriptLibrary *scripts = game->getRoom()->getServer()->getCardScriptLibrary();
+            const serverrules::FaceChoice chosen =
+                scripts ? serverrules::chooseFace(*scripts, spell) : serverrules::FaceChoice();
+            if (chosen) {
+                const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]);
+                if (extra.isSupported() && !extra.optional) {
+                    openCastChoice(spell, ges);
+                }
+            }
+        }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
                 auto *re = new Response_PayCost;
@@ -4929,6 +4994,16 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
+        if (saddling) {
+            // "A creature that saddled it this turn": remembered on the creature for the turn, put back on undo.
+            const int epoch = game->getTurnEpoch();
+            record.saddlersBefore.append({member->getId(), member->getSaddlerEpoch(), member->getSaddledMountIds()});
+            QList<int> mounts = member->getSaddlerEpoch() == epoch ? member->getSaddledMountIds() : QList<int>();
+            if (!mounts.contains(vehicle->getId())) {
+                mounts.append(vehicle->getId());
+            }
+            member->setSaddlerRecord(epoch, mounts);
+        }
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();

@@ -176,6 +176,20 @@ bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars,
     return true;
 }
 
+/// T6-KW-COMBAT-TEXT: the sentence forms a Continuous grant or an animation may carry. effectPreventsDamage
+/// matches the granted line exactly like a printed one, so the shield is read for the permanent that has it.
+static bool isDamagePreventionSentence(const QString &keyword)
+{
+    static const QSet<QString> damageSentences = {
+        QStringLiteral("Prevent all damage that would be dealt to CARDNAME."),
+        QStringLiteral("Prevent all damage that would be dealt by CARDNAME."),
+        QStringLiteral("Prevent all damage that would be dealt to and dealt by CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt to CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt by CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt to and dealt by CARDNAME.")};
+    return damageSentences.contains(keyword);
+}
+
 bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
@@ -191,17 +205,8 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     // T6-KW-COMBAT-TEXT: `Soulshift:N` is the shape `CalcKeywordN$` fills in. N itself is the other reader's
     // (the line stays manual when it can't compute it); the keyword is only shown and no server reader acts on it.
     static const QRegularExpression soulshiftN(QStringLiteral(R"(^Soulshift:N$)"));
-    // T6-KW-COMBAT-TEXT: the sentence forms a Continuous grant or an animation may carry. effectPreventsDamage
-    // matches the granted line exactly like a printed one, so the shield is read for the permanent that has it.
-    static const QSet<QString> damageSentences = {
-        QStringLiteral("Prevent all damage that would be dealt to CARDNAME."),
-        QStringLiteral("Prevent all damage that would be dealt by CARDNAME."),
-        QStringLiteral("Prevent all damage that would be dealt to and dealt by CARDNAME."),
-        QStringLiteral("Prevent all combat damage that would be dealt to CARDNAME."),
-        QStringLiteral("Prevent all combat damage that would be dealt by CARDNAME."),
-        QStringLiteral("Prevent all combat damage that would be dealt to and dealt by CARDNAME.")};
     if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch() ||
-        soulshiftN.match(keyword).hasMatch() || damageSentences.contains(keyword)) {
+        soulshiftN.match(keyword).hasMatch() || isDamagePreventionSentence(keyword)) {
         return true;
     }
     if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
@@ -286,7 +291,8 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         }
     }
     const ProtectionSpec spec = ProtectionSpec::parse(keyword);
-    return spec.present && (spec.everything || spec.eachColor || spec.selector.isSupported());
+    return spec.present && (spec.everything || spec.eachColor || spec.dynamic != ProtectionSpec::Dynamic::None ||
+                            spec.selector.isSupported());
 }
 
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported)
@@ -430,8 +436,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         const bool loseAbilities = param.first == QLatin1String("RemoveAllAbilities") &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first, ability) && !staticGrant && !typeRemoval && !allCreatureTypes && !marker &&
-            !loseAbilities) {
+            !StaticCondition::isGateKey(param.first, ability) && !staticGrant && !typeRemoval && !allCreatureTypes &&
+            !marker && !loseAbilities) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
@@ -499,7 +505,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // than a name to enforce.
         // KW-COST-FORMS: a permanent's own static may also grant a cost-bearing keyword (Equip:0, Crew:2, ...):
         // its shape is read and the keyword is shown on the card, the mechanic stays with the players.
+        // An Effect's statics (Hunter's Ambush) read the prevention sentences too: effectPreventsDamage takes them
+        // from the granted keywords of the affected permanent.
         const bool readable =
+            isDamagePreventionSentence(keyword) ||
             battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
                                   isYourChosenNameProtection(ability, keyword) || isVariableWard(keyword, svars) ||
                                   grantedCostKeywordReadable(keyword, svars));
@@ -640,6 +649,10 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     if (zoneWord.remove(QLatin1Char(' ')) == QLatin1String("Graveyard,Stack") ||
         zoneWord == QLatin1String("Stack,Graveyard")) {
         zoneWord = QStringLiteral("Graveyard");
+    } else if (zoneWord == QLatin1String("Battlefield,Stack") || zoneWord == QLatin1String("Stack,Battlefield")) {
+        // `Battlefield,Stack`: the battlefield half is KeywordGrant's (combatKeywordsOf); the spell half is read from
+        // the stack (grantedStackKeywordsOf), so the pair is a stack grant (Shieldmage Elder's prevention sentence).
+        zoneWord = QStringLiteral("Stack");
     }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         (!ability.has(QStringLiteral("AddKeyword")) && !ability.has(QStringLiteral("AddHiddenKeyword"))) ||

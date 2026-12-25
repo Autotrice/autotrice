@@ -743,6 +743,11 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     out.present = true;
     out.svar = parts.value(2).trimmed();
     out.link = link;
+    // A chained SubAbility$ (Riptide Replicator: ChooseColor, then ChooseType) is a second choice the enter paths do
+    // not ask: the card stays manual rather than entering with half its choices missing.
+    if (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        out.unsupported.append(QStringLiteral("etbchoose:subability"));
+    }
     if (parts.size() != 3) {
         out.unsupported.append(QStringLiteral("etbchoose:variant"));
     }

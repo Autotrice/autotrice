@@ -24,20 +24,22 @@ namespace rules
 namespace
 {
 
-/// A selector the mass phase-out can judge from the card alone. The server's planMass supplies no source permanent,
-/// no keyword facts and no remembered cards, so a selector reading any of them (`Other`, `Self`, `hasKeyword...`,
-/// `IsRemembered`, an X or a share-with test...) stays manual rather than being judged wrongly.
+/// A selector the mass phase-out can judge from the card, the resolving source permanent (`Other`) and the cards the
+/// resolve remembered (`IsRemembered`, "all but the ones chosen"). The server's planMass supplies no keyword facts and
+/// no other source data, so a selector reading any of them (`Self`, `hasKeyword...`, an X or a share-with test...)
+/// stays manual rather than being judged wrongly.
 bool isCardOnlySelector(const ValidSelector &selector)
 {
     if (!selector.isSupported() || selector.usesX() || selector.usesDefender() || selector.readsDamagedBy() ||
         !selector.keywordsRead().isEmpty() || !selector.shareValidRefs().isEmpty()) {
         return false;
     }
-    static const QStringList sourceWords = {"Other",     "Self",     "Remembered", "Imprinted",   "Chosen",
-                                            "Triggered", "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy",
-                                            "Enchanted", "Equipped", "hasKeyword", "withKeyword"};
+    static const QStringList sourceWords = {"Self",     "Remembered", "Imprinted",   "Chosen",     "Triggered",
+                                            "Targeted", "AttachedBy", "EnchantedBy", "EquippedBy", "Enchanted",
+                                            "Equipped", "hasKeyword", "withKeyword"};
+    const QString source = QString(selector.source).remove(QStringLiteral("IsRemembered"));
     for (const QString &word : sourceWords) {
-        if (selector.source.contains(word)) {
+        if (source.contains(word)) {
             return false;
         }
     }
@@ -124,12 +126,20 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
 
 /// `DB$ EndOfTurn | Defined$ Self | AtEOT$ Sacrifice`: a delayed trigger at the beginning of the next end step. The
 /// end-step duty runner does the `AtEOT$` action (EndStepDuty), so the action must be one it knows.
-/// `ConditionActivationLimit$` (Dragon Whelp's fourth activation) is not counted for an ability with no
-/// ActivationLimit$, so the link stays manual with that reason.
+/// `ConditionActivationLimit$ GE4` (Dragon Whelp's fourth activation) compares this turn's activation count of the
+/// ability that reached the link; the server counts activations of an ability whose chain carries the key, and
+/// refuses the link by hand when the link is not reached from an activated ability.
 QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts"};
+    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts", "ConditionActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ConditionActivationLimit"))) {
+        ConditionCompare compare;
+        if (!ConditionCompare::parse(ability.param(QStringLiteral("ConditionActivationLimit")).trimmed(), compare) ||
+            !compare.operandSVar.isEmpty() || compare.op == ConditionCompare::Mod) {
+            reasons.append(QStringLiteral("param:EndOfTurn.ConditionActivationLimit"));
+        }
+    }
     if (!ability.has(QStringLiteral("AtEOT"))) {
         reasons.append(QStringLiteral("param:EndOfTurn.AtEOT"));
     }

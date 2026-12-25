@@ -171,6 +171,7 @@ struct LinkGate
     /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
     /// only when the selector reads what survives the move (types, colours, names), see lkiSelectorReadable().
     bool lki = false;
+    bool lkiNeedsFacts = false; ///< a RememberedLKI selector the moved card cannot answer
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
@@ -762,9 +763,9 @@ struct LinkGate
             out.discarded = DefinedSpec::parse(form).kind == DefinedSpec::Kind::DiscardedCards;
             out.lki = form == QLatin1String("RememberedLKI");
             out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
-            if (out.lki && !lkiSelectorReadable(present)) {
-                out.reasons.append(QStringLiteral("defined:") + form);
-            }
+            // The moved card can no longer answer such a selector: it needs the facts a `Destroy | RememberLKI$`
+            // recorded (the caller checks that one runs first; the resolver refuses a card without them).
+            out.lkiNeedsFacts = out.lki && !lkiSelectorReadable(present);
             if (!out.parentTarget && !out.sacrificed && !out.returned && !definedForm(out.defined)) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }

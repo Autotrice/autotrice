@@ -399,7 +399,7 @@ bool cardVote(const rules::ScriptAbility &link,
             PromptOption option;
             // The key is stable across a re-plan: the card's zone and id, never its position.
             option.key = QStringLiteral("%1:%2").arg(each->getZone()->getPlayer()->getPlayerId()).arg(each->getId());
-            option.label = each->getName();
+            option.label = effecthandlers::nameOf(each); // a face-down permanent is never named
             option.playerId = each->getZone()->getPlayer()->getPlayerId();
             option.zoneName = each->getZone()->getName();
             option.cardId = each->getId();
@@ -433,8 +433,8 @@ bool cardVote(const rules::ScriptAbility &link,
         ++votes[picked];
         castVoters.append(voter->getPlayerId());
         castKeys.append(keys.value(0));
-        cast.append(
-            QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()), picked->getName()));
+        cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
+                                                 effecthandlers::nameOf(picked)));
     }
     int most = 0;
     for (int count : std::as_const(votes)) {

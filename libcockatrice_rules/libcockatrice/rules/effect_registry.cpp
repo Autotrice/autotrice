@@ -69,6 +69,19 @@ bool readsUngated(const ScriptAbility &store, const QString &name, const QMap<QS
     return false;
 }
 
+// ChangeSpeed (CR 702.179): `Mode$ Increase|Decrease` moves each named player's speed by one. The resolve side is
+// game/effects/change_speed_handler.cpp. Defined$ is read like any player word by the shared resolver.
+QStringList checkChangeSpeed(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Mode", "Defined"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    if (mode != QLatin1String("Increase") && mode != QLatin1String("Decrease")) {
+        reasons.append(QStringLiteral("param:ChangeSpeed.Mode"));
+    }
+    return reasons;
+}
+
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
@@ -290,6 +303,11 @@ EffectRegistry::EffectRegistry()
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
+    {
+        EffectCheck speed;
+        speed.check = checkChangeSpeed;
+        add(QStringLiteral("ChangeSpeed"), speed);
+    }
     registerDayTimeChecks(*this);
     registerVoteDoneChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small

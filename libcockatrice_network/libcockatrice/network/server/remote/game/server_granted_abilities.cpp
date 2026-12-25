@@ -14,9 +14,9 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -213,8 +213,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 {
     QList<GrantedStatic> result;
     const Server_CardZone *zone = receiver->getZone();
-    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || receiver->getFaceDown() ||
-        !serverrules::exists(receiver)) {
+    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(receiver)) {
         return result;
     }
     if (anyAnimated && zone->getPlayer()) {
@@ -245,7 +244,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             }
         }
     }
-    if (grantors.isEmpty()) {
+    // A face-down permanent keeps what an animation gave it (above); other grants don't reach it here.
+    if (grantors.isEmpty() || receiver->getFaceDown()) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);
@@ -580,7 +580,15 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         if (walk.affects(line, grant.affected) != rules::Match::Yes) {
             return;
         }
-        result.lines.append({line.source, line.face, grant.triggers});
+        GrantedTriggerSet::Line granted{line.source, line.face, grant.triggers};
+        if (line.effect) {
+            granted.hostPlayers = line.effect->rememberedPlayers;
+            granted.hostPlayersKnown = line.effect->remembersPlayer;
+        } else if (line.source && line.source->isRememberedKnown()) {
+            granted.hostPlayers = line.source->getRememberedPlayers();
+            granted.hostPlayersKnown = true;
+        }
+        result.lines.append(granted);
     });
     // GRANTED-ABILITIES-REST: GainsTriggerAbsOf$ gives the printed triggered abilities of the cards it names, offered
     // like a granted trigger but named after the card the ability is printed on (its SVars hold the chain).
@@ -735,9 +743,9 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
                 const Server_CardZone *zone = player->getZones().value(
-                    table ? ZoneNames::TABLE
-                          : libraryZone ? ZoneNames::DECK
-                          : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                    table         ? ZoneNames::TABLE
+                    : libraryZone ? ZoneNames::DECK
+                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }

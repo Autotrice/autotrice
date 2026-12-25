@@ -67,6 +67,91 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     return true;
 }
 
+/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
+QStringList imprintRefsOf(const QList<Server_Card *> &cards)
+{
+    QStringList refs;
+    for (const Server_Card *card : cards) {
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (holder) {
+            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
+        }
+    }
+    return refs;
+}
+
+QList<Server_Card *> imprintCardsOf(Server_Game *game, const QStringList &refs)
+{
+    QList<Server_Card *> cards;
+    for (const QString &ref : refs) {
+        const QStringList parts = ref.split(QLatin1Char('/'));
+        Server_Player *p = effecthandlers::findLivePlayer(game, parts.value(0).toInt());
+        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
+        Server_Card *card = nullptr;
+        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getId() == parts.value(2).toInt()) {
+                    card = candidate;
+                    break;
+                }
+            }
+        } else if (zone) {
+            card = zone->getCard(parts.value(2).toInt());
+        }
+        if (card) {
+            cards.append(card);
+        }
+    }
+    return cards;
+}
+
+/// `ImprintCards$ Remembered` on an Animate: each animated permanent adds the cards this resolve remembered to its
+/// imprinted set. Undone as one unit with the animation: each permanent gets its previous set back.
+class AnimateImprintEffect : public PlannedEffect
+{
+public:
+    AnimateImprintEffect(Server_Game *_game, QList<Server_Card *> _animated, QList<Server_Card *> _cards)
+        : game(_game), animated(std::move(_animated)), cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QVariantList undo;
+        for (Server_Card *permanent : animated) {
+            Server_CardZone *zone = permanent->getZone();
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!holder || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                continue;
+            }
+            QList<Server_Card *> after = permanent->getImprintedCards();
+            undo.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
+                                    {QStringLiteral("card"), permanent->getId()},
+                                    {QStringLiteral("before"), imprintRefsOf(after)}});
+            for (Server_Card *card : cards) {
+                if (!after.contains(card)) {
+                    after.append(card);
+                }
+            }
+            permanent->setImprintedCards(after);
+        }
+        if (undo.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.data.insert(QStringLiteral("imprints"), undo);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Card *> animated;
+    QList<Server_Card *> cards;
+};
+
 class AnimateEffect : public PlannedEffect
 {
 public:
@@ -74,8 +159,11 @@ public:
                   const QList<EndOfTurnBuff> &_buffs,
                   Server_Card *_chooser = nullptr,
                   rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
-                  bool _chosenColor = false)
-        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot), chosenColor(_chosenColor)
+                  bool _chosenColor = false,
+                  QList<Server_Player *> _players = {},
+                  QList<QPair<Server_Card *, int>> _subjects = {})
+        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot), chosenColor(_chosenColor),
+          players(std::move(_players)), subjects(std::move(_subjects))
     {
     }
 
@@ -121,6 +209,7 @@ public:
                 }
             }
         }
+        followControlChanges();
         game->addEotBuffs(buffs);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -161,11 +250,30 @@ public:
     }
 
 private:
+    /// An earlier link may have moved a permanent to another controller (a GainControl), which gives it a new id:
+    /// the buff follows the same object. The pointer is only compared until found on a battlefield, and one that
+    /// changed zones is a new object (CR 400.7).
+    void followControlChanges()
+    {
+        for (int i = 0; i < buffs.size() && i < subjects.size(); ++i) {
+            const auto &[card, zoneChanges] = subjects.at(i);
+            for (Server_Player *player : players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (card && table && table->getCards().contains(card) && card->getZoneChanges() == zoneChanges) {
+                    buffs[i].targetPlayerId = player->getPlayerId();
+                    buffs[i].targetCardId = card->getId();
+                }
+            }
+        }
+    }
+
     Server_Game *game;
     QList<EndOfTurnBuff> buffs;
     Server_Card *chooser;
     rules::TokenEffect::EndStep atEot;
     bool chosenColor;
+    QList<Server_Player *> players;
+    QList<QPair<Server_Card *, int>> subjects; // per buff: the permanent it was planned for, or nullptr
 };
 
 /// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
@@ -474,6 +582,7 @@ public:
         buff.addKeywords = spec.keywords;
         buff.enchantKeywords = spec.enchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
+        buff.cantHaveKeywords = spec.cantHaveKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
         buff.revertCost = spec.revertCost;
         // "If it would leave the battlefield, exile it instead" (a Whip-style reanimation), or the dies-only form
@@ -679,6 +788,7 @@ public:
             }
         }
         QList<Server_Card *> exiled;
+        QList<QPair<Server_Card *, int>> aimed; // per buff, for AnimateEffect
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
             if (!spec.zoneHand && entry.second && entry.second->getZone() &&
@@ -697,12 +807,32 @@ public:
                 one.targetPlayerId = entry.first->getPlayerId();
                 one.targetCardId = EndOfTurnBuff::kOffBattlefield;
                 buffs.append(one);
+                aimed.append({nullptr, 0});
                 continue;
             }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
             buffs.append(one);
+            const bool permanent = entry.second->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            aimed.append({permanent ? entry.second : nullptr, permanent ? entry.second->getZoneChanges() : 0});
+        }
+        if (spec.imprintRemembered) {
+            if (!exiled.isEmpty()) {
+                return QStringLiteral("this animation imprints cards on a card in exile; apply it by hand");
+            }
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral(
+                    "this effect imprints cards remembered by another effect, which the server doesn't keep; "
+                    "apply it by hand");
+            }
+            QList<Server_Card *> permanents;
+            for (const auto &entry : aimed) {
+                if (entry.first) {
+                    permanents.append(entry.first);
+                }
+            }
+            out.effects.append(std::make_shared<AnimateImprintEffect>(ctx.game, permanents, ctx.remembered->cards));
         }
         if (!exiled.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
@@ -714,7 +844,7 @@ public:
         }
         out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs,
                                                            readsPermanent ? ctx.sourcePermanent : nullptr, spec.atEot,
-                                                           spec.chosenColor && !spellColor));
+                                                           spec.chosenColor && !spellColor, ctx.players, aimed));
         return {};
     }
 
@@ -730,6 +860,14 @@ public:
             const QVariantMap duty = entry.toMap();
             game->removeEndStepDuty(duty.value(QStringLiteral("player")).toInt(),
                                     duty.value(QStringLiteral("card")).toInt());
+        }
+        for (const QVariant &entry : step.data.value(QStringLiteral("imprints")).toList()) {
+            const QVariantMap one = entry.toMap();
+            Server_Player *p = effecthandlers::findLivePlayer(game, one.value(QStringLiteral("player")).toInt());
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *card = table ? table->getCard(one.value(QStringLiteral("card")).toInt()) : nullptr) {
+                card->setImprintedCards(imprintCardsOf(game, one.value(QStringLiteral("before")).toStringList()));
+            }
         }
         for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
             const QVariantMap note = entry.toMap();

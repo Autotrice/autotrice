@@ -475,6 +475,24 @@ bool devouredMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
+/// Mode$ BecomesPlotted (CR 702.170): a card became plotted, by the plot special action or an AlterAttribute. The
+/// plotted card is the subject; it waits in exile, so a printed trigger names TriggerZones$ Exile.
+void parseBecomesPlotted(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomesPlotted;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesPlotted"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
+bool becomesPlottedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 /// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
 void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -729,6 +747,8 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         QStringLiteral("Whenever a creature stations a Spacecraft."), true);
     add(QStringLiteral("Devoured"), TriggerSpec::Event::Devoured, devouredMatches, parseDevoured,
         QStringLiteral("Whenever a creature is devoured."), false);
+    add(QStringLiteral("BecomesPlotted"), TriggerSpec::Event::BecomesPlotted, becomesPlottedMatches,
+        parseBecomesPlotted, QStringLiteral("Whenever a card becomes plotted."), false);
     add(QStringLiteral("GiveGift"), TriggerSpec::Event::GiveGift, playerSubjectMatches, parseGiveGift,
         QStringLiteral("Whenever a player gives a gift."), false, true);
 }
