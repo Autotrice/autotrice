@@ -120,6 +120,16 @@ const char *kScripts[][2] = {
     {"trove", "Name:Test Trove\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ PlayerMustAttack | ValidPlayer$ Opponent | "
               "MustAttack$ You,Planeswalker.YouCtrl\n"},
     {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:4\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 W\nTypes:Planeswalker Tester\nLoyalty:4\n"},
+    {"brute", "Name:Test Brute\nManaCost:4 R\nTypes:Creature Orc Warrior\nPT:5/4\n"
+              "S:Mode$ CanAttackIfHaste | ValidTarget$ Opponent,Planeswalker.OppCtrl\n"},
+    {"wall", "Name:Test Wall\nManaCost:3\nTypes:Artifact Creature Wall\nPT:2/5\nK:Defender\n"
+             "S:Mode$ CanAttackDefender | ValidCard$ Card.Self | ValidAttacked$ Player.attackedYouTheirLastTurn\n"},
+    {"usher", "Name:Test Usher\nManaCost:2 W\nTypes:Creature Human Advisor\nPT:2/1\n"
+              "S:Mode$ BlockTapped | ValidCard$ Creature.tapped+YouCtrl\n"},
+    {"hunter", "Name:Test Hunter\nManaCost:W\nTypes:Creature Human Warrior\nPT:2/1\n"
+               "S:Mode$ CanBlockIfReach | ValidAttacker$ Dragon | ValidBlocker$ Card.Self\n"},
+    {"dragon", "Name:Test Dragon\nManaCost:4 R R\nTypes:Creature Dragon\nPT:4/4\nK:Flying\n"},
 };
 
 std::string makeDeck()
@@ -128,7 +138,8 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Trove", "Test Siege"}) {
+    for (const char *name : {"Test Trove", "Test Siege", "Test Walker", "Test Brute", "Test Wall", "Test Usher",
+                             "Test Hunter", "Test Dragon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -252,6 +263,51 @@ protected:
             result.blockers.append({player, card->getId()});
         }
         return result;
+    }
+
+    static Response::ResponseCode
+    declare(Server_Player *player, const Server_Card *card, int defender, const Server_Card *target = nullptr)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(target ? target->getId() : -1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdDeclareAttacker(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode block(Server_Player *player, const Server_Card *card, const Server_Card *attacker)
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_attacker_player_id(0);
+        cmd.set_attacker_card_id(attacker->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdDeclareBlocker(cmd, rc, ges);
+    }
+
+    /// Declares @p attacker at player 1, confirms and moves to the declare blockers step.
+    void attackAndAdvance(const Server_Card *attacker)
+    {
+        game->setActivePhase(5);
+        ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(6);
+    }
+
+    bool sickIssue() const
+    {
+        for (const CombatIssue &issue : game->getCombat().getIssues()) {
+            if (issue.reason.contains("summoning sick")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     QList<CombatIssue> issues(const QList<CombatAttack> &attacks, bool blockersDeclared = false)
@@ -378,4 +434,84 @@ TEST_F(CombatStaticsTest, PlayerMustAttackDoesNotCountAnAttackOnTheControllersBa
     const auto result = issues({onBattle});
     ASSERT_EQ(result.size(), 1);
     EXPECT_TRUE(result[0].reason.contains("must attack if able"));
+}
+
+TEST_F(CombatStaticsTest, HasteAgainstOpponentsAndTheirPlaneswalkersDoesNotCoverABattle)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Test Brute");
+    Server_Card *walker = put(players[1], "Test Walker");
+    Server_Card *siege = put(players[1], "Test Siege");
+    bear->setSummoningSick(true);
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
+    EXPECT_FALSE(sickIssue());
+    ASSERT_EQ(declare(players[0], bear, 1, walker), Response::RespOk);
+    EXPECT_FALSE(sickIssue());
+    ASSERT_EQ(declare(players[0], bear, 1, siege), Response::RespOk);
+    EXPECT_TRUE(sickIssue());
+}
+
+TEST_F(CombatStaticsTest, AttackedYouLastTurnCountsOnlyAnAttackOnThePlayer)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    Server_Card *walker = put(players[0], "Test Walker");
+    Server_Card *first = put(players[1], "Test Bear");
+    Server_Card *second = put(players[2], "Test Bear");
+    wall->setSummoningSick(false);
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->setActivePhase(5);
+    first->setSummoningSick(false);
+    ASSERT_EQ(declare(players[1], first, 0, walker), Response::RespOk); // only the planeswalker
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    game->setActivePhase(5);
+    second->setSummoningSick(false);
+    ASSERT_EQ(declare(players[2], second, 0), Response::RespOk); // the player
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->setActivePhase(5);
+    wall->setTapped(false);
+    EXPECT_NE(declare(players[0], wall, 1), Response::RespOk);
+    EXPECT_EQ(declare(players[0], wall, 2), Response::RespOk);
+}
+
+TEST_F(CombatStaticsTest, TappedCreaturesBlockUnderBlockTapped)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Bear");
+    attacker->setSummoningSick(false);
+    Server_Card *blocker = put(players[1], "Test Bear");
+    blocker->setTapped(true);
+    attackAndAdvance(attacker);
+    EXPECT_NE(block(players[1], blocker, attacker), Response::RespOk);
+    put(players[1], "Test Usher");
+    EXPECT_EQ(block(players[1], blocker, attacker), Response::RespOk);
+}
+
+TEST_F(CombatStaticsTest, BlockIfReachCoversOnlyTheNamedBlockerAgainstADragon)
+{
+    startGame();
+    Server_Card *dragon = put(players[0], "Test Dragon");
+    dragon->setSummoningSick(false);
+    Server_Card *hunter = put(players[1], "Test Hunter");
+    Server_Card *bear = put(players[1], "Test Bear");
+    attackAndAdvance(dragon);
+    EXPECT_NE(block(players[1], bear, dragon), Response::RespOk);
+    EXPECT_EQ(block(players[1], hunter, dragon), Response::RespOk);
+}
+
+TEST_F(CombatStaticsTest, PlayerMustAttackIsReportedOnEnteringTheDeclareStep)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
+    put(players[1], "Test Trove");
+    game->setActivePhase(4);
+    game->setActivePhase(5);
+    ASSERT_EQ(game->getCombat().getIssues().size(), 1);
+    EXPECT_EQ(game->getCombat().getIssues()[0].cardId, bear->getId());
 }

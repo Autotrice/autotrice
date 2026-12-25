@@ -2280,8 +2280,20 @@ bool combatAttacksAsThoughHaste(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *attacker,
                                 int attackerPlayerId,
-                                int defenderPlayerId)
+                                int defenderPlayerId,
+                                int defenderCardId)
 {
+    if (defenderCardId >= 0) {
+        // ValidTarget$ Opponent,Planeswalker.OppCtrl names no battle (CR 310): among permanents only a planeswalker
+        // passes. A static with no target filter reads no defender.
+        const auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderPlayerId, nullptr));
+        Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *target = table ? table->getCard(defenderCardId) : nullptr;
+        if (!target ||
+            !serverrules::factsOf(library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
+            defenderPlayerId = -1;
+        }
+    }
     return staticAppliesTo(game, library, rules::CombatRestriction::HasteAttack, attacker, attackerPlayerId, nullptr,
                            nullptr, -1, defenderPlayerId);
 }

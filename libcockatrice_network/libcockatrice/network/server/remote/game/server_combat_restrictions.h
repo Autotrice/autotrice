@@ -76,12 +76,14 @@ bool combatIgnoresDefender(Server_Game *game,
                            int defenderPlayerId = -1);
 
 /// Whether a `Mode$ CanAttackIfHaste` static lets summoning-sick @p attacker attack @p defenderPlayerId (-1: unknown,
-/// so a static that names opponents does not count).
+/// so a static that names opponents does not count). @p defenderCardId is the permanent of theirs being attacked (-1:
+/// the player); such a static covers their planeswalkers, not their battles.
 bool combatAttacksAsThoughHaste(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *attacker,
                                 int attackerPlayerId,
-                                int defenderPlayerId);
+                                int defenderPlayerId,
+                                int defenderCardId = -1);
 
 /// Whether a `Mode$ BlockTapped` static lets tapped @p blocker block.
 bool combatBlocksAsThoughUntapped(Server_Game *game,

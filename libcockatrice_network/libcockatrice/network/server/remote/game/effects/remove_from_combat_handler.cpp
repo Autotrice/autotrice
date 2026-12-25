@@ -35,6 +35,7 @@ namespace
 const QString kFamily = QStringLiteral("RemoveFromCombat");
 const QString kWasAttacking = QStringLiteral("wasAttacking");
 const QString kOldDefender = QStringLiteral("oldDefender");
+const QString kOldDirect = QStringLiteral("oldDirect");
 const QString kNewDefender = QStringLiteral("newDefender");
 
 /// The new defender: a player (cardId -1) or a planeswalker of that player.
@@ -91,9 +92,10 @@ public:
         attack.defenderCardId = to.cardId;
         state.setAttack(attack);
         const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+        bool oldDirect = false;
         if (oldPlayer != to.playerId) {
-            game->noteAttackedPlayer(source, oldPlayer, false, playerId);
-            game->noteAttackedPlayer(source, to.playerId, true, playerId);
+            oldDirect = game->noteAttackedPlayer(source, oldPlayer, false, playerId);
+            game->noteAttackedPlayer(source, to.playerId, true, playerId, to.cardId < 0);
         }
         combat::sendChanged(game, ges);
         ResolveUndoStep undoStep;
@@ -104,6 +106,7 @@ public:
         undoStep.combatBefore = snapshot;
         undoStep.data.insert(kWasAttacking, false);
         undoStep.data.insert(kOldDefender, oldPlayer);
+        undoStep.data.insert(kOldDirect, oldDirect);
         undoStep.data.insert(kNewDefender, to.playerId);
         undoSteps.append(undoStep);
     }
@@ -371,7 +374,8 @@ public:
             step.data.value(kOldDefender).toInt() != step.data.value(kNewDefender).toInt()) {
             const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
             game->noteAttackedPlayer(source, step.data.value(kNewDefender).toInt(), false, step.playerId);
-            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId);
+            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId,
+                                     step.data.value(kOldDirect).toBool());
         }
         if (step.data.value(kWasAttacking).toBool() && !card->getAttacking()) {
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAttacking, QStringLiteral("1"));

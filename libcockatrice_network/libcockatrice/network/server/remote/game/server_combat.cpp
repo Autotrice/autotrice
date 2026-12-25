@@ -945,7 +945,8 @@ QString declareAttacker(Server_Game *game,
     attack.defenderCardId = cmd.defender_card_id();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
+    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+                             attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
     }
@@ -993,7 +994,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
         // stays playable.
         if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste")) &&
-            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId)) {
+            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                        attack.defenderCardId)) {
             issues.append({attack.attackerPlayerId, attack.attackerCardId,
                            QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
         }
@@ -1044,6 +1046,18 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
     state.setIssues(issues);
+}
+
+void attackStepBegan(Server_Game *game, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!game->getAutomateCardEffects() || !library) {
+        return;
+    }
+    refreshIssues(game, *library);
+    if (!game->getCombat().getIssues().isEmpty()) {
+        sendChanged(game, ges);
+    }
 }
 
 void offerBlockTriggers(Server_Game *game,
