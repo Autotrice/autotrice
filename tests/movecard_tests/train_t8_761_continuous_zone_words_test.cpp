@@ -94,3 +94,15 @@ TEST(T8_761ContinuousZoneWords, BesiegedVikingVillageBoastGrantStaysRefused)
     // A Boast PutCounter grant has no server reader (Planechase plane, shelved).
     EXPECT_TRUE(s.vetoed);
 }
+
+TEST(T8_761ContinuousZoneWords, UnrunGrantNamesItsOwnGapNotTheWalkedHostZone)
+{
+    // The command zone is a zone the walk hosts from; what refuses these lines is the granted ability, so the
+    // host zone is not named as a second reason. The card stays refused.
+    const FaceSupport s = supportOfCard(
+        "Name:Besieged Viking Village\nManaCost:no cost\nTypes:Plane Earth\n"
+        "S:Mode$ Continuous | Affected$ Creature | AddAbility$ ABBoast | EffectZone$ Command\n"
+        "SVar:ABBoast:AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Boast$ True");
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_FALSE(s.vetoReasons.contains(QStringLiteral("static-param:Continuous.EffectZone")));
+}
