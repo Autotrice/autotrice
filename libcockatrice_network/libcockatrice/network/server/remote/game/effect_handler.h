@@ -631,6 +631,9 @@ std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
+/// Moves @p card from @p owner's graveyard to exile when the plan runs and it is still there (undone by the zone
+/// family). Defined in effects/zone_handler.cpp.
+std::shared_ptr<PlannedEffect> makeGraveyardExileEffect(Server_Game *game, Server_Card *card, Server_Player *owner);
 /// Keeps @p playerId on @p source as the player it chose (ChoosePlayer; read as `Player.Chosen`) when the plan runs
 /// and the source is still on the battlefield. Undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeChosenPlayerEffect(Server_Card *source, int playerId);
