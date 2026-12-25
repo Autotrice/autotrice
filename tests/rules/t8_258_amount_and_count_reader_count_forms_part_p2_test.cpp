@@ -47,6 +47,29 @@ TEST(T8P2CountForms, AbilityYouCtrlStaysManualWhenAKeywordListIsUnknown)
     EXPECT_EQ(expr.evaluate(board), 2); // nothing left to find
 }
 
+TEST(T8P2CountForms, AbilityYouCtrlStaysManualWhenATypeChangingStaticIsActive)
+{
+    const CountExpr expr = CountExpr::parseAmount("Count$AbilityYouCtrl Flying,Haste", {});
+    BoardView board;
+    CardFacts mutableTypes = creatureWith({"Flying"});
+    mutableTypes.typesMutable = true;
+    board.battlefield = {mutableTypes};
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+}
+
+TEST(T8P2CountForms, AbilityYouCtrlIgnoresNonCreatureWithUnknownKeywords)
+{
+    const CountExpr expr = CountExpr::parseAmount("Count$AbilityYouCtrl Flying,Haste", {});
+    BoardView board;
+    CardFacts land;
+    land.typesKnown = true;
+    land.types = {"Land"};
+    land.youControl = true;
+    land.keywordsKnown = false;
+    board.battlefield = {creatureWith({"Flying"}), land};
+    EXPECT_EQ(expr.evaluate(board), 1);
+}
+
 TEST(T8P2CountForms, BloodthirstAmountIsTheDamageDealtToOpponents)
 {
     const CountExpr expr = CountExpr::parseAmount("Count$BloodthirstAmount", {});

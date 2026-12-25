@@ -2810,11 +2810,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (!card.youControl) {
                     continue;
                 }
-                if (!card.typesKnown || !card.keywordsKnown) {
+                if (!card.typesKnown || card.typesMutable) {
                     incomplete = true;
                     continue;
                 }
                 if (!card.types.contains(QLatin1String("Creature"))) {
+                    continue;
+                }
+                if (!card.keywordsKnown) {
+                    incomplete = true;
                     continue;
                 }
                 incomplete = incomplete || card.keywordsIncomplete;
