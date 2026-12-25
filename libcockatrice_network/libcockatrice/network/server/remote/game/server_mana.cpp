@@ -3334,6 +3334,9 @@ QString ManaTapper::undo(
         if (!waiting || !waiting->isOfferedTrigger()) {
             return QStringLiteral("its extra effect has already resolved; undo that first");
         }
+        if (record.riderAsked) {
+            return QStringLiteral("its extra effect has shown you cards; finish resolving it first");
+        }
     }
     if (checkOnly) {
         return {}; // everything above is a check; nothing below runs until undo proper

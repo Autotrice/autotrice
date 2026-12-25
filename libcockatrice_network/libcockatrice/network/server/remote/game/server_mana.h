@@ -245,6 +245,9 @@ struct ManaRecord
     QString riderFace;
     bool riderAsks = false;
     int riderTokenId = -1;
+    /// The waiting rider's question has been put to its controller (a scry shows the top card) and the rider has not
+    /// finished resolving since, so the mana can't be undone: cancelling the question doesn't unsee the cards.
+    bool riderAsked = false;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.

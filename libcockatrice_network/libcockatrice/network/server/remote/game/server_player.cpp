@@ -3162,6 +3162,15 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         ges);
 }
 
+void Server_Player::markRiderAsked(int tokenId, bool asked)
+{
+    for (ManaRecord &record : manaHistory) {
+        if (record.riderTokenId == tokenId) {
+            record.riderAsked = asked;
+        }
+    }
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
@@ -3212,6 +3221,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             askNextMadness(ges);
         }
     }
+    // Read before the branches below: a finished resolve has taken the token off the stack.
+    markRiderAsked(card->getId(), cursor.paused != nullptr || cursor.needed.valid);
     if (cursor.paused) {
         cursor.paused->record = record;
         cursor.paused->record.turnHistoryBefore = historyBefore;

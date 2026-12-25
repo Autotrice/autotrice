@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -105,14 +106,19 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ ABGain | Description$ Creatures.\n"
                "SVar:ABGain:AB$ Mana | Cost$ T | Produced$ W | SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"lens", "Name:Test Lens\nManaCost:1\nTypes:Artifact\n"
+             "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBScry\n"
+             "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
+    {"venture", "Name:Test Venture\nManaCost:W\nTypes:Sorcery\nA:SP$ Venture\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Loyal", "Test Loyal", "Test Spring", "Under-Construction Skyscraper"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Loyal", "Test Loyal", "Test Spring",
+                             "Under-Construction Skyscraper", "Test Lens", "Test Venture", "Dungeon Delver",
+                             "Elrond of the White Council"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -138,6 +144,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("test_tomb", "Name:Test Tomb\nTypes:Dungeon\nK:Dungeon:Door\n"
+                                                   "SVar:Door:DB$ GainLife | LifeAmount$ 5 | RoomName$ Door\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -229,6 +237,17 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Resolves @p card through the command pipeline, which offers the triggers its resolve noted; resolve() doesn't.
+    static Response::ResponseCode resolveCommand(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        GameCommand command;
+        *command.MutableExtension(Command_ResolveCard::ext) = cmd;
+        return player->processGameCommand(command, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -260,6 +279,37 @@ protected:
             result += ability.reasons;
         }
         return result;
+    }
+
+    /// Answers the open prompt as whoever it asks, with @p options.
+    void answerPrompt(std::initializer_list<unsigned> options)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        Server_Player *responder = nullptr;
+        for (Server_Player *player : players) {
+            if (player->getPlayerId() == pending->responderId) {
+                responder = player;
+            }
+        }
+        ASSERT_NE(responder, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        for (unsigned option : options) {
+            cmd.add_option(option);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(responder->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
+
+    static QList<int> cardIds(Server_Player *player, const char *name)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, name)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
     }
 
     static int pool(Server_Player *player, const char *colour)
@@ -426,6 +476,114 @@ TEST_F(T8148MisfiledRulesTest, TheSkyscraperScryWaitsOnTheStackAndUndoIsSymmetri
     EXPECT_TRUE(stack->getCards().isEmpty());
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_FALSE(tower->getTapped());
+}
+
+// The scry prompt shows the top of the library, so the mana behind it can't be taken back while the rider waits.
+TEST_F(T8148MisfiledRulesTest, UndoIsRefusedOnceTheRidersScryHasShownACard)
+{
+    startGame();
+    Server_Card *lens = put(players[0], "Test Lens");
+    ASSERT_NE(lens, nullptr);
+    Command_TapForMana tap;
+    tap.set_card_id(lens->getId());
+    ResponseContainer rc(0);
+    GameEventStorage tapped;
+    ASSERT_EQ(players[0]->cmdTapForMana(tap, rc, tapped), Response::RespOk);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    const QList<int> before = cardIds(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack->getCards().value(0), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "scry asks";
+    EXPECT_NE(undoMana(players[0]), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+
+    // Cancelling the question doesn't unsee the card.
+    Command_PromptResponse cancel;
+    cancel.set_prompt_id(game->getPendingResolve()->promptId);
+    cancel.set_cancel(true);
+    GameEventStorage cancelled;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cancel, rc, cancelled), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_TRUE(lens->getTapped());
+
+    // Scry to the bottom, then take both back in order.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], stack->getCards().value(0), again), Response::RespOk);
+    answerPrompt({0});
+    QList<int> bottomed = before.mid(1);
+    bottomed.append(before.first());
+    EXPECT_EQ(cardIds(players[0], ZoneNames::DECK), bottomed);
+    EXPECT_NE(undoMana(players[0]), Response::RespOk);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(cardIds(players[0], ZoneNames::DECK), before);
+    ASSERT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_TRUE(stack->getCards().isEmpty());
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_FALSE(lens->getTapped());
+}
+
+TEST_F(T8148MisfiledRulesTest, TheRealElrondFellowshipVoteGivesCreaturesThatCantAttackTheirOwner)
+{
+    if (!loadReal("e/elrond_of_the_white_council.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    ASSERT_NE(put(players[1], "Test Bear"), nullptr);
+    ASSERT_NE(put(players[2], "Test Bear"), nullptr);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolveCommand(players[0], put(players[0], "Elrond of the White Council", ZoneNames::STACK), cast),
+              Response::RespOk);
+    ASSERT_EQ(stack->getCards().size(), 1) << "the enters trigger";
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCommand(players[0], stack->getCards().value(0), ges), Response::RespOk);
+    // Every vote and every pick takes the first option: fellowship, and the voter's own creature.
+    for (int i = 0; i < 10 && game->getPendingResolve(); ++i) {
+        answerPrompt({0});
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    QList<const Server_Card *> stolen;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            stolen.append(card);
+        }
+    }
+    ASSERT_EQ(stolen.size(), 2);
+    for (const Server_Card *bear : stolen) {
+        const int owner = bear->getOwnerPlayerId();
+        const int other = owner == players[1]->getPlayerId() ? players[2]->getPlayerId() : players[1]->getPlayerId();
+        EXPECT_FALSE(issues(bear, players[0]->getPlayerId(), owner).isEmpty());
+        EXPECT_TRUE(issues(bear, players[0]->getPlayerId(), other).isEmpty());
+    }
+}
+
+TEST_F(T8148MisfiledRulesTest, TheRealDungeonDelverDoublesACommandersRoomAbility)
+{
+    if (!loadReal("d/dungeon_delver.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(true); // venturing needs a command zone
+    Server_Card *commander = put(players[0], "Test Bear");
+    ASSERT_NE(commander, nullptr);
+    commander->setCommander(true);
+    ASSERT_NE(put(players[0], "Dungeon Delver"), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCommand(players[0], put(players[0], "Test Venture", ZoneNames::STACK), ges), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answerPrompt({0});
+    }
+    int offers = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        offers += card->isOfferedTrigger() ? card->getOfferCount() : 0;
+    }
+    EXPECT_EQ(offers, 2);
 }
 
 } // namespace
