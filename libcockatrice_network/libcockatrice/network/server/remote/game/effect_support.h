@@ -686,6 +686,8 @@ struct DamageBodyHit
     QList<Server_Card *> rememberedCards;
     QList<int> rememberedPlayers;
     int effectId = -1; ///< S5b: the EffectStatic that holds the line, -1 for a permanent's own line
+    bool retiresEffect = false; ///< a "the next time" line: its Effect is used up by the damage it replaces
+    bool dealsToo = false;      ///< the damage can't be prevented: it is dealt, and the body still runs (CR 615.12)
     QString refusal;
 };
 DamageBodyHit damageBody(Server_Game *game,

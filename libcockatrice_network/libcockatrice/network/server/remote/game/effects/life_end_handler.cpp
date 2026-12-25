@@ -439,6 +439,14 @@ public:
             step.data.insert(QStringLiteral("delta"), now->getCount() - before);
             step.data.insert(QStringLiteral("after"), now->getCount());
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame()) {
+                const int change = now->getCount() - before;
+                if (change > 0) {
+                    game->notePlayerCounterEvent(p->getPlayerId(), QStringLiteral("poison"), change);
+                } else {
+                    game->notePlayerCountersRemoved(p->getPlayerId(), QStringLiteral("poison"), -change);
+                }
+            }
         }
     }
 

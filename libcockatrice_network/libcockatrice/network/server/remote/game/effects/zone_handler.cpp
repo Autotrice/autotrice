@@ -4420,7 +4420,8 @@ private:
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
             QList<QPair<int, Server_Card *>> ranked;
             for (Server_Card *card : candidates) {
-                const int key = -(5000000 + caster->getPlayerId() * 100000 + card->getId() + 1);
+                // Card ids are only unique per player: the key names the player holding the card.
+                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
                 std::optional<int> rank = ctx.spell->getRolledResult(key);
                 if (!rank) {
                     rank = static_cast<int>(rng->rand(0, 1000000));

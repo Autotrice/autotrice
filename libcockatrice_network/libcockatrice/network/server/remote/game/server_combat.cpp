@@ -3200,6 +3200,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     QMap<QPair<int, QString>, int> tokensOwed;
     // t8-487: the Effects whose token line retires after it prevented: used up once, after the whole event.
     QSet<int> tokenEffectsUsed;
+    // The bodies of preventing lines whose damage can't be prevented: run after all the damage, before the deaths.
+    QList<std::shared_ptr<PlannedEffect>> unpreventedBodies;
     // CR 510.2: all combat damage is dealt at once. A replacement body of one assignment can move a creature that
     // another assignment deals damage from (or to), so every assignment's source and victim card is looked up
     // before any body runs; a later assignment then still deals its damage instead of finding an empty slot.
@@ -3377,8 +3379,16 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (body->redirect || body->chain) {
                 // S5b: the redirect body's effects send the damage to the remembered card or player.
                 // t5b: a run-chain body's effects run in its place.
-                for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
-                    effect->execute(ges, record.steps);
+                if (body->hit.dealsToo) {
+                    // CR 615.12: the damage below is dealt; the body follows it, once all the damage is.
+                    unpreventedBodies.append(body->effects);
+                } else {
+                    for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
+                        effect->execute(ges, record.steps);
+                    }
+                }
+                if (body->hit.retiresEffect && body->hit.effectId >= 0) {
+                    tokenEffectsUsed.insert(body->hit.effectId); // used up after the event, like a token line's
                 }
                 summary += body->chain ? QStringLiteral("; %1 replaces %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
@@ -3386,7 +3396,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                        : QStringLiteral("; %1 redirects %2's %3 damage")
                                              .arg(body->hit.holder->getName(), victim->getPlayerName())
                                              .arg(a.amount());
-                if (!(body->chain && body->hit.body.updated)) {
+                if (!body->hit.dealsToo && !(body->chain && body->hit.body.updated)) {
                     continue;
                 }
                 // ReplacementResult$ Updated: the body ran and the damage is still dealt (Wolverine heals what he
@@ -3693,6 +3703,17 @@ QString CombatResolver::deal(Server_Player *dealer,
         for (const std::shared_ptr<PlannedEffect> &effect : it.value().followUp) {
             effect->execute(ges, record.steps);
         }
+    }
+    if (!unpreventedBodies.isEmpty()) {
+        for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
+            effect->execute(ges, record.steps);
+        }
+        // A damaged card that such a body moved is no longer there to die.
+        const auto leftTable = [](const Server_Card *card) {
+            return !card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        };
+        damaged.removeIf([&](const creaturedamage::Damaged &each) { return leftTable(each.card); });
+        noCountersLeft.removeIf([&](const auto &each) { return leftTable(each.second); });
     }
     if (preventedTotal > 0) {
         summary += QStringLiteral("; %1 damage prevented").arg(preventedTotal);

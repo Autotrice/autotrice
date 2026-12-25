@@ -219,6 +219,9 @@ private:
             step.counterId = id;
             step.delta = change;
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame(); game && change < 0) {
+                game->notePlayerCountersRemoved(p->getPlayerId(), counter->getName().trimmed().toLower(), -change);
+            }
         }
     }
 

@@ -4274,9 +4274,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     conditionLapsed = true;
                 }
             } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
+                // The players the declaration attacked are kept on the offer.
+                rules::TriggerContext attacked;
+                attacked.attackedPlayersKnown = face.triggers[index]
+                                                    .param(QStringLiteral("Mode"))
+                                                    .trimmed()
+                                                    .startsWith(QLatin1String("AttackersDeclared"));
+                attacked.attackedPlayerIds = card->getOfferedEvent().eventTargetPlayers;
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource(), triggeredCard);
+                    card->getOfferedTriggerSource(), triggeredCard,
+                    attacked.attackedPlayersKnown ? &attacked : nullptr);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -13682,6 +13690,7 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.counterId = counterId;
                         undoStep.delta = delta;
                         record.steps.append(undoStep);
+                        game->notePlayerCounterEvent(p->getPlayerId(), QStringLiteral("poison"), delta);
                     }
                     if (step.dealsDamage && delta > 0) {
                         noteDamage(p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);

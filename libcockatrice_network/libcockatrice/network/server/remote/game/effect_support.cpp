@@ -1124,11 +1124,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // TriggeredPlayer$: the player the trigger's event is about; script support gates the modes that name one.
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const int triggered = ctx.spell->getOfferedEvent().player;
+        if (triggered >= 0) {
+            board.triggeredPlayerId = triggered; // also a player who has left the game (Mode$ LosesGame)
+        }
         for (const Server_Player *p : ctx.players) {
             if (p->getPlayerId() != triggered) {
                 continue;
             }
-            board.triggeredPlayerId = triggered;
             if (p->getZones().value(ZoneNames::HAND)) {
                 board.triggeredPlayerHand = sizeIn(p, ZoneNames::HAND);
             }
@@ -2852,6 +2854,9 @@ int putPoisonCounters(GameEventStorage &ges, Server_Player *player, int amount, 
     step.counterId = counterId;
     step.delta = change;
     undoSteps.append(step);
+    if (Server_Game *game = player->getGame()) {
+        game->notePlayerCounterEvent(player->getPlayerId(), QStringLiteral("poison"), change);
+    }
     return change;
 }
 
@@ -3993,6 +3998,7 @@ int replacedDamageAmount(Server_Game *game,
         ShieldStep,
         HalfStep,
         HalfStepUp, // `HalfDown`: the other half is prevented, so the damage left is rounded up
+        HalveStep,  // `HalfDown` without prevention: the damage itself becomes half, rounded down
         AllButStep,
         MinusStep,
         DoubleStep,
@@ -4061,8 +4067,12 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
-                chain.append({HalfStepUp, 0});
-                by = holder->getName();
+                if (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True")) {
+                    chain.append({HalfStepUp, 0});
+                    by = holder->getName();
+                } else {
+                    chain.append({HalveStep, 0}); // Ghosts of the Innocent: "deals half that damage, rounded down"
+                }
                 break;
             case rules::ReplacementSpec::DamageAmount::SetTo:
                 chain.append({SetStep, lineAmount});
@@ -4234,6 +4244,9 @@ int replacedDamageAmount(Server_Game *game,
                 case HalfStepUp:
                     dealt -= dealt / 2;
                     *stoppedOut += before - dealt;
+                    break;
+                case HalveStep:
+                    dealt /= 2;
                     break;
                 case AllButStep:
                     dealt = qMin(dealt, n);
@@ -4582,6 +4595,7 @@ DamageBodyHit damageBody(Server_Game *game,
             }
             out.rememberedPlayers = entry.rememberedPlayers;
             out.effectId = entry.effectId;
+            out.retiresEffect = i < entry.retiresEffect.size() && entry.retiresEffect[i];
         }
     }
     if (hits == 0) {
@@ -4596,9 +4610,13 @@ DamageBodyHit damageBody(Server_Game *game,
     }
     if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
         if (victimCard) {
-            // CR 615.12: damage that can't be prevented ignores a preventing line: it is dealt and the body does
-            // nothing (a card victim has no "instead" body to run).
-            out = {};
+            // CR 615.12: damage that can't be prevented is dealt whatever a preventing line says. The rest of an
+            // `AlwaysReplace$` run chain still happens (Weeping Angel's shuffle); another body has nothing to do.
+            if (out.body.alwaysReplace && out.body.api == rules::ReplacementSpec::DamageBody::Chain && combat) {
+                out.dealsToo = true;
+            } else {
+                out = {};
+            }
             return out;
         }
         refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
