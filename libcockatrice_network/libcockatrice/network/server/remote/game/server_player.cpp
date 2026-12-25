@@ -3055,14 +3055,19 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     game->pushResolveRecord(record);
     gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why,
                       QStringLiteral("resolve")); // GAP-LOG-2
-    Event_GameLogNotice event;
-    event.set_card_name(pending.cardName.toStdString());
-    event.set_card_id(card->getId());
-    event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-    event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
-                         .arg(warning, why)
-                         .toStdString());
-    ges.enqueueGameEvent(event, playerId);
+    game->enqueuePromptNotice(
+        pending, why,
+        [&](const QString &cardName, const QString &reasonText) {
+            Event_GameLogNotice event;
+            event.set_card_name(cardName.toStdString());
+            event.set_card_id(card->getId());
+            event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
+                                 .arg(warning, reasonText)
+                                 .toStdString());
+            return event;
+        },
+        ges);
 }
 
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
