@@ -4578,6 +4578,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             countContext.resolveCardOwners = true; // the rewritten selector may read who owns the pass player's cards
             countContext.sourcePermanent = sourcePermanent;
             countContext.players = players;
+            countContext.plannedAscend = spellAscends;
             countContext.targetPlayer = p;
             rules::ScriptAbility counted;
             counted.params.append({QStringLiteral("Amount"), name});
@@ -4795,6 +4796,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             gateContext.svars = &expandedSvars;
             gateContext.sourcePermanent = sourcePermanent;
             gateContext.players = players;
+            gateContext.plannedAscend = spellAscends;
             int left = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
                 halted = true;
@@ -4828,6 +4830,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             gateContext.svars = &expandedSvars;
             gateContext.sourcePermanent = sourcePermanent;
             gateContext.players = players;
+            gateContext.plannedAscend = spellAscends;
             if (card->isOfferedTrigger()) {
                 gateContext.triggeredCard = card->getOfferedEventCard();
                 gateContext.triggeredSpell = card->getOfferedEventSpell();
@@ -5138,6 +5141,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         gateContext.svars = &expandedSvars;
                         gateContext.sourcePermanent = sourcePermanent;
                         gateContext.players = players;
+                        gateContext.plannedAscend = spellAscends;
                         int left = 0;
                         if (effectsupport::amountOf(each, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
                             const std::optional<bool> holds = guardedeffect::svarGateResult(each, left, gateContext);
@@ -5383,6 +5387,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             charmContext.readLibraryCards = &prompts.readLibraryCards;
             charmContext.sourcePermanent = sourcePermanent;
             charmContext.players = players;
+            charmContext.plannedAscend = spellAscends;
             int most = 1;
             if (!effectsupport::amountOf(link, QStringLiteral("CharmNum"), charmContext, &most, QStringLiteral("1"))) {
                 halted = true;
@@ -5842,6 +5847,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rollContext.svars = &expandedSvars;
             rollContext.sourcePermanent = sourcePermanent;
             rollContext.players = players;
+            rollContext.plannedAscend = spellAscends;
             int diceCount = dice.amount;
             int modifier = dice.modifier;
             if (!dice.amountText.isEmpty() && !effectsupport::evalAmount(dice.amountText, rollContext, &diceCount)) {
@@ -6568,6 +6574,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     unlessContext.triggeredSpell =
                         card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
                     unlessContext.players = players;
+                    unlessContext.plannedAscend = spellAscends;
                     rules::Cost owedCost;
                     QString costText;
                     bool owedFree = false;
@@ -7977,6 +7984,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     wardContext.readLibraryCards = &prompts.readLibraryCards;
                     wardContext.sourcePermanent = sourcePermanent;
                     wardContext.players = players;
+                    wardContext.plannedAscend = spellAscends;
                     wardContext.targetCard = subject;
                     wardContext.targetController = owner;
                     rules::Cost owedCost;
@@ -8089,6 +8097,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.triggeredSpell =
                 card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
             unlessContext.players = players;
+            unlessContext.plannedAscend = spellAscends;
             unlessContext.targetPlayer = paidFor.player;
             unlessContext.targetCard = paidFor.card;
             unlessContext.targetController = paidFor.controller;
