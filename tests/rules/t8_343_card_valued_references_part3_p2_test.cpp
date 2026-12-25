@@ -31,13 +31,14 @@ QString cardReasons(const QString &text)
 
 TEST(T8343P2, WindshaperPlanetar)
 {
-    EXPECT_EQ(cardReasons(QStringLiteral(
-                  "Name:Windshaper Planetar\nManaCost:4 W W\nTypes:Creature Angel\nPT:5/5\n"
-                  "T:Mode$ ChangesZone | Phase$ Declare Attackers | Origin$ Any | Destination$ Battlefield | ValidCard$ "
-                  "Card.Self | Execute$ TrigEachAttacker | TriggerDescription$ x\n"
-                  "SVar:TrigEachAttacker:DB$ ChangeCombatants | Defined$ Valid Creature.attacking | Optional$ True | "
-                  "Attacking$ True\n")),
-              QString());
+    EXPECT_EQ(
+        cardReasons(QStringLiteral(
+            "Name:Windshaper Planetar\nManaCost:4 W W\nTypes:Creature Angel\nPT:5/5\n"
+            "T:Mode$ ChangesZone | Phase$ Declare Attackers | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+            "Card.Self | Execute$ TrigEachAttacker | TriggerDescription$ x\n"
+            "SVar:TrigEachAttacker:DB$ ChangeCombatants | Defined$ Valid Creature.attacking | Optional$ True | "
+            "Attacking$ True\n")),
+        QString());
 }
 
 TEST(T8343P2, Boltbender)
@@ -73,8 +74,8 @@ TEST(T8343P2, TopOfLibraryStaysManualForOtherApis)
 
 TEST(T8343P2, CloneLegion)
 {
-    EXPECT_EQ(cardReasons(QStringLiteral(
-                  "Name:Clone Legion\nManaCost:7 U U\nTypes:Sorcery\n"
-                  "A:SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl | SpellDescription$ x\n")),
+    EXPECT_EQ(cardReasons(QStringLiteral("Name:Clone Legion\nManaCost:7 U U\nTypes:Sorcery\n"
+                                         "A:SP$ CopyPermanent | ValidTgts$ Player | Defined$ Valid "
+                                         "Creature.TargetedPlayerCtrl | SpellDescription$ x\n")),
               QString());
 }
