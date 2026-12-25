@@ -2402,13 +2402,35 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.ownerId = playerId;
     move.card = reinterpret_cast<quintptr>(card);
     if (library && !card->getFaceDown()) {
-        serverrules::BoardEvalScope evalScope(this, *library);
-        move.facts = serverrules::factsOf(*library, card, true);
+        if (tokenFactsWaiting) {
+            tokenFactsWaiting->append(card);
+        } else {
+            serverrules::BoardEvalScope evalScope(this, *library);
+            move.facts = serverrules::factsOf(*library, card, true);
+        }
     }
     move.facts.tokenKnown = true;
     move.facts.isToken = true;
     move.token = {reinterpret_cast<quintptr>(card), card->getZoneChanges()}; // see refreshTokenMove
     editTurnHistory().addMove(move);
+}
+
+Server_Game::TokenFactsBatch::TokenFactsBatch(Server_Game *_game) : game(_game), outer(_game->tokenFactsWaiting)
+{
+    game->tokenFactsWaiting = &tokens;
+}
+
+Server_Game::TokenFactsBatch::~TokenFactsBatch()
+{
+    game->tokenFactsWaiting = outer;
+    const rules::CardScriptLibrary *library = game->room ? game->room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || tokens.isEmpty()) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    for (const QPointer<const QObject> &token : std::as_const(tokens)) {
+        EnterBatch::refreshTokenHistory(game, *library, qobject_cast<const Server_Card *>(token.data()));
+    }
 }
 
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
@@ -2566,6 +2588,9 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     event.controllerId = playerId;
     event.eventAmount = amount;
     event.firstCardInDrawStep = firstCardInDrawStep;
+    if (kind == rules::TriggerSpec::Event::LifeLost) {
+        event.sourceControllerId = lifeLossCauseController; // ValidCause$: -1 unless a LoseLife effect is running
+    }
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }

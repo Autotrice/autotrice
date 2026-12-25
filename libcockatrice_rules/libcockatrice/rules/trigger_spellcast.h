@@ -74,6 +74,8 @@ public:
     /// The one SVar every X test names ("X", "Y", ...); empty when none does or alternatives name different ones
     /// (only one value can be bound).
     [[nodiscard]] QString xVar() const;
+    /// The selector of each comma alternative, for a caller that fills their nested `Valid <selector>` references.
+    [[nodiscard]] QList<ValidSelector> selectors() const;
     /// SVar tests the watcher's @p svars cannot count (`x:X`): the coverage reason for keeping the trigger manual.
     [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 

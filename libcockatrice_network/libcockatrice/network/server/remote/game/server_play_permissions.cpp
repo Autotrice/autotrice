@@ -1124,6 +1124,24 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                               mostPermanentsFor(spec))) {
                 continue;
             }
+            if (spec.filtered) {
+                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // or an answer that isn't a plain yes, it forbids nothing.
+                if (!played) {
+                    continue;
+                }
+                rules::CardFacts facts = factsOf(*library, played, isController);
+                // finishManualPlay judges the land after the move, so it is already on the battlefield and in the
+                // NonToken name set: the land must not share a name with itself, only with the other permanents.
+                if (played->getZone() && played->getZone()->getName() == ZoneNames::TABLE) {
+                    rules::CardFacts::NameRef others = nonTokenNamesExcluding(game, *library, played);
+                    others.manaValues = facts.nonTokenNames.manaValues;
+                    facts.nonTokenNames = others;
+                }
+                if (spec.playedFilter.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+            }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
             } else if (spec.unlimited) {

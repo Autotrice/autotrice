@@ -163,6 +163,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // The chain's targets, the link's own included; a trailing filter keeps only the matching cards.
         spec.kind = Targeted;
         parseFilter(spec, v);
+    } else if (v == QLatin1String("TargetedSource")) {
+        spec.kind = Targeted;
+        spec.targetedSource = true;
     } else if (v == QLatin1String("ParentTarget") || v.startsWith(QLatin1String("ParentTarget."))) {
         spec.kind = Targeted;
         spec.parent = true;
@@ -283,10 +286,15 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
-    } else if (v == QLatin1String("OriginalHost")) {
+    } else if (v == QLatin1String("OriginalHost") || v.startsWith(QLatin1String("OriginalHost."))) {
+        // The card the ability was printed on; a trailing filter (`OriginalHost.inZoneBattlefield`) keeps it only
+        // when it matches.
         spec.kind = OriginalHost;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("Sacrificed") || v == QLatin1String("SacrificedCards")) {
         spec.kind = Sacrificed;
+    } else if (v == QLatin1String("Tapped")) {
+        spec.kind = PaidTapped;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
@@ -436,6 +444,14 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
             out.append(QStringLiteral("valid:") + part);
         }
         return out;
+    }
+    if (kind == Targeted && targetedSource && api != QLatin1String("Pump")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
+    }
+    if (kind == PaidTapped && api != QLatin1String("PutCounter")) {
+        // PAID-TAPPED: only PutCounter reads the cost-tapped permanents (the handler resolves them through the
+        // shared resolver); another API stays manual.
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only

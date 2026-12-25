@@ -459,6 +459,55 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
     }
 }
 
+void Server_Player::unregisterCommander(Server_Card *card, GameEventStorage *ges)
+{
+    if (!commanders.contains(card)) {
+        return;
+    }
+    commanders.removeAll(card);
+    card->setCommander(false);
+    const int taxId = commanderTaxCounters.value(card, -1);
+    if (taxId != -1) {
+        removeCounterById(taxId, ges);
+    }
+    commanderTaxCounters.remove(card);
+    for (Server_AbstractPlayer *other : game->getPlayers()) {
+        auto *opponent = qobject_cast<Server_Player *>(other);
+        if (opponent && opponent != this) {
+            const int damageId = opponent->commanderDamageCounters.value(card, -1);
+            if (damageId != -1) {
+                opponent->removeCounterById(damageId, ges);
+            }
+            opponent->commanderDamageCounters.remove(card);
+        }
+    }
+}
+
+void Server_Player::removeCounterById(int counterId, GameEventStorage *ges)
+{
+    Server_Counter *counter = counters.value(counterId, nullptr);
+    if (!counter) {
+        return;
+    }
+    counters.remove(counterId);
+    delete counter;
+    syncRestrictedMana();
+    syncPersistentMana();
+    for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
+        for (auto it = links->begin(); it != links->end();) {
+            it = it.value() == counterId ? links->erase(it) : std::next(it);
+        }
+    }
+    for (auto it = detachedCommanderDamage.begin(); it != detachedCommanderDamage.end();) {
+        it = it.value() == counterId ? detachedCommanderDamage.erase(it) : std::next(it);
+    }
+    if (ges) {
+        Event_DelCounter event;
+        event.set_counter_id(counterId);
+        ges->enqueueGameEvent(event, playerId);
+    }
+}
+
 void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
@@ -4945,6 +4994,16 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
+        if (saddling) {
+            // "A creature that saddled it this turn": remembered on the creature for the turn, put back on undo.
+            const int epoch = game->getTurnEpoch();
+            record.saddlersBefore.append({member->getId(), member->getSaddlerEpoch(), member->getSaddledMountIds()});
+            QList<int> mounts = member->getSaddlerEpoch() == epoch ? member->getSaddledMountIds() : QList<int>();
+            if (!mounts.contains(vehicle->getId())) {
+                mounts.append(vehicle->getId());
+            }
+            member->setSaddlerRecord(epoch, mounts);
+        }
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
