@@ -204,7 +204,9 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
                                    bool tapped,
-                                   const QString &pt)
+                                   const QString &pt,
+                                   const QString &chosenType,
+                                   const QString &chosenColor)
 {
     rules::CardFacts facts;
     facts.tapped = tapped;
@@ -221,6 +223,13 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
     const rules::CardFace &face = token->faces.first();
     facts.typesKnown = true;
     facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.colorsKnown = rules::faceColors(face.colors, face.manaCost, facts.colors);
+    // The chosen creature type joins the script's type line ("Creature" -> "Creature Elf"), as createTokenCard gets it.
+    serverrules::applyTokenChosenFacts(chosenType.isEmpty()
+                                           ? QString()
+                                           : (face.types.isEmpty() ? QStringLiteral("Creature") : face.types) +
+                                                 QLatin1Char(' ') + chosenType,
+                                       chosenColor, facts);
     facts.keywordsKnown = true;
     facts.keywords = face.keywords;
     if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
@@ -264,6 +273,11 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
+    if ((effect.chosenType || effect.chosenColor) && !countersHandled) {
+        return QStringLiteral("Token of the chosen type or colour is not resolved by this action yet");
+    }
+    plan.chosenType = effect.chosenType;
+    plan.chosenColor = effect.chosenColor;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker
@@ -898,6 +912,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
                ctx.sourcePermanent->getXPaid() >= 0) {
         board.xPaid = ctx.sourcePermanent->getXPaid();
+    }
+    if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
+        board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
@@ -1855,6 +1872,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         snap.spawnerEvent = card->getSpawnerEvent();
         snap.spawnerEventSet = card->hasSpawnerEvent();
         snap.offeredAbility = card->getOfferedAbility();
+        snap.offeredCantCopy = card->getOfferedCantCopy();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
             if (source->getZone() && source->getZone()->getPlayer()) {
@@ -2076,6 +2094,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
             c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
+                c->setOfferedCantCopy(snap.offeredCantCopy);
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);

@@ -475,6 +475,9 @@ struct CardRulesState
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
     /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
+    /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
+    /// (-1: none or paid by hand). Z, R, U as xPaid.
+    int costCountersRemoved = -1;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
@@ -687,6 +690,9 @@ struct CardRulesState
     /// became attached, turned face up/down, or transformed (0: off the battlefield or unstamped).
     /// Z: cleared on leaving the battlefield; R: no (server-only); U: yes (restore() copies the struct).
     quint64 timestamp = 0;
+    /// MUST-TARGET (CR 601.2c): game timestamp when this object last arrived on the stack (0: unknown), so a static
+    /// that came after it was cast doesn't bind the targets it already chose. Z: no; R: no (server-only); U: yes.
+    quint64 stackStamp = 0;
     /// LAYER-2-CONTROL (CR 110.2): the player id that controlled this permanent when it entered the battlefield,
     /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
     /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
@@ -848,6 +854,7 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
+    bool offeredCantCopy = false; ///< see getOfferedCantCopy
     /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
     /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
@@ -1001,6 +1008,10 @@ public:
     int getZoneChanges() const
     {
         return rules.zoneChanges;
+    }
+    quint64 getStackStamp() const
+    {
+        return rules.stackStamp;
     }
     quint64 getTimestamp() const
     {
@@ -1306,6 +1317,14 @@ public:
     void setXPaid(int value)
     {
         rules.xPaid = value;
+    }
+    int getCostCountersRemoved() const
+    {
+        return rules.costCountersRemoved;
+    }
+    void setCostCountersRemoved(int value)
+    {
+        rules.costCountersRemoved = value;
     }
     const QList<int> &getManaSpent() const
     {
@@ -2178,6 +2197,16 @@ public:
     void setOfferedChosenPlayerId(int id)
     {
         offeredChosenPlayerId = id;
+    }
+    /// CR 113.7a: `CantCopy$ True` on the line this ability token stands for, latched when the token is made (see
+    /// serverrules::latchOfferedCantCopy) so it holds after the source leaves, is deleted or loses its copy state.
+    bool getOfferedCantCopy() const
+    {
+        return offeredCantCopy;
+    }
+    void setOfferedCantCopy(bool value)
+    {
+        offeredCantCopy = value;
     }
     Server_Card *getOfferedTriggerSource() const
     {

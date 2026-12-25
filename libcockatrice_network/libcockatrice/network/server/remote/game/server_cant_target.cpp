@@ -493,6 +493,52 @@ QString cantTargetCardRefusal(Server_Game *game,
     return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);
 }
 
+QList<MustTargetRule> mustTargetRules(Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
+                                      const Server_Player *caster,
+                                      const Server_Card *targeting)
+{
+    QList<MustTargetRule> out;
+    if (!game || !game->getAutomateCardEffects() || !targeting || !caster) {
+        return out;
+    }
+    const bool isAbility = targeting->isOfferedTrigger();
+    if (isAbility && !targeting->isOfferedAbility()) {
+        return out; // a triggered ability is not named by the printed statics
+    }
+    if (!isAbility && targeting->getDestroyOnZoneChange()) {
+        return out; // 707.10: a copy of a spell is not cast, so a Flagbearer doesn't bind its new targets
+    }
+    for (Server_Player *controller : livePlayers(game)) {
+        for (const Server_Card *card : permanentsOf(controller)) {
+            // 601.2c: targets are chosen as the spell is cast; a permanent that arrived after binds nothing.
+            if (targeting->getStackStamp() != 0 && card->getTimestamp() > targeting->getStackStamp()) {
+                continue;
+            }
+            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                const rules::MustTargetStatic spec = rules::MustTargetStatic::parse(line);
+                if (!spec.isSupported() || (isAbility ? !spec.activated : !spec.spell) ||
+                    !spec.bindsCaster(caster->getPlayerId() == controller->getPlayerId())) {
+                    continue;
+                }
+                out.append({spec.card, card, controller->getPlayerId()});
+            }
+        }
+    }
+    return out;
+}
+
+bool mustTargetMatches(const rules::CardScriptLibrary &library, const MustTargetRule &rule, const Server_Card *card)
+{
+    if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+        return false;
+    }
+    const bool yours = card->getZone()->getPlayer()->getPlayerId() == rule.controllerId;
+    return rule.selector.matches(factsOf(library, card, yours, card == rule.host, false, rule.host)) ==
+           rules::Match::Yes;
+}
+
 rules::Match playerProtectedFrom(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  const Server_Player *player,
