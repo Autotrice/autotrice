@@ -591,9 +591,8 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("Player.IsRemembered") &&
         out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
         !out.line.has(QStringLiteral("ReplaceWith"))) {
-        out.line.params.removeIf([](const QPair<QString, QString> &pair) {
-            return pair.first == QLatin1String("ValidPlayer");
-        });
+        out.line.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidPlayer"); });
         out.line.params.append({QStringLiteral("ActiveZones"), QStringLiteral("Battlefield")}); // the reader's shape
         out.playerRemembered = true;
     }
@@ -2253,8 +2252,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedGainPrevention &&
-                        !rememberedRedirect &&
-                        !sourceControllerRedirect && !ownerRedirect) ||
+                        !rememberedRedirect && !sourceControllerRedirect && !ownerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());

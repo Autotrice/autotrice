@@ -1839,7 +1839,8 @@ void offerTriggers(Server_Game *game,
                     if (damagedPlayer) {
                         if (watcher.granted) {
                             context.damageTargetIsOriginalHostRemembered =
-                                watcher.grantHostPlayersKnown && watcher.grantHostPlayers.contains(event.damagedPlayerId);
+                                watcher.grantHostPlayersKnown &&
+                                watcher.grantHostPlayers.contains(event.damagedPlayerId);
                         } else if (watcher.card && watcher.card->isRememberedKnown()) {
                             context.damageTargetIsOriginalHostRemembered =
                                 watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
