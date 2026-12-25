@@ -425,8 +425,8 @@ protected:
     }
 };
 
-// t8-796a: the picker's own payment is now run late, so the upkeep trigger of such a card is offered.
-TEST_F(T8620Game, TheChosenNumberUnlessCostIsOffered)
+// t8-796a: a payment that only feeds a StoreSVar stays manual, so the upkeep trigger is not offered.
+TEST_F(T8620Game, TheChosenNumberUnlessCostFeedingAStoreSVarIsNotOffered)
 {
     startGame();
     Server_Card *ward = put(players[1], "Test Ward");
@@ -436,7 +436,7 @@ TEST_F(T8620Game, TheChosenNumberUnlessCostIsOffered)
     leak->setParentCard(ward);
     game->setActivePlayer(players[1]->getPlayerId());
     game->setActivePhase(1);
-    EXPECT_NE(offer(players[0]), nullptr);
+    EXPECT_EQ(offer(players[0]), nullptr);
 }
 
 // Dragonborn Immolator: the noted number is the power it had on the battlefield, pumps included (CR 608.2h).
@@ -576,10 +576,11 @@ TEST(T8620ChoiceValues, TheSliceCardsRaiseNoSupportReason)
     }
 }
 
-// Power Leak / Errant Minion: the amount is the number chosen earlier in the same chain, paid late (t8-796a).
-TEST(T8620ChoiceValues, AnUnlessCostOfTheChosenNumberIsRunLate)
+// Power Leak / Errant Minion: the payment feeds a plan-local StoreSVar that the damage replacement can't read, so
+// it stays manual rather than charging mana and preventing nothing.
+TEST(T8620ChoiceValues, AnUnlessCostFeedingAStoreSVarStaysManual)
 {
-    EXPECT_FALSE(reasonsOf(kLeak).contains(QStringLiteral("unless:cost:ChosenNumber")));
+    EXPECT_TRUE(reasonsOf(kLeak).contains(QStringLiteral("unless:cost:ChosenNumber")));
 }
 
 TEST(T8620ChoiceValues, ASetChosenNumberNobodyReadsStaysManual)

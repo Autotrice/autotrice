@@ -331,6 +331,18 @@ TEST(T8796aParser, WithNoEarlierPickOrAnotherPayerItStaysManual)
     EXPECT_TRUE(reasonsOf(kOtherPayer).contains(kReason));
 }
 
+// Plunge into Darkness with Entwine: a bound that reads the game may depend on an earlier link the plan has not
+// applied.
+TEST(T8796aParser, ABoundThatReadsTheGameStaysManual)
+{
+    EXPECT_TRUE(reasonsOf("Name:Test Plunge\nManaCost:1 B\nTypes:Sorcery\n"
+                          "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ LifeX | SubAbility$ DBDraw\n"
+                          "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ PayLife<X> | "
+                          "UnlessPayer$ You | UnlessSwitched$ True\nSVar:X:Count$ChosenNumber\n"
+                          "SVar:LifeX:Count$YourLifeTotal/LimitMin.0\n")
+                    .contains(kReason));
+}
+
 TEST_F(T8796aGame, PayingTheChosenAmountOfManaDrawsThatMany)
 {
     startGame();

@@ -4294,9 +4294,9 @@ struct ChainFlow
     /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
     /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
-    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false;     ///< an earlier vote over players kept each player's vote count
+    bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -4651,6 +4651,15 @@ void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap
         return;
     }
     const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
+    // A bound that reads the game (Plunge into Darkness: Max$ the life total) may depend on an earlier link of the
+    // chain (Entwine's life gain) that a late-unless chain, which is never paused at, has not applied when the
+    // number is asked (CR 608.2c), so only literal bounds are run late.
+    static const QRegularExpression literal(QStringLiteral("^-?\\d+$"));
+    for (const QString &key : {QStringLiteral("Min"), QStringLiteral("Max")}) {
+        if (ability.has(key) && !literal.match(ability.param(key).trimmed()).hasMatch()) {
+            return;
+        }
+    }
     if (number.reasons.isEmpty() && !number.group && !number.random && !number.chooserRemembered &&
         number.chooserId < 0) {
         flow.numberChooser = number.chooserDefined.isEmpty() ? QStringLiteral("You") : number.chooserDefined;
@@ -7262,6 +7271,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
             const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
+                              // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
+                              // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
+                              withUnless.api != QLatin1String("StoreSVar") &&
                               (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
                               unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                               !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
