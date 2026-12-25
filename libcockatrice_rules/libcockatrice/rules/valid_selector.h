@@ -50,6 +50,7 @@ struct PowerExtremes
     int yourYardMaxPower = 0;
     bool oppYardKnown = false;
     int oppYardMaxPower = 0;
+    bool operator==(const PowerExtremes &) const = default;
 };
 
 /**
@@ -65,6 +66,7 @@ struct BoardSummary
     /// be read, which could change the most common subtype. The list holds every tied subtype.
     bool creatureTypesKnown = false;
     QStringList mostProminentCreatureTypes;
+    bool operator==(const BoardSummary &) const = default;
 };
 
 /**
