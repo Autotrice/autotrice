@@ -294,6 +294,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         affected = definedOrder;
     }
     for (Server_Player *p : affected) {
+        // CANT-ACTION: a `Mode$ CantDiscard` static names this player against the caster's effect, so nothing is
+        // discarded from them.
+        if (discard && !serverrules::canDiscard(p, caster)) {
+            continue;
+        }
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
@@ -787,9 +792,9 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                effectsupport::DiscardCause::Effect);
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;

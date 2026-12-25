@@ -4462,6 +4462,12 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             break;
         }
         case DurationMoment::EndOfCombat: {
+            if (expireControlEffects({moment})) {
+                // `LoseControl$ EndOfCombat`: the permanent goes back as the combat phase ends.
+                evaluateLayer2(ges, "returned");
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
             QList<int> ids;
             for (const EffectStatic &entry : rules->effectStatics) {
                 if (lapsesAt(entry.duration, {moment})) {

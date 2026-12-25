@@ -140,8 +140,8 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 : QStringLiteral("is attached to a player it can't enchant");
 }
 
-/// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
-/// any card with it is left to the players.
+/// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
+/// not bestowed is no Aura, so it never reaches the unattached-Aura check.
 bool hasBestow(const rules::CardFace &face)
 {
     for (const QString &keyword : face.keywords) {
@@ -840,6 +840,26 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
                 const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+                // KW-BESTOW (CR 702.103f): a bestowed Aura that isn't attached stops being bestowed: it is a creature
+                // again (its face is the printed one) and stays on the battlefield.
+                if (card && card->isBestowed() && card->getParentCard()) {
+                    // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
+                    const Server_Card *host = card->getParentCard();
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::Handler;
+                    step.handler = QStringLiteral("Attach");
+                    step.playerId = finding.playerId;
+                    step.cardId = card->getId();
+                    step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                    step.data.insert(QStringLiteral("bestowed"), true);
+                    step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
+                    step.data.insert(QStringLiteral("beforeCard"), host->getId());
+                    player->unattachCard(ges, card);
+                    record.steps.append(step);
+                    movedAny = true;
+                    needFinalFindings = true;
+                    continue;
+                }
                 if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;

@@ -840,6 +840,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
+    out.bestow = line.param(QStringLiteral("Bestow")).trimmed() == QLatin1String("True");
     out.warp = line.param(QStringLiteral("Warp")).trimmed() == QLatin1String("True");
     out.prototype = line.param(QStringLiteral("Prototype")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
@@ -878,6 +879,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
                                       "Dash",
                                       "Impending",
                                       "Mutate",
+                                      "Bestow",
                                       "Prototype",
                                       "Warp",
                                       "CastMode",
@@ -972,6 +974,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     }
     if (mode == QLatin1String("Dash")) {
         return dash;
+    }
+    if (mode == QLatin1String("Bestow")) {
+        return bestow;
     }
     if (mode == QLatin1String("Warp")) {
         return warp;

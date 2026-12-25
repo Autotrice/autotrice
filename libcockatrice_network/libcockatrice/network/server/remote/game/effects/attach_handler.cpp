@@ -12,6 +12,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
@@ -1516,6 +1517,13 @@ public:
                 cmd.set_target_player_id(step.data.value(QStringLiteral("beforePlayer")).toInt());
                 cmd.set_target_zone(ZoneNames::TABLE);
                 cmd.set_target_card_id(step.data.value(QStringLiteral("beforeCard")).toInt());
+            }
+            if (step.data.value(QStringLiteral("bestowed")).toBool()) {
+                Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
+                    source->setBestowed(true);
+                    serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
+                }
             }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);

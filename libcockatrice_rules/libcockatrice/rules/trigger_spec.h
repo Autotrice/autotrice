@@ -138,6 +138,7 @@ struct TriggerSpec
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
+        BecomesPlotted,    ///< a card became plotted (CR 702.170; trigger_mode.cpp; the plotted card is the subject)
     };
     enum class PlayerFilter
     {

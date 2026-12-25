@@ -232,8 +232,8 @@ private:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        step.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        step.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
+                                                         permanent->getId(), attached->isBestowed()});
                     }
                 }
             }
