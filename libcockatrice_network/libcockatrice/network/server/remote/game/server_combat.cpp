@@ -2007,8 +2007,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         int toughness = 0;
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal((deathtouch && amount > 0) ||
-                      (toughnessKnown && amount > 0 &&
-                       target->getDamage() + amount >= toughness));
+                      (toughnessKnown && amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
@@ -2847,6 +2846,19 @@ QString CombatResolver::deal(Server_Player *dealer,
         return QStringLiteral("the combat damage waits for %1's choice")
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
+    // A `CombatDamage$ True` prevention shield counts only while combat damage is dealt.
+    struct CombatStepGuard
+    {
+        Server_Game *g;
+        explicit CombatStepGuard(Server_Game *_g) : g(_g)
+        {
+            g->setCombatDamageStep(true);
+        }
+        ~CombatStepGuard()
+        {
+            g->setCombatDamageStep(false);
+        }
+    } combatStepGuard(game);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
