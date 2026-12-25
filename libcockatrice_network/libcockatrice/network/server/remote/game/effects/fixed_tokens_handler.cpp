@@ -114,8 +114,13 @@ public:
         } else if (!defined.isEmpty() && defined != QLatin1String("You")) {
             if (!ctx.definedPlayers ||
                 (defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
-                 defined != QLatin1String("TargetedController"))) {
+                 defined != QLatin1String("TargetedController") && defined != QLatin1String("RememberedController"))) {
                 return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, defined);
+            }
+            // RememberedController of nothing remembered (an optional discard of no cards) makes no tokens.
+            if (defined == QLatin1String("RememberedController") && ctx.remembered && ctx.remembered->produced &&
+                ctx.remembered->cards.isEmpty()) {
+                return {};
             }
             const QList<Server_Player *> named = ctx.definedPlayers(defined);
             if (named.size() != 1) {

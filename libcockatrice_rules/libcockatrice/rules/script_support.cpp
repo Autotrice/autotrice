@@ -2738,6 +2738,15 @@ void checkParams(const ScriptAbility &ability,
             // names no card, so the card reader below must not refuse it.
             continue;
         }
+        // COUNTERS-CHOICES: with Choices$ the PutCounter subject is the picked permanent, so a chosen-player
+        // Defined$ only names who places the counters (Gluntch); counter_defined.cpp reads the pick and the handler
+        // never reads Defined$ there. The chosen player must be one an earlier link chose.
+        const bool chosenPlayerPick = ability.api == QLatin1String("PutCounter") &&
+                                      ability.has(QStringLiteral("Choices")) && playerChosen &&
+                                      PlayerSpec::parse(value.trimmed()).kind == PlayerSpec::Kind::ChosenPlayer;
+        if (key == QLatin1String("Defined") && allowed.contains(key) && chosenPlayerPick) {
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).

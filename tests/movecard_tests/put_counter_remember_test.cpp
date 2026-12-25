@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -36,6 +37,7 @@
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -89,6 +91,10 @@ const char *kScripts[][2] = {
     {"bolsterer", "Name:Test Bolsterer\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ PutCounter | Cost$ 0 | Bolster$ 1 | RememberPut$ True | SubAbility$ DBMore\n"
                   "SVar:DBMore:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"sleuth", "Name:Test Sleuth\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Discard | Cost$ 0 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | Optional$ True | "
+               "RememberDiscarded$ True | SubAbility$ DBInvestigate\n"
+               "SVar:DBInvestigate:DB$ Investigate | Defined$ RememberedController | Num$ 1\n"},
     {"rememberer", "Name:Test Rememberer\nManaCost:2\nTypes:Creature Test\nPT:2/2\n"
                    "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberPut$ True | "
                    "SubAbility$ DBMore\n"
@@ -101,6 +107,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Rememberer", "main");
     deck.addCard("Test Bolsterer", "main");
+    deck.addCard("Test Sleuth", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -121,6 +128,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
@@ -208,6 +217,15 @@ protected:
         return nullptr;
     }
 
+    static int clues(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            n += card->getTokenScript() == QLatin1String("c_a_clue_draw") ? 1 : 0;
+        }
+        return n;
+    }
+
     static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
     {
         CardToMove what;
@@ -283,6 +301,29 @@ TEST_F(PutCounterRememberTest, BolsterWithNoCreatureStillProducesAnEmptyRemember
     finish(stackTop());
     EXPECT_EQ(stackTop(), nullptr);
     EXPECT_EQ(card->getCounter(card->counterIdForType(QStringLiteral("+1/+1"))), 0);
+}
+
+// Declining an Optional$ RememberDiscarded$ Discard leaves the memory known and empty, so the Investigate for
+// RememberedController makes no Clues rather than being refused.
+TEST_F(PutCounterRememberTest, DecliningTheOptionalDiscardMakesNoCluesForTheRememberedController)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Sleuth"));
+    ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
+    ASSERT_NE(stackTop(), nullptr);
+    finish(stackTop());
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the \"may\" question";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(1); // No
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(clues(players[0]), 0);
+    EXPECT_EQ(stackTop(), nullptr) << "the resolve completed on the server instead of staying manual";
 }
 
 TEST_F(PutCounterRememberTest, PowerUpPutCounterActivatesOnce)
