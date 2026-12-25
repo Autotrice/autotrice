@@ -4466,10 +4466,10 @@ void checkChain(const CardFace &face,
             // planned, before the Destroy runs: the target is read as it was (CR 608.2h). That stands when the
             // Destroy is the only link that chooses targets and nothing else written disturbs the gate. The server
             // refuses a target that holds a regeneration shield (it would stay, changed).
-            const bool destroyedTargetGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
-                                             !flow.paused && !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-                                             flow.targetDestroys == 1 && flow.writes.targetLinks == 1 &&
-                                             !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
+            const bool destroyedTargetGate =
+                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !flow.paused &&
+                !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) && flow.targetDestroys == 1 &&
+                flow.writes.targetLinks == 1 && !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
             const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
@@ -4568,7 +4568,8 @@ void checkChain(const CardFace &face,
             flow.remembers && !flow.rememberedMayMissPlayers;
         const bool rememberedNumberReadable =
             flow.rememberedNumberPlanned && count == QLatin1String("Count$RememberedNumber");
-        if (!reread && !rememberedSizeReadable && !rememberedNumberReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
+        if (!reread && !rememberedSizeReadable && !rememberedNumberReadable &&
+            !linkfacts::svarStableAfter(count, flow.writes) &&
             (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
@@ -5512,9 +5513,8 @@ void checkChain(const CardFace &face,
                 flow.rememberedDamagedPlayers = true;
             }
             if (key == QLatin1String("RememberRedirectedExcess") && ability.api == QLatin1String("DealDamage") &&
-                !std::any_of(ability.params.cbegin(), ability.params.cend(), [](const auto &pair) {
-                    return pair.first.startsWith(QLatin1String("Condition"));
-                })) {
+                !std::any_of(ability.params.cbegin(), ability.params.cend(),
+                             [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
                 flow.rememberedNumberPlanned = true;
             }
             // P6a/T5b: the producer plans the cards it remembers, wherever they end up; a later gate reads that set
@@ -5879,6 +5879,15 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         for (const QString &why : StaticCondition::parseParams(ability).reasons) {
             reasons.append(QStringLiteral("static:CantTransform:") + why);
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("CountersRemain")) {
+        // COUNTERS-REMAIN: the server keeps the card's counters when it leaves for a zone other than a hand or library.
+        QStringList why;
+        countersRemainStatic(ability, &why);
+        for (const QString &reason : why) {
+            reasons.append(QStringLiteral("static:CountersRemain:") + reason);
         }
         return;
     }
@@ -7714,6 +7723,34 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
         }
     }
     return bound;
+}
+
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons)
+{
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("CountersRemain")) {
+        return false;
+    }
+    QStringList why;
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("Mode") || key == QLatin1String("Description")) {
+            continue;
+        }
+        if (key == QLatin1String("ValidCard") && value.trimmed() == QLatin1String("Card.Self")) {
+            continue;
+        }
+        if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("All")) {
+            continue;
+        }
+        why.append(QStringLiteral("param:") + key);
+    }
+    if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        why.append(QStringLiteral("valid:") + ability.param(QStringLiteral("ValidCard")));
+    }
+    why.removeDuplicates();
+    if (reasons) {
+        *reasons = why;
+    }
+    return why.isEmpty();
 }
 
 bool isIgnoredParam(const QString &key)

@@ -96,6 +96,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/dice_limits.h>
@@ -1255,7 +1256,29 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (!keepsArrows) {
             // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
             // the board attributes. Only a move between the stack and the battlefield keeps the active face.
+            // COUNTERS-REMAIN: a card whose own line says so keeps its counters to any zone but a hand or library.
+            const QMap<int, int> keptCounters = card->getCounters();
+            const QMap<int, QString> keptTypes = card->getCounterTypes();
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+            if (!keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
+                targetzone->getName() != QLatin1String(ZoneNames::DECK) && game->getAutomateCardEffects()) {
+                const rules::CardScriptLibrary *library =
+                    game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+                const rules::CardFace *printed = library ? serverrules::printedFaceOf(*library, card) : nullptr;
+                bool keeps = false;
+                for (int i = 0; printed && !keeps && i < printed->statics.size(); ++i) {
+                    keeps = rules::countersRemainStatic(printed->statics.at(i));
+                }
+                if (keeps) {
+                    for (auto it = keptCounters.constBegin(); it != keptCounters.constEnd(); ++it) {
+                        if (keptTypes.contains(it.key())) {
+                            (void)card->setCounterWithType(it.key(), keptTypes.value(it.key()), it.value());
+                        } else {
+                            (void)card->setCounter(it.key(), it.value());
+                        }
+                    }
+                }
+            }
             if (startzone->getName() != targetzone->getName()) {
                 game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
             }
