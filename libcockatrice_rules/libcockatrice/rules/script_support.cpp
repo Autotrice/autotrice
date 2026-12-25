@@ -4476,7 +4476,8 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
             link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
         // A later draw may remember too: the server takes its cards from under the ones already planned, and its own
-        // chain is checked by this function again.
+        // chain is checked by this function again. Which draws get replaced is board state: the server leaves a draw
+        // by hand only when a replacement body may have changed that player's library earlier.
         if (!link.isValid() || !(followers.contains(link.api) || ifNoneDrawn) ||
             (link.has(QStringLiteral("RememberDrawn")) && link.api != QLatin1String("Draw"))) {
             return false;

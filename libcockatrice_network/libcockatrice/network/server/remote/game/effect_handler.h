@@ -272,6 +272,9 @@ struct EffectPlanContext
     const QHash<const Server_Player *, int> *libraryTaken = nullptr;
     /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
     QSet<const Server_Player *> *libraryBodyRan = nullptr;
+    /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
+    /// replaced player's and the body controller's, or every player's when the body names other players.
+    QSet<const Server_Player *> *libraryTouched = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.

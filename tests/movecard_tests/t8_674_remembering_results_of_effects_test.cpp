@@ -116,6 +116,47 @@ const char *kScripts[][2] = {
               "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ Remembered | "
               "SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // Blood Scrivener's shape: the replacement applies only with an empty hand.
+    {"scrivener", "Name:Test Scrivener\n"
+                  "ManaCost:1 B\n"
+                  "Types:Creature Zombie\n"
+                  "PT:2/1\n"
+                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Hellbent$ True | "
+                  "ReplaceWith$ DrawTwo\n"
+                  "SVar:DrawTwo:DB$ Draw | NumCards$ 2 | SubAbility$ DBLoseLife\n"
+                  "SVar:DBLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"},
+    // A replacement that runs a body instead of the draw.
+    {"healer", "Name:Test Healer\n"
+               "ManaCost:W\n"
+               "Types:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // A body that names other players, so any library may have been used.
+    {"tithe", "Name:Test Tithe\n"
+              "ManaCost:W\n"
+              "Types:Enchantment\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | Defined$ Opponent | LifeAmount$ 1\n"},
+    // The reflexive chain reads the count itself, so it is one trigger.
+    {"tally", "Name:Test Tally\n"
+              "ManaCost:G\n"
+              "Types:Sorcery\n"
+              "A:SP$ Draw | Defined$ Player | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBImm\n"
+              "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigGain | TriggerAmount$ Remembered$Amount | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+              "SVar:X:TriggerCount$Amount\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // Only the others may draw, so the count can be zero.
+    {"offer", "Name:Test Offer\n"
+              "ManaCost:W\n"
+              "Types:Sorcery\n"
+              "A:SP$ Draw | Defined$ Player.Other | OptionalDecider$ True | NumCards$ 1 | RememberDrawn$ True | "
+              "SubAbility$ DBImm\n"
+              "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigGain | TriggerAmount$ Remembered$Amount | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\n"
              "ManaCost:1 G\n"
              "Types:Creature Bear\n"
@@ -125,7 +166,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Riches", "Test Twice"}) {
+    for (const char *name :
+         {"Test Riches", "Test Twice", "Test Scrivener", "Test Healer", "Test Tally", "Test Offer", "Test Tithe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -308,6 +350,48 @@ protected:
         return caster->cmdUndoResolve(cmd, rc, ges);
     }
 
+    /// Casts @p name from the deck.
+    static Server_Card *castNew(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = moveFromDeck(player, name, ZoneNames::HAND);
+        return card ? castFromHand(player, card) : nullptr;
+    }
+
+    static void emptyHand(Server_Player *player)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(hand->getCards().first()->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, hand, {&move}, grave, grave->getCards().size(), 0), Response::RespOk);
+        }
+    }
+
+    static QList<const Server_Card *> topOfDeck(const Server_Player *p, int count)
+    {
+        QList<const Server_Card *> top;
+        const QList<Server_Card *> deck = p->getZones().value(ZoneNames::DECK)->getCards();
+        for (int i = 0; i < count; ++i) {
+            top.append(deck.value(i));
+        }
+        return top;
+    }
+
+    static bool inGrave(const Server_Player *p, const Server_Card *card)
+    {
+        return p->getZones().value(ZoneNames::GRAVE)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    /// Answers the next pending "may draw" prompt.
+    void answerMay(Server_Player *responder, bool yes)
+    {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(answerPrompt(responder, game->getPendingResolve()->promptId, yes ? 0 : 1, ges), Response::RespOk);
+    }
+
     static int lifeOf(const Server_Player *p)
     {
         return p->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -387,7 +471,7 @@ Server_Card *reflexiveOnStack(Server_Player *p)
 }
 } // namespace
 
-TEST(T8674Support, RememberedDrawsByEveryPlayerFeedTheReflexiveTrigger)
+TEST_F(T8674Test, RememberedDrawsByEveryPlayerFeedTheReflexiveTrigger)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
     QStringList all;
@@ -395,6 +479,29 @@ TEST(T8674Support, RememberedDrawsByEveryPlayerFeedTheReflexiveTrigger)
         all.append(a.reasons);
     }
     EXPECT_TRUE(all.isEmpty()) << all.join(", ").toStdString();
+
+    Server_Player *p0 = players[0];
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], true);
+    answerMay(players[2], false);
+    EXPECT_EQ(reflexivesOnStack(p0), 2); // the caster's card and one other player's
+}
+
+// A pass of a Repeat can't vet a remembered draw.
+TEST(T8674Support, RememberedDrawInARepeatPassStaysManual)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Sample\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True\n"));
+    QStringList all;
+    for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
+        all.append(a.reasons);
+    }
+    EXPECT_TRUE(all.contains(QStringLiteral("param:Draw.RememberDrawn"))) << all.join(", ").toStdString();
 }
 
 // An earlier link that is not a remembering draw still leaves the remembered draw manual.
@@ -477,9 +584,13 @@ TEST_F(T8674Test, SecondRememberedDrawTakesTheNextCard)
     const int hand = handSize(p0);
     const int deck = p0->getZones().value(ZoneNames::DECK)->getCards().size();
     const int grave = p0->getZones().value(ZoneNames::GRAVE)->getCards().size();
+    const QList<const Server_Card *> top = topOfDeck(p0, 2);
 
     GameEventStorage ges;
     ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    for (const Server_Card *card : top) {
+        EXPECT_TRUE(inGrave(p0, card));
+    }
     EXPECT_EQ(handSize(p0), hand); // both drawn cards were discarded
     EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck - 2);
     EXPECT_EQ(p0->getZones().value(ZoneNames::GRAVE)->getCards().size(), grave + 3); // the two cards and the spell
@@ -488,4 +599,132 @@ TEST_F(T8674Test, SecondRememberedDrawTakesTheNextCard)
     EXPECT_EQ(handSize(p0), hand);
     EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck);
     EXPECT_EQ(p0->getZones().value(ZoneNames::GRAVE)->getCards().size(), grave);
+}
+
+// The second draw is judged with the first one's card already in hand: the empty-hand replacement applies once.
+TEST_F(T8674Test, SecondDrawSeesTheFirstDrawnCardsInHand)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Scrivener"), ZoneNames::TABLE), nullptr);
+    Server_Card *twice = moveFromDeck(p0, QStringLiteral("Test Twice"), ZoneNames::HAND);
+    ASSERT_NE(twice, nullptr);
+    Server_Card *spell = castFromHand(p0, twice);
+    ASSERT_NE(spell, nullptr);
+    emptyHand(p0);
+    const int deck = p0->getZones().value(ZoneNames::DECK)->getCards().size();
+    const int life = lifeOf(p0);
+    const QList<const Server_Card *> top = topOfDeck(p0, 3);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck - 3);
+    EXPECT_EQ(lifeOf(p0), life - 1);
+    for (const Server_Card *card : top) {
+        EXPECT_TRUE(inGrave(p0, card));
+    }
+    EXPECT_EQ(handSize(p0), 0);
+
+    ASSERT_EQ(undoResolve(p0), Response::RespOk);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck);
+    EXPECT_EQ(lifeOf(p0), life);
+}
+
+TEST_F(T8674Test, ReplacedCasterDrawLeavesTheOtherPlayersDrawsRemembered)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Healer"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+    ASSERT_NE(spell, nullptr);
+    const int hands[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
+    const int life = lifeOf(p0);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], true);
+    answerMay(players[2], true);
+    EXPECT_EQ(handSize(players[0]), hands[0]);
+    EXPECT_EQ(handSize(players[1]), hands[1] + 1);
+    EXPECT_EQ(handSize(players[2]), hands[2] + 1);
+    EXPECT_EQ(lifeOf(p0), life + 1);
+    EXPECT_EQ(reflexivesOnStack(p0), 2);
+}
+
+// The second link has a replaced drawer and a plain one: the plain one's library was left alone.
+TEST_F(T8674Test, PlainDrawBesideAReplacedOneAfterAnEarlierBodyIsRemembered)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Healer"), ZoneNames::TABLE), nullptr);
+    ASSERT_NE(moveFromDeck(players[1], QStringLiteral("Test Healer"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[2]);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], true);
+    answerMay(players[2], true);
+    EXPECT_EQ(handSize(players[2]), hand + 1);
+    EXPECT_EQ(reflexivesOnStack(p0), 1);
+}
+
+TEST_F(T8674Test, BothDrawsReplacedResolvesWithNothingRemembered)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Healer"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Twice"));
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(p0);
+    const int deck = p0->getZones().value(ZoneNames::DECK)->getCards().size();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), life + 2);
+    EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck);
+}
+
+TEST_F(T8674Test, OtherPlayersDrawsStayByHandAfterABodyThatNamesThem)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Tithe"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[1]);
+    const int life = lifeOf(players[1]);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], true);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage second;
+    EXPECT_NE(answerPrompt(players[2], game->getPendingResolve()->promptId, 0, second), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), hand);
+    EXPECT_EQ(lifeOf(players[1]), life);
+}
+
+TEST_F(T8674Test, AChainThatReadsTheCountGetsOneTriggerCarryingIt)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Tally"));
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    ASSERT_EQ(reflexivesOnStack(p0), 1);
+
+    const int life = lifeOf(p0);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflexiveOnStack(p0), ges2), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), life + 3);
+}
+
+TEST_F(T8674Test, NothingDrawnMakesNoTrigger)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Offer"));
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], false);
+    answerMay(players[2], false);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(reflexivesOnStack(p0), 0);
 }

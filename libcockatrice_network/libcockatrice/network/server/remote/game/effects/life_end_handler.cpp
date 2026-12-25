@@ -935,9 +935,9 @@ private:
         const bool remember = ctx.remembered && link.has(QStringLiteral("RememberDrawn"));
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QHash<const Server_Player *, int> taken;                // cards each library has given up, as planned
-        QSet<const Server_Player *> touched;                    // libraries a planned body may have changed
-        // A body an earlier link ran may have changed any library (it can name other players).
-        bool touchedAll = ctx.libraryBodyRan && !ctx.libraryBodyRan->isEmpty();
+        QSet<const Server_Player *> ownTouched;
+        // Libraries a planned body may have changed, including by an earlier link.
+        QSet<const Server_Player *> &touched = ctx.libraryTouched ? *ctx.libraryTouched : ownTouched;
         const auto cantFollow = [&]() {
             const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
                                                   "can't follow here; draw by hand");
@@ -960,7 +960,7 @@ private:
             Server_Player *p = drawers.at(idx);
             const effectsupport::DrawReplacementPlan &drawPlan = drawPlans.at(idx);
             if (drawPlan.outcomes.isEmpty()) {
-                if (remember && drawPlan.draws > 0 && (touchedAll || touched.contains(p))) {
+                if (remember && drawPlan.draws > 0 && touched.contains(p)) {
                     return cantFollow();
                 }
                 if (remember) {
@@ -995,10 +995,17 @@ private:
                         ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
                     static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
                     for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
-                        touchedAll = touchedAll || svar.contains(otherPlayers);
+                        if (!svar.contains(otherPlayers)) {
+                            continue;
+                        }
+                        for (auto *participant : ctx.game->getPlayers()) {
+                            if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                                touched.insert(any);
+                            }
+                        }
                     }
                 } else if (remember && outcome.draws > 0) {
-                    if (touchedAll || touched.contains(drawnFor)) {
+                    if (touched.contains(drawnFor)) {
                         return cantFollow();
                     }
                     rememberDrawn(drawnFor, outcome.draws);
@@ -1082,8 +1089,14 @@ private:
         }
         const QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
         for (Server_Player *p : drawersNow) {
+            // Earlier links' cards are still in the library here, but count as drawn for this one.
+            effectsupport::DrawCheckContext check;
+            const int drawnEarlier = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            check.handSizeDelta = drawnEarlier;
+            check.drawnThisTurnDelta = drawnEarlier;
+            check.librarySizeDelta = ctx.libraryTaken ? -ctx.libraryTaken->value(p) : 0;
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-                ctx.game, *ctx.library, p, amount, {}, effectsupport::DrawBodies::Allow);
+                ctx.game, *ctx.library, p, amount, check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -1098,7 +1111,11 @@ private:
             return planReplacedDraws(link, ctx, out, drawersNow, drawPlans);
         }
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
-            if (ctx.libraryBodyRan && !ctx.libraryBodyRan->isEmpty()) {
+            bool topUnknown = false;
+            for (int idx = 0; idx < drawersNow.size() && ctx.libraryTouched; ++idx) {
+                topUnknown = topUnknown || (drawCounts.at(idx) > 0 && ctx.libraryTouched->contains(drawersNow.at(idx)));
+            }
+            if (topUnknown) {
                 const QString why = QStringLiteral("a draw replacement changed a library earlier in this effect; "
                                                    "draw by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
