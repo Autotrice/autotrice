@@ -3903,6 +3903,12 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                 }
             } else if (arrow->getTargetItem() == player) {
                 toDelete.append(arrow);
+                // The targeted player leaves the game: the stack object remembers it had that target (CR 608.2b).
+                Server_Card *start = arrow->getStartCard();
+                if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
+                    start->getZone()->getName() == ZoneNames::STACK) {
+                    start->setVanishedTargets(start->getVanishedTargets() + 1);
+                }
             }
 
             // Don't use else here! It has to happen regardless of whether targetCard == 0.

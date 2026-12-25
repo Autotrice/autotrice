@@ -4157,6 +4157,15 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    // CR 109.2: a card whose own ability is priced from hand or graveyard (Cycling, Unearth) is not on the battlefield,
+    // so "creatures" and the other permanent classes do not include it (Heartstone, Training Grounds).
+    if (forAbility && !spell->isOfferedAbility() && spell->getZone() &&
+        spell->getZone()->getName() != QLatin1String(ZoneNames::TABLE) &&
+        spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        for (const char *permanentType : {"Creature", "Artifact", "Enchantment", "Land", "Planeswalker", "Battle"}) {
+            facts.types.removeAll(QString::fromLatin1(permanentType));
+        }
+    }
     // A commander's owner is tracked, so `Card.IsCommander+YouOwn` can be answered.
     for (const Server_Player *owner : serverrules::livePlayers(game)) {
         if (owner->ownsCommander(spell)) {

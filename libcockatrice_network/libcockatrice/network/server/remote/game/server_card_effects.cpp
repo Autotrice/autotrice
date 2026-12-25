@@ -13228,6 +13228,7 @@ QString runResolveSegment(SegmentContext &seg,
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
+    bool omenToLibrary = false;         // CR 702.177: a resolved Omen goes to its owner's library, nothing else moves it
     bool adventureExile = false;        // FACES-S: an adventure half that resolved is exiled "on an adventure"
     Server_Player *spellOwner = caster; // CAST-OTHERS: a card cast from another player's exile goes back to them
     if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
@@ -13283,6 +13284,7 @@ QString runResolveSegment(SegmentContext &seg,
             seg.choiceAlternateMode == QLatin1String("Omen") && seg.choiceFaceIndex == 1 && !spellVerdict.redirector) {
             omenIntoLibrary(spellVerdict); // CR 702.177: the resolved Omen is shuffled into its owner's library
             spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
+            omenToLibrary = true;
         }
     }
 
@@ -13290,8 +13292,8 @@ QString runResolveSegment(SegmentContext &seg,
     // exile wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the
     // player.
     bool buybackToHand = false;
-    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
-        card->isBuybackPaid() && !card->getDestroyOnZoneChange()) {
+    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
+        !fizzled && card->isBuybackPaid() && !card->getDestroyOnZoneChange()) {
         if (spellVerdict.redirector) {
             return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
                 .arg(nameOf(spellVerdict.redirector));
@@ -13305,7 +13307,7 @@ QString runResolveSegment(SegmentContext &seg,
     // together).
     bool spellToExile = false;
     if (!pausing && spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile &&
-        !fizzled && !card->getDestroyOnZoneChange()) {
+        !omenToLibrary && !fizzled && !card->getDestroyOnZoneChange()) {
         if (buybackToHand) {
             return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
         }
@@ -13323,8 +13325,8 @@ QString runResolveSegment(SegmentContext &seg,
     // KW-REBOUND (CR 702.88): a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
     // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and a
     // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
-    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
-        !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
+        !fizzled && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
         card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
         face.keywords.contains(QStringLiteral("Rebound"))) {
         if (buybackToHand || spellToExile) {
@@ -14678,6 +14680,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     const QList<Server_Player *> players = livePlayers(game);
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
+    bool omenToLibrary = false;
     bool adventureExile = false;
     bool buybackToHand = false;
     bool spellToExile = false;
@@ -14725,13 +14728,15 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             st->choiceAlternateMode == QLatin1String("Omen") && st->choiceFaceIndex == 1 && !spellVerdict.redirector) {
             omenIntoLibrary(spellVerdict);
             spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
+            omenToLibrary = true;
         }
-        if (!flashbackExile && !adventureExile && !fizzled && spell->isBuybackPaid() &&
+        if (!flashbackExile && !adventureExile && !omenToLibrary && !fizzled && spell->isBuybackPaid() &&
             !spell->getDestroyOnZoneChange() && !spellVerdict.redirector) {
             buybackToHand = true;
             spellVerdict.zone = ZoneNames::HAND;
         }
-        if (st && st->spellSelfExile && !flashbackExile && !adventureExile && !buybackToHand && !fizzled &&
+        if (st && st->spellSelfExile && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand &&
+            !fizzled &&
             !spell->getDestroyOnZoneChange()) {
             const effectsupport::MoveVerdict exileVerdict = moveVerdict(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
@@ -14742,7 +14747,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             }
         }
         // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
-        if (st && !fizzled && !flashbackExile && !adventureExile && !buybackToHand && !spellToExile &&
+        if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
             spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
             st->face.keywords.contains(QStringLiteral("Rebound"))) {
@@ -14756,7 +14761,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 exileCounters.withCountersAmount = 1;
             }
         }
-        if (spellVerdict.blocker || spellVerdict.zone == QLatin1String(ZoneNames::DECK)) {
+        if (spellVerdict.blocker || (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && !omenToLibrary)) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
             spellFollowUp.clear();
