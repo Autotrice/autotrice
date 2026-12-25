@@ -2572,13 +2572,31 @@ QString planRemovals(Server_Game *game,
                 continue;
             }
             const QList<damagecounters::Hit> dealtTo = hits.value(key);
-            // One attacker: a shield against a single source is known to apply or not. Several: only the shields that
-            // stop any of them count.
-            const Server_Card *onlySource = dealtTo.size() == 1 ? dealtTo.first().source : nullptr;
+            // Each shield with the hits it can stop: one tied to a source stops only that source's damage.
+            QList<damagecounters::Shield> spentShields;
+            QList<damagecounters::Shield> shields;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.preventAmount <= 0 ||
+                    (!buff.preventAnyVictim && (buff.targetPlayerId != key.first || buff.targetCardId != key.second))) {
+                    continue;
+                }
+                damagecounters::Shield shield;
+                shield.left = buff.preventAmount;
+                shield.wholeEvent = buff.preventOnce && buff.preventAnyVictim;
+                shield.once = buff.preventOnce;
+                for (int i = 0; i < dealtTo.size(); ++i) {
+                    if (Server_Game::preventShieldFrom(buff, dealtTo.at(i).source)) {
+                        shield.covers.insert(i);
+                    }
+                }
+                if (!shield.covers.isEmpty()) {
+                    (buff.preventSpent ? spentShields : shields).append(shield);
+                }
+            }
             const damagecounters::Outcome outcome = damagecounters::decide(
-                game, library, victim, tableCard(game, key.first, key.second), dealtTo, true,
-                game->preventShieldOf(key.first, key.second, onlySource), 0,
-                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); });
+                game, library, victim, tableCard(game, key.first, key.second), dealtTo, true, 0, 0,
+                [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); },
+                spentShields + shields);
             if (!outcome.refusal.isEmpty()) {
                 return outcome.refusal;
             }
