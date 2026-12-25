@@ -30,6 +30,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -76,6 +77,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                                           "ChoiceAmount",
                                           "MinChoiceAmount",
                                           "DividedAsYouChoose",
+                                          "DividedUpTo",
                                           "UpTo",
                                           "MaxFromEffect",
                                           "ChoiceOptional",
@@ -227,8 +229,13 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     const bool choices = ability.has(QStringLiteral("Choices"));
     if (choices) {
         // Defined$ ChosenCard is the set the pick chose (Haphazard Bombardment), not a second subject.
-        if (targeted || (ability.has(QStringLiteral("Defined")) &&
-                         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard"))) {
+        // A chosen-player Defined$ only names who places the counters (script_support.cpp judges that an earlier link
+        // chose the player), so it is not a second subject either.
+        const bool namesChosenPlayer =
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+        if (targeted ||
+            (ability.has(QStringLiteral("Defined")) &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
         }
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
@@ -268,6 +275,12 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
          ability.has(QStringLiteral("ChoiceOptional"))) &&
         !choices) {
         reasons.append(QStringLiteral("param:PutCounter.ChoiceAmount"));
+    }
+    if (ability.has(QStringLiteral("DividedUpTo")) &&
+        (ability.param(QStringLiteral("DividedUpTo")).trimmed() != QLatin1String("True") || !divided || choices ||
+         !targeted || ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(',')))) {
+        // The "up to" split is read on a targeted divided put of one kind (the caster picks each target's share).
+        reasons.append(QStringLiteral("param:PutCounter.DividedUpTo"));
     }
     if (divided && choices && ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','))) {
         // The split names one kind; a list would need a share for each kind.

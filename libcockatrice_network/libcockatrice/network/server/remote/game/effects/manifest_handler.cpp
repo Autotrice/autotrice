@@ -343,9 +343,11 @@ public:
         // Only a plain Manifest of the caster's own hand is read (CHOICE-ZONE below); any other form is refused,
         // since taking the top of the library instead would manifest a different card.
         const bool fromHand = link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"));
-        if (fromHand && (link.api != QLatin1String("Manifest") || targetsPlayers ||
+        const bool cloakApi = link.api == QLatin1String("Cloak");
+        const QString zoneParam = link.param(QStringLiteral("ChoiceZone")).trimmed();
+        if (fromHand && ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
                          !link.has(QStringLiteral("Choices")) ||
-                         link.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Hand") ||
+                         (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
                          link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
@@ -424,7 +426,7 @@ public:
         // CHOICE-ZONE: the caster picks cards from their own hand and manifests them face down (Scroll of Fate).
         // The prompt goes to the hand's owner only.
         if (fromHand) {
-            return planHandChoices(link, ctx, out, ctx.caster, remember);
+            return planHandChoices(link, ctx, out, ctx.caster, remember, cloak, tapped);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
         // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the
@@ -576,7 +578,9 @@ public:
                             const EffectPlanContext &ctx,
                             EffectPlan &out,
                             Server_Player *player,
-                            bool remember) const
+                            bool remember,
+                            bool cloak,
+                            bool tapped) const
     {
         if (!ctx.library) {
             return QStringLiteral("Manifest can't read its Choices here");
@@ -602,7 +606,7 @@ public:
         PromptSpec pick;
         pick.kind = PromptSpec::PickCards;
         pick.responderId = player->getPlayerId();
-        pick.text = QStringLiteral("Choose cards from your hand to manifest");
+        pick.text = QStringLiteral("Choose cards from your hand to put face down");
         QMap<QString, Server_Card *> byKey;
         const QList<Server_Card *> cards = hand->getCards();
         for (int i = 0; i < cards.size(); ++i) {
@@ -653,7 +657,7 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, false, false));
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped));
         return {};
     }
 

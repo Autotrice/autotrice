@@ -944,14 +944,14 @@ public:
                 const QString zname = z ? z->getName() : QString();
                 // A library is addressed by position: a card id there would preview some other card.
                 const int ref = zname == QLatin1String(ZoneNames::DECK) ? int(z->getCards().indexOf(c)) : c->getId();
-                spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, ref});
+                spec.options.append({effectsupport::cardOptionKey(c), c->getName(), pid, zname, ref});
             }
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor
             }
             for (const Candidate &cand : candidates) {
-                if (keys.contains(QStringLiteral("c%1").arg(cand.card->getId()))) {
+                if (keys.contains(effectsupport::cardOptionKey(cand.card))) {
                     chosen.append(cand);
                 }
             }

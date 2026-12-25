@@ -675,7 +675,14 @@ public:
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
             }
             if (answer.value(0) != QLatin1String("yes")) {
-                movedCards.clear();
+                if (link.has(QStringLiteral("OptionalNoDestination"))) {
+                    // OptionalNoDestination$: a declined found card goes there (the hand) rather than with the rest.
+                    result.foundZone = zoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed());
+                    result.tapped = false;
+                    result.defenderPlayerId = -1;
+                } else {
+                    movedCards.clear();
+                }
             }
         }
         QList<Server_Card *> rest = revealed;

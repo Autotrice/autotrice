@@ -378,7 +378,11 @@ TEST_F(PopulateTest, ChoosesAmongTokensAndCopiesACopyToken)
     PromptSpec seen;
     ctx.ask = [&](const PromptSpec &spec, QStringList &keys) {
         seen = spec;
-        keys = {QStringLiteral("c%1").arg(copyToken->getId())};
+        for (const PromptOption &option : spec.options) {
+            if (option.cardId == copyToken->getId()) {
+                keys = {option.key};
+            }
+        }
         return true;
     };
     EffectPlan plan;

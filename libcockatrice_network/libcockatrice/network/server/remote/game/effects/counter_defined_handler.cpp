@@ -874,8 +874,18 @@ public:
             // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
             Server_Player *pickChooser = nullptr;
             bool chooserPending = false;
-            if (const QString why = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
-                !why.isEmpty()) {
+            // `Defined$ ChosenPlayer` (Gluntch) names the player an earlier link chose as the one who picks and places.
+            const bool chosenPlayerPicks =
+                !link.has(QStringLiteral("Chooser")) &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+            if (chosenPlayerPicks) {
+                if (!ctx.chosenPlayer || ctx.chosenPlayer->getConceded()) {
+                    return QStringLiteral("can't tell who chooses (ChosenPlayer); resolve it by hand");
+                }
+                pickChooser = ctx.chosenPlayer;
+            } else if (const QString why =
+                           effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
+                       !why.isEmpty()) {
                 return why;
             }
             if (chooserPending) {
@@ -891,10 +901,13 @@ public:
             for (Server_Player *p : ctx.players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::Match m = selector.matches(
+                    rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
+                    facts.controlledByChosenPlayer = ctx.chosenPlayer == p;
+                    const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
