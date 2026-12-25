@@ -13277,7 +13277,52 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool divided =
                     api == QLatin1String("PutCounter") && link.has(QStringLiteral("DividedAsYouChoose"));
                 QList<int> split;
-                if (divided) {
+                if (divided && link.param(QStringLiteral("DividedUpTo")).trimmed() == QLatin1String("True")) {
+                    // DividedUpTo$ True: "distribute up to that many". The caster picks how many go on each target,
+                    // none to all of the total together, through one PickAmounts prompt.
+                    int total = 0;
+                    if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total,
+                                                 QStringLiteral("0")) ||
+                        total < 0) {
+                        return QStringLiteral("this spell has no divided amount the server can read");
+                    }
+                    for (const Target &each : allTargets) {
+                        if (!each.card) {
+                            return QStringLiteral("this spell targets a card, not a player");
+                        }
+                    }
+                    if (total > 0 && !allTargets.isEmpty()) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickAmounts;
+                        spec.min = 0;
+                        spec.max = total;
+                        spec.text = QStringLiteral("Distribute up to %1 %2 counters among the targets")
+                                        .arg(total)
+                                        .arg(type);
+                        for (int i = 0; i < allTargets.size(); ++i) {
+                            PromptOption o;
+                            o.key = QStringLiteral("c%1").arg(allTargets[i].card->getId());
+                            o.label = allTargets[i].card->getName();
+                            o.playerId = allTargets[i].controller ? allTargets[i].controller->getPlayerId() : -1;
+                            o.zoneName = allTargets[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : allTargets[i].zone;
+                            o.cardId = allTargets[i].card->getId();
+                            o.max = total;
+                            o.suggested = total / allTargets.size() + (i < total % allTargets.size() ? 1 : 0);
+                            spec.options.append(o);
+                        }
+                        QStringList amounts;
+                        if (!ask(spec, amounts)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        for (const QString &each : amounts) {
+                            split.append(each.toInt());
+                        }
+                    } else {
+                        for (int i = 0; i < allTargets.size(); ++i) {
+                            split.append(0);
+                        }
+                    }
+                } else if (divided) {
                     int total = 0;
                     if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
                         total <= 0) {
@@ -13302,6 +13347,9 @@ QString runResolveSegment(SegmentContext &seg,
                     const Target &each = allTargets[i];
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
+                    }
+                    if (divided && i < split.size() && split[i] <= 0) {
+                        continue; // DividedUpTo$: this target was given none
                     }
                     reason = addCounters(each.card, each.controller, divided && i < split.size() ? split[i] : 0);
                     if (!reason.isEmpty()) {
