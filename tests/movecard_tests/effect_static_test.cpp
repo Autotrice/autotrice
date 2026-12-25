@@ -1394,10 +1394,12 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     const char *owned = "SP$ Effect | ValidTgts$ Opponent | EffectOwner$ Targeted | StaticAbilities$ Pump";
     EXPECT_TRUE(parse(owned).supported());
     EXPECT_TRUE(parse(owned).ownedByTarget);
-    for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump"}) {
-        EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
-    }
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump")
+                    .reasons.contains("param:Effect.EffectOwner"));
+    // With no target of its own the link names the player an earlier link targeted (Moonhold's second Effect).
+    const char *earlier = "DB$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump";
+    EXPECT_TRUE(parse(earlier).supported());
+    EXPECT_FALSE(parse(earlier).ownedByTarget);
     // Duration$ is judged by the Effect family, not the owner word.
     EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
                       "StaticAbilities$ Pump")

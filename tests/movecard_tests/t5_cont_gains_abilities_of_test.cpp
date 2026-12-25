@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -87,8 +88,9 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Loyal Source", "Loyal Thief", "Mana Source", "NonMana Thief", "Defined Walker",
-                             "Defined Host", "Chosen Fence", "Chosen Source", "Grave Host"}) {
+    for (const char *name :
+         {"Loyal Source", "Loyal Thief", "Mana Source", "NonMana Thief", "Defined Walker", "Defined Host",
+          "Chosen Fence", "Chosen Source", "Grave Host", "Aim Source", "Aim Thief"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -149,6 +151,13 @@ protected:
                                                 "GainsAbilitiesOfDefined$ ChosenCard\n");
         server.library.addScript("chosenSource", "Name:Chosen Source\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
                                                  "A:AB$ GainLife | Cost$ T | LifeAmount$ 1\n");
+        // CR 605.1a: a Mana line that targets is no mana ability, gained or not.
+        server.library.addScript("aimSource", "Name:Aim Source\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                                              "A:AB$ Mana | Cost$ T | ValidTgts$ Player | Produced$ G\n");
+        server.library.addScript("aimThief",
+                                 "Name:Aim Thief\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Creature.Other | "
+                                 "GainsValidAbilities$ Activated\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -254,6 +263,17 @@ TEST_F(GainsAbilitiesOfTest, GainsValidAbilitiesKeepsNonManaAbilities)
     const QList<GainedAbility> gained = gainedAbilitiesOf(game, server.library, thief);
     ASSERT_EQ(gained.size(), 1);
     EXPECT_EQ(gained[0].line.api, "GainLife");
+}
+
+TEST_F(GainsAbilitiesOfTest, AGainedTargetingManaLineIsNotAManaAbility)
+{
+    startGame();
+    put(players[0], "Aim Source");
+    Server_Card *thief = put(players[0], "Aim Thief");
+    ASSERT_NE(thief, nullptr);
+    const QList<GainedAbility> gained = gainedAbilitiesOf(game, server.library, thief);
+    ASSERT_EQ(gained.size(), 1);
+    EXPECT_FALSE(rules::isManaAbility(*gained[0].face, gained[0].line));
 }
 
 TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsTheStaticsSource)

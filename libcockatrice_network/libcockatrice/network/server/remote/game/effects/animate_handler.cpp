@@ -56,11 +56,13 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     }
     one.targetPlayerId = holder->getPlayerId();
     one.targetCardId = card->getId();
-    if (!onTable && !onStack) {
-        // The card object is the identity across the zones (a hidden zone's ids are positions), so the buff holds
-        // it and ends when its zone-change count moves on.
+    if (!onTable) {
+        // Spells on the stack and cards kept outside the battlefield hold the buff by object identity across zones.
+        // A stack spell also carries keptFromStack so it follows a permanent spell one zone change onto the
+        // battlefield (CR 400.7a), while exile buffs end as soon as they next change zones (CR 400.7).
         one.targetCard = card;
         one.keptOnZoneChanges = card->getZoneChanges();
+        one.keptFromStack = onStack;
     }
     return true;
 }
@@ -328,7 +330,8 @@ public:
                 if (targetPlayer && p != targetPlayer) {
                     continue;
                 }
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
+                Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
@@ -337,6 +340,10 @@ public:
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                                              ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (spec.zoneHand) {
+                        facts.ownerKnown = true; // a hand belongs to its owner
+                        facts.youOwn = p == ctx.caster;
+                    }
                     if (targetPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
@@ -349,6 +356,10 @@ public:
                         chosen.append({p, permanent});
                     }
                 }
+            }
+            if (chosen.isEmpty() && spec.zoneHand) {
+                out.counts = true;
+                return {}; // no card in hand matches: a normal no-op, not a refusal
             }
             if (chosen.isEmpty()) {
                 return QStringLiteral("no permanent matches; nothing to animate");
@@ -663,6 +674,17 @@ public:
         }
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
+            if (spec.zoneHand) {
+                // The buff holds the card object through every zone (like a perpetual pump), so the id is not its key.
+                if (!entry.second || !entry.first) {
+                    continue;
+                }
+                one.duration = serverrules::Duration::perpetualOn(entry.second);
+                one.targetPlayerId = entry.first->getPlayerId();
+                one.targetCardId = EndOfTurnBuff::kOffBattlefield;
+                buffs.append(one);
+                continue;
+            }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }

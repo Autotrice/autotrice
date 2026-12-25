@@ -90,7 +90,7 @@ TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientStaysManual)
 
 TEST(T8PlayerChoicesPieces2, ChangeZoneAnyNumberStaysManual)
 {
-    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.YouOwn | "
+    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Card.YouOwn | "
                             "AnyNumber$ True")
                     .contains("param:ChangeZone.AnyNumber"));
 }

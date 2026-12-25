@@ -211,6 +211,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TargetMax"),
         QStringLiteral("TargetsForEachPlayer"),
         QStringLiteral("Mandatory"),
+        QStringLiteral("AnyNumber"), // judged by the support check; the pick handler reads it
         QStringLiteral("ChangeTypeDesc"),
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated
@@ -636,7 +637,9 @@ gainControlReasons(const ScriptAbility &ability, const QString &destination, con
             break;
         case GainControlForms::NamedTaker:
             ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
-                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player) ||
+                        // t8-684: the player a delayed trigger carries beside the card it returns (Plague Reaver).
+                        who == QLatin1String("DelayTriggerRemembered"));
             break;
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};

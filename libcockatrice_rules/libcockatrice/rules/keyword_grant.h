@@ -203,6 +203,17 @@ bool isChosenColorProtection(const QString &keyword);
 /// type.
 bool isChosenTypeProtection(const QString &keyword);
 
+/// `Protection:Player.PlayerUID_ChosenPlayerUID[:text]` (True-Name Nemesis): only a permanent's own static may grant
+/// it, as grantedKeywordsOf names the grantor's chosen player in its place (playerProtectionKeyword).
+bool isChosenPlayerProtection(const QString &keyword);
+
+/// `Affected$ You | AddKeyword$ Protection:ChosenName` (Runed Halo): PlayerKeywordStatic reads the host's chosen name
+/// for its controller. The same keyword on a permanent has no reader.
+bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword);
+
+/// Protection from the player with id @p playerId, as ProtectionSpec reads it.
+QString playerProtectionKeyword(int playerId);
+
 /// Substitutes @p chosenType into a `isChosenTypeProtection` keyword and returns `Protection:<resolved>` if valid, else
 /// empty.
 QString resolveChosenTypeProtection(const QString &keyword, const QString &chosenType);
