@@ -6,6 +6,7 @@
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
+#include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../game_state_snapshot.h"
 #include "../server_card.h"
@@ -22,6 +23,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -187,6 +189,27 @@ public:
             }
             name = event->getName();
         }
+        QStringList chosenNames;
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
+            // A duplicate of each card a ChooseCard link of this resolve picked (its name, read where it sits now).
+            QList<EffectTarget> picked;
+            const QString why =
+                definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, picked);
+            for (const EffectTarget &target : picked) {
+                if (target.card) {
+                    chosenNames.append(target.card->getName());
+                }
+            }
+            if (!why.isEmpty() || chosenNames.isEmpty()) {
+                const QString reason = why.isEmpty() ? QStringLiteral("no card was chosen for this MakeCard; make the "
+                                                                      "duplicate by hand")
+                                                     : why;
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            name = chosenNames.first();
+        }
         if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
@@ -198,6 +221,9 @@ public:
         }
         if (noNameLeft) {
             return {}; // every name is already chosen: there is nothing to conjure (#2806)
+        }
+        if (chosenNames.size() > 1) {
+            return manual; // one effect per name is not planned yet
         }
         const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
         if (!found) {

@@ -5328,6 +5328,11 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:%1.%2-without-producer").arg(ability.api, key));
         }
     }
+    // t8-671: `MakeCard | DefinedName$ ChosenCard` names the cards an earlier ChooseCard link chose.
+    if (ability.api == QLatin1String("MakeCard") && !flow.choseCard && !readsStoredMemory(face) &&
+        ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
+        reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
+    }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
     // Remembered-without-producer check sits here instead.
     if (ability.api == QLatin1String("DealDamage") &&

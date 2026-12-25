@@ -65,3 +65,35 @@ TEST(T8671MakeCard, OtherCardReferencesStayManual)
     EXPECT_TRUE(reasonsOf("MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand")
                     .contains("param:MakeCard.DefinedName"));
 }
+
+namespace
+{
+QStringList chosenReasons(const char *makeCardParams)
+{
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Illusion\nPT:1/1\n"
+                       "A:AB$ ChooseCard | Cost$ U | ActivationZone$ Hand | Mandatory$ True | ChoiceZone$ Hand | "
+                       "Choices$ Creature.YouOwn | Amount$ 1 | SubAbility$ DBConjure\n"
+                       "SVar:DBConjure:DB$ MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand") +
+        QString::fromLatin1(makeCardParams) + QStringLiteral(" | SubAbility$ DBCleanup\n"
+                                                             "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    QStringList out;
+    for (const auto &a : s.abilities) {
+        out += a.reasons;
+    }
+    return out;
+}
+} // namespace
+
+TEST(T8671MakeCard, DefinedNameChosenCardIsReadAfterAChooseCardLink)
+{
+    const QStringList r = chosenReasons("");
+    EXPECT_FALSE(r.contains("param:MakeCard.DefinedName")) << r.join(",").toStdString();
+    EXPECT_FALSE(r.contains("makecard:name")) << r.join(",").toStdString();
+}
+
+TEST(T8671MakeCard, DefinedNameChosenCardStaysManualWhenTheMadeCardIsRemembered)
+{
+    EXPECT_TRUE(chosenReasons(" | RememberMade$ True").contains("param:MakeCard.DefinedName"));
+}
