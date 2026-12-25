@@ -40,16 +40,36 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
-    if (out.tapAmountIsX) {
-        // MANA-X-TAP: X is how many permanents the cost taps, so the amount must be that same X.
+    if (out.tapAmountIsX || out.sacAmountIsX) {
+        // MANA-X-TAP / MANA-X-SAC: X is how many permanents the cost taps or sacrifices, so the amount must be that
+        // same X.
         const bool paidX = amountText == QLatin1String("Count$xPaid") ||
                            svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
         if (!paidX) {
-            out.unsupported << QStringLiteral("mana-cost:") + out.tapRaw;
+            out.unsupported << QStringLiteral("mana-cost:") + (out.sacAmountIsX ? out.sacRaw : out.tapRaw);
             return;
         }
     }
+    bool xPlus = false;
     if (!out.xCounter.isEmpty() && !out.xAddsBase) {
+        // MANA-X-PLUS: `Amount$ Y` with `SVar:Y:SVar$X/Plus.N` and `SVar:X:Count$xPaid` is X + N: the storage path
+        // of the battery's base amount plus X (Kyren Toy).
+        const QString yText = svars.value(amountText).trimmed();
+        const int slash = yText.indexOf(QLatin1String("/Plus."));
+        if (yText.startsWith(QLatin1String("SVar$")) && slash > 5 && tokens.size() == 1 && allSymbols(tokens)) {
+            bool plusOk = false;
+            const int plus = yText.mid(slash + 6).toInt(&plusOk);
+            if (plusOk && plus >= 1 && plus <= 10 &&
+                svars.value(yText.mid(5, slash - 5)).trimmed() == QLatin1String("Count$xPaid")) {
+                out.xAddsBase = true;
+                amount = plus;
+                xPlus = true;
+            }
+        }
+    }
+    if (xPlus) {
+        // handled above
+    } else if (!out.xCounter.isEmpty() && !out.xAddsBase) {
         // STORAGE-MANA: the amount is the X paid, so only an `Amount$` SVar that is `Count$xPaid`, of one fixed letter,
         // a choice of colours, or `Any`.
         const bool paidX = svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
@@ -227,6 +247,11 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
+    /// MANA-X-SAC: `Sac<X/Valid>`: the player picks at least one matching permanent and X is how many they sacrificed.
+    bool sacAmountIsX = false;
+    QString sacRaw;
+    /// `Exile<1/Valid>` of another permanent the player picks: the same pick as sacValid, sent to exile (Food Chain).
+    bool sacToExile = false;
     /// MANA-TAPX: `tapXType<N/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza). With `X`
     /// for N the picks are also the amount (MANA-X-TAP).
     QString tapValid;
@@ -352,11 +377,23 @@ CostShape costShape(const ScriptAbility &ability)
             shape.sacSelf = true;
             shape.selfDestination =
                 part.kind == QLatin1String("Exile") ? QStringLiteral("Exile") : QStringLiteral("Hand");
-        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
-                   part.amount == 1 && !part.selector.isEmpty() &&
+        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() &&
+                   (isXAmount(part) || part.amount == 1) && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
+            shape.sacAmountIsX = isXAmount(part);
+            shape.sacRaw = part.raw;
+        } else if (part.kind == QLatin1String("Exile") && !shape.sacSelf && shape.sacValid.isEmpty() &&
+                   !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
+                   !part.selector.isEmpty() && !part.targetsSelf() &&
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+            // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to
+            // exile.
+            shape.sacValid = costSelector(part.selector);
+            shape.sacDescription = part.description;
+            shape.sacToExile = true;
+            shape.sacRaw = part.raw;
         } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
@@ -419,6 +456,10 @@ CostShape costShape(const ScriptAbility &ability)
         }
         shape.hasMana = true;
         shape.mana = manaOnly;
+    }
+    if (shape.sacAmountIsX && shape.sacSelf) {
+        shape.blocker = shape.sacRaw; // one sacrifice shape at a time
+        return shape;
     }
     if (!shape.xCounter.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty())) {
         shape.blocker = QStringLiteral("SubCounter<X/%1>").arg(shape.xCounter);
@@ -542,6 +583,50 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     probe.abilities.append(ScriptAbility::parse(QStringLiteral("SP$ ImmediateTrigger | Execute$ %1").arg(name)));
     const FaceSupport support = checkSupport(probe);
     return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
+}
+
+/// CR 605.1a: a loyalty ability is not a mana ability, and neither is one whose rider chain targets. Such a `Mana` line
+/// is activated on the stack like any other ability (the server's isManaAbilityLine leaves it out of manaAbilities()).
+bool usesStackPath(const CardFace &face, const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("Mana") || ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    if (isLoyaltyAbility(ability)) {
+        return true;
+    }
+    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; !next.isEmpty() && depth < 8; ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
+        if (!link.isValid()) {
+            return false;
+        }
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            return true;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
+/// The reasons the stack path would give @p ability: the line judged as the spell-like chain the stack resolves (the
+/// loyalty cost and `Planeswalker$` are paid and checked elsewhere).
+QStringList stackPathReasons(const CardFace &face, const ScriptAbility &ability)
+{
+    ScriptAbility line = ability;
+    line.kind = QStringLiteral("SP");
+    for (int i = line.params.size() - 1; i >= 0; --i) {
+        if (line.params[i].first == QLatin1String("Cost") || line.params[i].first == QLatin1String("Planeswalker")) {
+            line.params.removeAt(i);
+        }
+    }
+    CardFace probe = face;
+    probe.abilities = {line};
+    probe.statics.clear();
+    probe.replacements.clear();
+    probe.triggers.clear();
+    const FaceSupport support = checkSupport(probe);
+    return support.abilities.size() == 1 ? support.abilities.first().reasons : QStringList{};
 }
 
 /// True when @p sub has no params but @p allowed (and the ignored descriptive ones).
@@ -688,6 +773,17 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
         return {};
     }
+    if (usesStackPath(face, ability) && !ability.has(QStringLiteral("ValidTgts"))) {
+        // T8-110: a loyalty Mana line, or one whose rider chain targets, resolves on the stack; judged as that chain.
+        const CostShape shape = costShape(ability);
+        if (!shape.blocker.isEmpty()) {
+            return {QStringLiteral("mana-cost:") + shape.blocker};
+        }
+        if (shape.sacAmountIsX || shape.sacToExile) {
+            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
+        }
+        return stackPathReasons(face, ability);
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a); it goes on the stack as an
         // activated ability. The cost parts that path cannot pay are still named, with the reasons the mana path
@@ -695,6 +791,9 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         const CostShape shape = costShape(ability);
         if (!shape.blocker.isEmpty()) {
             return {QStringLiteral("mana-cost:") + shape.blocker};
+        }
+        if (shape.sacAmountIsX || shape.sacToExile) {
+            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
         }
         return {};
     }
@@ -721,7 +820,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it uses the stack, where the
     // target is chosen and the activation cost is paid like any activated ability's. Reading it here would run it
     // at tap speed with no target. The Mana effect's stack path resolves it (mana_handler.cpp).
-    if (ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.has(QStringLiteral("ValidTgts")) || usesStackPath(face, ability)) {
         return false;
     }
     // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone), so a
@@ -782,6 +881,12 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacValid = shape.sacValid;
         mana.sacSelector = ValidSelector::parse(shape.sacValid);
         mana.sacDescription = shape.sacDescription;
+        mana.sacAmountIsX = shape.sacAmountIsX;
+        mana.sacToExile = shape.sacToExile;
+        mana.sacRaw = shape.sacRaw;
+        if (shape.sacAmountIsX && ability.api != QLatin1String("Mana")) {
+            mana.unsupported << QStringLiteral("mana-cost:") + shape.sacRaw;
+        }
     }
     if (!shape.tapValid.isEmpty()) {
         mana.tapValid = shape.tapValid;
@@ -1076,7 +1181,7 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
     // which cards it names.
     static const QSet<QString> props = {"Self", "Other", "Enchanted", "EnchantedBy", "EquippedBy", "YouCtrl", "OppCtrl",
                                         "tapped", "untapped", "attacking", "token", "YouDontOwn", "YouOwn",
-                                        "IsRemembered",
+                                        "IsRemembered", "impended",
                                         // Supertypes and the controller/owner references are not card types: a
                                         // layer-4 change leaves them as they were.
                                         "nonLegendary", "EnchantedPlayerCtrl", "EnchantedOwnerCtrl"};

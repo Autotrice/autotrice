@@ -181,9 +181,14 @@ TEST(CasterQualifierParser, ReadsPlayerWordQualifiersAndRefusesComplexOnes)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.Active.Active").isEmpty());
-    // W23-1: the active filter is read for activations too; other qualifiers stay manual.
+    // W23-1: the active filter is read for activations too, and since #3031 the enchanted player; other qualifiers stay
+    // manual.
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.Active").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.EnchantedBy").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.EnchantedBy").isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.EnchantedController")
+            .isEmpty());
 
     auto parse = [](const char *line) {
         return CastRestrictionStatic::parse(rules::ScriptAbility::parse(QString::fromLatin1(line).mid(2)));

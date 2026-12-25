@@ -84,6 +84,10 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
     out.kind = line.kind;
     const bool isMeld = line.api == QLatin1String("Meld");
     out.modeText = line.param(QStringLiteral("Mode")).trimmed();
+    // `NewState$ FaceDown` (no Mode$) is Forge's other spelling of turning the permanent face down.
+    if (out.modeText.isEmpty() && line.param(QStringLiteral("NewState")).trimmed() == QLatin1String("FaceDown")) {
+        out.modeText = QStringLiteral("TurnFaceDown");
+    }
     if (isMeld) {
         out.mode = Meld;
     } else if (out.modeText == QLatin1String("Transform")) {
@@ -128,7 +132,16 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
     if (line.kind == QLatin1String("AB")) {
         out.costText = line.param(QStringLiteral("Cost")).trimmed();
         out.cost = Cost::parse(out.costText);
-        if (!out.cost.unknownTokens.isEmpty()) {
+        // `XMin<N>` (X can't be zero) is read as the cost's X bound; the cost itself is paid by the activator.
+        QStringList unread;
+        for (const QString &token : out.cost.unknownTokens) {
+            const bool xMinToken = token.startsWith(QLatin1String("XMin")) && out.cost.xMin > 0 &&
+                                   out.cost.mana.xCount() > 0 && token.mid(4) == QString::number(out.cost.xMin);
+            if (!xMinToken) {
+                unread.append(token);
+            }
+        }
+        if (!unread.isEmpty()) {
             out.reasons.append(QStringLiteral("cost:unknown"));
         }
     }
@@ -156,13 +169,25 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                                           "Secondary",
                                           "SecondaryType",
                                           "Tapped",
-                                          "Attacking"};
+                                          "Attacking",
+                                          "NewState",
+                                          "Mandatory"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
-        if (key == QLatin1String("SorcerySpeed")) {
+        if (key == QLatin1String("NewState")) {
+            if (value != QLatin1String("FaceDown") || line.has(QStringLiteral("Mode"))) {
+                out.reasons.append(QStringLiteral("param:SetState.NewState"));
+            }
+        } else if (key == QLatin1String("Mandatory")) {
+            // A pick that is not optional already asks for exactly one (Optional$ is the only way to decline), so
+            // `Mandatory$ True` says what the server does. False would make the pick optional: stays manual.
+            if (value != QLatin1String("True")) {
+                out.reasons.append(QStringLiteral("param:SetState.Mandatory"));
+            }
+        } else if (key == QLatin1String("SorcerySpeed")) {
             out.sorcerySpeed = isTrue(value);
         } else if (key == QLatin1String("ActivationLimit")) {
             out.activationLimit = value.toInt();

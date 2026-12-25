@@ -78,6 +78,22 @@ TEST(CostModifierHandZone, TypedSelectorInHandIsMatchedAgainstTheHandCards)
     EXPECT_EQ(m.condition.evaluate(m.condition.measure(board, {})), Match::Yes); // no land in hand
 }
 
+// #2999: the You-scope of a typed hand selector is read per comma alternative and per `.`/`+` qualifier token, never
+// as a substring: `Creature.YouOwn,Artifact` also counts an opponent's Artifact, `Creature.Other+YouOwn` is yours.
+TEST(CostModifierHandZone, YouScopeIsReadPerAlternativeAndQualifier)
+{
+    auto cond = [](const char *selector) {
+        return StaticCondition::parseParams(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | IsPresent$ ") +
+                                                                 QString::fromLatin1(selector) +
+                                                                 QStringLiteral(" | PresentZone$ Hand")));
+    };
+    EXPECT_FALSE(cond("Creature.YouOwn,Artifact").isSupported());
+    EXPECT_TRUE(cond("Creature.YouOwn,Artifact.YouCtrl").isSupported());
+    const StaticCondition chained = cond("Creature.Other+YouOwn");
+    EXPECT_TRUE(chained.isSupported());
+    EXPECT_EQ(chained.presentPlayer, "You");
+}
+
 // A selector every card in a hand meets is still counted by the hand's size alone, as before.
 TEST(CostModifierHandZone, PlainCardSelectorIsCountedBySize)
 {

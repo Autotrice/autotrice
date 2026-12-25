@@ -239,6 +239,16 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
+/// Moves permanents of @p owner from @p holder's battlefield straight to @p owner's zone @p destination. They must not
+/// pass through their owner's battlefield: their leaves and dies triggers belong to @p holder, who last controlled them
+/// (CR 603.10a). The owner makes the move, so what only they may see is sent to them. Returns the move's answer.
+Response::ResponseCode leaveBattlefield(GameEventStorage &ges,
+                                        Server_Player *holder,
+                                        Server_Player *owner,
+                                        const QList<Server_Card *> &cards,
+                                        const QString &destination,
+                                        int x);
+
 /// The owner of @p card (the "Owner: name" annotation of a card that changed hands), else @p battlefield; null when the
 /// annotation names nobody in the game. Unlike findOwner it refuses nothing: "your" in a duration reads it.
 Server_Player *cardOwner(Server_Game *game, const Server_Card *card, Server_Player *battlefield);
@@ -320,6 +330,16 @@ struct EventGateResult
         return blockedBy == nullptr;
     }
 };
+
+/// REPL-STUN: the refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
+/// that could take a stun counter off a permanent while a face-up `StunRemovalPrevention` line is live (the server
+/// enforces those lines only at the untap step). Empty when the link's counter kind is certainly not stun or nothing
+/// blocks.
+QString stunRemovalRefusal(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const QList<Server_Player *> &players,
+                           const rules::ScriptAbility &link,
+                           const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
 /// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
@@ -511,6 +531,10 @@ int usePreventShields(Server_Game *game,
                       const Server_Card *damageSource = nullptr,
                       const rules::CardScriptLibrary *library = nullptr);
 
+/// A once-only shield with no victim filter that stopped damage stays on (spent) for the rest of that damage event.
+/// Called when the event is over: removes every spent shield and records one undo step each in @p record.
+void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
+
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
@@ -589,6 +613,10 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 /// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
 /// takes that much from the shields (usePreventShields) or plans a Prevent step, and the return value already has it
 /// off. With card effects off nothing else applies and only the shield comes off.
+/// t8-588: @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
+/// that source would deal damage, it deals double instead") that applies is added to it, and one already listed is
+/// skipped; the caller retires the added Effects (retireEffectStatic) as part of the same undo unit. Without it the
+/// line applies and nothing retires (a preview).
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -604,7 +632,8 @@ int replacedDamageAmount(Server_Game *game,
                          int shield = 0,
                          int *shieldUsed = nullptr,
                          bool forceUnpreventable = false,
-                         QString *refusal = nullptr);
+                         QString *refusal = nullptr,
+                         QList<int> *retire = nullptr);
 
 /// C3a: the permanent whose supported `DamageDone | DamageTarget$ Self` line (rules::ReplacementSpec::
 /// DamageRedirectLine) takes this damage instead of @p victim / @p victimCard ("all damage that would be dealt to you
@@ -742,6 +771,16 @@ void withdrawOffers(Server_Game *game,
 /// G1a: shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
+
+/// #3103: whether the trigger @p line of @p face is one its controller decides on creature by creature: an optional
+/// trigger on something entering the battlefield whose effect reads what entered ("you may discover X, where X is that
+/// creature's toughness"). Such triggers get an offer each, named after what entered.
+bool triggerNamesEntered(const rules::ScriptAbility &line, const rules::CardFace &face);
+
+/// #3103: starts the text of every offer of a triggerNamesEntered() trigger with what entered and the number the
+/// effect reads from it ("Trigger: [Big Lizard, toughness 7] ..."), as they are now. Nothing for a token that stands
+/// for several. Run at the end of each command, so the number follows the board.
+void refreshOfferNames(Server_Game *game, GameEventStorage &ges);
 
 /// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
 /// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers

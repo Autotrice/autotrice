@@ -1,0 +1,43 @@
+name: Merge to Main
+
+# Every Monday and Thursday: tags the newest commit on develop that passed its tests (main-YYYY-MM-DD) and opens a PR that
+# merges it into main. The PR's branch stays at that commit, so merges into develop can go on. Nothing is merged
+# automatically: main needs an approval and green checks. "Run workflow" does the same at any time.
+#
+# MERGE_TOKEN is a PAT with contents and pull requests write access. A PR opened with GITHUB_TOKEN would not start
+# the required checks.
+
+on:
+  schedule:
+    - cron: '0 14 * * 1,4' # Mondays and Thursdays, 14:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only show what it would do'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-to-main
+
+jobs:
+  open-pr:
+    name: Tag develop and open the PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Tag develop and open the PR
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CHECK_NAME: Headless server tests
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: .ci/open_merge_to_main.sh

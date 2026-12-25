@@ -268,7 +268,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         }
         for (const QString &word : zoneWords) {
             if (word != QLatin1String("Graveyard") && word != QLatin1String("Exile") &&
-                word != QLatin1String("Library")) {
+                word != QLatin1String("Library") && word != QLatin1String("Sideboard")) {
                 result.reasons.append(QStringLiteral("mayplay:zone.") + word);
             }
         }
@@ -557,6 +557,20 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
             result.battlefieldSelector = ValidSelector::parse(otherAlternatives.join(QLatin1Char(',')));
             for (const QString &part : result.battlefieldSelector.unsupported) {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+            }
+            continue;
+        }
+
+        if (zone == QLatin1String("Hand")) {
+            // A shared reveal of hands (Revelation, Telepathy). A private look at a hand has no event to stand on.
+            if (result.show != Show::Reveal) {
+                result.reasons.append(QStringLiteral("maylookat:zone.Hand"));
+            } else if (selector.isEmpty()) {
+                result.handScope = LookTopStatic::HandScope::All;
+            } else if (selector == QLatin1String("Card.OppOwn")) {
+                result.handScope = LookTopStatic::HandScope::Opponents;
+            } else {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + selector);
             }
             continue;
         }

@@ -328,7 +328,8 @@ public:
                 if (targetPlayer && p != targetPlayer) {
                     continue;
                 }
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
+                Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
@@ -337,6 +338,10 @@ public:
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                                              ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    if (spec.zoneHand) {
+                        facts.ownerKnown = true; // a hand belongs to its owner
+                        facts.youOwn = p == ctx.caster;
+                    }
                     if (targetPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
@@ -349,6 +354,10 @@ public:
                         chosen.append({p, permanent});
                     }
                 }
+            }
+            if (chosen.isEmpty() && spec.zoneHand) {
+                out.counts = true;
+                return {}; // no card in hand matches: a normal no-op, not a refusal
             }
             if (chosen.isEmpty()) {
                 return QStringLiteral("no permanent matches; nothing to animate");
@@ -463,6 +472,7 @@ public:
         // ("if it would die, exile it instead": a bounce still moves it normally).
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
+        buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
         if (spec.duration == rules::AnimateSpec::Permanent) {
@@ -633,6 +643,12 @@ public:
             buff.setToughness = toughness;
             buff.addPower = spec.addPower;
             buff.addToughness = spec.addToughness;
+            if (spec.liveAddPower) {
+                buff.liveAddPowerExpr = std::make_shared<const rules::CountExpr>(spec.addPowerExpr);
+            }
+            if (spec.liveAddToughness) {
+                buff.liveAddToughnessExpr = std::make_shared<const rules::CountExpr>(spec.addToughnessExpr);
+            }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
@@ -656,6 +672,17 @@ public:
         }
         for (const auto &entry : chosen) {
             EndOfTurnBuff one = buff;
+            if (spec.zoneHand) {
+                // The buff holds the card object through every zone (like a perpetual pump), so the id is not its key.
+                if (!entry.second || !entry.first) {
+                    continue;
+                }
+                one.duration = serverrules::Duration::perpetualOn(entry.second);
+                one.targetPlayerId = entry.first->getPlayerId();
+                one.targetCardId = EndOfTurnBuff::kOffBattlefield;
+                buffs.append(one);
+                continue;
+            }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
             }
