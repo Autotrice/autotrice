@@ -46,20 +46,20 @@ TEST(CombatRelationValidFilters, GoadedAttackerTriggers)
         "TrigPutCounter\n"
         "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1");
     EXPECT_EQ(kang.join(",").toStdString(), "");
-    const QStringList venge = reasonsOf(
-        "T:Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ TrigDamage | TriggerZones$ Battlefield\n"
-        "SVar:TrigDamage:DB$ DealDamage | Defined$ TriggeredAttackerController | DamageSource$ "
-        "TriggeredAttackerLKICopy | NumDmg$ 1");
+    const QStringList venge =
+        reasonsOf("T:Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ TrigDamage | TriggerZones$ Battlefield\n"
+                  "SVar:TrigDamage:DB$ DealDamage | Defined$ TriggeredAttackerController | DamageSource$ "
+                  "TriggeredAttackerLKICopy | NumDmg$ 1");
     EXPECT_EQ(venge.join(",").toStdString(), "");
 }
 
 TEST(CombatRelationValidFilters, HolgaAttackingPlayerRepeat)
 {
-    const QStringList r = reasonsOf(
-        "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigRepeat | TriggerZones$ Battlefield\n"
-        "SVar:TrigRepeat:DB$ RepeatEach | RepeatCards$ Creature.attacking Player | RepeatSubAbility$ DBPump\n"
-        "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
-        "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered");
+    const QStringList r =
+        reasonsOf("T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigRepeat | TriggerZones$ Battlefield\n"
+                  "SVar:TrigRepeat:DB$ RepeatEach | RepeatCards$ Creature.attacking Player | RepeatSubAbility$ DBPump\n"
+                  "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +X\n"
+                  "SVar:X:Count$Valid Creature.DefenderCtrlForRemembered");
     // `attacking Player` is read now; the per-iteration defender count (DefenderCtrlForRemembered) is the one that
     // still keeps Holga manual.
     EXPECT_EQ(r.join(",").toStdString(), "valid:DefenderCtrlForRemembered");
@@ -85,8 +85,8 @@ TEST(CombatRelationValidFilters, MirrorMatchAttackingFilterAndVengefulAncestor)
 
 TEST(CombatRelationValidFilters, SalaExhaustStatic)
 {
-    const QStringList r = reasonsOf(
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl+hasAbility Activated.Exhaust | AddKeyword$ Haste");
+    const QStringList r =
+        reasonsOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl+hasAbility Activated.Exhaust | AddKeyword$ Haste");
     EXPECT_EQ(r.join(",").toStdString(), "");
 }
 

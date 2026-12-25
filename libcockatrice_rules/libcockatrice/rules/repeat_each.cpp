@@ -1089,7 +1089,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (!cards.isEmpty()) {
         plan.over = Over::Cards;
         plan.cardsValid = cards;
-        // COMBAT-REFS: `attacking <player>` reads the attack's recorded defender, filled for every battlefield attacker.
+        // COMBAT-REFS: `attacking <player>` reads the attack's recorded defender, filled for every battlefield
+        // attacker.
         const ValidSelector selector = ValidSelector::parse(cards, false, false, false, false, false, false, true);
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
