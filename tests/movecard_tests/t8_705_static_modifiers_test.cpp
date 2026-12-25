@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -348,4 +349,54 @@ TEST_F(CountersRemainTest, APermanentThatLostItsAbilitiesLosesItsCounters)
     Server_Card *grave = movedWithCounters("Test Remainer", ZoneNames::GRAVE);
     ASSERT_NE(grave, nullptr);
     EXPECT_TRUE(grave->getCounters().isEmpty());
+}
+
+TEST_F(CountersRemainTest, TheKeptCountersAreAnnouncedToClientsAfterTheMove)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Remainer"));
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(card->setCounter(0, 2));
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    Server_Card *grave = zone(players[0], ZoneNames::GRAVE)->getCards().last();
+    int announced = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_SetCardCounter::ext)) {
+            const Event_SetCardCounter &counter = event.GetExtension(Event_SetCardCounter::ext);
+            EXPECT_EQ(counter.zone_name(), std::string(ZoneNames::GRAVE));
+            EXPECT_EQ(counter.card_id(), grave->getId());
+            EXPECT_EQ(counter.counter_value(), 2);
+            ++announced;
+        }
+    }
+    EXPECT_EQ(announced, 1);
+}
+
+TEST_F(CountersRemainTest, AbilityLossIsReadBeforeTheBatchLeavesWhicheverCardMovesFirst)
+{
+    startGame();
+    Server_Card *humility = put(players[0], QStringLiteral("Test Humility"));
+    Server_Card *remainer = put(players[0], QStringLiteral("Test Remainer"));
+    ASSERT_NE(humility, nullptr);
+    ASSERT_NE(remainer, nullptr);
+    ASSERT_TRUE(remainer->setCounter(0, 2));
+    CardToMove first;
+    first.set_card_id(humility->getId());
+    CardToMove second;
+    second.set_card_id(remainer->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&first, &second},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Remainer")) {
+            EXPECT_TRUE(card->getCounters().isEmpty());
+        }
+    }
 }
