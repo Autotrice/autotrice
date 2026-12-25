@@ -11921,7 +11921,10 @@ QString runResolveSegment(SegmentContext &seg,
                     handlerContext);
             }
         }
-        if (targeted && allTargets.size() > 1 && !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
+        const bool countsTargetedPlayers =
+            handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
+        if (targeted && allTargets.size() > 1 && !countsTargetedPlayers &&
+            !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
                 .arg(api)
                 .arg(allTargets.size());
@@ -14002,11 +14005,14 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = true;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link, handlerContext.svars))) {
+        } else if (api == QLatin1String("Token") &&
+                   (!targeted || countsTargetedPlayers || tokenOwnerReadsTarget(link, handlerContext.svars))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext, true);
+            EffectPlanContext tokenContext = handlerContext;
+            tokenContext.targetedPlayersUnion = countsTargetedPlayers;
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &tokenContext, true);
                 !reason.isEmpty()) {
                 return reason;
             }

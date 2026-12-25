@@ -751,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
   t8_668_value_comparisons_and_counts_test
+  t8_623_target_forms_for_mass_effects_test
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
@@ -989,6 +990,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test
+  train_t8_687b_animate_statics_non_self_test
   train_t8_694_prevention_and_sacrifice_statics_v2_test
   t8_690_other_replacement_effects_test
   t8_685_zone_parameters_on_effects_test
