@@ -255,7 +255,10 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        if (!grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+        // GRANTED-COST: `Q` and own counters are paid on the battlefield only.
+        if (!grantedCostPayable(line.param(QStringLiteral("Cost"))) ||
+            (line.has(QStringLiteral("ActivationZone")) &&
+             Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart())) {
             refuse(spec, QStringLiteral("grants:Abilities.cost"));
             continue;
         }

@@ -1959,7 +1959,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // A `Defined$ Remembered` in the ability reads the cards this link keeps. Only `RememberObjects$` is
             // mirrored onto the effect object's card (the imprinted set is not).
             const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
+            // GRANTED-COST: the command-zone object is no battlefield receiver for `Q` or own counters.
             if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
+                Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart() ||
                 !checkGrantedChain(scratch, line, keepsCards).isEmpty()) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;

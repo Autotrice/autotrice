@@ -21,6 +21,7 @@ class Server_Player;
 namespace rules
 {
 class CardScriptLibrary;
+struct Cost;
 struct ManaAbility;
 } // namespace rules
 
@@ -233,6 +234,13 @@ struct ManaRecord
     int counterAllSourceId = -1;
     QString counterAllType;
     int counterAllRemoved = 0;
+    /// PayCost (GRANTED-COST): what a granted ability's cost did to its source `selfCostSourceId`: untapped it (`Q`),
+    /// and/or took `selfCounterRemoved` of its `selfCounterBefore` counters of type `selfCounterType`.
+    int selfCostSourceId = -1;
+    bool selfUntapped = false;
+    QString selfCounterType;
+    int selfCounterRemoved = 0;
+    int selfCounterBefore = 0;
     /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
@@ -287,6 +295,14 @@ struct ManaRecord
     int unearthZoneChanges = -1;
     EndOfTurnBuff unearthHaste;
 };
+
+/// GRANTED-COST: why @p source, on @p player's battlefield, can't pay the `Q` and `SubCounter<N/TYPE>` parts of a
+/// granted ability's cost right now; empty when it can, or the cost has neither.
+QString grantedSelfCostRefusal(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *player,
+                               const Server_Card *source,
+                               const rules::Cost &cost);
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
 struct ManaChoiceOption

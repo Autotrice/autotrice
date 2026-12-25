@@ -317,6 +317,30 @@ bool CostPart::isCountersAll() const
            !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
 }
 
+bool CostPart::isOwnCounters() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && !amountIsX && amount > 0 && own && !selector.trimmed().isEmpty() &&
+           selector != QLatin1String("LOYALTY");
+}
+
+Cost Cost::withoutGrantPaid() const
+{
+    Cost out = *this;
+    out.untap = false;
+    const auto isOwn = [](const CostPart &p) { return p.isOwnCounters(); };
+    if (std::count_if(out.parts.cbegin(), out.parts.cend(), isOwn) == 1) {
+        out.parts.removeIf(isOwn);
+    }
+    return out;
+}
+
+bool Cost::hasGrantPaidPart() const
+{
+    return untap || std::any_of(parts.cbegin(), parts.cend(), [](const CostPart &p) { return p.isOwnCounters(); });
+}
+
 bool Cost::hasLoyaltyCost() const
 {
     for (const CostPart &p : parts) {
