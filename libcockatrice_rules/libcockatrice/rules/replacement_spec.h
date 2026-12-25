@@ -1005,17 +1005,28 @@ struct ReplacementSpec
         int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
         int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
-        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        bool needsChoice = false; ///< ReplaceColor$ Chosen: a colour the server does not pick
+        /// ReplaceType$/ReplaceMana$ Any ("mana of a color of your choice", Mirri, Pulse of Llanowar, Harvest Mage):
+        /// the tap asks the activator for the colour and every produced mana becomes it.
+        bool chooseAny = false;
+        /// `ReplaceMana$ Any` (Harvest Mage: "one mana of a color of your choice instead of any other type and
+        /// amount"): the mana the tap makes collapses to a single one. `ReplaceType$ Any` keeps the amount.
+        bool singleMana = false;
+        /// The line is one an `AB$ Effect | ReplacementEffects$` names (Harvest Mage): the server reads it from the
+        /// active Effect in the Command zone, unlike a Vanguard card's own `ActiveZones$ Command` line (Mirri).
+        bool effectHeld = false;
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
         /// colour choice, and no filter it could not read.
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
-                                               activeZones.contains(QStringLiteral("Battlefield")) ||
-                                               activeZones.contains(QStringLiteral("Command"));
+            const bool activeWhereManaIsMade =
+                activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
+                // The server reads Effects in the Command zone, not Vanguard cards
+                // (Mirri), so a colour choice there is applied only to an Effect's line.
+                (activeZones.contains(QStringLiteral("Command")) && (!chooseAny || effectHeld));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
-                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+                   (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }
     } manaProduce;
 

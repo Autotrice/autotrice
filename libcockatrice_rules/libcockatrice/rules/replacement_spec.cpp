@@ -3913,13 +3913,27 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
         return;
     }
     out.bodyRead = true;
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.api != QLatin1String("Effect")) {
+            continue;
+        }
+        for (const QString &name :
+             ability.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (ScriptAbility::parse(face.svars.value(name.trimmed())).params == line.params) {
+                out.effectHeld = true;
+            }
+        }
+    }
     QString typeText = body.param(QStringLiteral("ReplaceType")).trimmed();
+    bool fromReplaceMana = false;
     if (typeText.isEmpty()) {
         typeText = body.param(QStringLiteral("ReplaceMana")).trimmed();
+        fromReplaceMana = true;
     }
     if (!typeText.isEmpty()) {
         if (typeText.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
-            out.needsChoice = true;
+            out.chooseAny = true;
+            out.singleMana = fromReplaceMana;
         } else {
             out.type = manaTypeIndex(typeText);
             if (out.type < 0) {
@@ -3952,6 +3966,9 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
         if (out.only < 0) {
             out.unreadable = true;
         }
+    }
+    if (out.chooseAny && (body.has(QStringLiteral("ReplaceColor")) || body.has(QStringLiteral("ReplaceAmount")))) {
+        out.unreadable = true; // a colour choice combined with another change is not read
     }
     if (!out.replacesMana()) {
         out.unreadable = true; // a body that changes nothing, or a colour the server would have to pick

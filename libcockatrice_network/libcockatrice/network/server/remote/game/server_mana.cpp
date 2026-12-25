@@ -1204,7 +1204,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount)
+                                std::optional<int> amount,
+                                int chosenColor)
 {
     ManaReplacement out;
     out.own = own;
@@ -1221,7 +1222,17 @@ ManaReplacement replaceProduced(Server_Game *game,
     int type = -1;
     int color = -1;
     int only = -1;
-    for (const rules::ReplacementSpec::ManaProduce &line : changes) {
+    bool single = false;
+    for (rules::ReplacementSpec::ManaProduce line : changes) {
+        if (line.chooseAny) {
+            // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
+            if (chosenColor < 0 || chosenColor > 4) {
+                out.needsColor = true;
+                return out;
+            }
+            line.type = chosenColor;
+            single = single || line.singleMana;
+        }
         multiply *= line.amountMultiplier;
         if (line.type < 0 && line.color < 0) {
             continue;
@@ -1252,6 +1263,11 @@ ManaReplacement replaceProduced(Server_Game *game,
     };
     out.own = mapAll(own);
     out.bonus = mapAll(bonus);
+    if (single && out.own.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
+        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
+        out.own = out.own.left(1);
+    }
     return out;
 }
 
@@ -1261,8 +1277,10 @@ bool canReplaceProduced(Server_Game *game,
                         Server_Player *activator,
                         std::optional<int> amount)
 {
-    // Only whether anything would be refused matters: the letters are not used.
-    return replaceProduced(game, library, source, activator, QString(), QString(), amount).refuse.isEmpty();
+    // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
+    // is left out too: the auto-payer sends no colour, so the tap would be refused.
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
 
@@ -2574,9 +2592,46 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced =
-            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
-                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+        const QString ownMana = produced.left(produced.size() - bonus.size());
+        manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount);
+        if (replaced.needsColor) {
+            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
+            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
+            const QString answer = bonusPicks.value(0);
+            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
+            if (colorIndex < 0 || colorIndex > 4) {
+                ManaTapResult r;
+                r.status = ManaTapResult::NeedsChoice;
+                for (const QChar c : QStringLiteral("WUBRG")) {
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
+                }
+                r.amount = 1; // one colour is asked, and it is the one consumed
+                r.abilityIndex = abilityIndex;
+                r.abilityKey = isGranted(ability) ? ability.source : QString();
+                r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
+                return r;
+            }
+            bonusPicks.removeFirst();
+            replaced =
+                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
+        }
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }
@@ -4358,7 +4413,13 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (forAbility && !mod.validSpell.isEmpty()) {
-        veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
+        // `ValidSpell$ Activated.Equip`: which ability it names is not read here. A static whose `ValidCard$` rules
+        // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
+        const rules::CardFacts abilityCard =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
+            veto();
+        }
         return;
     }
     if (!mod.affectedZone.isEmpty()) {
@@ -6812,8 +6873,26 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     continue;
                 }
-                if (rules::AltCostPick::fromAbilityCostPart(part, pick, why)) {
+                // A spell's `Sac<X/...>` whose X is the number sacrificed (`Count$xPaid`, no {X} in the mana cost),
+                // on a face whose own cast trigger asks for it (`CastSA>Count$xPaid`). Other such spells size their
+                // targets or cost reduction from X before this pick, so they stay manual.
+                rules::CostPart numbered = part;
+                const bool gatedOnX =
+                    spellFace && std::any_of(spellFace->triggers.cbegin(), spellFace->triggers.cend(),
+                                             [](const rules::ScriptAbility &trigger) {
+                                                 return trigger.param(QStringLiteral("CheckSVar")).trimmed() ==
+                                                        QLatin1String("CastSA>Count$xPaid");
+                                             });
+                const bool countsX =
+                    spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
+                    part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
+                    spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+                if (countsX) {
+                    numbered.amountText = QStringLiteral("1");
+                }
+                if (rules::AltCostPick::fromAbilityCostPart(numbered, pick, why)) {
                     abilityPicked = true;
+                    pick.countsX = countsX && !pick.self && !pick.originalHost;
                     if (teamworkMin > 0 && pick.kind == rules::AltCostPick::Tap && !spell->isOfferedAbility()) {
                         pick.anyCount = true; // KW-TEAMWORK: any number of creatures, total power at least N
                         pick.minTotalPower = teamworkMin;
@@ -6892,15 +6971,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         candidateIds.append(candidate->getId());
                     }
                     int offeredPower = 0;
-                    if (pick.anyCount ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
+                    if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
                                          offeredPower < pick.minTotalPower)
-                                      : candidates.size() < pick.count) {
+                        : pick.countsX ? false
+                                       : candidates.size() < pick.count) {
                         return refusedPayment(result,
                                               QStringLiteral("%1 isn't there to pay with: pay by hand").arg(pick.raw));
                     }
                     if (request.hasAltPicks) {
                         QSet<int> seen;
-                        bool ok = request.altPicks.size() == pick.count;
+                        bool ok = pick.countsX || request.altPicks.size() == pick.count;
                         if (pick.anyCount) {
                             int chosenPower = 0;
                             ok = !request.altPicks.isEmpty() &&
@@ -6920,15 +7000,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                   QStringLiteral("the chosen cards can't pay %1").arg(pick.raw));
                         }
                         altChosen = request.altPicks;
-                    } else {
+                    } else if (!pick.countsX || !candidates.isEmpty()) {
                         altNeeded.needed = true;
-                        altNeeded.count = pick.anyCount ? int(candidates.size()) : pick.count;
+                        altNeeded.count = pick.anyCount || pick.countsX ? int(candidates.size()) : pick.count;
                         altNeeded.anyCount = pick.anyCount;
+                        altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
                                 .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
                                                          .arg(pick.minTotalPower)
-                                                   : QString::number(pick.count))
+                                     : pick.countsX ? QStringLiteral("any number of")
+                                                    : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
                                      : pick.kind == rules::AltCostPick::Reveal ? QStringLiteral("reveal")
                                      : pick.kind == rules::AltCostPick::Behold ? QStringLiteral("behold")
@@ -6991,6 +7073,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 result.xCharged = true;
             }
         }
+    }
+    if (abilityPicked && altPickSpec && altPickSpec->countsX && !altNeeded.needed) {
+        result.xValue = altChosen.size();
+        result.xCharged = true;
     }
     // W22-15: Spree / Tiered `ModeCost$` additional costs for the modes chosen at cast time (CR 601.2b, 601.2f).
     // Added after any alternative cost so "without paying its mana cost" / AlternativeCost still charges ModeCost$.

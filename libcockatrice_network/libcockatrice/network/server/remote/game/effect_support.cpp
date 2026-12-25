@@ -857,6 +857,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
+            // `Count$ValidSideboard`: the caster's own cards outside the game. Only the count leaves the server.
+            QList<rules::CardFacts> sideboardFacts;
+            for (const Server_Card *card : cardsIn(player, ZoneNames::SIDEBOARD)) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                sideboardFacts.append(facts);
+            }
+            board.yourSideboard = sideboardFacts;
             if (listLibrary) {
                 // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
                 QList<rules::CardFacts> libraryFacts;
