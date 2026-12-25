@@ -7,6 +7,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
@@ -118,6 +119,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"trove", "Name:Test Trove\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ PlayerMustAttack | ValidPlayer$ Opponent | "
               "MustAttack$ You,Planeswalker.YouCtrl\n"},
+    {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:4\n"},
 };
 
 std::string makeDeck()
@@ -126,7 +128,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Trove"}) {
+    for (const char *name : {"Test Trove", "Test Siege"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -345,4 +347,35 @@ TEST_F(CombatStaticsTest, PlayerMustAttackIsReportedWithNoAttackersInTheDeclareS
     const auto result = issues({});
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].cardId, bear->getId());
+}
+
+TEST_F(CombatStaticsTest, PlayerMustAttackSkipsADetainedCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
+    put(players[1], "Test Trove");
+    game->setActivePhase(5);
+    ASSERT_EQ(issues({}).size(), 1);
+    EndOfTurnBuff detain;
+    detain.targetPlayerId = 0;
+    detain.targetCardId = bear->getId();
+    detain.detainedBy = 1;
+    game->addEotBuffs({detain});
+    EXPECT_TRUE(issues({}).isEmpty());
+}
+
+TEST_F(CombatStaticsTest, PlayerMustAttackDoesNotCountAnAttackOnTheControllersBattle)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Trove");
+    Server_Card *siege = put(players[1], "Test Siege");
+    game->setActivePhase(5);
+    bear->setTapped(true);
+    CombatAttack onBattle = attack(bear, 0, 1);
+    onBattle.defenderCardId = siege->getId();
+    const auto result = issues({onBattle});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_TRUE(result[0].reason.contains("must attack if able"));
 }
