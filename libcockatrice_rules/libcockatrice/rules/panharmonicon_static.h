@@ -47,7 +47,8 @@ struct PanharmoniconStatic
         Subject,  ///< Discarded(All) / Sacrificed / counters / TurnFaceUp: the card the event is about
         Player,   ///< LifeGained: `ValidPlayer$` on the player whose life total went up
         Damage,   ///< DamageDone(Once) / DamageDealtOnce / DamageAll: the damage's source
-        Target    ///< BecomesTarget(Once): the permanent or player that became the target
+        Target,   ///< BecomesTarget(Once): the permanent or player that became the target
+        Room      ///< RoomEntered: a dungeon's room ability (ValidCard$ judges the dungeon, ValidZone$ Command)
     };
     Cause cause = Cause::None;
     /// `ValidMode$` names the static covers, as written; empty covers every triggered ability.

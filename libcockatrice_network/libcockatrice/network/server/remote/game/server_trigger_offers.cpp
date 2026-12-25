@@ -2575,6 +2575,7 @@ void offerTriggers(Server_Game *game,
                                 bool causeOk = true;
                                 switch (st.cause) {
                                     case Cause::None:
+                                    case Cause::Room: // a dungeon's room ability: venture_handler doubles it
                                         break;
                                     case Cause::Moved:
                                     case Cause::Subject:
