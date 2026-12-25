@@ -104,6 +104,7 @@ const char *kScripts[][2] = {
     {"squirrel", "Name:Test Squirrel\nManaCost:G\nTypes:Creature Squirrel\nPT:1/1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
+    {"lancer", "Name:Test Lancer\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\nK:First Strike\n"},
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker\nLoyalty:3\n"},
     {"condemn", "Name:Test Condemn\nManaCost:W\nTypes:Instant\n"
                 "A:SP$ ChangeZone | ValidTgts$ Creature.attacking | Origin$ Battlefield | Destination$ Library | "
@@ -642,6 +643,43 @@ TEST_F(UndoRemovedAttackerTest, BlocksLockedSinceTheSacrificeForManaAreOpenAgain
     ASSERT_NE(attackOf(squirrel), nullptr);
     EXPECT_FALSE(game->getCombat().getBlockersConfirmed()) << "player 2 has not confirmed";
     EXPECT_TRUE(game->getCombat().getBlockConfirmedBy().contains(players[1]->getPlayerId()));
+}
+
+// The sacrifice for mana itself locks the blocks, and the first strike damage is dealt before the mana is undone.
+TEST_F(UndoRemovedAttackerTest, BlocksStayLockedOnceDamageWasDealt)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *lancer = put(players[0], "Test Lancer");
+    Server_Card *giant = put(players[0], "Test Giant");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    Server_Card *ogre = put(players[2], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(lancer, 1), Response::RespOk);
+    ASSERT_EQ(attack(giant, 1), Response::RespOk);
+    ASSERT_EQ(attack(squirrel, 2), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_FALSE(game->getCombat().getBlockersConfirmed());
+    ASSERT_EQ(sacrificeForMana(altar, squirrel), Response::RespOk);
+    ASSERT_TRUE(game->getCombat().getBlockersConfirmed());
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getCombat().getDamageStep(), 1);
+    ASSERT_EQ(life(players[1]), 38);
+    // The mana is gone when the step ended; its undo is then the first one.
+    for (int i = 0; i < 2 && !attackOf(squirrel); ++i) {
+        ASSERT_EQ(undoMana(), Response::RespOk);
+    }
+    ASSERT_NE(attackOf(squirrel), nullptr);
+    EXPECT_TRUE(squirrel->getAttacking());
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+    EXPECT_NE(block(ogre, squirrel, 2), Response::RespOk);
+    EXPECT_EQ(game->getCombat().getDamageStep(), 1);
+    EXPECT_EQ(life(players[1]), 38);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 34) << "the giant only: the lancer dealt its damage already";
+    EXPECT_EQ(life(players[2]), 39);
 }
 
 // Player 1 has confirmed their blocks, player 2 has not. Without the attack on player 2 the blocks are locked.
