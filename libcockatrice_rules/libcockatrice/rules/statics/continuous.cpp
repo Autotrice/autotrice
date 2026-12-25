@@ -144,7 +144,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const HandSizeStatic handSize = HandSizeStatic::parse(ability);
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
     // PLAYER-MANUAL-KEYWORD: a player keyword the players apply by hand; it grants nothing to a permanent.
-    const PlayerManualKeyword manualKeyword = PlayerManualKeyword::parse(ability);
+    const PlayerManualKeyword manualKeyword = PlayerManualKeyword::parse(ability, face.svars);
     const bool untapKeyword = (untapAdjust.supported() || manualKeyword.supported()) &&
                               !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.

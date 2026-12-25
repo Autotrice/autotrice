@@ -393,7 +393,7 @@ PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
     return out;
 }
 
-PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability)
+PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     PlayerManualKeyword out;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -409,10 +409,9 @@ PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability)
         return out;
     }
     const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    // Only sentences the players apply by hand: the server runs no search limit, alternative payment or
+    // mana-type keyword, so those stay manual.
     const bool manual =
-        keyword == QLatin1String("Piracy") || keyword == QLatin1String("Shaman's Trance") ||
-        keyword == QLatin1String("CantSearchLibrary") || keyword == QLatin1String("LimitSearchLibrary") ||
-        (keyword.startsWith(QLatin1String("PayLifeInsteadOf:")) && keyword.size() > 17) ||
         keyword == QLatin1String("You assign combat damage of each creature attacking you.") ||
         keyword == QLatin1String("You may pay 0 rather than pay the echo cost for permanents you control.");
     if (!manual) {
@@ -432,6 +431,9 @@ PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability)
     }
     const StaticCondition condition = StaticCondition::parse(ability);
     out.reasons.append(condition.reasons);
+    if (condition.conditional && condition.isSupported()) {
+        out.reasons.append(condition.unmeasurable(svars));
+    }
     out.reasons.removeDuplicates();
     return out;
 }

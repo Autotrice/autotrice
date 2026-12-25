@@ -191,7 +191,7 @@ struct PlayerUntapAdjust
 
 /**
  * PLAYER-MANUAL-KEYWORD: `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ <keyword>` where the
- * keyword is a rule the players apply by hand (a search limit, an alternative payment, a combat damage assignment).
+ * keyword is a rule the players apply by hand (an alternative echo payment, a combat damage assignment).
  * The grant names players, never permanents, so no card gets the keyword; the line is shown on the card.
  */
 struct PlayerManualKeyword
@@ -203,7 +203,7 @@ struct PlayerManualKeyword
     {
         return present && reasons.isEmpty();
     }
-    static PlayerManualKeyword parse(const ScriptAbility &ability);
+    static PlayerManualKeyword parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules
