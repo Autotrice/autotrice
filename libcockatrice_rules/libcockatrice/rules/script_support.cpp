@@ -4106,6 +4106,9 @@ struct ChainFlow
     QString movedOffBoard;
     bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
     bool targetMoved = false;  ///< an earlier link does more than pump or add counters, so the target may have left
+    /// The resolve pauses after a link that may have moved the target. The links after the pause are planned in a new
+    /// segment, where the target has already left, so its last-known facts are not recorded there.
+    bool pausedAfterMove = false;
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
     /// `ConditionDefined$ Remembered` gate reads the same set when its step is reached.
     bool rememberedPlanned = false;
@@ -4574,9 +4577,10 @@ void checkChain(const CardFace &face,
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
             // A pausing link is resumed in a later segment that carries no record, so it keeps the refusal.
+            // So does any link after a pause that follows the move: its segment has no record either.
             // A link that changes the target before another moves it would leave the planned record stale: refused.
             const bool targetRecorded = !gate.parentTarget && flow.writes.targetLinks <= 1 && !isPausingLink &&
-                                        !flow.writes.alteredBeforeRemoval;
+                                        !flow.pausedAfterMove && !flow.writes.alteredBeforeRemoval;
             const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                                          !targetMoveStable && !ownTargetLink && !targetRecorded &&
                                          (flow.targetMoved || flow.writes.targetLinks > 1);
@@ -4780,6 +4784,7 @@ void checkChain(const CardFace &face,
     if (!flow.movedOffBoard.isEmpty() && linkfacts::countsRememberedInZone(ability, chainSvars)) {
         if (flow.plain && !ability.has(QStringLiteral("Optional")) && runsStraight(face, ability)) {
             flow.paused = true;
+            flow.pausedAfterMove = flow.pausedAfterMove || flow.targetMoved;
         } else {
             reasons.append(QStringLiteral("amount:after-") + flow.movedOffBoard);
         }
@@ -4835,6 +4840,7 @@ void checkChain(const CardFace &face,
     }
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
+    const bool movedBefore = flow.targetMoved; // by the links before this one
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
@@ -4909,6 +4915,7 @@ void checkChain(const CardFace &face,
         }
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
+            flow.pausedAfterMove = flow.pausedAfterMove || movedBefore;
         }
         // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
@@ -5147,7 +5154,8 @@ void checkChain(const CardFace &face,
             ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
             // #2443: the resolver splices the chosen modes into the chain, and the server only pauses a chain it can
             // follow link by link from the first (pausableChain), so a pick inside a mode after an earlier board or
-            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow.
+            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow. Only a Charm
+            // that opens the chain can be followed (T8-678, headCharm).
             modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice")) {

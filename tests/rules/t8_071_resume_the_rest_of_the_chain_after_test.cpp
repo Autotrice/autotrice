@@ -44,12 +44,12 @@ TEST(T8071ResumeAfterPrompt, ChooseCardThenSacrificeResumes)
     EXPECT_FALSE(reasons.contains(QStringLiteral("prompt:after-sacrifice"))) << reasons.join(' ').toStdString();
 }
 
-// The picks inside a mode of a choice stay manual: the server's pausableChain cannot follow a chain through a
-// spliced choice yet, so accepting them here would claim more than the resolver runs.
-TEST(T8071ResumeAfterPrompt, PickInsideASplicedChoiceStaysManual)
+// A pick inside a mode of a Charm that opens the chain is asked too: the server's pausableChain follows the chain
+// through the chosen modes (#3421).
+TEST(T8071ResumeAfterPrompt, PickInsideAModeOfAnOpeningCharmResumes)
 {
     const QStringList reasons = reasonsOf("SP$ Charm | CharmNum$ 1 | Choices$ T",
                                           {{"T", "DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S"},
                                            {"S", "DB$ Sacrifice | SacValid$ Creature"}});
-    EXPECT_TRUE(reasons.contains(QStringLiteral("prompt:after-token"))) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
