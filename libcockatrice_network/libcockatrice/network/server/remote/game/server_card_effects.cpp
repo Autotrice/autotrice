@@ -1677,6 +1677,15 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
 /// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
+    if (link.api == QLatin1String("Effect")) {
+        // `RememberObjects$ Self & Targeted` with "up to one" target: the effect still remembers its own permanent.
+        QStringList parts = link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'));
+        for (QString &part : parts) {
+            part = part.trimmed();
+        }
+        return parts.contains(QStringLiteral("Self")) && parts.contains(QStringLiteral("Targeted")) &&
+               link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+    }
     if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
         const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
         return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");

@@ -1626,7 +1626,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
         }
     }
-    if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
+    // A `&` set with a `Targeted` part (`ParentTarget & Targeted`, `Self & Targeted`, `Targeted & TriggeredTarget`):
+    // the link's own target joins the one remembered set beside the other parts, each read by its own reader.
+    bool compoundTargeted = false;
+    if (link.has(QStringLiteral("ValidTgts")) && spec.rememberObjects.contains(QLatin1Char('&'))) {
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            compoundTargeted = compoundTargeted || part.form == QLatin1String("Targeted");
+        }
+    }
+    const bool compoundTargetsPlayer = compoundTargeted && rememberedTarget.players != TargetSpec::None &&
+                                       !rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty();
+    if (compoundTargetsPlayer) {
+        spec.remembersPlayer = true;
+    }
+    if (compoundTargeted) {
+        // A target that is a card or a player alone is read; `Any` (either, per target) stays refused in a set.
+        if (rememberedTarget.hasCards && rememberedTarget.players != TargetSpec::None) {
+            spec.reasons.append(QStringLiteral("valid:Player"));
+        }
+    } else if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (rememberedTarget.players != TargetSpec::None && !remembersTargetedPlayer) {

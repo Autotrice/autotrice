@@ -1044,7 +1044,15 @@ public:
         if (targetedPlayerOnly) {
             playerForms.append(QStringLiteral("Targeted"));
         } else {
+            const bool ownTargetsArePlayers = link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
+                                              std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
+                                                          [](const EffectTarget &t) { return t.player && !t.card; });
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
+                // `ParentTarget & Targeted` with a player target: that part names the targeted player.
+                if (part.form == QLatin1String("Targeted") && ownTargetsArePlayers) {
+                    playerForms.append(part.form);
+                    continue;
+                }
                 // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
                 if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
@@ -1101,6 +1109,10 @@ public:
                 // No ValidTgts of its own: the parent link's targets (F1).
                 const QList<EffectTarget> &named =
                     link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                if (named.isEmpty() && link.has(QStringLiteral("ValidTgts")) && form != spec.rememberObjects &&
+                    link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    return {}; // `Self & Targeted` with "up to one" and none chosen: the rest of the set stands
+                }
                 if (named.isEmpty()) {
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
                                       {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
