@@ -428,7 +428,7 @@ TEST_F(T8561RequiredExtraCostRevealAndBeholdOptionsTest, RevealListsHandCardsOnl
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
     ASSERT_EQ(ask.prompt().options_size(), 2);
     EXPECT_TRUE(QString::fromStdString(ask.prompt().options(0).label()).contains("Reveal"));
-    EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "3");
+    EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "Pay {3}");
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
 

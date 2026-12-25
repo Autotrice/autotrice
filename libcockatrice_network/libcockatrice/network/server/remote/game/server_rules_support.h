@@ -235,7 +235,8 @@ public:
                           bool triggeredCardsKnown = false,
                           std::optional<int> xValue = std::nullopt,
                           const QString &producedMana = QString(),
-                          bool producedKnown = false);
+                          bool producedKnown = false,
+                          bool triggeredAttackerKnown = false);
     ~TriggeredObjectsScope();
     TriggeredObjectsScope(const TriggeredObjectsScope &) = delete;
     TriggeredObjectsScope &operator=(const TriggeredObjectsScope &) = delete;
@@ -243,6 +244,9 @@ public:
 
     const Server_Card *triggeredCard = nullptr;
     const Server_Card *triggeredAttacker = nullptr;
+    /// The event recorded an attacker, even if it has since left (triggeredAttacker is then null): no live card is
+    /// it, so `NotDefinedTriggeredAttacker` stays answerable (CR 400.7).
+    bool triggeredAttackerKnown = false;
     const Server_Card *triggeredNewCard = nullptr;
     const Server_Card *triggeredTarget = nullptr;
     bool triggeredTargetKnown = false;
@@ -307,7 +311,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId);
+                          int youId,
+                          const Server_Card *source = nullptr);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller

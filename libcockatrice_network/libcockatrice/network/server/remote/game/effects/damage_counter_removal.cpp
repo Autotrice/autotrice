@@ -158,7 +158,9 @@ Outcome decide(Server_Game *game,
     const int lostWithShield = lost(afterShield + unpreventable);
     // The tail runs after the counters come off and reads the removed count; it waits for the shield choice.
     const auto planTail = [&]() -> bool {
-        if (!line.tail.isValid()) {
+        // "for each" reads the damage this line still replaces: what the shield stopped first is not part of it.
+        const int replaced = (out.useShield ? afterShield : preventable) + unpreventable;
+        if (!line.tail.isValid() || replaced <= 0) {
             return true;
         }
         EffectPlanContext outer;
@@ -174,7 +176,7 @@ Outcome decide(Server_Game *game,
                                                        const_cast<Server_Player *>(victim),
                                                        *active->face,
                                                        tailSpec};
-        request.replacedAmount = preventable + unpreventable;
+        request.replacedAmount = replaced;
         request.seededRememberedAmount = out.removed;
         request.enforceAllowList = false; // the line's parser judged the tail with damageChainOk
         QList<std::shared_ptr<PlannedEffect>> effects;
