@@ -7858,8 +7858,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                   QStringLiteral("resolve"));
                 return why;
             }
+            // CantFizzle$ True (ExchangeControl): the ability still resolves when its target has left.
+            bool cantFizzle = false;
+            for (const rules::ScriptAbility &each : supportedLinks) {
+                cantFizzle =
+                    cantFizzle || (each.api == QLatin1String("ExchangeControl") &&
+                                   each.param(QStringLiteral("CantFizzle")).trimmed() == QLatin1String("True"));
+            }
             if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
-                !anyChosen && !allRandom) {
+                !anyChosen && !allRandom && !cantFizzle) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
