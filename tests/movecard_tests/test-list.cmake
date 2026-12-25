@@ -728,6 +728,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_383_static_abilities_small_single_effect_pieces_3_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
+  t8_438_draw_and_token_replacement_bodies_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
   t8_449_durations_and_effect_bookkeeping_test

@@ -14015,10 +14015,11 @@ QString runResolveSegment(SegmentContext &seg,
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
                 // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
-                if (const QString reason = effectsupport::applyTokenReplacements(library, handlerContext.players,
-                                                                                 tokenOwner, perOwnerPlan);
+                bool askingToken = false;
+                if (const QString reason = effectsupport::applyTokenReplacements(
+                        library, handlerContext.players, tokenOwner, perOwnerPlan, handlerContext.ask, &askingToken);
                     !reason.isEmpty()) {
-                    return reason;
+                    return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
                 runningTotal = perOwnerPlan.total;
                 for (const auto &made : perOwnerPlan.tokens) {
