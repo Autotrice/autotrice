@@ -111,6 +111,11 @@ const char *kScripts[][2] = {
              "SVar:Y:Number$3\n"
              "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"modhand", "Name:Test Mod Hand\nManaCost:1 R\nTypes:Sorcery\n"
+                "A:SP$ RollDice | Sides$ 6 | Modifier$ H | ResultSubAbilities$ 7-9:DBLose,Else:DBGain\n"
+                "SVar:H:Count$ValidHand Card.YouOwn/Negative\n"
+                "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
+                "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
     {"chosen", "Name:Test Chosen\nManaCost:1 R\nTypes:Sorcery\n"
                "A:SP$ RollDice | Amount$ 2 | Sides$ 8 | ChosenSVar$ X | OtherSVar$ Y | SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | LifeAmount$ X | SubAbility$ DBLose\n"
@@ -139,6 +144,7 @@ std::string makeDeck()
     deck.addCard("Test Mod", "main");
     deck.addCard("Test Neg Mod", "main");
     deck.addCard("Test Mod X", "main");
+    deck.addCard("Test Mod Hand", "main");
     deck.addCard("Test Chosen", "main");
     deck.addCard("Test Even Odd", "main");
     deck.addCard("Test Plain Roll", "main");
@@ -362,6 +368,19 @@ TEST_F(DiceModifiersTest, ModifierCountedFromAnSvar)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Mod X", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(rollsIn(ges), QStringList{"6:5"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 47);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+/// Modifier$ `/Negative` subtracts the hand: a 6 less the cards in hand is never above 5, so the Else branch runs.
+TEST_F(DiceModifiersTest, NegativeHandCountSubtracts)
+{
+    startGame();
+    testRng.queue = {6};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Mod Hand", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:6"});
     EXPECT_EQ(players[0]->getLifeTotal(), 47);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);

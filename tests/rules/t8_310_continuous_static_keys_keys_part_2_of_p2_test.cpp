@@ -85,6 +85,7 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddAbility$ ABMana"),
         QStringLiteral("SVar:ABMana:AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | "
                        "Amount$ 2\n")));
+    // It is no mana ability (CR 605.1a), and the stack resolves no `Defined$ Targeted` receiver either.
     EXPECT_FALSE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
@@ -107,18 +108,19 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedActivatedAbilityWithTwoPicksStaysMa
         << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostRuns)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostStaysManual)
 {
     // Sinking Feeling's carried shape: "{1}, Put a -1/-1 counter on this creature: Untap this creature."
+    // #3026: the activation path doesn't move the counters of a granted ability's cost.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Untap | Cost$ 1 AddCounter<1/M1M1>")));
-    EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Untap")))
+        << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsPayableOnlyWhenFixedAndOnTheReceiver)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsNotPayable)
 {
-    EXPECT_TRUE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
-    EXPECT_TRUE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
-    // X / All amounts and a counter taken from another host stay manual.
+    EXPECT_FALSE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
+    EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<X/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<All/AIM/OriginalHost/Hankyu>")));
 }
@@ -165,12 +167,12 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithRiderStaysManual)
         << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedLoyaltyManaStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedLoyaltyManaRunsAsALoyaltyAbility)
 {
-    // Way of the Pyromancer: "[+1]: Add {R}." on a granted line; the server reads loyalty costs from a printed cost.
+    // Way of the Pyromancer: "[+1]: Add {R}." on a granted line is no mana ability (CR 605.1a).
     const QStringList veto = vetoOfLine(
         granted(QStringLiteral("AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R")));
-    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
+    EXPECT_TRUE(veto.isEmpty())
         << veto.join(',').toStdString();
 }
 

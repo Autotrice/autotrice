@@ -363,6 +363,33 @@ inline QString playerCounterName(const QString &forgeType)
     return {};
 }
 
+/// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.
+inline int topNOfLibraryCount(const QString &word)
+{
+    const QString w = word.trimmed();
+    const QString head = QStringLiteral("Top_");
+    const QString tail = QStringLiteral("_OfLibrary");
+    if (!w.startsWith(head) || !w.endsWith(tail) || w.size() <= head.size() + tail.size()) {
+        return 0;
+    }
+    bool ok = false;
+    const int n = w.mid(head.size(), w.size() - head.size() - tail.size()).toInt(&ok);
+    return ok && n >= 1 && n <= 100 ? n : 0;
+}
+
+/// `ChooseFromDefined$ TopThirdOfLibrary`: a library search limited to the top third (rounded up) of the searched
+/// library. Returns the divisor (3), 0 for any other word.
+inline int topFractionOfLibraryDivisor(const QString &word)
+{
+    return word.trimmed() == QLatin1String("TopThirdOfLibrary") ? 3 : 0;
+}
+
+/// The size of the top slice a `TopThirdOfLibrary` search looks at: @p librarySize divided by the divisor, rounded up.
+inline int topFractionOfLibraryCount(int divisor, int librarySize)
+{
+    return divisor > 0 ? (librarySize + divisor - 1) / divisor : librarySize;
+}
+
 } // namespace rules
 
 #endif

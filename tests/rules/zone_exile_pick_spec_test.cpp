@@ -32,11 +32,21 @@ TEST(ZoneExilePick, PickNotLimitedToTheRememberedCards)
                     .isEmpty());
 }
 
+TEST(ZoneExilePick, ChooserNamingOnePlayerIsRead)
+{
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Battlefield | Chooser$ Opponent")
+                    .isEmpty());
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Battlefield | Chooser$ You")
+                    .isEmpty());
+}
+
 TEST(ZoneExilePick, OtherShapesStayManual)
 {
-    // another chooser
+    // a chooser naming several players
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
-                            "Destination$ Battlefield | Chooser$ Opponent")
+                            "Destination$ Battlefield | Chooser$ Player")
                      .isEmpty());
     // an unread entering state
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "

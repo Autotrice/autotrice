@@ -163,7 +163,13 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     if (targeted) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
-        if (spec.players != TargetSpec::None && !(onPlayers && !spec.hasCards && spec.isSupported())) {
+        // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
+        // one more of each player counter kind they hold (the handler reads the player's own counters).
+        const bool existingOnEither =
+            eachExisting && spec.hasCards && spec.isSupported() && spec.players != TargetSpec::None &&
+            ability.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter");
+        if (spec.players != TargetSpec::None && !existingOnEither &&
+            !(onPlayers && !spec.hasCards && spec.isSupported())) {
             reasons.append(QStringLiteral("valid:Player"));
         }
     }
@@ -236,11 +242,17 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
 
 /// RemoveCounterAll: removes counters from every battlefield permanent matching ValidCards$. Either one fixed kind
 /// (`CounterType$ K`) with `AllCounters$ True` or an integer `CounterNum$`, or every kind (`AllCounterTypes$ True`).
-/// Nothing is targeted; ValidZone$, Defined$ and the remember params keep the link manual.
+/// Nothing is targeted; ValidZone$ other than Exile, Defined$ and the remember params keep the link manual.
 QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "CounterType", "CounterNum", "AllCounters", "AllCounterTypes"};
+    static const QSet<QString> allowed = {"ValidCards",  "CounterType",     "CounterNum",
+                                          "AllCounters", "AllCounterTypes", "ValidZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // ZONE-FILTER: the server scans the battlefield, or exile for `ValidZone$ Exile` (suspended cards).
+    if (ability.has(QStringLiteral("ValidZone")) &&
+        ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("param:RemoveCounterAll.ValidZone"));
+    }
     if (!ability.has(QStringLiteral("ValidCards"))) {
         reasons.append(QStringLiteral("valid:RemoveCounterAll.nothing-valid"));
     } else {

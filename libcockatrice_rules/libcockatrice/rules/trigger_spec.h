@@ -19,6 +19,11 @@ namespace rules
 /// What a Forge `T:` line waits for, as far as the server understands it. Parsed once per line; `unsupported`
 /// holds the stable reasons (`trigger:<Mode>`, `trigger-zone:...`, `trigger-valid:...`, `trigger-param:...`) that
 /// keep the trigger manual. The Execute$ chain is checked separately.
+/// The Forge zone names a `T:` line watches from: its `TriggerZones$` list, or, when it writes none, the single
+/// `EffectZone$` zone. Empty when the line names neither (the battlefield). Every place that decides where a trigger is
+/// active reads it, so a watcher is looked for where its line's zone check will accept it.
+QStringList triggerZoneNames(const ScriptAbility &trigger);
+
 struct TriggerSpec
 {
     enum class Event
@@ -205,6 +210,7 @@ struct TriggerSpec
     /// server knows its controller when an effect discards (false: the cause is not read).
     bool validCauseSpellAbility = false;
     PlayerFilter validCausePlayer = PlayerFilter::Any; ///< ... and whose it must be, against the watcher's controller
+    bool notFirstLand = false; ///< LandPlayed triggers: only a land that was not its player's first land play this turn
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Drawn triggers: `FirstCardInDrawStep$ True` (only the first card its drawer draws in a draw step) or `False`
     /// (every card but that one). The server knows the ordinal within the draw step from the turn history.
@@ -292,7 +298,10 @@ struct TriggerSpec
         /// each other player (the type is in TriggerSpec::designationType).
         PlayerWithMostType,
         /// `TriggeredDefender.withMostLife`: no other player has more life than the attacked player.
-        DefenderHasMostLife
+        DefenderHasMostLife,
+        /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
+        /// opponent this declaration does not attack.
+        AttackerHasUnattackedOpponent
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
@@ -415,6 +424,8 @@ struct TriggerSpec
     /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
     /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
+    /// BecomeMonarch triggers: `BeginTurn$ You`, the watcher's controller held the monarchy as the turn began.
+    bool beginTurnMonarchYou = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
     bool sourceSpellOnly = false;

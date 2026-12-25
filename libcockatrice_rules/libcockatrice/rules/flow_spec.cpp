@@ -16,9 +16,12 @@ struct ApiEntry
 };
 
 const ApiEntry kApis[] = {
-    {"DelayedTrigger", FlowSpec::Kind::DelayedTrigger}, {"ImmediateTrigger", FlowSpec::Kind::ImmediateTrigger},
-    {"RepeatEach", FlowSpec::Kind::RepeatEach},         {"Branch", FlowSpec::Kind::Branch},
-    {"GenericChoice", FlowSpec::Kind::GenericChoice},   {"FlipCoin", FlowSpec::Kind::FlipCoin},
+    {"DelayedTrigger", FlowSpec::Kind::DelayedTrigger},
+    {"ImmediateTrigger", FlowSpec::Kind::ImmediateTrigger},
+    {"RepeatEach", FlowSpec::Kind::RepeatEach},
+    {"Branch", FlowSpec::Kind::Branch},
+    {"GenericChoice", FlowSpec::Kind::GenericChoice},
+    {"FlipCoin", FlowSpec::Kind::FlipCoin},
     {"RollDice", FlowSpec::Kind::RollDice},
 };
 
@@ -94,17 +97,11 @@ bool isPositiveInt(const QString &text)
 const QStringList &triggerSideExclusions()
 {
     // Ability-level keys that are not part of the trigger the delayed ability creates.
-    static const QStringList keys = {QStringLiteral("Mode"),
-                                     QStringLiteral("Execute"),
-                                     QStringLiteral("Cost"),
-                                     QStringLiteral("SubAbility"),
-                                     QStringLiteral("SpellDescription"),
-                                     QStringLiteral("StackDescription"),
-                                     QStringLiteral("AILogic"),
-                                     QStringLiteral("Planeswalker"),
-                                     QStringLiteral("Ultimate"),
-                                     QStringLiteral("TgtPrompt"),
-                                     QStringLiteral("TriggerDescription")};
+    static const QStringList keys = {
+        QStringLiteral("Mode"),       QStringLiteral("Execute"),           QStringLiteral("Cost"),
+        QStringLiteral("SubAbility"), QStringLiteral("SpellDescription"),  QStringLiteral("StackDescription"),
+        QStringLiteral("AILogic"),    QStringLiteral("Planeswalker"),      QStringLiteral("Ultimate"),
+        QStringLiteral("TgtPrompt"),  QStringLiteral("TriggerDescription")};
     return keys;
 }
 } // namespace
@@ -163,12 +160,13 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 }
                 out.thisTurn = isTrue(line, "ThisTurn");
                 out.nextTurn = isTrue(line, "NextTurn");
-                rejectParams(line, {QStringLiteral("OptionalDecider")}, line.api, r);
             } else {
                 // The "when you do" trigger fires at once; only the remembered values travel with it.
                 for (const auto &pair : line.params) {
-                    if (pair.first == QLatin1String("RememberObjects") || pair.first == QLatin1String("TriggerAmount") ||
-                        pair.first == QLatin1String("RememberSVarAmount") || pair.first == QLatin1String("RememberEach")) {
+                    if (pair.first == QLatin1String("RememberObjects") ||
+                        pair.first == QLatin1String("TriggerAmount") ||
+                        pair.first == QLatin1String("RememberSVarAmount") ||
+                        pair.first == QLatin1String("RememberEach")) {
                         out.triggerParams.append({pair.first, pair.second.trimmed()});
                     }
                 }
@@ -189,6 +187,14 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
             out.repeatPlayers = p(line, "RepeatPlayers");
             out.repeatCards = p(line, "RepeatCards");
             out.repeatDefined = p(line, "DefinedCards");
+            // RepeatTargeted$ True / Targeted: one pass per chosen target card, the same loop as DefinedCards$
+            // Targeted. (TargetedPlayer iterates players and stays refused below.)
+            const QString targetedFlag = p(line, "RepeatTargeted");
+            const bool targetedCards =
+                targetedFlag == QLatin1String("True") || targetedFlag == QLatin1String("Targeted");
+            if (targetedCards && out.repeatDefined.isEmpty()) {
+                out.repeatDefined = QStringLiteral("Targeted");
+            }
             out.repeatTypes = p(line, "RepeatTypesFrom");
             out.repeatZone = p(line, "Zone");
             const int sources = !out.repeatPlayers.isEmpty() + !out.repeatCards.isEmpty() +
@@ -204,11 +210,19 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                 out.repeatSub = resolveAbility(face, p(line, "RepeatSubAbility"), r);
             }
             rejectParams(line,
-                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("AmountFromVotes"),
-                          QStringLiteral("NextTurnForEachPlayer"), QStringLiteral("RepeatOptionalForEachPlayer"),
-                          QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
+                         {QStringLiteral("RepeatSpellAbilities"), QStringLiteral("NextTurnForEachPlayer"),
+                          QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("ChooseOrder"),
                           QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
+            // VOTE-COUNTS: AmountFromVotes$ is read only on a loop over the cards a card vote remembered
+            // (`DefinedCards$ Remembered` with `UseImprinted$ True`); RepeatEachPlan checks the rest.
+            if (line.has(QStringLiteral("AmountFromVotes")) && (out.repeatDefined != QLatin1String("Remembered") ||
+                                                                p(line, "UseImprinted") != QLatin1String("True"))) {
+                r << QStringLiteral("param:RepeatEach.AmountFromVotes");
+            }
+            if (line.has(QStringLiteral("RepeatTargeted")) && !targetedCards) {
+                r << QStringLiteral("param:RepeatEach.RepeatTargeted"); // TargetedPlayer: a pass per player
+            }
             const QString first = p(line, "StartingWith");
             if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||
                                      (first != QLatin1String("You") && first != QLatin1String("Opponent")))) {

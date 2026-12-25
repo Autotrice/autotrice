@@ -564,13 +564,27 @@ TEST(CopyPermanentRememberTokens, NothingReadingThemIsNotFlagged)
     EXPECT_TRUE(s.isSupported());
 }
 
+// Read since #3035: Life of the Party goads the tokens, Jaxis, the Troublemaker gives them a trigger.
+TEST(CopyPermanentRememberTokens, GoadAndAnimateOnTheTokensAreReadAndFlagged)
+{
+    for (const char *reader : {"DB$ Goad | Defined$ Remembered | Duration$ Permanent | SubAbility$ DBCleanup",
+                               "DB$ Animate | Defined$ Remembered | Triggers$ Dies | SubAbility$ DBCleanup"}) {
+        const QMap<QString, QString> svars = {{"DBRead", reader}, {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
+        const CopySpec s =
+            parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBRead", svars);
+        EXPECT_TRUE(s.isSupported()) << reader << s.unsupported.join(",").toStdString();
+        EXPECT_TRUE(s.tokensReadLater) << reader;
+    }
+}
+
 TEST(CopyPermanentRememberTokens, OtherReadersStayManual)
 {
-    for (const char *reader : {"DB$ Goad | Defined$ Remembered | SubAbility$ DBCleanup",
-                               "DB$ ChangeZoneAll | ChangeType$ Card.token+!IsRemembered | Origin$ Battlefield | "
-                               "Destination$ Exile",
-                               "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | Optional$ True",
-                               "DB$ PutCounter | ValidTgts$ Creature | Defined$ Remembered | CounterType$ P1P1"}) {
+    for (const char *reader :
+         {"DB$ Tap | Defined$ Remembered | SubAbility$ DBCleanup", "DB$ Goad | ValidTgts$ Creature.!IsRemembered",
+          "DB$ ChangeZoneAll | ChangeType$ Card.token+!IsRemembered | Origin$ Battlefield | "
+          "Destination$ Exile",
+          "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | Optional$ True",
+          "DB$ PutCounter | ValidTgts$ Creature | Defined$ Remembered | CounterType$ P1P1"}) {
         const QMap<QString, QString> svars = {{"DBRead", reader}, {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
         CopySpec s;
         ASSERT_TRUE(CopySpec::parse(
