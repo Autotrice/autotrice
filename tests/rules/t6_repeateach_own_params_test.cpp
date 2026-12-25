@@ -101,9 +101,9 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
 {
     // Each names a different loop set or asks the RepeatEach itself to target: the resolver has no pass list for it.
     for (const char *header :
-         {"RepeatPlayers$ NonOpponent", "RepeatPlayers$ Targeted",
-          "RepeatPlayers$ TargetedAndYou", "RepeatPlayers$ TargetedController", "RepeatPlayers$ ImprintedOwner",
-          "RepeatPlayers$ RememberedController", "RepeatPlayers$ .Chosen", "RepeatPlayers$ OppNonRememberedController",
+         {"RepeatPlayers$ NonOpponent", "RepeatPlayers$ Targeted", "RepeatPlayers$ TargetedAndYou",
+          "RepeatPlayers$ TargetedController", "RepeatPlayers$ ImprintedOwner", "RepeatPlayers$ RememberedController",
+          "RepeatPlayers$ .Chosen", "RepeatPlayers$ OppNonRememberedController",
           "RepeatPlayers$ Player.HasCardsInHand_Card_LTX", "RepeatPlayers$ TriggeredAttackedTarget",
           "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
           "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl", "RepeatPlayers$ Player | RepeatTargeted$ True",
