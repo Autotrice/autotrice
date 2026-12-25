@@ -4430,11 +4430,20 @@ DamageBodyHit damageBody(Server_Game *game,
             const bool inSlice =
                 (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
                  (bySource || byTarget ||
-                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered)) ||
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                  // t8-627: a redirect to the Effect's card or its controller
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Controller)) ||
                 // t8-483: an Effect-held run chain the damage chain planner can run (Soul Echo's "remove an echo
                 // counter instead") is planned like a permanent's, with the Effect's card as its source.
                 (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
-            if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice ||
+            // CR 614.9: a redirect to the Effect's own card has nowhere to send the damage once that permanent has
+            // left the battlefield (Kjeldoran Royal Guard dies): the line is skipped and the damage is dealt normally.
+            const bool holderGone = spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder &&
+                                    (!entry.card || !entry.card->getZone() ||
+                                     entry.card->getZone()->getName() != QLatin1String(ZoneNames::TABLE));
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),

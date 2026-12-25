@@ -2381,8 +2381,9 @@ public:
                                     origin == QLatin1String(ZoneNames::GRAVE) ||
                                     origin == QLatin1String(ZoneNames::SIDEBOARD) ||
                                     (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
-        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-                              (!boundedRandom && !randomOriginOk))) {
+        if (spec.atRandom &&
+            ((ctx.targeted && !(playerPick && origin == QLatin1String(ZoneNames::GRAVE))) || !spec.defined.isEmpty() ||
+             graveOrExile || !spec.chooser.isEmpty() || (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -3148,7 +3149,8 @@ public:
                             continue;
                         }
                         bool unsure = false;
-                        if (!effecthandlers::attachedToRefusal(ctx, returning, taker ? taker : targets.first().controller, permanent, p,
+                        if (!effecthandlers::attachedToRefusal(ctx, returning,
+                                                               taker ? taker : targets.first().controller, permanent, p,
                                                                nullptr, &unsure)
                                  .isEmpty()) {
                             if (unsure) {
@@ -4245,7 +4247,11 @@ private:
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.ownerId = holderOf(card)->getPlayerId();
-            facts.youOwn = yours;
+            // A pick from the targeted player's own zone: "YouOwn" / "OppOwn" are read from the ability's controller,
+            // not from whoever's zone is picked. Other picks keep the picker as "you" (an opponent paying a cost).
+            facts.youOwn = ctx.targetPlayer && ctx.caster && holderOf(card) == ctx.targetPlayer
+                               ? holderOf(card) == ctx.caster
+                               : yours;
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
@@ -5382,7 +5388,8 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
+            if (const QString reason =
+                    effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }
