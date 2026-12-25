@@ -66,7 +66,7 @@ TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
     EXPECT_EQ(declared.unsupported, QStringList{QStringLiteral("valid:hadToAttackThisCombat")});
 
     const TriggerSpec goadedBatch = specOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X");
-    EXPECT_EQ(goadedBatch.unsupported, QStringList{QStringLiteral("valid:IsGoaded")});
+    EXPECT_TRUE(goadedBatch.unsupported.isEmpty()); // t8-696: the declared attackers carry the goad fact too
 }
 
 // A damage trigger's ValidSource$ is the card that dealt the damage: enlisted and had-to-attack have no fact there

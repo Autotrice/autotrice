@@ -1,6 +1,7 @@
 // T8-395: Protection keyword forms (part 1). A static or Animate grant of a Protection quality that ProtectionSpec
-// already reads (the controlling player, the chosen player, the chosen name, a mana value against a chosen number or
-// parity) is understood; qualities with no reader stay manual. Scripts are the real card shapes, not card names.
+// already reads (the controlling player, the player the granting permanent chose, a chosen name on its controller) is
+// understood; qualities with no reader, or whose choice the server doesn't keep (number, parity), stay manual. Scripts
+// are the real card shapes, not card names.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -35,27 +36,47 @@ TEST(T8_395ProtectionP1, EachOpponentIsGrantable)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-TEST(T8_395ProtectionP1, ChosenPlayerIsGrantable)
+TEST(T8_395ProtectionP1, ChosenPlayerIsReadOnlyWhereTheGrantorsChoiceIsKnown)
 {
-    EXPECT_TRUE(grantable(QStringLiteral("Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName")));
+    const QString keyword = QStringLiteral("Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName");
+    EXPECT_TRUE(isChosenPlayerProtection(keyword));
+    // A copy or an effect that hands the keyword on has no chosen player to read.
+    EXPECT_FALSE(grantable(keyword));
+    EXPECT_FALSE(isChosenPlayerProtection(QStringLiteral("Protection:Player.Opponent")));
 }
 
-TEST(T8_395ProtectionP1, ChosenNameIsGrantable)
+TEST(T8_395ProtectionP1, TheNamedPlayersSourcesAreStopped)
 {
-    EXPECT_TRUE(grantable(QStringLiteral("Protection:ChosenName")));
+    const ProtectionSpec spec = ProtectionSpec::parse(playerProtectionKeyword(2));
+    CardFacts facts;
+    EXPECT_EQ(spec.matches(facts), Match::Unknown) << "nobody is known to control the source";
+    facts.controllerId = 2;
+    EXPECT_EQ(spec.matches(facts), Match::Yes);
+    facts.controllerId = 1;
+    EXPECT_EQ(spec.matches(facts), Match::No);
 }
 
-TEST(T8_395ProtectionP1, ManaValueAgainstChosenNumberIsGrantable)
+TEST(T8_395ProtectionP1, ChosenNameNumberAndParityOnAPermanentStayManual)
 {
-    EXPECT_TRUE(
-        grantable(QStringLiteral("Protection:Card.cmcNEChosenNumber,Emblem:each mana value other than ChosenNumber")) ||
-        grantable(QStringLiteral("Protection:Card.cmcNEChosenNumber")));
+    // The server doesn't keep the number or parity, so the protection would never apply.
+    for (const char *k :
+         {"Protection:ChosenName", "Protection:Card.cmcNEChosenNumber,Emblem:each mana value other than ChosenNumber",
+          "Protection:Card.cmcNEChosenNumber",
+          "Protection:Card.cmcChosenEvenOdd,Emblem.cmcChosenEvenOdd:each mana value of chosenEvenOdd."}) {
+        EXPECT_FALSE(grantable(QString::fromLatin1(k))) << k;
+        EXPECT_FALSE(reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ %1\n")
+                                   .arg(QString::fromLatin1(k)))
+                         .isEmpty())
+            << k;
+    }
 }
 
-TEST(T8_395ProtectionP1, ChosenParityIsGrantable)
+TEST(T8_395ProtectionP1, ARemovedProtectionMatchesByQuality)
 {
-    EXPECT_TRUE(grantable(
-        QStringLiteral("Protection:Card.cmcChosenEvenOdd,Emblem.cmcChosenEvenOdd:each mana value of chosenEvenOdd.")));
+    EXPECT_TRUE(keywordRemovalMatches(QStringLiteral("Protection:Player.Opponent"),
+                                      QStringLiteral("Protection:Player.Opponent:each of your opponents")));
+    EXPECT_FALSE(
+        keywordRemovalMatches(QStringLiteral("Protection:Player.Opponent"), QStringLiteral("Protection:Card.Red:red")));
 }
 
 TEST(T8_395ProtectionP1, NotedTypeStaysManual)
@@ -65,7 +86,6 @@ TEST(T8_395ProtectionP1, NotedTypeStaysManual)
 
 TEST(T8_395ProtectionP1, UnreadQualitiesStayManual)
 {
-    EXPECT_FALSE(grantable(QStringLiteral("Protection:Card.ColorsYouCtrl:colorsYouCtrl:Card.CardUID_HostCardUID")));
     EXPECT_FALSE(grantable(QStringLiteral("Protection:Player.Nonsense")));
 }
 
@@ -93,14 +113,14 @@ TEST(T8_395ProtectionP1, AnimateGrantsEachOpponentProtection)
     }
 }
 
-TEST(T8_395ProtectionP1, SelfGrantsWithChosenValuesAreSupported)
+TEST(T8_395ProtectionP1, ASelfGrantFromTheChosenPlayerIsSupported)
 {
-    for (const char *line :
-         {"S:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ "
-          "Protection:Player.PlayerUID_ChosenPlayerUID:ChosenPlayerName",
-          "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ "
-          "Protection:Card.cmcChosenEvenOdd,Emblem.cmcChosenEvenOdd:each mana value of chosenEvenOdd."}) {
-        EXPECT_TRUE(reasonsOf(QString::fromLatin1(line) + QLatin1Char('\n')).isEmpty()) << line;
+    for (const char *affected : {"Affected$ Card.Self", "AffectedDefined$ Self"}) {
+        const QStringList reasons = reasonsOf(QStringLiteral("S:Mode$ Continuous | %1 | AddKeyword$ "
+                                                             "Protection:Player.PlayerUID_ChosenPlayerUID:"
+                                                             "ChosenPlayerName\n")
+                                                  .arg(QString::fromLatin1(affected)));
+        EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
     }
     EXPECT_FALSE(
         reasonsOf(

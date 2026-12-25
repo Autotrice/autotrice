@@ -63,12 +63,16 @@ struct Watcher
     // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
     int effectId = -1;
     bool extraTurnDelayed = false;
+    bool delayedEffect = false; ///< a delayed trigger: its X reads the registering card (live, else its LKI)
     QString delayedExecute;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
     Prepared effectPrep;
     // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
     // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
     bool granted = false;
+    /// The players the card that granted the trigger remembered (`Player.OriginalHostRemembered`), when it is known.
+    QList<int> grantHostPlayers;
+    bool grantHostPlayersKnown = false;
     QStringList grantSvars; ///< the trigger SVars of the granting face, parallel to effectPrep.specs
     QString grantName;      ///< the granting card, whose face holds the SVars
     QString grantProviderId;
@@ -192,6 +196,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+    }
+    if (event.kind == rules::TriggerSpec::Event::DamageDone && event.combatDamage && event.turnPlayerId >= 0) {
+        // Combat damage: the attacking player is the turn player, even when a blocker was the damage source.
+        // The DamageDone scope never sets hasTriggeredAttackerController, so this must not be nested under it.
+        record.attackerController = event.turnPlayerId;
     }
     if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
@@ -371,6 +380,26 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
                         extra.eventTargetZoneChanges);
     appendUniquePlayers(record.eventTargetPlayers, extra.eventTargetPlayers);
     return record;
+}
+
+/// Marks @p record when the offering permanent is itself the card that left the battlefield: alone (its Dies or
+/// ZoneChanged event) or as one of a ChangesZoneAll batch, whose facts then become its last-known ones.
+void noteDepartedSource(TriggerEventRecord &record,
+                        const Watcher &watcher,
+                        const Candidate &candidate,
+                        const TriggerEvent &event)
+{
+    if (watcher.card || watcher.leaverEvent != candidate.event) {
+        return;
+    }
+    if (watcher.leaverCard >= 0) {
+        record.cardIsSource = true; // only a card that left a battlefield is made a batch leaver
+        record.cardLki = event.batch.value(watcher.leaverCard).facts;
+        record.cardLkiController = event.batch.value(watcher.leaverCard).controllerId;
+        return;
+    }
+    record.cardIsSource =
+        event.kind == rules::TriggerSpec::Event::Dies || event.originZone == QLatin1String(ZoneNames::TABLE);
 }
 
 /// The record a Ward offer carries: the targeting spell and its controller (who pays or has it countered).
@@ -734,15 +763,10 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : buff.addTriggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            const QString triggerZones = line.param(QStringLiteral("TriggerZones")).trimmed();
-            if (!triggerZones.isEmpty()) {
-                bool here = false; // only a trigger naming Battlefield watches from it
-                for (const QString &raw : triggerZones.split(QLatin1Char(','))) {
-                    here = here || raw.trimmed() == QStringLiteral("Battlefield");
-                }
-                if (!here) {
-                    spec.unsupported.append(QStringLiteral("zone")); // never matches here
-                }
+            // Only a trigger naming no zone or the battlefield watches from it.
+            const QStringList zones = rules::triggerZoneNames(line);
+            if (!zones.isEmpty() && !zones.contains(QStringLiteral("Battlefield"))) {
+                spec.unsupported.append(QStringLiteral("zone")); // never matches here
             }
             if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
@@ -766,6 +790,8 @@ void offerTriggers(Server_Game *game,
                 Watcher watcher{
                     card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), watchers[w].controller};
                 watcher.granted = true;
+                watcher.grantHostPlayers = line.hostPlayers;
+                watcher.grantHostPlayersKnown = line.hostPlayersKnown;
                 watcher.grantSvars = line.svars;
                 // A gained trigger is printed on the card the ability comes from: the offer is named after that card,
                 // whose SVars hold the Execute$ chain. An AddTrigger$ grant is named after its grantor.
@@ -794,10 +820,11 @@ void offerTriggers(Server_Game *game,
                         -1,
                         source.card ? source.card->getName() : source.sourceName,
                         source.card ? source.card->getProviderId() : source.sourceProviderId,
-                        source.card ? source.card->getActiveFace() : source.sourceActiveFace,
+                        source.sourceActiveFace,
                         source.controller};
         watcher.effectId = source.effectId;
         watcher.extraTurnDelayed = source.extraTurnDelayed;
+        watcher.delayedEffect = source.delayed;
         watcher.delayedExecute = source.delayedExecute;
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
@@ -830,8 +857,8 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
-    // TriggerZones$: a card outside the battlefield is a watcher too, but only for the triggers that name its zone
-    // (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
+    // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
     // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
@@ -859,11 +886,7 @@ void offerTriggers(Server_Game *game,
                 bool names = false;
                 for (int f = 0; lookup && f < lookup.script->faces.size() && !names; ++f) {
                     for (const rules::ScriptAbility &trigger : lookup.script->faces[f].triggers) {
-                        const QStringList listed =
-                            trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','));
-                        for (const QString &raw : listed) {
-                            names = names || raw.trimmed() == forgeZone;
-                        }
+                        names = names || rules::triggerZoneNames(trigger).contains(forgeZone);
                     }
                 }
                 if (names) {
@@ -892,11 +915,8 @@ void offerTriggers(Server_Game *game,
                     for (const QString &name : buff.addTriggers) {
                         const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                         rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-                        bool here = false; // only the trigger that names this zone watches from it
-                        for (const QString &raw : line.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','))) {
-                            here = here || raw.trimmed() == forgeZone;
-                        }
-                        if (!here) {
+                        // Only the trigger that names this zone watches from it.
+                        if (!rules::triggerZoneNames(line).contains(forgeZone)) {
                             spec.unsupported.append(QStringLiteral("zone")); // never matches here
                         }
                         if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
@@ -1278,22 +1298,67 @@ void offerTriggers(Server_Game *game,
     // (an Effect-hosted trigger) or no single X leaves the value unknown, so the test answers Unknown and the
     // trigger is never offered on a guess.
     auto bindSpellX = [&](rules::SpellFacts &spell, const rules::TriggerSpec &spec, const rules::CardFace &face,
-                          const Server_Card *source, const Server_Player *controller) {
+                          const Server_Card *source, const Server_Player *controller,
+                          const EffectStatic *lki = nullptr) {
         spell.card.xValue.reset();
+        // SHARES-VALID-REF: a `SharesColorWith Valid <selector>` test reads the cards that selector matches on the
+        // board now, as the watcher's controller sees them (Invoke Prejudice). Refilled per watcher.
+        spell.card.selectorRefs.clear();
+        // `sharesNameWith Remembered.ExiledWithSource` reads as the `Exiled` slot: the cards the watcher exiled and
+        // still holds in exile (Circle of Confinement). That is its recorded exile set plus the cards it remembers
+        // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
+        spell.card.exiledRef = rules::CardFacts::CardSetRef();
+        if (source && game) {
+            QSet<const Server_Card *> held = serverrules::exiledWithHost(game, source);
+            const bool remembersKnown = source->isRememberedKnown();
+            if (remembersKnown) {
+                for (const Server_Card *remembered : source->getRememberedCards()) {
+                    if (remembered && remembered->getZone() &&
+                        remembered->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                        held.insert(remembered);
+                    }
+                }
+            }
+            rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
+            names.known = remembersKnown || !held.isEmpty();
+            for (const Server_Card *exiled : held) {
+                const rules::CardFacts cf =
+                    serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
+                if (cf.nameKnown) {
+                    if (!names.names.contains(cf.name)) {
+                        names.names.append(cf.name);
+                    }
+                } else if (!cf.nameless) {
+                    names.known = false;
+                }
+            }
+        }
+        if (controller) {
+            for (const rules::ValidSelector &each : spec.spellFilter.selectors()) {
+                serverrules::fillSelectorRefFacts(spell.card, each, game, *library, controller->getPlayerId(), source);
+            }
+        }
         const QString xVar = spec.spellFilter.usesX() ? spec.spellFilter.xVar() : QString();
-        if (!source || xVar.isEmpty()) {
+        if ((!source && !(lki && lki->lkiZoneChanges >= 0)) || xVar.isEmpty()) {
             return;
         }
         const QList<Server_Player *> countPlayers = serverrules::livePlayers(game);
         rules::BoardView board = serverrules::buildBoard(countPlayers, *library, controller, source,
                                                          serverrules::anyTypeChangingStatic(countPlayers, *library));
-        const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
-        if (own.countersKnown) {
-            board.sourceCounters = own.counters;
-        }
-        if (own.powerKnown) {
-            board.sourcePower = own.power;
-            board.sourceToughness = own.toughness;
+        if (lki) {
+            // CR 608.2h: the source left the battlefield (or is gone): its last values there stand in.
+            board.sourceCounters = lki->lkiCounters;
+            board.sourcePower = lki->lkiPower;
+            board.sourceToughness = lki->lkiToughness;
+        } else {
+            const rules::CardFacts own = serverrules::factsOf(*library, source, true, true);
+            if (own.countersKnown) {
+                board.sourceCounters = own.counters;
+            }
+            if (own.powerKnown) {
+                board.sourcePower = own.power;
+                board.sourceToughness = own.toughness;
+            }
         }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
@@ -1618,6 +1683,11 @@ void offerTriggers(Server_Game *game,
                 context.rollNumber = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollNumber : -1;
                 // LifeAmount$: how much life the LifeLost event took.
                 context.lifeLostAmount = event.kind == rules::TriggerSpec::Event::LifeLost ? event.eventAmount : 0;
+                if (event.kind == rules::TriggerSpec::Event::LifeLost) {
+                    // ValidCause$: the spell or ability that made them lose life, and whose controller that was.
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                }
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
                 context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
@@ -1636,6 +1706,8 @@ void offerTriggers(Server_Game *game,
                 const Server_Card *host = source ? source->getParentCard() : nullptr;
                 context.turnPlayerIsEnchanted =
                     source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
+                context.turnPlayerIsChosen =
+                    source && event.turnPlayerId >= 0 && source->getChosenPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
                 // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's
@@ -1808,6 +1880,19 @@ void offerTriggers(Server_Game *game,
                         context.damageTargetIsRemembered =
                             watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
                     }
+                    // `Player.OriginalHostRemembered`: the players the card that granted this trigger remembered
+                    // (a printed trigger's host is the watcher card itself).
+                    context.damageTargetIsOriginalHostRemembered = false;
+                    if (damagedPlayer) {
+                        if (watcher.granted) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.grantHostPlayersKnown &&
+                                watcher.grantHostPlayers.contains(event.damagedPlayerId);
+                        } else if (watcher.card && watcher.card->isRememberedKnown()) {
+                            context.damageTargetIsOriginalHostRemembered =
+                                watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                        }
+                    }
                     // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
                     context.damageTargetMoreLandsThanYou = false;
                     if (damagedPlayer) {
@@ -1908,6 +1993,7 @@ void offerTriggers(Server_Game *game,
                     context.declaredAttacked.clear();
                     context.attackedPlayerIds.clear();
                     context.attackedPlayersKnown = true;
+                    context.attackerControllerId = event.controllerId;
                     declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
@@ -1928,7 +2014,8 @@ void offerTriggers(Server_Game *game,
                         context.declaredAttacked.append(rules::attackedFactsOf(target));
                         // PlayerCountDefinedTriggeredAttackedTargetAndYou: the attacked players, once each (a
                         // declaration can put several attackers on one player).
-                        if (other.defenderPlayerId >= 0 &&
+                        // An attacked planeswalker or battle is not its controller being attacked.
+                        if (other.defenderPlayerId >= 0 && other.defenderCardId < 0 &&
                             !context.attackedPlayerIds.contains(other.defenderPlayerId)) {
                             context.attackedPlayerIds.append(other.defenderPlayerId);
                         }
@@ -2044,7 +2131,21 @@ void offerTriggers(Server_Game *game,
                 }
                 // X binding (t8-191): the spell filter's SVar test reads the watcher's value before matching.
                 if (rule->subjectIsSpell) {
-                    bindSpellX(context.spell, spec, *prep.face, watcher.card.data(), watcher.controller);
+                    // A delayed trigger's X (`Count$CardPower` of the card that made it) reads that card's live value
+                    // while it is the same object on the battlefield, else its last-known values (CR 608.2h, 400.7).
+                    const Server_Card *xSource = watcher.card.data();
+                    const EffectStatic *xLki = nullptr;
+                    if (!xSource && watcher.delayedEffect) {
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id != watcher.effectId) {
+                                continue;
+                            }
+                            xSource = serverrules::liveDelayedSource(game, entry);
+                            xLki = xSource ? nullptr : &entry;
+                            break;
+                        }
+                    }
+                    bindSpellX(context.spell, spec, *prep.face, xSource, watcher.controller, xLki);
                 }
                 // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
                 // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main
@@ -2142,7 +2243,13 @@ void offerTriggers(Server_Game *game,
                     const QString destination =
                         event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
                     QSet<int> disabledBatch;
-                    if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                    // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
+                    // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
+                    const bool dashReturn =
+                        prep.face && i < prep.face->triggers.size() &&
+                        prep.face->triggers.at(i).param(QStringLiteral("Execute")) == QLatin1String("DashSchedule");
+                    if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (watcher.card || watcher.leaverEvent >= 0)) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         for (const Doubler &disabler : disablers) {
                             const bool covers =
@@ -2513,7 +2620,8 @@ void offerTriggers(Server_Game *game,
                         (watcher.card ? watcher.zone == table
                                       : (watcher.leaverEvent >= 0 &&
                                          events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::Cycled));
-                    if (!doublers.isEmpty() && watcher.effectId < 0 && (permanentWatcher || !watcher.zone.isEmpty())) {
+                    if (!doublers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (permanentWatcher || !watcher.zone.isEmpty())) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         if (watcherFacts.typesKnown) {
                             const bool isDeclared = event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
@@ -2543,6 +2651,7 @@ void offerTriggers(Server_Game *game,
                                 bool causeOk = true;
                                 switch (st.cause) {
                                     case Cause::None:
+                                    case Cause::Room: // a dungeon's room ability: venture_handler doubles it
                                         break;
                                     case Cause::Moved:
                                     case Cause::Subject:
@@ -2950,7 +3059,10 @@ void offerTriggers(Server_Game *game,
         // the resolver counts, and checks again for offers made together).
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
-            watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+            watcher.card->getActivationCount(
+                rules::TriggerSpec::resolvedKey(face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger)
+                                                     : c.trigger),
+                turnEpoch) >= resolvedLimit;
         bool ownToken = false;
         if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
             perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
@@ -2990,6 +3102,9 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
+            noteDepartedSource(member.event, watcher, c, event);
+            // A watcher that left in the same move has no card here, as for the offer's first member.
+            member.chosenPlayerId = watcher.card ? watcher.card->getChosenPlayerId() : -1;
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -3108,7 +3223,9 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(recordFor(game, c, event));
+        TriggerEventRecord record = recordFor(game, c, event);
+        noteDepartedSource(record, watcher, c, event);
+        offer->setOfferedEvent(record);
         if (fromEffect) {
             // SPAWNER-REF: a delayed trigger carries the record of the trigger that made it, so its chain's
             // `Spawner>` subjects read the original event instead of this offer's own.
@@ -3283,6 +3400,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // BecomesPlotted: the plot special action or an AlterAttribute marked a card plotted.
+        Event::BecomesPlotted,
         // GiveGift: the gift a spell promised at cast time is given during its resolve.
         Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
@@ -3385,7 +3504,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_reason(warning.toStdString());
             }
-            ges.enqueueGameEvent(notice, player->getPlayerId());
+            enqueueRefusal(notice, player->getPlayerId(), nullptr, ges, RefusalAbout::Resolve);
             recomputeStatics(ges);
         }
         if (!progressed) {

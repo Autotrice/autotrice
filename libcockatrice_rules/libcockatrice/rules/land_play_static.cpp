@@ -43,7 +43,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Player", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key)) {
+            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         if (key == QLatin1String("ValidCard")) {
@@ -67,8 +67,11 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             }
             continue;
         }
-        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster") ||
-                       key == QLatin1String("IgnoreEffectCost"))) {
+        if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+            result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+            continue;
+        }
+        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster"))) {
             continue; // the Continuous part's Affected$, or the CastRestriction part's keys
         }
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
@@ -161,7 +164,7 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
-            StaticCondition::isGateKey(key)) {
+            StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         result.reasons.append(QStringLiteral("static-param:Continuous.") + key);

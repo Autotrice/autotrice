@@ -97,6 +97,9 @@ public:
 const char *kScripts[][2] = {
     {"adapter", "Name:Test Adapter\nManaCost:2 G\nTypes:Creature Crab\nPT:4/4\n"
                 "A:AB$ PutCounter | Cost$ 0 | Adapt$ 1\n"},
+    {"hued", "Name:Test Hued\nManaCost:G W\nTypes:Creature Elf\nPT:2/2\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNumPerDefined$ X\n"
+             "SVar:X:Count$CardNumColors\n"},
     {"monster", "Name:Test Monster\nManaCost:2 G\nTypes:Creature Hydra\nPT:5/5\n"
                 "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ X\n"
                 "SVar:X:Count$xPaid\n"
@@ -170,7 +173,7 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -635,6 +638,19 @@ TEST_F(CounterDefinedTest, AdaptPutsCountersOnlyWithNone)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(crab, "+1/+1"), 0);
+}
+
+// CounterNumPerDefined$ reads the subject's own facts (Count$CardNumColors needs the source card on the board).
+TEST_F(CounterDefinedTest, PerDefinedAmountReadsTheSubjectsColors)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Hued", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], elf, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(elf, "+1/+1"), 2); // green and white
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(elf, "+1/+1"), 0);
 }
 
 TEST_F(CounterDefinedTest, MonstrosityPutsCountersOnceAndUndoes)

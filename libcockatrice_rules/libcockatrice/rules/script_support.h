@@ -113,6 +113,7 @@ struct TriggerScope
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
@@ -202,11 +203,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
 
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
-
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
 /// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
@@ -266,6 +262,11 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// of the chain chose (and `TargetedController` as the controller of the card it chose). The rules check and the
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
+
+/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
+/// hosting zone) is not read; @p reasons (when given) gets why.
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
 
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);

@@ -388,7 +388,8 @@ public:
                     }
                     return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));
                 }
-                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
+                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId(),
+                                              damager.card) > 0) {
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
@@ -424,7 +425,7 @@ public:
                     return refuse(QStringLiteral("%1 has no poison counter; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }
-                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1) > 0) {
+                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1, damager.card) > 0) {
                     return refuse(QStringLiteral("%1 has a damage prevention shield; do it by hand")
                                       .arg(QString::fromStdString(victim->getUserInfo()->name())));
                 }

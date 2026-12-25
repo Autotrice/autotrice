@@ -5,6 +5,7 @@
 
 #include "repeat_each.h"
 
+#include "copy_spec.h"
 #include "count_expr.h"
 #include "effect_registry.h"
 #include "flow_spec.h"
@@ -156,9 +157,11 @@ QStringList rememberedWords(const QString &value)
 /// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
 bool playerPassWords(const QString &value)
 {
+    // RememberedCard only appears as a shares-with reference (`sharesCardTypeWith RememberedCard`): the pass keeps the
+    // chain's remembered cards, so the reference reads them; the selector reader refuses any other use.
     static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
                                         "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
-                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn", "RememberedCard"};
     const QStringList found = rememberedWords(value);
     return !found.isEmpty() &&
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
@@ -516,6 +519,29 @@ bool parseIterationAmount(const QString &text, const QMap<QString, QString> &sva
     return false;
 }
 
+/// Whether a link after @p loop (its `SubAbility$` chain) reads `Remembered`, which holds what the passes remembered.
+bool readsRememberedAfter(const ScriptAbility &loop, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    QString next = loop.param(QStringLiteral("SubAbility")).trimmed();
+    while (!next.isEmpty() && !seen.contains(next)) {
+        seen.insert(next);
+        const ScriptAbility after = ScriptAbility::parse(svars.value(next));
+        if (!after.isValid()) {
+            return false; // the chain stays unsupported there
+        }
+        if (after.api != QLatin1String("Cleanup")) {
+            for (const auto &param : after.params) {
+                if (param.second.contains(QLatin1String("Remembered"))) {
+                    return true;
+                }
+            }
+        }
+        next = after.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
 bool takesCountAmount(const QString &api, const QString &key)
 {
     return (api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
@@ -774,14 +800,40 @@ linkfacts::Facts playerStatFacts(const QString &stat)
     return facts;
 }
 
+/// +1 when the link runs only if its spell was kicked (`Condition$ Kicked`), -1 when only if it was not (a
+/// `ConditionCheckSVar$` on `Count$TimesKicked` compared `EQ0`), 0 otherwise. Opposite gates exclude each other.
+int kickGate(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    if (link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked") &&
+        !link.has(QStringLiteral("ConditionCheckSVar"))) {
+        return 1;
+    }
+    const QString check = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    if (!check.isEmpty() && !link.has(QStringLiteral("Condition")) &&
+        svars.value(check).trimmed() == QLatin1String("Count$TimesKicked") &&
+        link.param(QStringLiteral("ConditionSVarCompare")).trimmed() == QLatin1String("EQ0")) {
+        return -1;
+    }
+    return 0;
+}
+
 /// True when a link before @p index of the pass writes what the player-stat amount at @p index reads (Pox: the
 /// discard after the life loss is fine, the life loss writes only life).
-bool earlierLinkDisturbsStat(int index, const QString &stat, const QList<ScriptAbility> &chain)
+bool earlierLinkDisturbsStat(int index,
+                             const QString &stat,
+                             const QList<ScriptAbility> &chain,
+                             const ScriptAbility &self,
+                             const QMap<QString, QString> &svars)
 {
     linkfacts::Reads reads;
     reads.facts = playerStatFacts(stat);
     linkfacts::Writes before;
     for (int i = 0; i < index && i < chain.size(); ++i) {
+        // AFTER-EFFECT: a link gated on "not kicked" never runs when this one (gated on "kicked") does, so its
+        // writes cannot make a stat read for the kicked case stale (Maddening Cacophony's two mills).
+        if (kickGate(chain.at(i), svars) * kickGate(self, svars) < 0) {
+            continue;
+        }
         before.add(chain.at(i));
     }
     return linkfacts::conflicts(reads, before);
@@ -1048,10 +1100,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
         // `ClearRememberedBeforeLoop$ True`: read only over named players (checked below).
         "ClearRememberedBeforeLoop",
+        // `NextTurnForEachPlayer$ True`: each pass's Effect starts on that player's next turn (checked below).
+        "NextTurnForEachPlayer",
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
-        "IsCurse", "PrecostDesc"};
+        "IsCurse", "PrecostDesc",
+        // When the spell may be cast (Mirror Match), enforced where it is cast, not by the loop.
+        "ActivationPhases"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -1086,10 +1142,23 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.over = Over::Types;
         plan.typesFrom = typesFrom;
         parseTypesFrom(typesFrom, plan, r);
+    } else if (cards == QLatin1String("Card.ChosenCard")) {
+        // Sylvan Library: a pool of exactly the chosen cards is the `DefinedCards$ ChosenCard` loop written as a
+        // selector. Zone$ only says where they are (for the order prompt), as on that form.
+        plan.over = Over::DefinedCards;
+        plan.deferred = true;
+        plan.fromChosen = true;
+        const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
+        if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
+            r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        }
     } else if (!cards.isEmpty()) {
         plan.over = Over::Cards;
         plan.cardsValid = cards;
-        const ValidSelector selector = ValidSelector::parse(cards);
+        // COMBAT-REFS: the pool is the battlefield, where the resolver fills the combat facts of every card (its
+        // attack's recorded defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted
+        // here (Holga, Mirror Match, `attacking <player>`).
+        const ValidSelector selector = ValidSelector::parse(cards, false, false, true);
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
         }
@@ -1221,10 +1290,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         } else if (order == QLatin1String("True")) {
             if (plan.zones.size() > 1) {
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
-            } else if (plan.deferred && defined != QLatin1String("Targeted") &&
+            } else if (plan.deferred && !plan.fromChosen && defined != QLatin1String("Targeted") &&
                        defined != QLatin1String("DirectRemembered")) {
-                // The targeted and direct-remembered splices order once the cards are read; the remembered /
-                // chosen-card loops are expanded later in the planning loop, where no order prompt is asked.
+                // The targeted, direct-remembered and chosen-card splices order once the cards are read (the
+                // chosen loop's marker is expanded in the planning loop, which asks the OrderCards prompt); the
+                // plain remembered loop is not ordered.
                 r << QStringLiteral("param:RepeatEach.ChooseOrder:targeted");
             } else {
                 plan.chooseOrder = true;
@@ -1572,7 +1642,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // (Killing Wave's ChooseCard | Amount$ Count$Valid Creature.RememberedPlayerCtrl). A plain player
                 // stat (`PlayerCountRemembered$LifeTotal/HalfUp`) is baked the same way, and is stale if a link
                 // before it in the pass writes what it reads.
-                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                if (!amount.count && earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
                     r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
                 } else {
                     amount.link = linkIndex;
@@ -1619,7 +1689,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         }
                     }
                 } else if (linkIndex != 0 && !amount.count &&
-                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain)) {
+                           earlierLinkDisturbsStat(linkIndex, amount.stat, plan.chain, sub, svars)) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
                     // on any link; a player stat (life, hand size) is read when the pass is planned, so an earlier
                     // link that writes it makes it stale (Pox's discard after the life loss is fine).
@@ -1639,6 +1709,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             params.append({key, value});
         }
         sub.params = params;
+        if (sub.api == QLatin1String("CopyPermanent") &&
+            sub.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True") &&
+            readsRememberedAfter(link, svars)) {
+            sub.params.append({QString::fromLatin1(kTokensReadAfterLoop), QStringLiteral("True")});
+        }
         plan.chain.append(sub);
     }
     if (overCards && cardPassWritesSet) {
@@ -1770,6 +1845,22 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             r << where + QStringLiteral(".after-effect");
         }
     }
+    if (link.has(QStringLiteral("NextTurnForEachPlayer"))) {
+        // "During that player's next turn": each pass's Effect waits for its player's next turn and ends with it. Only
+        // a loop over players whose body is Effect links with no duration of their own can say that.
+        bool effectsOnly = !plan.chain.isEmpty();
+        for (const ScriptAbility &sub : std::as_const(plan.chain)) {
+            effectsOnly = effectsOnly && sub.api == QLatin1String("Effect") && !sub.has(QStringLiteral("Duration")) &&
+                          sub.has(QStringLiteral("EffectOwner")) &&
+                          sub.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String(kRememberedPlayer);
+        }
+        if (link.param(QStringLiteral("NextTurnForEachPlayer")).trimmed() != QLatin1String("True") ||
+            plan.over != Over::Players || !effectsOnly) {
+            r << QStringLiteral("param:RepeatEach.NextTurnForEachPlayer");
+        } else {
+            plan.nextTurnForEachPlayer = true;
+        }
+    }
     r.removeDuplicates();
     return plan;
 }
@@ -1829,6 +1920,11 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
 QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::function<int(const QString &)> &stat) const
 {
     QList<ScriptAbility> out = chain;
+    if (playerId >= 0 && nextTurnForEachPlayer) {
+        for (ScriptAbility &sub : out) {
+            sub.params.append({QString::fromLatin1(kStartsOnTurnOf), QString::number(playerId)});
+        }
+    }
     if (playerId >= 0) {
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {

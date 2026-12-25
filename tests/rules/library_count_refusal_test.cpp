@@ -1,4 +1,5 @@
-// Amounts that count cards in the library stay manual wherever the board is built without the library.
+// Amounts that count cards in the library stay manual wherever the board is built without the library. A spell's cost
+// change counts its caster's own library (#3434), never another player's.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -19,11 +20,14 @@ CostModifier mod(const char *line, const QMap<QString, QString> &svars = {})
 }
 } // namespace
 
-TEST(LibraryCountRefusal, ReduceAndRaiseAmountsRefuseLibraryListing)
+TEST(LibraryCountRefusal, ReduceAndRaiseAmountsReadOnlyYourOwnLibrary)
 {
-    EXPECT_FALSE(mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Count$ValidLibrary Dragon.YouOwn")
-                     .isSupported());
-    const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.YouOwn"}};
+    EXPECT_TRUE(mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Count$ValidLibrary Dragon.YouOwn")
+                    .isSupported());
+    const QMap<QString, QString> own{{"X", "Count$ValidLibrary Dragon.YouOwn"}};
+    EXPECT_TRUE(mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X", own).isSupported());
+    EXPECT_TRUE(mod("Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X", own).isSupported());
+    const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.OppOwn"}};
     EXPECT_FALSE(mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X", svars).isSupported());
     EXPECT_FALSE(mod("Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X", svars).isSupported());
 }

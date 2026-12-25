@@ -1,0 +1,85 @@
+{
+  "name": "undo-attack-trigger-phase-e748c3b7",
+  "origin": "attack sweep group B: after undoing an attack-trigger resolve, phase and board equal the snapshot taken before the resolve",
+  "cards": [
+    "Boiling Rock Rioter",
+    "Lightning Bolt"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "declare_attackers",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Boiling Rock Rioter",
+          "ready": true
+        }
+      ],
+      "hand": [
+        "Lightning Bolt"
+      ]
+    },
+    "B": {
+      "life": 20
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "ui": "board:declare-attacker",
+      "do": "declare_attacker",
+      "card": "Boiling Rock Rioter",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "ui": "combat-bar:Confirm",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Boiling Rock Rioter"
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "options": [
+        1
+      ]
+    },
+    {
+      "by": "A",
+      "do": "snapshot",
+      "name": "before-resolve"
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Boiling Rock Rioter",
+      "expect": {
+        "mana_pool": {
+          "A": {
+            "r": 1
+          }
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "what": "resolve",
+      "expect": {
+        "mana_pool": {
+          "A": {
+            "r": 0
+          }
+        },
+        "matches_snapshot": "before-resolve",
+        "phase": "declare_attackers"
+      }
+    }
+  ]
+}

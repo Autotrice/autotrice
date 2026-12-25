@@ -76,6 +76,18 @@ TEST(T8_192AttackingANamedPlayer, FilledAttackingYouWinsOverTheDefender)
     EXPECT_EQ(opponent.matches(attacker(true, true, 1, 1, true, true)), Match::No);
 }
 
+// A creature that isn't attacking attacks no player, even with attackingYou filled, as every battlefield card has.
+TEST(T8_192AttackingANamedPlayer, IdleCreatureIsNotAttackingAnyPlayer)
+{
+    const CardFacts idle = attacker(false, false, -1, 1, true, false);
+    for (const char *form : {"Creature.attacking Opponent", "Creature.attacking You"}) {
+        EXPECT_EQ(ValidSelector::parse(form, false, false, true).matches(idle), Match::No) << form;
+    }
+    for (const char *form : {"Creature.!attacking Opponent", "Creature.!attacking You"}) {
+        EXPECT_EQ(ValidSelector::parse(form, false, false, true).matches(idle), Match::Yes) << form;
+    }
+}
+
 // COMBAT-REFS: attackingYouOrYourPW reads the attack's player, not the source's entry.
 TEST(T8_192AttackingANamedPlayer, AttackingYouOrYourPWNeedsOnlyTheAttackingForms)
 {

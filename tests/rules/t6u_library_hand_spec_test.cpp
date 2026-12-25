@@ -136,11 +136,15 @@ TEST(T6uLibraryHand, DigUntilNoMoveFoundNoneFoundAndShuffleConditionAreAccepted)
               QStringList{});
 }
 
-// DIG-UNTIL: OptionalNoDestination$ needs the handler to route a declined found card, so it stays manual.
-TEST(T6uLibraryHand, DigUntilOptionalNoDestinationStaysManual)
+// T8-740: OptionalNoDestination$ names where a declined found card goes; the server routes it, but only beside
+// OptionalFoundMove$.
+TEST(T6uLibraryHand, DigUntilOptionalNoDestinationNeedsOptionalFoundMove)
 {
+    EXPECT_FALSE(check(QStringLiteral("DB$ DigUntil | Valid$ Aura | FoundDestination$ Battlefield | "
+                                      "OptionalFoundMove$ True | OptionalNoDestination$ Hand | RevealedDestination$ "
+                                      "Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True"))
+                     .contains(QStringLiteral("param:DigUntil.OptionalNoDestination")));
     EXPECT_TRUE(check(QStringLiteral("DB$ DigUntil | Valid$ Aura | FoundDestination$ Battlefield | "
-                                     "OptionalFoundMove$ True | OptionalNoDestination$ Hand | RevealedDestination$ "
-                                     "Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True"))
+                                     "OptionalNoDestination$ Hand"))
                     .contains(QStringLiteral("param:DigUntil.OptionalNoDestination")));
 }

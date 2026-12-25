@@ -194,7 +194,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         static const QHash<QString, QString> zoneNames = {
             {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
             {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
-        const QString zone = zoneNames.value(trigger.param(QStringLiteral("EffectZone")).trimmed());
+        const QString zone = zoneNames.value(triggerZoneNames(trigger).value(0));
         if (zone.isEmpty()) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.EffectZone"));
             ready = false;
@@ -265,6 +265,7 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isMonarch = context.turnPlayerIsMonarch;
     facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
     facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isChosen = context.turnPlayerIsChosen;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
     facts.isCardOwner = context.turnPlayerIsCardOwner;

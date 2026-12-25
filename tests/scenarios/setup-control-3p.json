@@ -1,0 +1,23 @@
+{
+  "name": "setup-control-3p",
+  "origin": "harness: an entry with owner is C's card under A's control (Owner annotation); three seats, A and B act",
+  "players": 3,
+  "cards": ["Grizzly Bears", "Runeclaw Bear"],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {"battlefield": ["Grizzly Bears", {"name": "Runeclaw Bear", "owner": "C"}]},
+    "B": {"battlefield": ["Grizzly Bears"]},
+    "C": {}
+  },
+  "steps": [
+    {"by": "A", "do": "snapshot", "name": "start",
+     "expect": {"cards": [{"name": "Runeclaw Bear", "controller": "A", "zone": "battlefield", "annotation": "Owner: C"}],
+                "zones": {"A.battlefield": ["Grizzly Bears", "Runeclaw Bear"], "C.battlefield": []}}},
+    {"by": "A", "do": "set_attr", "card": "Runeclaw Bear", "attr": "tapped", "value": true},
+    {"by": "B", "do": "set_attr", "card": "Grizzly Bears", "attr": "tapped", "value": true},
+    {"by": "B", "do": "snapshot", "name": "after",
+     "expect": {"cards": [{"name": "Runeclaw Bear", "controller": "A", "tapped": true},
+                          {"name": "Grizzly Bears", "controller": "B", "tapped": true}]}}
+  ]
+}

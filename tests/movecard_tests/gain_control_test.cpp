@@ -93,6 +93,8 @@ public:
 const char *kScripts[][2] = {
     {"threaten", "Name:Test Threaten\nManaCost:2 R\nTypes:Sorcery\n"
                  "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | AddKWs$ Haste\n"},
+    {"combatloan", "Name:Test Combat Loan\nManaCost:2 R\nTypes:Sorcery\n"
+                   "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat\n"},
     {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
     {"grab", "Name:Test Grab\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Artifact\n"},
     {"borrow", "Name:Test Borrow\nManaCost:3 U\nTypes:Sorcery\n"
@@ -143,10 +145,10 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Lease", "Test Steal", "Test Grab", "Test Borrow",
-                             "Test Borrow Artifact", "Test Aura Steal", "Test Giver",
-                             "Test Chain Steal", "Test Swap", "Test Aladdin", "Test Old Man", "Test Wrong Turn",
-                             "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
+    for (const char *name :
+         {"Test Threaten", "Test Combat Loan", "Test Lease", "Test Steal", "Test Grab", "Test Borrow",
+          "Test Borrow Artifact", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Swap", "Test Aladdin",
+          "Test Old Man", "Test Wrong Turn", "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -350,12 +352,22 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True")),
               QStringList{});
-    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn,LeavesPlay",
-                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat",
-                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached",
-                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
-                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EOT,LeavesPlay",
-                             "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
+    // T8-717: `LoseControl$ EndOfCombat` runs on one permanent; mixed with another duration, or on a mass take, it
+    // stays.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ Self | LoseControl$ EndOfCombat")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ Self | LoseControl$ EndOfCombat,EOT"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | AllValid$ Creature | LoseControl$ EndOfCombat"))
+            .isEmpty());
+    for (const char *line :
+         {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn,LeavesPlay",
+          "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached",
+          "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
+          "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EOT,LeavesPlay",
+          "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
     // automated by #2227: AddKWs$ is always an until-end-of-turn grant (gain_control_handler adds an EOT buff), so it
@@ -379,9 +391,12 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
     // automated by #1364 (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
-            .isEmpty());
+    // automated by #3398: an opponent of the controller gains control.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ NonsenseController"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
@@ -524,6 +539,32 @@ TEST_F(GainControlTest, ATempStealUntapsGrantsHasteAndGivesTheCardBackAtTurnEnd)
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
+TEST_F(GainControlTest, AnEndOfCombatStealGivesTheCardBackWhenTheCombatPhaseEnds)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(4); // beginning of combat
+    ASSERT_EQ(castAt(players[0], "Test Combat Loan", bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    game->setActivePhase(8); // still the combat phase: the permanent stays
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    game->setActivePhase(9); // second main: the combat phase is over
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
+
+TEST_F(GainControlTest, AnEndOfCombatStealStillEndsWithTheTurnWhenCombatWasNeverLeft)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Combat Loan", bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    game->setActivePlayer(1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
 TEST_F(GainControlTest, AnUntilYourNextTurnEndStealIsKeptThroughTheCastersNextTurnAndUndoDropsIt)
 {
     startGame();
@@ -645,6 +686,40 @@ TEST_F(GainControlTest, AnExchangeSwapsTwoCreaturesAndUndoSwapsThemBack)
     ASSERT_EQ(t1->getCards().size(), 1);
     EXPECT_EQ(t0->getCards().first(), mine);
     EXPECT_EQ(t1->getCards().first(), theirs);
+}
+
+TEST_F(GainControlTest, AnExchangeOfAnAttachedPermanentStillSwapsAndUndoSwapsBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, theirs), Response::RespOk);
+    // An attached permanent (a creature attached by hand, standing in for an Aura) is exchanged for the other player's
+    // creature.
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, rock), Response::RespOk);
+    Server_CardZone *t0 = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *t1 = players[1]->getZones().value(ZoneNames::TABLE);
+    EXPECT_TRUE(t0->getCards().contains(rock));
+    EXPECT_TRUE(t1->getCards().contains(mine));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(t0->getCards().contains(mine));
+    EXPECT_TRUE(t1->getCards().contains(rock));
+}
+
+TEST_F(GainControlTest, AnExchangeOfAHostWithAttachmentsCanBeUndone)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, theirs), Response::RespOk);
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, theirs), Response::RespOk);
+    Server_CardZone *t0 = players[0]->getZones().value(ZoneNames::TABLE);
+    EXPECT_TRUE(t0->getCards().contains(theirs));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(t0->getCards().contains(mine));
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().contains(theirs));
 }
 
 TEST_F(GainControlTest, AnExchangeOfTwoCreaturesOfOneControllerDoesNothing)

@@ -63,6 +63,8 @@ struct AnimateSpec
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
     QString defineMemoryForm;
+    /// `ImprintCards$ Remembered`: the animated permanents imprint the cards an earlier link remembered.
+    bool imprintRemembered = false;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
     /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
@@ -125,6 +127,9 @@ struct AnimateSpec
     /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
     /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
+    /// `CantHaveKeyword$ A & B` (AnimateAll): the same keywords also can't be gained back while the buff stands
+    /// (EndOfTurnBuff::cantHaveKeywords). Only read when every one is also in `removeKeywords`.
+    QStringList cantHaveKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
@@ -143,6 +148,11 @@ struct AnimateSpec
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
     Duration duration = EndOfTurn;
+    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
+    /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
+    bool zoneHand = false;
+    bool perpetual = false;
     /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
     /// stops holding.
     [[nodiscard]] bool tiedToSource() const

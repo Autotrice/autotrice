@@ -123,8 +123,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         // The player chooses to put counters on or take them off one permanent: a fixed kind, or (no CounterType$ /
         // Any) one of the kinds already there. One targeted permanent (ValidTgts$).
         static const QSet<QString> addOrRemoveAllowed = {
-            "CounterType", "CounterNum",           "ValidTgts",    "TargetMin", "TargetMax",
-            "Defined",     "RememberRemovedCards", "DefinedPlayer"};
+            "CounterType", "CounterNum",           "ValidTgts",     "TargetMin",          "TargetMax",
+            "Defined",     "RememberRemovedCards", "DefinedPlayer", "EachExistingCounter"};
         QStringList out = checkLinkParams(ability, addOrRemoveAllowed, playerChosen, svars);
         // DefinedPlayer$ names who decides add-or-remove (and the kind): the trigger's player, or you.
         if (ability.has(QStringLiteral("DefinedPlayer"))) {
@@ -134,10 +134,18 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             }
         }
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
+        // EACH-EXISTING-ADDREMOVE: `EachExistingCounter$ True` makes the add-or-remove choice once for every kind the
+        // permanent holds. No fixed kind goes with it (the kinds are the ones already there).
+        if (ability.has(QStringLiteral("EachExistingCounter")) &&
+            (ability.param(QStringLiteral("EachExistingCounter")).trimmed() != QLatin1String("True") ||
+             (ability.has(QStringLiteral("CounterType")) && type != QLatin1String("ExistingCounter")))) {
+            out.append(QStringLiteral("param:AddOrRemoveCounter.EachExistingCounter"));
+        }
         if (type == QLatin1String("All") || type == QLatin1String("EachNotOn") ||
-            type == QLatin1String("ExistingCounter") || type == QLatin1String("ChosenFromList") ||
-            type == QLatin1String("EachFromSource") || type.contains(QLatin1Char(',')) ||
-            !playerCounterName(type).isEmpty() || (ability.has(QStringLiteral("CounterType")) && type.isEmpty())) {
+            (type == QLatin1String("ExistingCounter") && !ability.has(QStringLiteral("EachExistingCounter"))) ||
+            type == QLatin1String("ChosenFromList") || type == QLatin1String("EachFromSource") ||
+            type.contains(QLatin1Char(',')) || !playerCounterName(type).isEmpty() ||
+            (ability.has(QStringLiteral("CounterType")) && type.isEmpty())) {
             out.append(QStringLiteral("counter:AddOrRemoveCounter.type"));
         }
         if (ability.has(QStringLiteral("TargetMax")) &&

@@ -76,8 +76,15 @@ QString planPumpArm(PlanArmContext &arm,
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
     // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
-    const bool doubleAtt = link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
-    const bool doubleDef = link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    // `Triple` is the same with two more copies of the stat added (Tifa's Limit Break).
+    const auto statMultiple = [&link](const char *key) {
+        const QString word = link.param(QString::fromLatin1(key)).trimmed();
+        return word == QLatin1String("Double") ? 1 : (word == QLatin1String("Triple") ? 2 : 0);
+    };
+    const int attMultiple = statMultiple("NumAtt");
+    const int defMultiple = statMultiple("NumDef");
+    const bool doubleAtt = attMultiple > 0;
+    const bool doubleDef = defMultiple > 0;
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                                 QStringLiteral("0"))) ||
         (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -296,11 +303,13 @@ QString planPumpArm(PlanArmContext &arm,
                 return;
             }
             const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
+            // A negative value goes further down (CR 701.10c, 701.11c). The planned changes are +1/+1 and -1/-1
+            // counters, which move power and toughness alike.
             if (doubleAtt) {
-                proto.addPower = qMax(0, facts.power + planned); // doubling a negative power changes nothing
+                proto.addPower = (facts.power + planned) * attMultiple;
             }
             if (doubleDef) {
-                proto.addToughness = qMax(0, facts.toughness);
+                proto.addToughness = (facts.toughness + planned) * defMultiple;
             }
             hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty() ||
                       proto.canBlockAny || proto.canBlockExtra > 0;
@@ -557,6 +566,11 @@ QString planPumpArm(PlanArmContext &arm,
         } else if (targeted) {
             acting.append(target.player);
         }
+        // The card an earlier link of the chain targeted (`EquippedByTargeted` reads it).
+        Server_Card *namedTarget = handlerContext.targetCard;
+        if (!namedTarget && handlerContext.chainTargets.size() == 1) {
+            namedTarget = handlerContext.chainTargets.first().card;
+        }
         for (Server_Player *p : players) {
             if (!acting.isEmpty() && !acting.contains(p)) {
                 continue; // "creatures that player controls"
@@ -567,6 +581,11 @@ QString planPumpArm(PlanArmContext &arm,
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (namedTarget) {
+                        // `EquippedByTargeted`: the targeted Equipment is attached to this card.
+                        facts.equippedByTargetedKnown = true;
+                        facts.equippedByTargeted = each->getAttachedCards().contains(namedTarget);
+                    }
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
                     // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).

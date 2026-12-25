@@ -1,0 +1,98 @@
+{
+  "name": "issue-2861-mossbridge-troll-undo-after-regenerating",
+  "origin": "#2861: Doom Blade on Mossbridge Troll (regenerates itself, no shield): the Troll survives, and undoing the resolve must be accepted and restore the board",
+  "cards": [
+    "Doom Blade",
+    "Mossbridge Troll",
+    "Swamp"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Doom Blade"
+      ],
+      "battlefield": [
+        "Swamp",
+        "Swamp"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Mossbridge Troll",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Doom Blade",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Doom Blade",
+      "from": "stack",
+      "target": {
+        "player": "B",
+        "card": "Mossbridge Troll",
+        "zone": "battlefield"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Doom Blade",
+      "from": "stack",
+      "payment": {
+        "b": 2
+      }
+    },
+    {
+      "by": "A",
+      "do": "snapshot",
+      "name": "before-resolve"
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Doom Blade",
+      "expect": {
+        "accepted": true,
+        "zones": {
+          "B.battlefield": [
+            "Mossbridge Troll"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "what": "resolve",
+      "expect": {
+        "accepted": true,
+        "matches_snapshot": "before-resolve"
+      }
+    }
+  ]
+}

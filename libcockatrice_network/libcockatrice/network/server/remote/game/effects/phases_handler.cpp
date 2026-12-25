@@ -414,7 +414,12 @@ QString planMass(const EffectPlanContext &ctx, const QString &selectorText, QLis
     }
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
-            const rules::Match match = selector.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            // `Other` leaves out the resolving source; `IsRemembered` reads what earlier links remembered.
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                          ctx.sourcePermanent && card == ctx.sourcePermanent);
+            facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+            facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            const rules::Match match = selector.matches(facts);
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
                     .arg(nameOf(card), selectorText);

@@ -1912,15 +1912,27 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event",       "Prevent",       "IsCombat",  "ActiveZones", "ValidSource",
-                                       "ValidTarget", "Description",   "Secondary", "PlayerTurn",  "DamageAmount",
-                                       "Hellbent",    "RetiresEffect", "GainsLife", "RedirectTo",  "ReplacementResult"};
+    static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",          "ActiveZones",
+                                       "ValidSource", "ValidTarget",  "Description",       "Secondary",
+                                       "PlayerTurn",  "DamageAmount", "Hellbent",          "RetiresEffect",
+                                       "GainsLife",   "RedirectTo",   "ReplacementResult", "RelativeToSource"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
         }
+    }
+    // "if they share a color": the victim card must share a colour with the source (the server compares both).
+    if (r.has(QStringLiteral("RelativeToSource"))) {
+        if (r.param(QStringLiteral("RelativeToSource")).trimmed() == QLatin1String("Creature.SharesColorWith") &&
+            r.param(QStringLiteral("ValidTarget")).trimmed() == QLatin1String("Creature")) {
+            out.sharesColorWithSource = true;
+        } else {
+            reasons.append(QStringLiteral("prevent:RelativeToSource"));
+            perm.append(QStringLiteral("prevent:RelativeToSource"));
+        }
+        reasons.append(QStringLiteral("prevent:RelativeToSource")); // an Effect's line has no such check
     }
     // RX1: effectReplacementLine marks an Effect line whose self-exile tail it dropped.
     out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
@@ -2422,8 +2434,14 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
-    static const QSet<QString> lineKeys = {
-        "Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "NotFirstCardInDrawStep", "Hellbent", "Description"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ActiveZones",
+                                           "ValidPlayer",
+                                           "ReplaceWith",
+                                           "NotFirstCardInDrawStep",
+                                           "Hellbent",
+                                           "Description",
+                                           "FirstExtraCardDrawnThisTurn"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
@@ -2440,6 +2458,13 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
             return false;
         }
         out.hellbent = true;
+    }
+    if (r.has(QStringLiteral("FirstExtraCardDrawnThisTurn"))) {
+        if (r.param(QStringLiteral("FirstExtraCardDrawnThisTurn")).trimmed() != QLatin1String("True") ||
+            out.notFirstInDrawStep) {
+            return false;
+        }
+        out.firstExtra = true;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"Defined", "NumCards", "SubAbility"};
@@ -4524,7 +4549,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
             if (spec.origins.isEmpty() && !body.fromZone.isEmpty()) {
                 spec.origins = {body.fromZone};
             }
-            if (body.supported()) {
+            // `Card.Self` entering the battlefield: the server looks for these lines on permanents already there, so
+            // "exile it instead" about the entering card itself is never applied. It stays manual.
+            const bool ownEntering =
+                body.selfOnly && line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+            if (body.supported() && !ownEntering) {
                 spec.kind = MoveBodyLine;
             }
         } else if (parseRememberedCounters(face, line, spec.rememberedCounters)) {
@@ -4660,12 +4689,12 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 }
 
 /// C1-2: the link APIs a replacement run-chain body may run, keyed by the event that raises it. One row per event is
-/// the smaller key: a new SVar name on a known event needs no reader of its own. An event with no row runs the shared
-/// links only. Draw rows are the draw gate's set; DamageDone is listed for the label of a damage chain that fails
-/// (its links are judged by damageChainLinkOk).
+/// the smaller key: a new SVar name on a known event needs no reader of its own. An event has a row only when the
+/// server runs a body for it, so an event with no row takes nothing (#2391). Draw rows are the draw gate's set;
+/// DamageDone is listed for the label of a damage chain that fails (its links are judged by damageChainLinkOk).
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
-    static const QSet<QString> shared = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
+    static const QSet<QString> none;
     static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
                                            "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
     static const QHash<QString, QSet<QString>> table = {
@@ -4674,36 +4703,33 @@ const QSet<QString> &bodyAllowFor(const QString &event)
         {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
-    return row == table.constEnd() ? shared : row.value();
+    return row == table.constEnd() ? none : row.value();
 }
 
 bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
     // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
-    if (damageBody.api == DamageBody::Redirect) {
+    // The other bodies parseDamageBody read (C3b: mill, gain life, counters) are applied from damageBody too.
+    if (damageBody.api == DamageBody::Redirect || (kind == DamageBodyLine && damageBody.api != DamageBody::Chain)) {
         return true;
     }
     // t5b: a DamageDone run chain was already judged link by link when the line was parsed.
     if (damageBody.api == DamageBody::Chain) {
         return runChain && damageChainOk(face, runChain->body);
     }
-    if (!runChain) {
+    // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
+    // chain was judged above), so the line stays manual.
+    if (!runChain || !(events & DrawEvent)) {
         return false;
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
-    // `Number$` only as the whole-instruction minimum and is never asked as a "may". A non-draw event has no path
-    // that runs a bare draw body, so only the draw gate takes this shortcut.
-    const bool drawEvent = (events & DrawEvent) != 0;
+    // `Number$` only as the whole-instruction minimum and is never asked as a "may".
     if (runChain->body.api == QLatin1String("Draw")) {
-        if (drawEvent && !runChain->optional && runChain->optionalDecider.isEmpty() &&
-            parseDrawBody(face, runChain->body) &&
+        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
             (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
             return true;
         }
         // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
-        if (!drawEvent) {
-            return false;
-        }
         // #2301: the draw planner reads `Number$` only as GE2, and a body that parseDrawBody reads is drawn without a
         // "may" prompt; a line that is optional or has another `Number$` stays manual on this path too.
         if (runChain->optional || !runChain->optionalDecider.isEmpty() ||
@@ -4741,14 +4767,8 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        bool whoOk = false;
-        if (!(events & DrawEvent)) {
-            whoOk = who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("ReplacedPlayer");
-        } else if (isPlayerDefinedApi(link.api)) {
-            whoOk = drawChainPlayerOk(who);
-        } else {
-            whoOk = true; // a card word: checkAbilityLink judges it
-        }
+        // A card word is judged by checkAbilityLink.
+        const bool whoOk = !isPlayerDefinedApi(link.api) || drawChainPlayerOk(who);
         if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {

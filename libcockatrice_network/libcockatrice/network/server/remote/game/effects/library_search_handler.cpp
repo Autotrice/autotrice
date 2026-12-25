@@ -231,9 +231,13 @@ public:
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                        (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                             const_cast<Server_Card *>(entered), eachType.trimmed(),
-                                                             counterAmount);
+                        const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
+                                                                              eachType.trimmed(), counterAmount);
+                        if (landing > 0) {
+                            (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
+                                                                 const_cast<Server_Card *>(entered), eachType.trimmed(),
+                                                                 landing);
+                        }
                     }
                 }
                 if (entered && attachHost) {
@@ -698,7 +702,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // SHARES-VALID-REF: a filter that shares with a nested `Valid <selector>` reads that reference once.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          searcher ? searcher->getPlayerId() : -1);
+                                          searcher ? searcher->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Card *card : pool) {
             if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
                 continue; // an earlier link of this plan already takes it
@@ -1093,8 +1097,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
             !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
             return manual;
         }
-        if (counterAmount < 1) {
+        if (counterAmount < 0) {
             return manual;
+        }
+        if (const Server_Card *replacer = counterAmount > 0
+                                              ? effectsupport::blockingReplacer(*ctx.library, ctx.players,
+                                                                                rules::ReplacementSpec::AddCounterEvent)
+                                              : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
     out.effects.append(std::make_shared<LibrarySearchEffect>(
