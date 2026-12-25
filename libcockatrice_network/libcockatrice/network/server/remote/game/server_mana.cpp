@@ -3520,8 +3520,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.dashRecorded || record.impendRecorded || record.prototypeRecorded || record.overloadRecorded ||
+         record.mutateRecorded ||         record.kickRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
          record.altCostRecorded || record.faceRecorded || record.exileRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
@@ -3549,6 +3549,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.blitzRecorded) {
                     spell->setBlitzed(false);
+                }
+                if (record.prototypeRecorded) {
+                    spell->setPrototyped(false);
                 }
                 if (record.dashRecorded) {
                     spell->setDashed(false);
@@ -5330,6 +5333,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 {
     CostPayResult result;
     result.cardName = spell->getFaceDown() ? QString() : spell->getName();
+    // KW-PROTOTYPE: the prototyped state is set as soon as the prototype cost is chosen, so the cost changes and the
+    // spend restrictions that follow read the spell's prototyped colour, mana value and P/T (CR 601.2b, 718.3a). Any
+    // way out of the payment before it is committed puts it back.
+    struct PrototypeProbe
+    {
+        Server_Card *card;
+        bool before;
+        bool keep = false;
+        ~PrototypeProbe()
+        {
+            if (!keep) {
+                card->setPrototyped(before);
+            }
+        }
+    } prototypeProbe{spell, spell->isPrototyped()};
     bool exileOnceGrantedJumpStart = false; // set once the payment goes through (a preview or refusal marks nothing)
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
@@ -5879,11 +5897,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
         }
         if (alts.size() > 1 && std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) {
-                return alt.dash || alt.impending;
+                return alt.dash || alt.impending || alt.prototype;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
             gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash beside another alternative cost: the payer can't pick which"),
+                              QStringLiteral("dash, impending or prototype beside another alternative "
+                                             "cost: the payer can't pick which"),
                               QStringLiteral("mana"));
             return refusedPayment(result, QStringLiteral("alt-cost: dash and another alternative cost are both "
                                                          "possible: pay by hand"));
@@ -6016,6 +6035,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.blitzCharged = chosen->blitz;
         result.dashCharged = chosen->dash;
         result.impendCharged = chosen->impending;
+        result.prototypeCharged = chosen->prototype;
+        if (chosen->prototype) {
+            spell->setPrototyped(true);
+            // Faces and facts read so far were cached for the full-size card; read them again.
+            serverrules::invalidateActiveEvalCache(game);
+            if (spellFace && library) {
+                // The price was first read off the full-size face: read it again off the prototype.
+                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
+                                      PricedFor::Spell, castFacts);
+                if (!changes.vetoer.isEmpty() && !result.costMayChange) {
+                    result.costMayChange = true;
+                    result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+                }
+            }
+        }
         if (chosen->castBack) {
             if (backFaceName.isEmpty() || spell->getFaceDown()) {
                 return refusedPayment(result, QStringLiteral("alt-cost: this card has no back face to cast: pay by "
@@ -7700,6 +7734,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.blitzCharged) {
         spell->setBlitzed(true);
         record.blitzRecorded = true;
+    }
+    if (result.prototypeCharged) {
+        spell->setPrototyped(true);
+        prototypeProbe.keep = true;
+        record.prototypeRecorded = true;
     }
     if (result.dashCharged) {
         spell->setDashed(true);

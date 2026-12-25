@@ -339,6 +339,9 @@ struct AlternativeCostStatic
     /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
     /// spell impended, which its time counters and loss of creature type read
     bool impending = false;
+    /// `Prototype$ True`: made by CardScript::parse from `K:Prototype:<cost>:<P>:<T>` (CR 702.160); paying it marks the
+    /// spell prototyped, which makes the server read its mana cost, colour and P/T from the keyword
+    bool prototype = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
