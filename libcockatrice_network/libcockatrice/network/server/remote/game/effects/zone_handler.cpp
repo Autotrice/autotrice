@@ -416,6 +416,9 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
+               (line.api == QLatin1String("ManaReflected") &&
+                line.param(QStringLiteral("Valid")).trimmed() == QLatin1String("Defined.ExiledWith")) ||
                // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
                line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||

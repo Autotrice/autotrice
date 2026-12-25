@@ -539,16 +539,19 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     }
     if (ability.reflectExiledWith) {
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
-        // Offerings). A record is the host's, so a host that left and came back (another zone-change count) is skipped.
+        // Offerings). A record is this card's (ids repeat between players and change with the controller), so one
+        // that left and came back (another zone-change count) is skipped. An unstamped record compares the id too.
         if (!self) {
             known = false;
             return QString();
         }
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || entry.sourceCardId != self->getId()) {
+            if (!entry.exiledWith || entry.sourceCard != self) {
                 continue;
             }
-            if (entry.sourceZoneChanges >= 0 && self->getZoneChanges() != entry.sourceZoneChanges) {
+            const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()
+                                                                 : entry.sourceCardId == self->getId();
+            if (!sameObject) {
                 continue;
             }
             for (const RememberedObject &object : entry.remembered) {
