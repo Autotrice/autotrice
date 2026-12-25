@@ -131,6 +131,10 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Aftermath; // KW-AFTERMATH
     } else if (name == QLatin1String("Plot")) {
         spec.kind = Plot; // KW-PLOT
+    } else if (name == QLatin1String("Disturb")) {
+        spec.kind = Disturb; // CR 702.146
+    } else if (name == QLatin1String("More Than Meets the Eye")) {
+        spec.kind = MoreThanMeetsTheEye; // CR 702.162
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
@@ -740,12 +744,22 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
+    if (line.has(QStringLiteral("CastFace"))) {
+        // Only the back face is a face a cast can be made as (CR 712.11 / 702.146a).
+        if (line.param(QStringLiteral("CastFace")).trimmed() == QLatin1String("Back")) {
+            out.castBack = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:CastFace"));
+        }
+    }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
     static const QStringList known = {
         "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
         "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "CastMode"};
+        "CastMode",
+        "CastFace"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -861,6 +875,12 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         } else if (spec.kind == AltCastSpec::Harmonize) {
             alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Disturb || spec.kind == AltCastSpec::MoreThanMeetsTheEye) {
+            // Cast as the back face for the cost: Disturb from a graveyard, More Than Meets the Eye from hand.
+            alt.castBack = true;
+            alt.castMode =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Disturb") : QStringLiteral("MoreThanMeetsTheEye");
+            alt.effectZone = spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).

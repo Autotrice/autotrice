@@ -686,7 +686,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                     for (int i = 0; i < face->abilities.size(); ++i) {
                         const QString svar = QStringLiteral("#%1").arg(i);
                         const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
-                        if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
+                        if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability, *face)) {
                             add(face, svar, ability, from);
                         }
                     }
