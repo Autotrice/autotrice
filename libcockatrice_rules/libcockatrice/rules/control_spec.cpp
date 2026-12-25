@@ -411,6 +411,8 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
                        QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // True only: the ability still resolves when its target is illegal (read by the resolve).
+                       QStringLiteral("CantFizzle"),
                        // The resolver's generic "may" asks the caster before the link runs (True only).
                        QStringLiteral("Optional")},
                       s);
@@ -421,6 +423,9 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
+    if (line.has(QStringLiteral("CantFizzle")) && !isTrue(line, "CantFizzle")) {
+        addReason(s, QStringLiteral("param:ExchangeControl.CantFizzle"));
+    }
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
@@ -470,8 +475,10 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
         if (s.targetMin != 2 || s.targetMax != 2) {
             addReason(s, QStringLiteral("shape:exchangeTargetCount"));
         }
-    } else if (s.targetMin >= 0 || s.targetMax >= 0) {
-        // The defined card swaps with one target; a variable target count is not modelled.
+    } else if ((s.targetMin >= 0 || s.targetMax >= 0) &&
+               !(s.targetMax == 1 && (s.targetMin == 0 || s.targetMin == 1))) {
+        // The defined card swaps with one target (up to one is read: with no target nothing is exchanged); a larger
+        // target count is not modelled.
         addReason(s, QStringLiteral("shape:exchangeTargetCount"));
     }
     return s;
