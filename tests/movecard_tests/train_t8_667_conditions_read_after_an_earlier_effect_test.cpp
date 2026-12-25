@@ -94,9 +94,11 @@ const char *kScripts[][2] = {
                 "SVar:DBExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
                 "ConditionCheckSVar$ X | ConditionSVarCompare$ GE5 | SubAbility$ DBReturn\n"
                 "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
-                "ForgetOtherRemembered$ True | SubAbility$ DBCleanup\n"
+                "Transformed$ True | ForgetOtherRemembered$ True | SubAbility$ DBCleanup\n"
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                "SVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+                "SVar:X:Count$ValidGraveyard Card.YouOwn\n"
+                "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+                "Name:Test Prodigy Unbound\nManaCost:no cost\nTypes:Legendary Creature Wizard\nPT:3/3\n"},
 };
 
 std::string makeDeck()
@@ -246,8 +248,10 @@ TEST_F(ReadAfterEarlierEffectTest, TheSourceStaysWhenTheGraveyardIsTooSmallAfter
     for (int i = 0; i < 2; ++i) {
         put(players[0], "Test Bear", ZoneNames::GRAVE);
     }
+    card->setTapped(true); // the ability costs {T}; activate() does not pay it
     ASSERT_EQ(activate(players[0], card), Response::RespOk);
     ASSERT_EQ(resolveTop(players[0]), Response::RespOk);
+    EXPECT_TRUE(card->getTapped()) << "it never left, so it is not untapped";
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 4) << "two milled onto two";
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
     ASSERT_EQ(count(players[0], ZoneNames::TABLE), 1);
@@ -268,7 +272,29 @@ TEST_F(ReadAfterEarlierEffectTest, TheSourceIsBackOnTheBattlefieldWhenTheMillFil
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0) << "it came back";
     ASSERT_EQ(count(players[0], ZoneNames::TABLE), 1);
     Server_Card *back = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
-    EXPECT_EQ(back->getName(), QStringLiteral("Test Prodigy"));
+    EXPECT_EQ(back->getActiveFace(), QStringLiteral("Test Prodigy Unbound")) << "it came back transformed";
+}
+
+TEST_F(ReadAfterEarlierEffectTest, UndoPutsTheTransformedReturnBackAsItWas)
+{
+    startGame();
+    put(players[0], "Test Prodigy", ZoneNames::TABLE);
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::GRAVE);
+    }
+    Server_Card *source = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
+    ASSERT_EQ(activate(players[0], source), Response::RespOk);
+    ASSERT_EQ(resolveTop(players[0]), Response::RespOk);
+    Command_UndoResolve cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 3) << "the mill is undone too";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    Server_Card *front = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
+    EXPECT_EQ(front->getName(), QStringLiteral("Test Prodigy"));
+    EXPECT_TRUE(front->getActiveFace().isEmpty());
 }
 
 // A guarded link of its own between the exile and the return does not hide the exile from the return: the return still
@@ -286,4 +312,21 @@ TEST(RememberedTailGuard, AGuardedLinkBetweenTheExileAndTheReturnLeavesTheReturn
     EXPECT_TRUE(guardedeffect::standsAlone(links.at(1)));
     EXPECT_TRUE(guardedeffect::rememberedTailOf(links, 0, 2));
     EXPECT_FALSE(guardedeffect::rememberedTailOf(links, 1, 2));
+}
+
+// The remembering exile may be guarded when only its return reads the memory, but not when it counts damage this
+// resolve dealt: that tally is written after the steps.
+TEST(RememberedTailGuard, ADamageCountAfterDamageInTheSameResolveIsNotGuarded)
+{
+    const QList<rules::ScriptAbility> links = {
+        rules::ScriptAbility::parse(QStringLiteral("DB$ DealDamage | Defined$ You | NumDmg$ 1")),
+        rules::ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                   "RememberChanged$ True | ConditionCheckSVar$ X | "
+                                                   "ConditionSVarCompare$ GE3")),
+        rules::ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                   "Destination$ Battlefield"))};
+    const QMap<QString, QString> damage = {{"X", "Count$TotalDamageDoneByThisTurn"}};
+    const QMap<QString, QString> graveyard = {{"X", "Count$ValidGraveyard Card.YouOwn"}};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(links, 1, &damage));
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 1, &graveyard));
 }

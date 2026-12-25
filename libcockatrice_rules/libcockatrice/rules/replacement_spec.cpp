@@ -3549,6 +3549,39 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
     return parseUntapBlock(line, out, true);
 }
 
+/// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+/// [| ActiveZones$ Battlefield]`: the matching permanents keep their stun counters. Only the stun counter is read: the
+/// untap step is the one removal the server runs itself.
+static bool parseStunRemovalBlock(const ScriptAbility &r, ReplacementSpec::StunRemovalBlock &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "ValidCounterType", "Layer", "ActiveZones", "Secondary"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RemoveCounter") ||
+        r.has(QStringLiteral("ReplaceWith")) || !keysRead ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+        r.param(QStringLiteral("ValidCounterType")).trimmed().compare(QLatin1String("STUN"), Qt::CaseInsensitive) !=
+            0) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject);
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    return !out.condition.conditional || out.condition.isSupported();
+}
+
 /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
 /// [| PlayerTurn$ True]` on a permanent: the matching permanents can't be turned face up (Karlov Watchdog,
 /// Unable to Scream).
@@ -3939,6 +3972,11 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
     }
     for (const QString &part : r.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString text = part.trimmed();
+        if ((text == QLatin1String("Activated") || text == QLatin1String("Triggered")) && !out.hasValidCard &&
+            !out.hasValidCause) {
+            (text == QLatin1String("Activated") ? out.activated : out.triggered) = true;
+            continue;
+        }
         if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
             return false;
         }
@@ -3948,7 +3986,7 @@ bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &ou
         }
         out.spells.append(selector);
     }
-    return !out.spells.isEmpty();
+    return !out.spells.isEmpty() || out.activated || out.triggered;
 }
 
 /// S5c: `Event$ <GameLoss|GameWin> | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$
@@ -4362,6 +4400,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    if (parseStunRemovalBlock(line, spec.stunRemovalBlock)) {
+        spec.kind = StunRemovalPrevention;
+        spec.events = RemoveCounterEvent;
+        return spec;
+    }
+
     if (parseTurnFaceUpBlock(line, spec.turnFaceUpBlock)) {
         spec.kind = TurnFaceUpPrevention;
         return spec;
@@ -4616,12 +4660,12 @@ bool ReplacementSpec::ShieldFollowUp::parse(const ScriptAbility &link,
 }
 
 /// C1-2: the link APIs a replacement run-chain body may run, keyed by the event that raises it. One row per event is
-/// the smaller key: a new SVar name on a known event needs no reader of its own. An event with no row runs the shared
-/// links only. Draw rows are the draw gate's set; DamageDone is listed for the label of a damage chain that fails
-/// (its links are judged by damageChainLinkOk).
+/// the smaller key: a new SVar name on a known event needs no reader of its own. An event has a row only when the
+/// server runs a body for it, so an event with no row takes nothing (#2391). Draw rows are the draw gate's set;
+/// DamageDone is listed for the label of a damage chain that fails (its links are judged by damageChainLinkOk).
 const QSet<QString> &bodyAllowFor(const QString &event)
 {
-    static const QSet<QString> shared = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
+    static const QSet<QString> none;
     static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
                                            "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
     static const QHash<QString, QSet<QString>> table = {
@@ -4630,36 +4674,33 @@ const QSet<QString> &bodyAllowFor(const QString &event)
         {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
-    return row == table.constEnd() ? shared : row.value();
+    return row == table.constEnd() ? none : row.value();
 }
 
 bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
     // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
-    if (damageBody.api == DamageBody::Redirect) {
+    // The other bodies parseDamageBody read (C3b: mill, gain life, counters) are applied from damageBody too.
+    if (damageBody.api == DamageBody::Redirect || (kind == DamageBodyLine && damageBody.api != DamageBody::Chain)) {
         return true;
     }
     // t5b: a DamageDone run chain was already judged link by link when the line was parsed.
     if (damageBody.api == DamageBody::Chain) {
         return runChain && damageChainOk(face, runChain->body);
     }
-    if (!runChain) {
+    // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
+    // chain was judged above), so the line stays manual.
+    if (!runChain || !(events & DrawEvent)) {
         return false;
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
-    // `Number$` only as the whole-instruction minimum and is never asked as a "may". A non-draw event has no path
-    // that runs a bare draw body, so only the draw gate takes this shortcut.
-    const bool drawEvent = (events & DrawEvent) != 0;
+    // `Number$` only as the whole-instruction minimum and is never asked as a "may".
     if (runChain->body.api == QLatin1String("Draw")) {
-        if (drawEvent && !runChain->optional && runChain->optionalDecider.isEmpty() &&
-            parseDrawBody(face, runChain->body) &&
+        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
             (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
             return true;
         }
         // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
-        if (!drawEvent) {
-            return false;
-        }
         // #2301: the draw planner reads `Number$` only as GE2, and a body that parseDrawBody reads is drawn without a
         // "may" prompt; a line that is optional or has another `Number$` stays manual on this path too.
         if (runChain->optional || !runChain->optionalDecider.isEmpty() ||
@@ -4697,14 +4738,8 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        bool whoOk = false;
-        if (!(events & DrawEvent)) {
-            whoOk = who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("ReplacedPlayer");
-        } else if (isPlayerDefinedApi(link.api)) {
-            whoOk = drawChainPlayerOk(who);
-        } else {
-            whoOk = true; // a card word: checkAbilityLink judges it
-        }
+        // A card word is judged by checkAbilityLink.
+        const bool whoOk = !isPlayerDefinedApi(link.api) || drawChainPlayerOk(who);
         if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {

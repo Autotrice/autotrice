@@ -244,12 +244,11 @@ TEST(T8_219ConditionGates, ACastFromExileCountIsFixedAtCast)
         << reasonsFor(card("Ultimate Magic: Meteor")).join(' ').toStdString();
 }
 
-// A count of the damage this turn is not fixed: the earlier DealDamage changes it. The ChangeZone that reads it
-// remembers what it moved, but its only tail returns exactly those cards (T8-667), so the resolver reads the count
-// when the step runs and the tail follows the same verdict.
-TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageIsReadWhenTheStepRuns)
+// A count of the damage this turn is not fixed: the earlier DealDamage changes it, and the ChangeZone that reads it
+// can't be guarded (it remembers what it moved), so it stays manual.
+TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageStaysManual)
 {
-    EXPECT_FALSE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
+    EXPECT_TRUE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
         << reasonsFor(card("Chandra, Fire of Kaladesh")).join(' ').toStdString();
 }
 
@@ -290,8 +289,9 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
     EXPECT_TRUE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
-    EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
-    EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
+    // (T8-643: Prophesied End and Faller's Faithful read the target as it was before the Destroy, so they pass.)
+    EXPECT_FALSE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
+    EXPECT_FALSE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
     // The shape of Calming Verse with a second link that asks something, which can't be guarded.
     EXPECT_TRUE(has(reasonsFor(QStringLiteral("Name:Test Verse\nManaCost:3 G\nTypes:Sorcery\n"
                                               "A:SP$ DestroyAll | ValidCards$ Enchantment.YouDontCtrl | "

@@ -65,3 +65,16 @@ TEST(T8667ConditionsReadAfterAnEarlierEffect, ASacrificeGateOnTheSourceStaysManu
 {
     EXPECT_TRUE(reasons(kSoul).contains(QStringLiteral("condition:after-sacrifice")));
 }
+
+// The server shares the exile's verdict with the return only when no other link remembers, before or after it.
+TEST(T8667ConditionsReadAfterAnEarlierEffect, AnEarlierLinkThatAlsoRemembersKeepsItManual)
+{
+    QString text = QString::fromLatin1(kJace);
+    text.replace(QStringLiteral("Mode$ TgtChoose"), QStringLiteral("Mode$ TgtChoose | RememberDiscarded$ True"));
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    QStringList all;
+    for (const AbilitySupport &a : s.abilities) {
+        all += a.reasons;
+    }
+    EXPECT_TRUE(all.contains(QStringLiteral("condition:after-draw"))) << all.join(' ').toStdString();
+}

@@ -146,6 +146,10 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Life: the amount is the damage the resolving spell has dealt so far (a later link's
+    /// `Count$TotalDamageDoneByThisTurn`; the damage tally is only written after the whole resolve). 1 gains that
+    /// much, -1 loses it, 0 when the step reads something else.
+    int amountIsDamageDealt = 0;
     /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
     bool reveal = false;
 };

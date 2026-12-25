@@ -96,9 +96,14 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
     if (text.startsWith(QLatin1String("MANDATORY "))) {
         text = text.mid(10).trimmed();
     }
-    // Only a library search runs the destination choice today: a targeted return's plan is in the zone handler,
-    // which this slice doesn't own.
-    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+    // A library search and a targeted return from a graveyard (T8-442: the zone handler picks the destination while
+    // planning) run the destination choice; any other origin stays manual.
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const bool targetedGraveReturn = origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("ValidTgts")) &&
+                                     !ability.has(QStringLiteral("Defined")) &&
+                                     !ability.has(QStringLiteral("Chooser")) &&
+                                     !ability.has(QStringLiteral("DefinedPlayer"));
+    if (origin != QLatin1String("Library") && !targetedGraveReturn) {
         reasons.append(QStringLiteral("param:ChangeZone.DestAltSVar"));
         return reasons;
     }

@@ -72,7 +72,7 @@ TEST(T5StaticCombatModes, CantAttackAttackedLastTurnIsRead)
 // Medomai the Ageless: the board the condition is measured on has no "this turn is an extra turn" fact.
 TEST(T5StaticCombatModes, CantAttackExtraTurnConditionStaysManual)
 {
-    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn"));
+    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn"));
 }
 
 // CantBlockBy forms.

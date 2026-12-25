@@ -254,6 +254,10 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         const QString resolved = rules::resolveChosenTypeProtection(keyword, line.source->getChosenType());
         return {resolved.isEmpty() ? unknownProtection : resolved};
     }
+    if (rules::isChosenPlayerProtection(keyword)) {
+        const int chosen = ownPermanentLine ? line.source->getChosenPlayerId() : -1;
+        return {chosen >= 0 ? rules::playerProtectionKeyword(chosen) : unknownProtection};
+    }
     if (rules::isChosenTypeLandwalk(keyword)) {
         if (ownPermanentLine) {
             const QString chosen = line.source->getChosenType().trimmed();
@@ -646,8 +650,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         entry.allLiteral = !grant.keywords.isEmpty() && !grant.hasTopCard && !grant.shared;
                         for (const QString &kw : grant.keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
-                                rules::isChosenTypeLandwalk(kw) || rules::isYourBasicLandwalk(kw) ||
-                                rules::isVariableWard(kw, face->svars)) {
+                                rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
+                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars)) {
                                 entry.allLiteral = false;
                                 break;
                             }
