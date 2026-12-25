@@ -230,9 +230,10 @@ TEST(T6CountGameStateMisc, PresenceDragonReadsDragonsAndTheReveal)
 
 TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
 {
-    // Each of these needs a record the count context does not carry yet: the stack's peak over the turn, a roll tally
-    // and the colours X was paid with.
-    for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$xColorPaid B"}) {
+    // Each of these needs a record the count context does not carry yet: the stack's peak over the turn and a roll
+    // tally. The colours X was paid with are read since #3561, but only for a named colour.
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$xColorPaid B"), {}).isSupported());
+    for (const char *text : {"Count$MaxDistinctOnStack", "Count$YouRollThisTurn", "Count$xColorPaid"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The activation history and the casts since your last turn are read since #2830. An unknown lowercase

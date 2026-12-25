@@ -743,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_666_piles_over_valid_cards_test
   t8_782_addphase_forms_test
   t8_705_static_modifiers_test
+  t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -794,6 +795,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_375_effect_memory_remembered_and_imprinted_rememb_p3_test
   train_t8_377_amount_and_count_reader_announce_p1_test
   t8_378_amount_and_count_reader_announce_p2_test
+  t8_325_amount_and_count_reader_count_forms_part_p4_test
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
   t8_401_acting_player_reader_controlledby_ownedby_p2_test
   t8_401_spawner_defending_player_runtime_test
@@ -1211,6 +1213,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   two_piles_zones_test
   undauntedkw_test
+  undo_dropped_remembered_test
   undo_fidelity_test
   undo_rewind_vote_test
   undo_rewind_resync_test

@@ -122,22 +122,29 @@ TEST(ContinuousGrantedCosts, TokenWithCounterCostStaysManual)
 }
 
 // A granted Effect that hosts a prevention replacement for the cards it imprints and remembers
-// (Torrent of Lava). Stays manual: `ImprintCards$ OriginalHost` and the replacement body
-// (`ReplaceDamage` from the command zone) are not read.
-TEST(ContinuousGrantedCosts, EffectWithPreventionReplacementStaysManual)
+// (Torrent of Lava): the granting card is imprinted (`ImprintCards$ OriginalHost`, #3546), the receiving
+// creature is remembered, and the line prevents 1 damage from the one to the other. An imprint form no
+// reader knows keeps the grant manual.
+TEST(ContinuousGrantedCosts, EffectWithPreventionReplacementReadsTheGrantorAsImprint)
 {
-    const CardFace f =
-        relic("S:Mode$ Continuous | Affected$ Creature | AddAbility$ Prevent | AddSVar$ StopPass | EffectZone$ "
-              "Stack\n"
-              "SVar:Prevent:AB$ Effect | Cost$ T | RememberObjects$ Self | ImprintCards$ OriginalHost | "
-              "ReplacementEffects$ StopPass | ForgetOnMoved$ Battlefield\n"
-              "SVar:StopPass:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card.IsImprinted | "
-              "ValidTarget$ Card.IsRemembered | ReplaceWith$ StopHit | PreventionEffect$ True\n"
-              "SVar:StopHit:DB$ ReplaceDamage | Amount$ 1 | SubAbility$ ExileIt\n"
-              "SVar:ExileIt:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n");
-    const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("static-param:Continuous.AddAbility.Effect")))
-        << reasons.join(",").toStdString();
+    const auto torrent = [](const char *imprint) {
+        const QByteArray body =
+            QByteArray("S:Mode$ Continuous | Affected$ Creature | AddAbility$ Prevent | AddSVar$ StopPass | "
+                       "EffectZone$ Stack\n"
+                       "SVar:Prevent:AB$ Effect | Cost$ T | RememberObjects$ Self | ImprintCards$ ") +
+            imprint +
+            " | ReplacementEffects$ StopPass | ForgetOnMoved$ Battlefield\n"
+            "SVar:StopPass:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card.IsImprinted | "
+            "ValidTarget$ Card.IsRemembered | ReplaceWith$ StopHit | PreventionEffect$ True\n"
+            "SVar:StopHit:DB$ ReplaceDamage | Amount$ 1 | SubAbility$ ExileIt\n"
+            "SVar:ExileIt:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n";
+        return reasonsOf(relic(body.constData()));
+    };
+    const QString refusal = QStringLiteral("static-param:Continuous.AddAbility.Effect");
+    const QStringList read = torrent("OriginalHost");
+    EXPECT_FALSE(hasReason(read, refusal)) << read.join(",").toStdString();
+    const QStringList unknown = torrent("NoSuchForm");
+    EXPECT_TRUE(hasReason(unknown, refusal)) << unknown.join(",").toStdString();
 }
 
 // A granted SacrificeAll that makes the granting card's controller sacrifice it and draw
