@@ -994,6 +994,33 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
+    if (ctx.spell && ctx.library && board.manaSpent && board.xPaid && !ctx.spell->getManaSpent().isEmpty()) {
+        // Count$xColorPaid: the part of X each type of mana paid. Mana of a type beyond the printed shards of that
+        // type went to the generic part or to X; the split is only known when the generic part cannot absorb it.
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell);
+        const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+        bool plain = printed.valid && printed.xCount() > 0;
+        for (const rules::ManaShard &shard : printed.shards) {
+            plain = plain && (shard.kind == rules::ManaShard::X || shard.kind == rules::ManaShard::Generic ||
+                              shard.kind == rules::ManaShard::Colored);
+        }
+        if (plain) {
+            const int perX = printed.xCount();
+            const int xTotal = perX * *board.xPaid;
+            const QString order = QStringLiteral("WUBRGC");
+            QList<int> split;
+            for (int i = 0; i < order.size() && plain; ++i) {
+                const int extra = board.manaSpent->value(i) - printed.coloredCount(order.at(i));
+                const int lower = std::max(0, extra - printed.genericAmount());
+                const int upper = std::min(xTotal, extra);
+                plain = extra >= 0 && lower == upper;
+                split.append(lower);
+            }
+            if (plain) {
+                board.xColorPaid = split;
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
         board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
     } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {
