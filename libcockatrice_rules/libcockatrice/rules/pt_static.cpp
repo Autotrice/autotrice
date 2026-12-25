@@ -403,17 +403,7 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         const QString hostZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (hostZone != QLatin1String("Battlefield")) {
             const QString reason = QStringLiteral("zone:Continuous.EffectZone.") + hostZone;
-            // T8-761: `EffectZone$ All` on a line that changes only its own card (CR 113.6b: it works in all zones,
-            // Fallaji Wayfarer). The server reads it on the battlefield through the colour walk and from every other
-            // zone, and the stack, as the card's own colour (selfAllZones), like a defining one.
-            const bool selfAllZones =
-                hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
-                !ability.has(QStringLiteral("AffectedDefined")) &&
-                ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
-            result.selfAllZones = selfAllZones;
-            if (selfAllZones) {
-                // hosted by the server from every zone
-            } else if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
+            if (hostZone == QLatin1String("All") || hostZone == QLatin1String("Command")) {
                 result.hostZoneReason = reason;
             } else {
                 result.unsupported.append(reason);

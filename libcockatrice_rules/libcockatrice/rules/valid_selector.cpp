@@ -2730,6 +2730,18 @@ QStringList ValidSelector::unsupportedWithSVars(const QString &text,
     return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs).unsupported;
 }
 
+/// `TopGraveyard<N>` (`TopGraveyard2`): one of the top N cards of its graveyard. True when @p prop is that shape.
+bool parseTopGraveyardDepthProp(const QString &prop, int &depth)
+{
+    static const QLatin1String prefix("TopGraveyard");
+    if (!prop.startsWith(prefix) || prop.size() == prefix.size() || prop.size() > prefix.size() + 3) {
+        return false;
+    }
+    bool ok = false;
+    depth = prop.mid(prefix.size()).toInt(&ok);
+    return ok && depth >= 1 && prop.at(prefix.size()) != QLatin1Char('+') && prop.at(prefix.size()) != QLatin1Char('-');
+}
+
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
 /// library if it is a creature; `TopLibrary_Creature`, the top card). True when @p prop is that shape and the suffix
 /// names a type or subtype.
@@ -2829,17 +2841,17 @@ ValidSelector ValidSelector::parse(const QString &text,
         "leastToughnessControlledByTriggeredPlayer", "leastToughnessControlledByTriggeredDefendingPlayer", "lowestCMC",
         "greatestCMC_Creature", "yardGreatestPower", "greatestRememberedCMC", "AllColors", "Other", "otherAbility",
         "Self", "EffectSource", "tapped", "untapped", "EquippedBy", "EnchantedBy", "AttachedBy", "FortifiedBy",
-        "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
-        "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
-        "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
-        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
-        "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand", "wasCastFromYourHand",
-        "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast",
-        "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
-        "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
-        "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
-        "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
-        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
+        "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "EquippedByTargeted",
+        "!EquippedBy", "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf",
+        "attacking", "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl",
+        "nonToken", "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked",
+        "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand",
+        "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile",
+        "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou",
+        "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost",
+        "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered",
+        "IsRemembered", "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict",
+        "!ChosenCard", "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
         "NotDefinedTriggeredAttacker", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended", "AdventureCard",
         "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile", "inZoneLibrary",
         "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
@@ -3027,9 +3039,10 @@ ValidSelector ValidSelector::parse(const QString &text,
             int manaFromAtLeast = 0;
             int kickCount = 0;
             QString isTargetingNested;
+            int topDepth = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseEdgeTypeProp(p, bottomZone, bottomType) ||
+                   parseEdgeTypeProp(p, bottomZone, bottomType) || parseTopGraveyardDepthProp(p, topDepth) ||
                    parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount) ||
                    triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
@@ -4409,6 +4422,15 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             : !card.topOfZoneKnown                    ? Match::Unknown
             : card.isTopOfZone                        ? Match::Yes
                                                       : Match::No;
+    } else if (int depth = 0; parseTopGraveyardDepthProp(prop, depth)) {
+        // One of the top N cards of its graveyard; elsewhere a firm No.
+        m = card.zoneName.isEmpty()                   ? Match::Unknown
+            : card.zoneName != QLatin1String("grave") ? Match::No
+            : card.graveyardDepth < 0                 ? Match::Unknown
+            : card.graveyardDepth < depth             ? Match::Yes
+                                                      : Match::No;
+    } else if (prop == QLatin1String("EquippedByTargeted")) {
+        m = !card.equippedByTargetedKnown ? Match::Unknown : card.equippedByTargeted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("TopGraveyardCreature")) {
         // The topmost creature card of its graveyard (the first one the server keeps there; noncreature cards above
         // it do not count).
