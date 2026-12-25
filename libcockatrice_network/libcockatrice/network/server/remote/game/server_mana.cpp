@@ -3009,8 +3009,9 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() ||
                 !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
                 ability.doesntUntap || ability.activationLimit > 0 || !ability.xCounter.isEmpty() ||
-                !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.doublePool ||
-                ability.sorcerySpeed || !ability.activationPhases.isEmpty() || nonManaCostOf(face, ability).any()) {
+                !ability.counterCostType.isEmpty() || ability.anyDifferent || ability.singleColor ||
+                ability.doublePool || ability.sorcerySpeed || !ability.activationPhases.isEmpty() ||
+                nonManaCostOf(face, ability).any()) {
                 continue; // life, damage, mana, a sacrifice, another permanent, a once-only use or a timing gate is
                           // never spent by the auto-payer
             }

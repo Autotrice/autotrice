@@ -495,6 +495,8 @@ TEST_F(ManaRidersTest, ComboEachIsOneColourForAllTheMana)
 {
     startGame();
     Server_Card *bloom = put(players[0], "Test Twinbloom");
+    // The auto-payer would pick each mana's colour freely, so it never spends this source.
+    EXPECT_TRUE(ManaTapper(game, players[0], server.library).sources().isEmpty());
 
     GameEventStorage mixed;
     EXPECT_EQ(tap(players[0], bloom, mixed, 0, {"G", "W"}).code, Response::RespContextError);
