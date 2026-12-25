@@ -163,6 +163,11 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Tapped",
                                           "Attacking",
                                           "ExileFaceDown",
+                                          "FaceDown",
+                                          "FaceDownPower",
+                                          "FaceDownToughness",
+                                          "FaceDownSetType",
+                                          "GainControl",
                                           "ExileWithCounters",
                                           "DestZone2Optional",
                                           "FromBottom",
@@ -270,6 +275,45 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     static const QSet<QString> pickedTo = {"Hand", "Graveyard", "Exile", "Battlefield", "Library"};
     if (!pickedTo.contains(destination)) {
         reasons.append(QStringLiteral("dig:destination"));
+    }
+    // DIG-FACEDOWN: `FaceDown$ True` puts the picked cards onto the battlefield face down (a 2/2, or the P/T of
+    // `FaceDownPower$` + `FaceDownToughness$` given together as integers); `FaceDownSetType$` adds types and must name
+    // Creature. `GainControl$ True` puts them under the caster's control. Both read only a Dig that puts onto the
+    // battlefield; Attacking$ and counters on top of a face-down card stay manual.
+    {
+        const bool hasFaceDown = ability.has(QStringLiteral("FaceDown"));
+        const bool hasPower = ability.has(QStringLiteral("FaceDownPower"));
+        const bool hasToughness = ability.has(QStringLiteral("FaceDownToughness"));
+        const bool hasSetType = ability.has(QStringLiteral("FaceDownSetType"));
+        if (hasFaceDown || hasPower || hasToughness || hasSetType) {
+            bool powerOk = false;
+            bool toughnessOk = false;
+            ability.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
+            ability.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+            if (!hasFaceDown || ability.param(QStringLiteral("FaceDown")).trimmed() != QLatin1String("True") ||
+                destination != QLatin1String("Battlefield") || ability.has(QStringLiteral("Attacking")) ||
+                ability.has(QStringLiteral("WithCounters")) || hasPower != hasToughness ||
+                (hasPower && (!powerOk || !toughnessOk))) {
+                reasons.append(QStringLiteral("param:Dig.FaceDown"));
+            }
+            if (hasPower && (!powerOk || !toughnessOk)) {
+                reasons.append(QStringLiteral("param:Dig.FaceDownPower"));
+            }
+            if (hasSetType) {
+                QStringList types = ability.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'));
+                for (QString &type : types) {
+                    type = type.trimmed();
+                }
+                if (!types.contains(QStringLiteral("Creature"))) {
+                    reasons.append(QStringLiteral("param:Dig.FaceDownSetType"));
+                }
+            }
+        }
+        if (ability.has(QStringLiteral("GainControl")) &&
+            (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+             destination != QLatin1String("Battlefield"))) {
+            reasons.append(QStringLiteral("param:Dig.GainControl"));
+        }
     }
     static const QSet<QString> restTo = {"Library", "Graveyard", "Hand", "Exile"};
     if (!restTo.contains(ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed())) {
@@ -464,7 +508,7 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     };
     dig.checkWithSvars = checkDig;
     dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
-    dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
+    dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
     digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {
