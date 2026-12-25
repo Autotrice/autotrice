@@ -126,6 +126,11 @@ const char *kScripts[][2] = {
      "Name:Test Dark Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:B PayLife<1>:Pay {B} and 1 life.\n"},
     {"pest", "Name:Test Pest Wall\nManaCost:1\nTypes:Enchantment\n"
              "K:Cumulative upkeep:AddCounter<1/P1P1/Creature/a creature>:Put a +1/+1 counter on a creature.\n"},
+    {"coin", "Name:Test Coin Wall\nManaCost:1\nTypes:Enchantment\nK:Cumulative upkeep:FlipCoin<1>:Flip a coin.\n"},
+    {"top", "Name:Test Top Wall\nManaCost:1\nTypes:Enchantment\n"
+            "K:Cumulative upkeep:ExileFromTop<1/Card>:Exile the top card of your library.\n"},
+    {"grab", "Name:Test Grab Wall\nManaCost:1\nTypes:Enchantment\n"
+             "K:Cumulative upkeep:GainControl<1/Land.YouDontCtrl/land you don't control>:Gain control of a land.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -134,7 +139,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Aging Wall", "Test Aching Wall", "Test Dark Wall", "Mystic Remora", "Glacial Chasm",
-                             "Test Pest Wall", "Test Bear"}) {
+                             "Test Pest Wall", "Test Coin Wall", "Test Top Wall", "Test Grab Wall", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -672,6 +677,75 @@ TEST_F(CumulativeUpkeepTest, ACounterOnAnotherPermanentIsPaidOncePerAgeCounter)
     undoResolve(players[0]);
     EXPECT_EQ(ageOf(wall), 1);
     EXPECT_EQ(bonus(), 1) << "undo takes both back as one unit";
+}
+
+// t8-319: the upkeep cost is flipping a coin; flipping pays it, so the permanent stays and the flip undoes with it.
+TEST_F(CumulativeUpkeepTest, FlippingACoinPaysTheUpkeepAndUndoes)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Coin Wall");
+    ASSERT_NE(wall, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+    undoResolve(players[0]);
+    EXPECT_EQ(ageOf(wall), 0);
+}
+
+// t8-319: the upkeep cost is exiling the top card of the library, once per age counter.
+TEST_F(CumulativeUpkeepTest, ExilingTheTopCardPaysTheUpkeepPerAgeCounter)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Top Wall");
+    ASSERT_NE(wall, nullptr);
+    const int start = zone(players[0], ZoneNames::DECK)->getCards().size();
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), start - 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 3) << "one card for each of two age counters";
+    undoResolve(players[0]);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+// t8-319: the upkeep cost is gaining control of a land the payer does not control.
+TEST_F(CumulativeUpkeepTest, GainingControlOfALandPaysTheUpkeepAndUndoes)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Grab Wall");
+    Server_Card *land = put(players[1], "Forest");
+    ASSERT_TRUE(wall && land);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve()) {
+        answer(players[0], 0);
+    }
+    EXPECT_EQ(ageOf(wall), 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the lone land is taken without a second question";
+    bool taken = false;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        taken = taken || card->getName() == QStringLiteral("Forest");
+    }
+    EXPECT_TRUE(taken) << "the opponent's land is now under the payer's control";
 }
 
 TEST_F(CumulativeUpkeepTest, ALifeCostDeclinedSacrificesAndLosesNoLife)
