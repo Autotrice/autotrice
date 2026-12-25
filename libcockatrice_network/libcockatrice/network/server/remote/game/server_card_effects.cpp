@@ -13553,6 +13553,8 @@ QString runResolveSegment(SegmentContext &seg,
                         marked.playerId = it.key().first->getPlayerId();
                         marked.cardId = creature->getId();
                         marked.delta = dealt.value(creature);
+                        // The total covers what a part before a pause, or a handler, has already noted.
+                        resolvepause::erasePriorDamageSteps(record.steps, marked.playerId, marked.cardId);
                         record.steps.append(marked);
                     }
                 }
@@ -16605,7 +16607,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     for (const RestoredArrow &each : restoredArrows) {
         redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
-    game->restoreEndedEffects(record);
+    game->restoreEndedEffects(record, spellBack);
 
     return {};
 }
@@ -17107,9 +17109,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             // The control the card had before it left is not a battlefield state the snapshot keeps: a permanent
             // dragged under another player's control would fall back to its owner on the next Layer 2 pass. Record
             // the same manual override a drag between battlefields does, so an undo restores who controlled it.
-            if (snap.controlEffects) {
-                game->restoreControlEffects(restored, *snap.controlEffects);
-            }
+            game->restoreControlEffects(restored,
+                                        snap.controlEffects ? *snap.controlEffects : QList<ControlEffect>());
             const int restoreControl = step.data.value(QStringLiteral("restoreControl"), -1).toInt();
             if (restoreControl >= 0) {
                 game->noteManualControlOverride(restored, restoreControl);

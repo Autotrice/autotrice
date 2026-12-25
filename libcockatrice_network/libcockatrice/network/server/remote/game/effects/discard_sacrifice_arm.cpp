@@ -788,7 +788,8 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         }
         if (library && exileZone) {
             const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                effectsupport::DiscardCause::Effect);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;

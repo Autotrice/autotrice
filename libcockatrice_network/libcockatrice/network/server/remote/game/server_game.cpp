@@ -8403,6 +8403,23 @@ void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEf
         entry.subjectZoneChanges = card->getZoneChanges();
         rules->controlEffects.append(entry);
     }
+    // The undo goes back to a moment when these effects were running, so a source that is on a battlefield is the one
+    // they were tied to, even if it left and returned with a new zone-change count.
+    for (ControlEffect &entry : rules->controlEffects) {
+        if (!entry.whileSource) {
+            continue;
+        }
+        const bool restoredNow = entry.subject == card;
+        for (Server_Player *player : serverrules::livePlayers(this)) {
+            for (const Server_Card *source : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+                if ((restoredNow || source == card) &&
+                    reinterpret_cast<quintptr>(source) == entry.duration.sourceKey &&
+                    source->getName() == entry.sourceName) {
+                    entry.duration.sourceZoneChanges = source->getZoneChanges();
+                }
+            }
+        }
+    }
 }
 
 void Server_Game::syncStaticControlEffects(const QList<ControlEffect> &activeAuras)
@@ -8821,7 +8838,7 @@ void Server_Game::insertEffectStaticAt(int index, const EffectStatic &entry)
     rules->effectStatics.insert(qBound(0, index, int(rules->effectStatics.size())), entry);
 }
 
-void Server_Game::restoreEndedEffects(const ResolveRecord &record)
+void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack)
 {
     for (const auto &ended : record.endedEffects) {
         EffectStatic entry = *ended;
@@ -8832,6 +8849,14 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record)
             }
             // The card came back to the zone it was watched in, with a new zone-change count.
             const Server_Card *card = serverrules::rememberedCard(this, object);
+            if (!card && record.spellWasToken && spellBack && object.cardId == record.spellCardId &&
+                object.zone == QLatin1String(ZoneNames::STACK)) {
+                card = spellBack; // a copy of a spell is made again as a new object
+                object.card = spellBack;
+                if (object.recorded) {
+                    object.object = spellBack;
+                }
+            }
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
             if (!zone || zone->getName() != object.zone) {
                 whole = false;
