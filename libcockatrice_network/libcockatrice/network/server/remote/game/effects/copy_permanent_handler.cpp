@@ -53,6 +53,7 @@ const QString kBeforeCopy = QStringLiteral("beforeCopy");
 const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterCopy = QStringLiteral("afterCopy");
 const QString kTempCopy = QStringLiteral("tempCopy");
+const QString kKeptTempCopy = QStringLiteral("keptTempCopy"); ///< an earlier temporary copy was still running
 const QString kNotePrefix = QStringLiteral("Copy of: ");
 const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
 const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
@@ -604,7 +605,13 @@ public:
         const bool untilNextTurn = spec.duration == rules::CopySpec::Duration::UntilYourNextTurn;
         if ((spec.duration == rules::CopySpec::Duration::EndOfTurn || untilNextTurn) && !undoSteps.isEmpty()) {
             // ends at cleanup, or as the controller's next turn begins (Server_Game::sweepDurations)
-            card->setTempCopy(beforeCopy, beforeMods, beforeNote, untilNextTurn ? controller->getPlayerId() : -1);
+            const int until = untilNextTurn ? controller->getPlayerId() : -1;
+            if (card->isTempCopy() && card->getTempCopyUntilPlayer() == until) {
+                // Already a copy that ends at the same time: what it was before that one is what it goes back to.
+                undoSteps.last().data.insert(kKeptTempCopy, true);
+            } else {
+                card->setTempCopy(beforeCopy, beforeMods, beforeNote, until);
+            }
             undoSteps.last().data.insert(kTempCopy, true);
         }
     }
@@ -1255,6 +1262,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         /// `TokenBlocking$`: the attacker this card's tokens block, or -1.
         int blockPlayerId = -1;
         int blockCardId = -1;
+        QString tokenScript; ///< the copied permanent is a token made from this token script
+        QString copyOf;      ///< ... or a token copy of this card
     };
     QList<Planned> planned;
     int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
@@ -1265,7 +1274,11 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         if (!remembered && ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(card));
         }
-        if (const QString reason = remembered ? rememberedBlock(*ctx.library, card) : copyBlock(*ctx.library, card);
+        // A token among the matched permanents is copied the way populate copies one (Redoubled Stormsinger).
+        const bool tokenCopy = !remembered && isTokenPermanent(*ctx.library, card);
+        if (const QString reason = remembered  ? rememberedBlock(*ctx.library, card)
+                                   : tokenCopy ? tokenCopyBlock(*ctx.library, card, spec)
+                                               : copyBlock(*ctx.library, card);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1320,12 +1333,19 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
             blockPlayerId = attack->attackerPlayerId;
             blockCardId = attack->attackerCardId;
         }
-        planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
-                        rules::tableGridRow(copyFacts.types), note, mods, blockPlayerId, blockCardId});
+        if (tokenCopy && !card->getTokenScript().isEmpty()) {
+            const rules::TokenAppearance look = rules::tokenAppearance(*face);
+            planned.append({card->getName(), QString(), card->getColor(), look.pt, numCopies, look.row, look.annotation,
+                            CardRulesState::CopyMods(), blockPlayerId, blockCardId, card->getTokenScript(), QString()});
+        } else {
+            planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
+                            rules::tableGridRow(copyFacts.types), note, mods, blockPlayerId, blockCardId, QString(),
+                            tokenCopy ? card->getCopyOf() : QString()});
+        }
     }
     for (const Planned &p : planned) {
         auto effect = std::make_shared<CopyTokensEffect>(controller, p.name, p.providerId, p.color, p.pt, p.numCopies,
-                                                         spec.tapped, p.row, QString(), QString(), p.note, p.mods);
+                                                         spec.tapped, p.row, p.tokenScript, p.copyOf, p.note, p.mods);
         if (attackPlayer >= 0) {
             effect->armAttack(ctx.game, attackPlayer, attackCard);
         }
@@ -2204,7 +2224,9 @@ public:
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setCopyOf(step.data.value(kBeforeCopy).toString());
         card->setCopyMods(loadMods(step));
-        card->clearTempCopy();
+        if (!step.data.value(kKeptTempCopy).toBool()) {
+            card->clearTempCopy();
+        }
         card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());

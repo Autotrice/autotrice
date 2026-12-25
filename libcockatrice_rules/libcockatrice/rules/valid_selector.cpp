@@ -1244,6 +1244,10 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
         }
     }
+    // `RememberedCard` is Forge's other spelling of the chain's remembered cards (`sharesCardTypeWith RememberedCard`).
+    if (prop.endsWith(QLatin1String(" RememberedCard"))) {
+        prop.chop(4);
+    }
     // SHARES-NAME-ALIAS: the same card sets under the spellings a `CantBeCast` name test uses. `ExiledWith`,
     // `Remembered.ExiledWithSource` and `ValidExile Card.ExiledWithSource` are the cards the source exiled that are
     // still in exile (the `Exiled` slot); `RememberedLKI` is the card an Effect remembered (the `Remembered` slot).
@@ -2683,6 +2687,23 @@ Match ValidSelector::PlayerTerm::mostPermanentsMatch(std::optional<bool> hasMost
     return *hasMost ? Match::Yes : Match::No;
 }
 
+namespace
+{
+/// Whether the script variable @p name is a readable amount. A variable whose own text compares with itself
+/// (`X:Targeted$Valid Creature.powerLEX`) comes back here while it is being read: that one is not readable.
+bool variableReads(const QString &name, const QMap<QString, QString> &svars)
+{
+    thread_local QStringList reading;
+    if (reading.contains(name)) {
+        return false;
+    }
+    reading.append(name);
+    const bool supported = CountExpr::parseAmount(name, svars).isSupported();
+    reading.removeLast();
+    return supported;
+}
+} // namespace
+
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
@@ -2691,7 +2712,7 @@ ValidSelector ValidSelector::parseWithSVars(const QString &text,
     ValidSelector selector = parse(text, true, true, allowCombatRefs, true, false, false, allowAttackingRefs);
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
-        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        (!svars || !svars->contains(selector.xVar) || !variableReads(selector.xVar, *svars))) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
         selector = parse(text, false, false, allowCombatRefs, false, false, false, allowAttackingRefs);
         if (selector.unsupported.isEmpty()) {
@@ -2812,7 +2833,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!EnchantedBy", "!AttachedBy", "!FortifiedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
         "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "Kicked", "evoked",
-        "extraCostRepeated", "blitzed", "dashed", "impended", "wasCastFromHand", "wasCastFromYourHand",
+        "extraCostRepeated", "blitzed", "dashed", "impended", "warped", "wasCastFromHand", "wasCastFromYourHand",
         "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast",
         "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
         "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
@@ -4502,6 +4523,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.impendedKnown ? Match::Unknown : card.impended ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("dashed")) {
         m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("warped")) {
+        m = !card.warpedKnown ? Match::Unknown : card.warped ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("extraCostRepeated")) {
         m = !card.extraCostRepeatedKnown ? Match::Unknown : card.extraCostRepeated ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {

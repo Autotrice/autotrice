@@ -1,0 +1,101 @@
+{
+  "name": "issue-545-undo-resolve-does-not-rerun-the-cast-block",
+  "origin": "#545 (closed): undoing the resolve of a spell puts it back on the stack from the graveyard; that is not a new cast, so Guttersnipe's 'whenever you cast' trigger is not offered again",
+  "cards": [
+    "Lightning Bolt",
+    "Guttersnipe",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Lightning Bolt"
+      ],
+      "battlefield": [
+        "Mountain",
+        "Guttersnipe"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Lightning Bolt",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "target": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Guttersnipe",
+      "expect": {
+        "offers": [],
+        "life": {
+          "B": 38
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Lightning Bolt",
+      "expect": {
+        "life": {
+          "B": 35
+        },
+        "zones": {
+          "A.graveyard": [
+            "Lightning Bolt"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "what": "resolve",
+      "expect": {
+        "offers": [],
+        "life": {
+          "B": 38
+        },
+        "zones": {
+          "A.stack": [
+            "Lightning Bolt"
+          ],
+          "A.graveyard": []
+        }
+      }
+    }
+  ]
+}

@@ -116,6 +116,9 @@ const char *kScripts[][2] = {
                    "Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 "
                    "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
+    {"heartstone", "Name:Test Heartstone\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ ReduceCost | ValidCard$ Creature | Type$ Ability | Activator$ You | Amount$ 1 | "
+                   "Description$ Activated abilities of creatures cost {1} less.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"winrep", "Name:Test Win Rep\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Win\n"
@@ -138,8 +141,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler", "Test Bear",
-          "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
+         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Heartstone", "Test Watcher", "Test Self Cycler",
+          "Test Bear", "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -424,6 +427,20 @@ TEST_F(CyclingTest, PaysDiscardsAndDraws)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCard(id), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 1);
+}
+
+// CR 109.2: a creature card in hand is not a creature, so a battlefield "creatures' abilities cost less" static does
+// not make its Cycling cheaper.
+TEST_F(CyclingTest, CreatureAbilityDiscountDoesNotReachACardInHand)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Heartstone")), nullptr);
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 2);
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 TEST_F(CyclingTest, ShortPoolChangesNothing)

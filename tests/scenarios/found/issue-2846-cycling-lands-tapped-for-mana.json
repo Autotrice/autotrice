@@ -1,0 +1,53 @@
+{
+  "name": "issue-2846-cycling-lands-tapped-for-mana",
+  "origin": "#2846: tapping Desert of the True and Tranquil Thicket for mana is not cycling; Spellpyre Phoenix stays in the graveyard at the end step",
+  "cards": [
+    "Spellpyre Phoenix",
+    "Desert of the True",
+    "Tranquil Thicket"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "graveyard": [
+        "Spellpyre Phoenix"
+      ],
+      "battlefield": [
+        "Desert of the True",
+        "Tranquil Thicket"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Desert of the True",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Tranquil Thicket",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "end",
+      "expect": {
+        "zones": {
+          "A.graveyard": [
+            "Spellpyre Phoenix"
+          ],
+          "A.hand": []
+        },
+        "offers": []
+      }
+    }
+  ]
+}

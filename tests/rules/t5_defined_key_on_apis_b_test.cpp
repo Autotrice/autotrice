@@ -107,11 +107,11 @@ TEST(T5DefinedKeyOnApisB, DefinedPlayerYouRestatesTheMoverOnDefinedMoves)
 // The forms the server does not read stay manual with their reason, so a later slice can pick them up.
 TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
 {
-    // DamageSource$: only the source itself, the attached/triggered permanents, an earlier target or the link's own.
+    // DamageSource$: the event's source needs a damage trigger, and the imprinted card needs a link that imprints one.
     EXPECT_TRUE(spell("DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredSource", "")
                     .contains("param:DealDamage.DamageSource"));
     EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted")
-                    .contains("param:DamageAll.DamageSource"));
+                    .contains("defined:DamageAll.Imprinted-without-producer"));
     // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
     // Self, ParentTarget and Valid <selector>.
     EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ ReplacedCard").contains("param:Clone.CloneTarget"));

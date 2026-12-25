@@ -67,6 +67,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
 
+using effecthandlers::enterCounterCount;
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
@@ -446,6 +447,10 @@ bool readsExiledWith(const rules::CardFace *face)
            std::any_of(face->svars.cbegin(), face->svars.cend(), [&](const QString &line) {
                // A cost static's amount (`Count$TypesSharedWith ValidExile Card.ExiledWithSource`).
                return line.contains(QLatin1String("TypesSharedWith ValidExile Card.ExiledWithSource")) ||
+                      // An amount counted over them (`Count$ValidExile Card.ExiledWithSource$CardPower`, Bishop of
+                      // Binding).
+                      (line.trimmed().startsWith(QLatin1String("Count$ValidExile ")) &&
+                       line.contains(QLatin1String("ExiledWithSource"))) ||
                       reads(rules::ScriptAbility::parse(line));
            });
 }
@@ -573,31 +578,6 @@ private:
     EndOfTurnBuff buff;
     std::shared_ptr<QSet<const Server_Card *>> moved;
 };
-
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
-/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
-/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
-int enterCounterCount(Server_Game *game,
-                      const Server_Card *card,
-                      const Server_Player *enterer,
-                      const QString &type,
-                      int amount)
-{
-    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
-                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                  : nullptr;
-    if (!library || !game->getAutomateCardEffects()) {
-        return amount;
-    }
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        if (auto *p = qobject_cast<Server_Player *>(each)) {
-            players.append(p);
-        }
-    }
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
-                                               enteringWith(game, card));
-}
 
 /// ENTER-COUNTERS: why a permanent entering the battlefield with counters is left to the player: a counter
 /// replacement the server can't apply is on the board. Empty when the counters may be put.
@@ -3524,7 +3504,7 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = animate.keywords;
-        buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
+        buff.addTypes = animate.types + animate.subTypes;
         buff.newName = animate.newName;
         buff.duration = serverrules::Duration::permanent();
         buff.exileIfLeaves = animate.exileIfLeaves;
@@ -3564,7 +3544,18 @@ public:
                 affected.append(card);
             }
         }
-        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, std::move(moved)));
+        if (wanted) {
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, moved));
+        }
+        if (!spec.faceDownSetType.isEmpty()) {
+            // A buff of its own, after the animation: these types go when the permanent is turned face up.
+            EndOfTurnBuff faceDownTypes;
+            faceDownTypes.sourceName = buff.sourceName;
+            faceDownTypes.addTypes = spec.faceDownSetType;
+            faceDownTypes.whileFaceDown = true;
+            faceDownTypes.duration = serverrules::Duration::permanent();
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, faceDownTypes, moved));
+        }
         return {};
     }
 
@@ -4311,6 +4302,12 @@ private:
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            // `Card.ChosenCard`: the cards an earlier ChooseCard of this resolve planned (a RepeatEach pass narrows
+            // them to its own card).
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                facts.chosenCardKnown = true;
+                facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
             // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (e.g. Invasion of Alara).
             facts.imprintedKnown = ctx.remembered != nullptr;
             facts.isImprinted = facts.imprintedKnown &&
@@ -5482,6 +5479,31 @@ private:
 };
 
 } // namespace
+
+/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
+/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
+/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
+int effecthandlers::enterCounterCount(Server_Game *game,
+                                      const Server_Card *card,
+                                      const Server_Player *enterer,
+                                      const QString &type,
+                                      int amount)
+{
+    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (!library || !game->getAutomateCardEffects()) {
+        return amount;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *p = qobject_cast<Server_Player *>(each)) {
+            players.append(p);
+        }
+    }
+    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
+                                               enteringWith(game, card));
+}
 
 QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                                              const EffectPlanContext &ctx,

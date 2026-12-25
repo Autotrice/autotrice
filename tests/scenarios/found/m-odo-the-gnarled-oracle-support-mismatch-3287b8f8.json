@@ -1,0 +1,172 @@
+{
+    "cards": [
+        "Mountain",
+        "Island",
+        "Swamp",
+        "Forest",
+        "Plains",
+        "M'Odo, the Gnarled Oracle"
+    ],
+    "name": "m-odo-the-gnarled-oracle-support-mismatch-3287b8f8",
+    "origin": "found by sim_runner --probe-card \"M'Odo, the Gnarled Oracle\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: M'Odo, the Gnarled Oracle code 11: this reveal is not resolved by the server yet)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "M'Odo, the Gnarled Oracle"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "M'Odo, the Gnarled Oracle",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "M'Odo, the Gnarled Oracle",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "g": 1,
+                "u": 1
+            },
+            "x": 1
+        },
+        {
+            "card": "M'Odo, the Gnarled Oracle",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "M'Odo, the Gnarled Oracle",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "M'Odo, the Gnarled Oracle",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true,
+            "x": 1
+        }
+    ],
+    "xfail": "3287b8f8 support_mismatch (M'Odo, the Gnarled Oracle): RESOLVE_REFUSED: M'Odo, the Gnarled Oracle code : this reveal is not resolved by the server yet"
+}

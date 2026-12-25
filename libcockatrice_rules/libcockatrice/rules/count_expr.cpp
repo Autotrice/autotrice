@@ -160,10 +160,12 @@ struct CountExpr::Node
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>, Count$CastSinceBeginningOfYourLastTurn_<Valid>
         HistoryActivated,       ///< Count$ThisTurnActivated_<Valid>: activated abilities this turn
         HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
+        HistorySacrificedTypes, ///< PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn
         HighestOppControlled,   ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
+        HighestSpeedOthers, ///< PlayerCountDefinedNonTargetedController$HighestSpeed: best speed of the other players
         HighestLifeTotal,   ///< PlayerCountPlayers$HighestLifeTotal: the biggest life total among players in the game
         TiedForHighestLife, ///< PlayerCountPlayers$TiedForHighestLife: how many players share that life total
         PlayersLostLife,    ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
@@ -2550,6 +2552,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::HighestSpeedOthers:
+            value = board.nonTargetedControllerHighestSpeed;
+            break;
         case Node::HighestLifeTotal:
             value = board.highestLife;
             break;
@@ -2961,6 +2966,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         sum += taken(id);
                     }
                     value = sum;
+                } else if (node.listName == QLatin1String("RegisteredOppTotal")) {
+                    // Registered opponents include those who lost or conceded earlier this turn: they have no seat
+                    // in opponentIds, but the history still holds the damage they were dealt.
+                    int sum = 0;
+                    for (auto it = board.turnHistory->damageTaken.cbegin(); it != board.turnHistory->damageTaken.cend();
+                         ++it) {
+                        if (it.key() != board.viewerId) {
+                            sum += taken(it.key());
+                        }
+                    }
+                    value = sum;
                 } else if (node.listName == QLatin1String("MaxOpp") || node.listName == QLatin1String("MaxAny")) {
                     int best = node.listName == QLatin1String("MaxAny") ? taken(board.viewerId) : 0;
                     for (int id : board.opponentIds) {
@@ -3077,6 +3093,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HistorySacrificed:
             if (board.turnHistory) {
                 value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+            }
+            break;
+        case Node::HistorySacrificedTypes:
+            if (board.turnHistory) {
+                value = board.turnHistory->countSacrificedTypes(board.viewerId);
             }
             break;
         case Node::Ref:
@@ -4403,6 +4424,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listName = head.startsWith(QLatin1String("Targeted")) ? QStringLiteral("Target") : QStringLiteral("You");
         return node;
     }
+    if (head == QLatin1String("PlayerCountRegisteredOpponents$NonCombatDamageDealtThisTurn")) {
+        // Damage your opponents were dealt this turn by anything but combat (Chandra's Incinerator): the total.
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("RegisteredOppTotal");
+        node->listProp = QStringLiteral("NonCombat");
+        return node;
+    }
     if (head == QLatin1String("PlayerCountPropertyYou$DamageToOppsThisTurn")) {
         node->kind = Node::HistoryDamageTaken; // total damage dealt to your opponents this turn
         node->listName = QStringLiteral("OppTotal");
@@ -4497,6 +4525,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestAnyLifeLost;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountDefinedNonTargetedController$HighestSpeed")) {
+        node->kind = Node::HighestSpeedOthers;
         return node;
     }
     if (head == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) {
@@ -4645,6 +4677,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$Counters.ALL")) {
         node->kind = Node::PlayerCountersAll;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn")) {
+        node->kind = Node::HistorySacrificedTypes;
         return node;
     }
     if (head.startsWith(QLatin1String("PlayerCount$SacrificedThisTurn ")) ||
@@ -6611,7 +6647,9 @@ bool nodeReadsMoreThanAbilityCost(const Node &root)
 }
 bool nodeUsesSacrificedThisTurn(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::HistorySacrificed || node.kind == Node::HistorySacrificedTypes;
+    });
 }
 } // namespace
 
