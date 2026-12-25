@@ -159,6 +159,14 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     GameEventStorage &ges,
                                                     bool &settled,
                                                     bool &refused);
+/// t8-638: the most life @p controller may pay as @p card enters: the life they may pay, capped by the card's XMax$.
+/// std::nullopt when that cap can't be read from the board.
+std::optional<int> asEntersLifeCeiling(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbChooseSpec &spec);
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,

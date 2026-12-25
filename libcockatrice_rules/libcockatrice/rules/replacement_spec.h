@@ -838,6 +838,7 @@ struct ReplacementSpec
             Choice,
             ChoosePlayer,
             PayBefore,
+            PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
@@ -848,6 +849,8 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayLife: the SVar capping the life paid (XMax$); empty when only the life total caps it.
+        QString payLifeMax;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
