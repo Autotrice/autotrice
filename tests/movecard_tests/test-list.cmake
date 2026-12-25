@@ -791,7 +791,11 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_377_amount_and_count_reader_announce_p1_test
   t8_378_amount_and_count_reader_announce_p2_test
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
+  t8_401_acting_player_reader_controlledby_ownedby_p2_test
+  t8_401_spawner_defending_player_runtime_test
+  t8_401_target_player_refs_test
   train_t8_390_effect_memory_remembered_and_imprinted_imprin_p1_test
+  t8_391_effect_memory_remembered_and_imprinted_imprin_p2_test
   t8_328_cast_and_cost_statics_remaining_forms_mayplay_p2_test
   train_t8_443_trigger_flags_test
   t8_467_moved_cards_that_enter_with_a_lasting_test
@@ -956,10 +960,12 @@ set(MOVECARD_STANDARD_TESTS
   t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
   train_t8_726_static_damage_kind_test
+  t8_727_sel_relation_words_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  t8_739_trigger_validcause_test
   train_t8_740_dig_family_keys_test
   t8_756_copyspell_flags_test
   train_t8_736_must_target_test
@@ -970,15 +976,18 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_711_counter_forms_part_2_test
   train_t8_718_combat_statics_test
   t8_775_drainmana_activateability_test
+  train_t8_764_cost_exiled_with_source_graveyard_test
   train_t8_760_putcounter_divide_and_random_test
   train_t8_766_token_chosen_type_color_test
   t8_762_twopiles_test
   train_t8_759_phasing_forms_test
   train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
+  t8_779_changezone_allowlist_singletons_test
   train_t8_758_animate_keys_test
   t8_773_setstate_reveal_and_faces_test
   t8_776_changezone_foretold_test
+  train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
   twisted_fates_test
   tap_untap_defined_test
@@ -1150,6 +1159,9 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_460_copies_clones_and_granted_pieces_test
   t8_458_moves_and_tokens_with_counters_and_after_test
   train_t8_456_choices_and_for_each_loop_keys_test
+  train_t8_457_choice_defined_gameplay_test
+  train_t8_457_choice_zones_and_choice_lists_test
+  train_t8_457_saddlers_test
   t8_463_later_steps_that_check_a_remembered_card_test
   t8_472_one_of_each_sacrifice_and_choosing_a_test
   t8_502_cast_copies_remembered_foretell_granted_in_han_test

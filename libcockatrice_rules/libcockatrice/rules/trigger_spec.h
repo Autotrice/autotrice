@@ -276,6 +276,25 @@ struct TriggerSpec
     {
         return kResolvedKeyBase + triggerIndex;
     }
+    /// Count$ResolvedThisTurn: the trigger whose count @p triggerIndex shares. A `Secondary$ True` line is the other
+    /// half of one printed ability (Sahir's damage and life-loss halves), so it counts under the first earlier line
+    /// that runs the same Execute$ SVar; every other line counts under its own index.
+    static int resolvedCountIndex(const QList<ScriptAbility> &triggers, int triggerIndex)
+    {
+        const auto isSecondary = [](const ScriptAbility &line) {
+            return line.param(QStringLiteral("Secondary")).trimmed() == QLatin1String("True");
+        };
+        if (triggerIndex < 0 || triggerIndex >= triggers.size() || !isSecondary(triggers.at(triggerIndex))) {
+            return triggerIndex;
+        }
+        const QString execute = triggers.at(triggerIndex).param(QStringLiteral("Execute")).trimmed();
+        for (int i = 0; i < triggerIndex; ++i) {
+            if (!isSecondary(triggers.at(i)) && triggers.at(i).param(QStringLiteral("Execute")).trimmed() == execute) {
+                return i;
+            }
+        }
+        return triggerIndex;
+    }
     /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
     /// judged by the server from the previous turn's spells.
     enum class WerewolfCondition
