@@ -2831,15 +2831,16 @@ ValidSelector ValidSelector::parse(const QString &text,
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
         "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
-        "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled", "DoubleFaced", "NoAbilities",
-        "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled", "cameUnderControlSinceLastUpkeep",
-        "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer",
-        "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn",
-        "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped",
-        "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters",
-        "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "FullyUnlocked", "foretold", "prepared",
-        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
-        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
+        "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
+        "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
+        "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
+        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
+        "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown",
+        "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted",
+        "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "HasDevoured",
+        "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature",
+        "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
+        "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4022,13 +4023,19 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn")) {
+        } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn") ||
+                   prop == QLatin1String("dealtDamageToOppThisTurn")) {
             // Damage the card dealt (not received), from the turn history's per-object record; the ToYou form narrows
             // it to damage dealt to the resolving player (a separate fact: a nested else-if here overflowed the
             // compiler's block depth).
             const bool toYou = prop == QLatin1String("dealtDamageToYouThisTurn");
-            const bool known = toYou ? card.dealtDamageToYouKnown : card.dealtDamageByKnown;
-            const bool dealt = toYou ? card.dealtDamageToYou : card.dealtDamageByThisTurn;
+            const bool toOpp = prop == QLatin1String("dealtDamageToOppThisTurn");
+            const bool known = toYou   ? card.dealtDamageToYouKnown
+                               : toOpp ? card.dealtDamageToOppKnown
+                                       : card.dealtDamageByKnown;
+            const bool dealt = toYou   ? card.dealtDamageToYou
+                               : toOpp ? card.dealtDamageToOpp
+                                       : card.dealtDamageByThisTurn;
             m = !known ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (bool toCreature = false; parseDealtCombatDamageProp(prop, toCreature)) {
             // COMPAT-DAMAGE: the combat part of the same record; the ` Creature` form asks whether it hit a creature.
@@ -4348,6 +4355,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.harnessedKnown ? Match::Unknown : card.harnessed ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("tributeDeclined")) {
         m = !card.tributeDeclinedKnown ? Match::Unknown : card.tributeDeclined ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("HasDevoured")) {
+        // The permanent devoured at least one creature as it entered (Devour, CR 702.82); a manual devour is unknown.
+        m = !card.hasDevouredKnown ? Match::Unknown : card.hasDevoured ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("FullyUnlocked")) {
         m = !card.fullyUnlockedKnown ? Match::Unknown : card.fullyUnlocked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("IsSuspected")) {
