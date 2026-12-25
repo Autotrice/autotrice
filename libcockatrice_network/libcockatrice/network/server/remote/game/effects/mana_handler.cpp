@@ -708,6 +708,15 @@ public:
                 // A later drain's undo gives the mana back before this runs, so the pool is not checked here.
                 record.counterDeltas.clear();
                 record.lotsAdded.clear();
+            } else {
+                // The later taps of this resolve come off the pool before this one does: it has to hold them all.
+                for (const QVariant &later : step.data.value(QStringLiteral("laterTaps")).toList()) {
+                    const ManaRecord other = later.value<ManaRecord>();
+                    for (auto it = other.counterDeltas.cbegin(); it != other.counterDeltas.cend(); ++it) {
+                        record.counterDeltas[it.key()] += it.value();
+                    }
+                    record.lotsAdded += other.lotsAdded;
+                }
             }
             GameEventStorage unused;
             return ManaTapper::undo(game, player, record, unused, true);

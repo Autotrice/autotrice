@@ -445,4 +445,23 @@ TEST_F(T8775DrainManaActivateAbilityTest, UndoIsRefusedWholeWhenTheActivatedMana
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
+/// Two lands tapped by one resolve: spending one of their mana makes the whole undo refused, not just the second tap.
+TEST_F(T8775DrainManaActivateAbilityTest, UndoIsRefusedWhenOnlyOneOfTwoTapsIsStillInThePool)
+{
+    startGame();
+    Server_Card *forest1 = place(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *forest2 = place(players[1], "Forest", ZoneNames::TABLE);
+    ASSERT_NE(forest1, nullptr);
+    ASSERT_NE(forest2, nullptr);
+    CAST_AT_P1("Test Tap All", spell);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    ASSERT_EQ(pool(players[1], "g"), 2);
+    ASSERT_EQ(incCounter(players[1], "g", -1), Response::RespOk);
+    undoCmd(players[0]);
+    EXPECT_TRUE(forest1->getTapped());
+    EXPECT_TRUE(forest2->getTapped());
+    EXPECT_EQ(pool(players[1], "g"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
 } // namespace

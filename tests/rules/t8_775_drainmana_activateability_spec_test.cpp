@@ -42,3 +42,13 @@ TEST(T8775DrainManaActivateAbilitySpec, RememberedDrainedManaStaysManual)
     EXPECT_FALSE(remember.supported);
     EXPECT_TRUE(remember.reasons.contains(QStringLiteral("param:DrainMana.RememberDrainedMana")));
 }
+
+TEST(T8775DrainManaActivateAbilitySpec, ActivationMissingItsTypeOrManaAbilityStaysManual)
+{
+    const AbilitySupport noType = support("ActivateAbility | ValidTgts$ Player | ManaAbility$ True");
+    EXPECT_FALSE(noType.supported);
+    EXPECT_TRUE(noType.reasons.contains(QStringLiteral("param:ActivateAbility.Type")));
+    const AbilitySupport noMana = support("ActivateAbility | ValidTgts$ Player | Type$ Land");
+    EXPECT_FALSE(noMana.supported);
+    EXPECT_TRUE(noMana.reasons.contains(QStringLiteral("param:ActivateAbility.ManaAbility")));
+}

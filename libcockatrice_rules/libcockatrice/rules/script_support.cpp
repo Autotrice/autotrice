@@ -7316,6 +7316,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // whole link so a ChangeX with no Defined$ is refused too.
         reasons.append(QStringLiteral("defined:ChangeX.") + ability.param(QStringLiteral("Defined")).trimmed());
     }
+    if (ability.api == QLatin1String("ActivateAbility")) {
+        // The handler runs only `Type$ Land | ManaAbility$ True`; a link missing either is refused here too.
+        for (const char *required : {"Type", "ManaAbility"}) {
+            if (!ability.has(QString::fromLatin1(required))) {
+                reasons.append(QStringLiteral("param:ActivateAbility.") + QString::fromLatin1(required));
+            }
+        }
+    }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);

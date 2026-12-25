@@ -16334,6 +16334,7 @@ void markTapDrainedLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &st
     if (step.handler != QLatin1String("Mana") || !step.data.contains(QStringLiteral("tap"))) {
         return;
     }
+    QVariantList laterTaps;
     for (int later = at + 1; later < int(steps.size()); ++later) {
         const ResolveUndoStep &each = steps.at(later);
         if (each.handler == step.handler && each.playerId == step.playerId &&
@@ -16341,7 +16342,13 @@ void markTapDrainedLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &st
             step.data.insert(QStringLiteral("drainedLater"), true);
             return;
         }
+        if (each.handler == step.handler && each.playerId == step.playerId &&
+            each.data.contains(QStringLiteral("tap"))) {
+            laterTaps << each.data.value(QStringLiteral("tap"));
+        }
     }
+    // Later taps are undone first, so the pool has to hold this tap's mana and theirs together.
+    step.data.insert(QStringLiteral("laterTaps"), laterTaps);
 }
 
 /// #2790: the cards a ChangeZoneAll took out of a hand or graveyard. Undoing it puts them back there first, so an
