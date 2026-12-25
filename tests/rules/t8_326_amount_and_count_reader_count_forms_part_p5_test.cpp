@@ -1,5 +1,6 @@
 // Count$xColorPaid <C>, plus the already-supported Count$UnlockedDoors and TriggeredPlayersTargets$Amount forms.
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 
 using rules::BoardView;
@@ -40,4 +41,15 @@ TEST(T8326CountFormsP5, AlreadySupportedFormsStayParsed)
     BoardView board;
     board.triggerTargetPlayersCount = 2;
     EXPECT_EQ(CountExpr::parseAmount("TriggeredPlayersTargets$Amount", {}).evaluate(board), 2);
+}
+
+TEST(T8326CountFormsP5, XColorSplitSettlesOnlyWhenSpendMatchesPrintedCost)
+{
+    const rules::ManaCost cost = rules::ManaCost::parse("X B");
+    // X=2: B for the shard, then 2 R. WUBRGC order.
+    EXPECT_EQ(cost.xColorSplit({0, 0, 1, 2, 0, 0}, 2), (QList<int>{0, 0, 0, 2, 0, 0}));
+    // A {1} tax: 2B 2R spent for X=2 is not the printed cost, so nothing is settled.
+    EXPECT_TRUE(cost.xColorSplit({0, 0, 2, 2, 0, 0}, 2).isEmpty());
+    // Fewer colored than the printed shard needs (colour conversion).
+    EXPECT_TRUE(cost.xColorSplit({0, 0, 0, 3, 0, 0}, 2).isEmpty());
 }
