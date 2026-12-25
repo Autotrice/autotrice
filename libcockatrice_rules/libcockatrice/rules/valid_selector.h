@@ -544,6 +544,13 @@ struct CardFacts
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
