@@ -91,7 +91,20 @@ const char *kScripts[][2] = {
     {"story",
      "Name:Test Story\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 5 | Condition$ EnduringStory\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n"},
+    {"loremaster",
+     "Name:Test Loremaster\nManaCost:3 R R\nTypes:Legendary Creature Dwarf Bard\nPT:4/4\nK:Storied\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self,Dwarf.Other+YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigDiscard | OptionalDecider$ You\n"
+     "SVar:TrigDiscard:DB$ Discard | Mode$ Hand | Defined$ You | SubAbility$ DBDraw | RememberDiscarded$ True\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBDamage\n"
+     "SVar:DBDamage:DB$ DealDamage | NumDmg$ X | Defined$ Player.Opponent | Condition$ EnduringStory | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Remembered$Amount\n"},
 };
+
+/// A card the server has no script for, so its types are unread.
+const char *kUnscripted = "Test Mystery";
 
 std::string makeDeck()
 {
@@ -103,8 +116,14 @@ std::string makeDeck()
             const QString name = text.mid(5, text.indexOf(QLatin1Char('\n')) - 5);
             deck.addCard(name, "main");
         }
+        deck.addCard(QString::fromLatin1(kUnscripted), "main");
     }
     return deck.writeToString_Native().toStdString();
+}
+
+int lifeOf(Server_Player *player)
+{
+    return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
 }
 
 class StoriedLatchTest : public ::testing::Test
@@ -117,6 +136,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    QString lastRefusal;
 
     void SetUp() override
     {
@@ -198,17 +218,6 @@ protected:
         return nullptr;
     }
 
-    /// Puts @p auraName from @p player's library onto the battlefield and attaches it to @p host.
-    Server_Card *attach(Server_Player *player, const QString &auraName, Server_Card *host)
-    {
-        Server_Card *aura = put(player, auraName, ZoneNames::TABLE);
-        EXPECT_NE(aura, nullptr);
-        if (aura && host) {
-            aura->setParentCard(host);
-        }
-        return aura;
-    }
-
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
     {
         Command_CreateArrow cmd;
@@ -225,15 +234,6 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
-    }
-
-    static int count(Server_Player *player, const char *zone, const QString &name)
-    {
-        int n = 0;
-        for (const Server_Card *card : player->getZones().value(zone)->getCards()) {
-            n += card->getName() == name ? 1 : 0;
-        }
-        return n;
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -256,12 +256,101 @@ protected:
         return {};
     }
 
-    static Response::ResponseCode undoResolve(Server_Player *player)
+    /// Runs @p command the way a client's does: state-based checks, offered triggers and the undo entry included.
+    Response::ResponseCode run(Server_Player *player, const GameCommand &command)
     {
-        Command_UndoResolve cmd;
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return player->cmdUndoResolve(cmd, rc, ges);
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        lastRefusal = refusalOf(ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode playFromHand(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return run(player, command);
+    }
+
+    Response::ResponseCode undo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return run(player, command);
+    }
+
+    static Server_Card *offeredTrigger(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return player->getZones().value(ZoneNames::HAND)->getCards().size();
+    }
+
+    static void leave(Server_Player *player, const Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, player->getZones().value(ZoneNames::TABLE), {&move},
+                                   player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
+    /// The enters trigger of a Balin-shaped creature, resolved after the other permanents have left.
+    void resolveLoremaster(int artifacts, bool expectStory)
+    {
+        startGame();
+        QList<Server_Card *> rocks;
+        for (int i = 0; i < artifacts; ++i) {
+            rocks.append(put(players[0], "Test Rock", ZoneNames::TABLE));
+        }
+        put(players[0], "Test Bear", ZoneNames::HAND);
+        put(players[0], "Test Bear", ZoneNames::HAND);
+        Server_Card *loremaster = put(players[0], "Test Loremaster", ZoneNames::HAND);
+        ASSERT_NE(loremaster, nullptr);
+        ASSERT_EQ(playFromHand(players[0], loremaster), Response::RespOk);
+        ASSERT_EQ(game->hasEnduringStory(0), std::optional<bool>(expectStory));
+        Server_Card *trigger = offeredTrigger(players[0]);
+        ASSERT_NE(trigger, nullptr);
+        for (Server_Card *rock : rocks) {
+            leave(players[0], rock);
+        }
+        const int discarded = handSize(players[0]);
+        ASSERT_GT(discarded, 0);
+        const int graveBefore = players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size();
+
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(trigger->getId());
+        ASSERT_EQ(run(players[0], command), Response::RespOk) << lastRefusal.toStdString();
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), graveBefore + discarded);
+        EXPECT_EQ(handSize(players[0]), discarded);
+        const int damage = expectStory ? discarded : 0;
+        EXPECT_EQ(lifeOf(players[0]), 40);
+        EXPECT_EQ(lifeOf(players[1]), 40 - damage);
+        EXPECT_EQ(lifeOf(players[2]), 40 - damage);
+
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        EXPECT_EQ(lifeOf(players[1]), 40);
+        EXPECT_EQ(lifeOf(players[2]), 40);
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), graveBefore);
+        EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(expectStory)) << "latched before the resolve";
     }
 
     /// Puts @p name on @p caster's stack, points it at @p target and resolves it.
@@ -277,11 +366,6 @@ protected:
         return resolve(caster, spell, ges);
     }
 };
-
-int lifeOf(Server_Player *player)
-{
-    return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
-}
 
 TEST_F(StoriedLatchTest, TheLatchHoldsAfterTheBoardShrinksAndNeverSetMeansFalse)
 {
@@ -331,6 +415,10 @@ TEST_F(StoriedLatchTest, AGameWithoutALatchStaysUnknown)
     scalars.enduringStoryTracked = false;
     gamestate::restoreGameScalars(game, scalars);
     EXPECT_EQ(game->hasEnduringStory(0), std::nullopt);
+    GameEventStorage ges;
+    EXPECT_EQ(castAt(players[0], "Test Story", players[0], ges), Response::RespContextError);
+    EXPECT_NE(refusalOf(ges), QString()) << "an unproven condition is left to the player";
+    EXPECT_EQ(lifeOf(players[0]), 40);
 }
 
 TEST_F(StoriedLatchTest, ASkippedCheckMakesAMissingLatchUnknownButKeepsASetOne)
@@ -354,15 +442,52 @@ TEST_F(StoriedLatchTest, UndoPutsTheLatchBack)
     startGame();
     put(players[0], "Test Rock", ZoneNames::TABLE);
     put(players[0], "Test Rock", ZoneNames::TABLE);
-    put(players[0], "Test King", ZoneNames::TABLE);
-    // The undo snapshot is the game scalars taken before the command; restoring them takes the latch back.
-    const gamestate::GameScalars before = gamestate::captureGameScalars(game);
+    Server_Card *king = put(players[0], "Test King", ZoneNames::HAND);
+    ASSERT_NE(king, nullptr);
+    ASSERT_EQ(playFromHand(players[0], king), Response::RespOk);
+    ASSERT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(false));
+}
+
+TEST_F(StoriedLatchTest, APhasedOutPermanentDoesNotCount)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
+    ASSERT_NE(king, nullptr);
+    king->setPhasedOut(true);
     GameEventStorage ges;
     game->applyAdvisorySbas(ges);
-    ASSERT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
-    EXPECT_FALSE(gamestate::captureGameScalars(game) == before) << "the latch is part of the snapshot";
-    gamestate::restoreGameScalars(game, before);
     EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(false));
+    king->setPhasedOut(false);
+    game->applyAdvisorySbas(ges);
+    EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
+}
+
+TEST_F(StoriedLatchTest, AnUnreadPermanentLeavesAMissingLatchUnknown)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    ASSERT_NE(put(players[0], kUnscripted, ZoneNames::TABLE), nullptr);
+    GameEventStorage ges;
+    game->applyAdvisorySbas(ges);
+    EXPECT_EQ(game->hasEnduringStory(0), std::nullopt);
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    put(players[0], "Test King", ZoneNames::TABLE);
+    game->applyAdvisorySbas(ges);
+    EXPECT_EQ(game->hasEnduringStory(0), std::optional<bool>(true));
+}
+
+TEST_F(StoriedLatchTest, LoremasterTriggerDealsDamageAfterTheBoardShrank)
+{
+    resolveLoremaster(2, true);
+}
+
+TEST_F(StoriedLatchTest, LoremasterTriggerWithoutAStoryOnlyDiscardsAndDraws)
+{
+    resolveLoremaster(1, false);
 }
 
 } // namespace

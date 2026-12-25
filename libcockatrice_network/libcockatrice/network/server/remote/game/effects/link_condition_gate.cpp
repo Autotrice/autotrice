@@ -244,6 +244,36 @@ const QString &dependsOnEarlier()
 namespace
 {
 
+/// Storied: whether the earlier links can't change what a link gated by `Condition$ EnduringStory` alone reads. A
+/// latched story lasts for the rest of the game, and discarding or drawing changes nothing on the battlefield.
+bool storyUndisturbed(const QList<rules::ScriptAbility> &links,
+                      int index,
+                      int earlier,
+                      const rules::LinkGate &gate,
+                      const EffectPlanContext &ctx)
+{
+    if (gate.named.named != QLatin1String("EnduringStory") || !ctx.game) {
+        return false;
+    }
+    for (const char *other : {"ConditionPresent", "ConditionCheckSVar", "ConditionDefined", "ConditionPlayerDefined",
+                              "ConditionChosenColor"}) {
+        if (links.at(index).has(QString::fromLatin1(other))) {
+            return false;
+        }
+    }
+    if (ctx.game->hasEnduringStory(ctx.caster->getPlayerId()).value_or(false)) {
+        return true;
+    }
+    for (int i = 0; i < earlier && i < links.size(); ++i) {
+        const QString &api = links.at(i).api;
+        if (api != QLatin1String("Discard") && api != QLatin1String("Draw") &&
+            !rules::linkfacts::Writes::isNeutral(api)) {
+            return false;
+        }
+    }
+    return !serverrules::anyTypeChangingStatic(ctx.players, *ctx.library);
+}
+
 /// check() with @p earlier links counted as having run before the gate is read: all of them at planning, none when a
 /// guard reads the board as its step is reached (the earlier links have then really run).
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
@@ -416,6 +446,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         recorded = &ctx.spell->getOfferedEvent().cardLki;
         reads = rules::linkfacts::Reads();
     }
+    if (storyUndisturbed(links, index, earlier, gate, ctx)) {
+        reads = rules::linkfacts::Reads();
+    }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars &&
@@ -423,7 +456,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
-    // caster's side of the board. The reads above are everything, so an earlier link makes it depend on earlier.
+    // caster's side of the board. Its reads are everything (storyUndisturbed aside), so an earlier link makes it depend
+    // on earlier.
     if (!gate.named.named.isEmpty()) {
         const Server_Player *controller = ctx.caster;
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;

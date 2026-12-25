@@ -3356,13 +3356,14 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
             // story for the rest of the game. An undo restores the latch with the rest of the scalars.
             for (Server_AbstractPlayer *player : getPlayers()) {
                 const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (!table || enduringStory.contains(player->getPlayerId())) {
+                if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
                 int story = 0;
                 bool unreadable = false;
                 for (const Server_Card *card : table->getCards()) {
-                    if (card->getFaceDown()) {
+                    // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+                    if (!serverrules::exists(card) || card->getFaceDown()) {
                         continue;
                     }
                     const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
