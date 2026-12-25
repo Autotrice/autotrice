@@ -6840,7 +6840,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                         ? QStringLiteral("Choose how many times to pay %1 for %2 (at most %3)")
                                               .arg(raw, nameOf(card))
                                               .arg(capacity)
-                                        : QStringLiteral("Choose X for %1 (at most %2)").arg(nameOf(card)).arg(capacity);
+                                        : QStringLiteral("Choose X for %1 (at most %2)")
+                                              .arg(nameOf(card))
+                                              .arg(capacity);
                                 PromptOption option;
                                 option.key = QStringLiteral("x");
                                 option.label = QStringLiteral("X");
