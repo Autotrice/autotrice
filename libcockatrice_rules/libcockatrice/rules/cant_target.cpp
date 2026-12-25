@@ -308,6 +308,12 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.hexproof = true;
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
+        } else if (keyword == QLatin1String("Protection from everything")) {
+            // Every source is covered: any card matches `Card`.
+            const ValidSelector everything = ValidSelector::parse(QStringLiteral("Card"));
+            if (everything.unsupported.isEmpty()) {
+                out.protections.append(everything);
+            }
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
@@ -383,6 +389,49 @@ PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
     }
     out.condition = StaticCondition::parse(ability);
     out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability)
+{
+    PlayerManualKeyword out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("AddKeyword"))) {
+        return out;
+    }
+    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    if (affected != QLatin1String("You") && affected != QLatin1String("Player") &&
+        affected != QLatin1String("Player.Opponent")) {
+        return out;
+    }
+    if (ability.has(QStringLiteral("AffectedDefined")) || ability.has(QStringLiteral("AffectedZone"))) {
+        return out;
+    }
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    const bool manual =
+        keyword == QLatin1String("Piracy") || keyword == QLatin1String("Shaman's Trance") ||
+        keyword == QLatin1String("CantSearchLibrary") || keyword == QLatin1String("LimitSearchLibrary") ||
+        (keyword.startsWith(QLatin1String("PayLifeInsteadOf:")) && keyword.size() > 17) ||
+        keyword == QLatin1String("You assign combat damage of each creature attacking you.") ||
+        keyword == QLatin1String("You may pay 0 rather than pay the echo cost for permanents you control.");
+    if (!manual) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    const StaticCondition condition = StaticCondition::parse(ability);
+    out.reasons.append(condition.reasons);
     out.reasons.removeDuplicates();
     return out;
 }
