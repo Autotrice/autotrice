@@ -4412,7 +4412,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             rc.setResponseExtension(re);
             return Response::RespContextError;
         }
-        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0) {
+        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0 &&
+            !spell->getFaceDown() && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
             // A required "sacrifice or discard" question that was lost (another question was open, it timed out or it
             // was cancelled) is asked again.
             const rules::CardScriptLibrary *scripts = game->getRoom()->getServer()->getCardScriptLibrary();

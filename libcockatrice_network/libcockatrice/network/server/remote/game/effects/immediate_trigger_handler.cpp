@@ -220,7 +220,9 @@ public:
                                                         defined.kind == rules::DefinedSpec::Kind::Sacrificed);
             QList<Server_Card *> namedCards;
             if (overNamed) {
-                bool known = ctx.sourcePermanent != nullptr;
+                // The source forgets its cards as it leaves the battlefield, so an empty list there says nothing.
+                bool known = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
                 if (defined.kind == rules::DefinedSpec::Kind::ChosenCard) {
                     if (ctx.remembered && ctx.remembered->chosenProduced) {
                         namedCards = ctx.remembered->chosen;
