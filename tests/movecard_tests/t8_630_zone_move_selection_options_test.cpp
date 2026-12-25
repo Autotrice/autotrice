@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -347,6 +348,26 @@ TEST_F(T8630SelectionTest, AnyNumberWithoutChangeNumOffersEveryCandidate)
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+// Rampant Frogantua's cap (`ChangeNum$ Z`, Z = Count$ValidGraveyard ...IsRemembered) would be read before the Mill
+// link has moved its cards, so a non-literal cap stays manual while the literal one is supported.
+TEST(T8630SelectionSupport, CountCapOnAnyNumberStaysManual)
+{
+    const auto supported = [](const char *changeNum, const char *svar) {
+        const QString text =
+            QStringLiteral(
+                "Name:Test Frog\nManaCost:G\nTypes:Creature Frog\nPT:1/1\n"
+                "A:AB$ Mill | Cost$ T | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBPut\n"
+                "SVar:DBPut:DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Battlefield | "
+                "ChangeType$ Land.YouOwn+IsRemembered | ChangeNum$ ") +
+            QString::fromLatin1(changeNum) + QStringLiteral(" | AnyNumber$ True | SubAbility$ DBClean\n") +
+            QString::fromLatin1(svar) + QStringLiteral("SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    EXPECT_TRUE(supported("3", ""));
+    EXPECT_FALSE(supported("Z", "SVar:Z:Count$ValidGraveyard Land.YouOwn+IsRemembered\n"));
 }
 
 } // namespace

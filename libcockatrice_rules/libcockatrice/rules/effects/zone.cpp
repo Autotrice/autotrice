@@ -948,6 +948,16 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
         ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.AnyNumber"));
     }
+    // The cap is read when the pick is planned, before a Mill/Dig link has moved its cards, and the planning board
+    // knows nothing of the remembered cards in a graveyard: a Count$ValidGraveyard cap would read 0 or Unknown. Only
+    // a whole-number cap is honoured (Rampant Frogantua's `ChangeNum$ Z` stays manual).
+    if (ability.has(QStringLiteral("AnyNumber")) && ability.has(QStringLiteral("ChangeNum"))) {
+        bool literal = false;
+        ability.param(QStringLiteral("ChangeNum")).trimmed().toInt(&literal);
+        if (!literal) {
+            reasons.append(QStringLiteral("param:ChangeZone.AnyNumber.ChangeNum"));
+        }
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
