@@ -2842,9 +2842,8 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent ||
-            !rule || !caster || caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) ||
-            event.faceDown) {
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || !rule || !caster ||
+            caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
             continue;
         }
         // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One
@@ -2911,7 +2910,7 @@ void offerTriggers(Server_Game *game,
                     continue;
                 }
             } else if (spec.gate.conditional && serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster,
-                                                                           nullptr) == rules::Match::No) {
+                                                                            nullptr) == rules::Match::No) {
                 continue;
             }
             Watcher spellWatcher{nullptr, e, event.name, event.providerId, event.activeFace, caster};

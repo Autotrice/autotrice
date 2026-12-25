@@ -70,12 +70,12 @@ TEST(T8748CountExprSetForms, CardboardCarapaceLeavesTheDump)
 
 TEST(T8748CountExprSetForms, PlumbTheForbiddenLeavesTheDump)
 {
-    const QString text = QStringLiteral(
-        "Name:Plumb the Forbidden\nManaCost:1 B\nTypes:Instant\n"
-        "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigCopy | CheckSVar$ CastSA>Count$xPaid\n"
-        "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ X\n"
-        "A:SP$ Draw | Cost$ 1 B Sac<X/Creature> | SubAbility$ DBLoseLife\n"
-        "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ 1\nSVar:X:Count$xPaid\n");
+    const QString text =
+        QStringLiteral("Name:Plumb the Forbidden\nManaCost:1 B\nTypes:Instant\n"
+                       "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigCopy | CheckSVar$ CastSA>Count$xPaid\n"
+                       "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ X\n"
+                       "A:SP$ Draw | Cost$ 1 B Sac<X/Creature> | SubAbility$ DBLoseLife\n"
+                       "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ 1\nSVar:X:Count$xPaid\n");
     const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
     QStringList reasons;
     for (const auto &ability : support.abilities) {
@@ -87,10 +87,10 @@ TEST(T8748CountExprSetForms, PlumbTheForbiddenLeavesTheDump)
 // The X is the spell's own: another permanent's "whenever you cast" trigger must not read its watcher's X instead.
 TEST(T8748CountExprSetForms, OtherCardsCastTriggerGatedOnThePaidXStaysManual)
 {
-    const QString text = QStringLiteral(
-        "Name:Test Watcher\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
-        "T:Mode$ SpellCast | ValidCard$ Instant | Execute$ TrigDraw | CheckSVar$ CastSA>Count$xPaid\n"
-        "SVar:TrigDraw:DB$ Draw\n");
+    const QString text =
+        QStringLiteral("Name:Test Watcher\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
+                       "T:Mode$ SpellCast | ValidCard$ Instant | Execute$ TrigDraw | CheckSVar$ CastSA>Count$xPaid\n"
+                       "SVar:TrigDraw:DB$ Draw\n");
     const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
     QStringList reasons;
     for (const auto &ability : support.abilities) {

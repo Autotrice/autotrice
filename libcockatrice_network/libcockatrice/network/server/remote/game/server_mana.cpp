@@ -6738,12 +6738,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     continue;
                 }
-                // A spell's `Sac<X/...>` whose X is the number sacrificed (`Count$xPaid`, no {X} in the mana cost).
+                // A spell's `Sac<X/...>` whose X is the number sacrificed (`Count$xPaid`, no {X} in the mana cost),
+                // on a face whose own cast trigger asks for it (`CastSA>Count$xPaid`). Other such spells size their
+                // targets or cost reduction from X before this pick, so they stay manual.
                 rules::CostPart numbered = part;
-                const bool countsX = spellSacPicked && spellFace && part.kind == QLatin1String("Sac") &&
-                                     part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
-                                     spellFace->svars.value(QStringLiteral("X")).trimmed() ==
-                                         QLatin1String("Count$xPaid");
+                const bool gatedOnX =
+                    spellFace && std::any_of(spellFace->triggers.cbegin(), spellFace->triggers.cend(),
+                                             [](const rules::ScriptAbility &trigger) {
+                                                 return trigger.param(QStringLiteral("CheckSVar")).trimmed() ==
+                                                        QLatin1String("CastSA>Count$xPaid");
+                                             });
+                const bool countsX =
+                    spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
+                    part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
+                    spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }
@@ -6829,7 +6837,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                          offeredPower < pick.minTotalPower)
+                                         offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         return refusedPayment(result,

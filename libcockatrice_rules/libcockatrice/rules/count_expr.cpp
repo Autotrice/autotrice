@@ -6318,8 +6318,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // manual (#1909).
     // Only the controller's own sideboard is listed (another player's is hidden and not "yours"), so it is counted
     // alone and only by name or ownership.
-    const bool otherZones = battlefieldZone || graveyardZone || exileZone || stackZone || handZone || libraryZone ||
-                            commandZone;
+    const bool otherZones =
+        battlefieldZone || graveyardZone || exileZone || stackZone || handZone || libraryZone || commandZone;
     if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(guardSelector)) ||
         (sideboardZone && (otherZones || !selectorNamesOwnSideboard(guardSelector)))) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
@@ -6336,9 +6336,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
         }
     }
-    const bool plain =
-        battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone &&
-        !sideboardZone;
+    const bool plain = battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone &&
+                       !commandZone && !sideboardZone;
     const bool grave = graveyardZone && !battlefieldZone;
     node->kind = Node::Cards;
     node->battlefield = battlefieldZone;
