@@ -204,6 +204,12 @@ struct CopySpec
     /// the `SVar:<name>:<text>` lines of every `AddSVars$` name; the server adds the host's triggers that execute
     /// @ref grantedSelfSvar as `T:<text>` lines when it resolves (a host with none refuses).
     QString grantedSelfSvar;
+    /// CopyPermanent `DoesntHaveThisAbility$ True`: "except it doesn't have this ability". The SVar the line is stored
+    /// under; the server drops the host's trigger(s) and sub-ability links that run it from the copy's face.
+    QString withoutSelfSvar;
+    /// CopyPermanent `SetLoyalty$ N`: "its starting loyalty is N" (a planeswalker copy enters with N loyalty counters).
+    bool setsLoyalty = false;
+    int setLoyalty = 0;
     /// ETB Clone `AddSVars$ A,B`: the cloner's SVars the copy keeps so abilities it is given resolve. Only the
     /// ETBReplacement:Copy form fills it (EtbCopySpec::parse); a Clone ability line refuses AddSVars$.
     QStringList addSVars;

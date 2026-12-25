@@ -737,13 +737,21 @@ public:
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
+    /// Remembers the attacker of a confirmed declaration (an Attacks event) for the rest of the turn, once per combat
+    /// (`Count$AttackersDeclared`, `Count$CreaturesAttackedThisTurn`). It stays when the creature leaves.
+    void noteAttackDeclared(const TriggerEvent &event);
     /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
-    /// (a re-confirm offers the Attacks events again).
+    /// (a re-confirm offers the Attacks events again). The turn forgets those still attacking; one that left the
+    /// combat since can't be declared again and did attack.
     void forgetDeclaredAttackers();
     /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// The number of the last combat that began, counted over the whole game. Unlike TurnHistory::combatsBegun it stays
+    /// when an undo of a resolve or of mana puts the turn history back; only going back to a whole earlier state of the
+    /// game takes it back.
+    int getCombatSerial() const;
     /// EXILED-BY-YOU: the controller of the effect being resolved right now, -1 outside a resolve. A card moved into
     /// exile meanwhile is recorded as exiled by that player.
     int getResolvingControllerId() const
@@ -1054,6 +1062,14 @@ public:
     QSet<int> getCitysBlessingHolders() const;
     void setCitysBlessing(int playerId, bool has, GameEventStorage &ges);
     void clearAllCitysBlessing(GameEventStorage &ges);
+    /// `IgnoreEffectCost$` (CR 116.2): whether @p playerId paid to ignore the statics of @p source this turn.
+    bool ignoresEffect(int playerId, const Server_Card *source) const;
+    void ignoreEffect(int playerId, const Server_Card *source);
+    /// The ignore let the player do the forbidden thing, so the payment can no longer be taken back.
+    void noteIgnoredEffectUsed(int playerId, const Server_Card *source);
+    /// Takes back an unused ignore; false when there is none.
+    bool undoIgnoredEffect(int playerId, const Server_Card *source);
+    bool ignoredEffectUnused(int playerId, const Server_Card *source) const;
     /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
     QSet<int> notedPlayers(const QString &name) const;
     /// Every name with its noted players, for the card facts a `NotedFor<name>` selector reads.

@@ -121,6 +121,9 @@ struct ZoneMoveSpec
     bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// KW-HAUNT `Haunting$ True` (ChangeZone only): the card `Defined$` names is exiled and linked to the creatures
+    /// this link targets, which it haunts. See ZoneHandler's haunting plan.
+    bool haunting = false;
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
     /// this move puts onto the battlefield.
     bool leaveExile = false;

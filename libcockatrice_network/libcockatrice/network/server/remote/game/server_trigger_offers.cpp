@@ -81,6 +81,9 @@ struct Watcher
     QString zone = ZoneNames::TABLE;
     bool printedLost = false;
     bool lossUnknown = false;
+    /// The SVars a copy's `Without:` edit (DoesntHaveThisAbility$) removed: trigger lines that run them never match.
+    /// Lines keep their index, so an offer still finds its line in the copied card's script.
+    QStringList withoutSvars;
     int paidX = -1; ///< a spell's own trigger offered on its paid event: the X its offer carries
 };
 
@@ -532,6 +535,26 @@ void offerTriggers(Server_Game *game,
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, *library);
 
+    // KW-HAUNT: pruneEffectStatics keeps a haunt link past the death of its haunted creature so the offers below can
+    // still see it (a state-based death prunes before it offers). Once they have judged this batch, drop the links
+    // whose haunted creature is gone.
+    struct HauntLinkSweep
+    {
+        Server_Game *game;
+        ~HauntLinkSweep()
+        {
+            QList<int> dead;
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.hauntLink && !serverrules::effectSourceCard(game, entry)) {
+                    dead.append(entry.id);
+                }
+            }
+            for (int id : dead) {
+                game->removeEffectStaticById(id);
+            }
+        }
+    } hauntLinkSweep{game};
+
     QList<TriggerEvent> expandedEvents;
     const QList<TriggerEvent> *eventsPtr = &rawEvents;
     const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {
@@ -627,8 +650,10 @@ void offerTriggers(Server_Game *game,
     };
 
     QHash<QString, Prepared> prepared;
-    auto prepare = [&](const QString &name, const QString &activeFace) -> const Prepared & {
-        const QString key = name + QLatin1Char('') + activeFace;
+    auto prepare = [&](const QString &name, const QString &activeFace,
+                       const QStringList &withoutSvars = {}) -> const Prepared & {
+        const QString key =
+            name + QLatin1Char('\x1f') + activeFace + QLatin1Char('\x1e') + withoutSvars.join(QLatin1Char(','));
         auto it = prepared.find(key);
         if (it != prepared.end()) {
             return it.value();
@@ -688,7 +713,8 @@ void offerTriggers(Server_Game *game,
                             gaplog::recordGap(game, reason, name, source, {}, {}, QStringLiteral("trigger"), spec.mode);
                         }
                     }
-                    if (!supported) {
+                    if (!supported ||
+                        withoutSvars.contains(face.triggers[i].param(QStringLiteral("Execute")).trimmed())) {
                         spec.unsupported.append(QStringLiteral("chain")); // never matches
                     }
                     entry.specs.append(spec);
@@ -706,7 +732,13 @@ void offerTriggers(Server_Game *game,
         if (card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
             return {card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
         }
-        return {card, -1, card->getCopyOf(), QString(), QString(), player};
+        Watcher copy{card, -1, card->getCopyOf(), QString(), QString(), player};
+        for (const QString &item : card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (item.startsWith(QLatin1String("Without:"))) {
+                copy.withoutSvars.append(item.mid(8).trimmed());
+            }
+        }
+        return copy;
     };
     // Every candidate watcher: face-up, scripted permanents of players still in the game, then the cards that left
     // in this command. Offers are ordered by seat afterwards, so only the order within one player matters.
@@ -959,7 +991,7 @@ void offerTriggers(Server_Game *game,
         if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE) || watcher.printedLost) {
             continue; // a granted trigger's host is already a watcher of its own; statics only work on the battlefield
         }
-        const Prepared &prep = prepare(watcher.name, watcher.activeFace);
+        const Prepared &prep = prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
         if (!watcher.card) {
             continue;
         }
@@ -1506,8 +1538,9 @@ void offerTriggers(Server_Game *game,
                 !(watcher.granted && watcher.card && watcher.card.data() == event.subject.data())) {
                 continue;
             }
-            const Prepared &prep = watcher.effectId >= 0 || watcher.granted ? watcher.effectPrep
-                                                                            : prepare(watcher.name, watcher.activeFace);
+            const Prepared &prep = watcher.effectId >= 0 || watcher.granted
+                                       ? watcher.effectPrep
+                                       : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
             if (!prep.face) {
                 continue;
             }
@@ -1842,6 +1875,25 @@ void offerTriggers(Server_Game *game,
                 context.upkeepPaid = event.kind == rules::TriggerSpec::Event::PayCumulativeUpkeep && event.upkeepPaid;
                 serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
+                const bool readsHauntedBy =
+                    std::any_of(prep.specs.cbegin(), prep.specs.cend(),
+                                [](const rules::TriggerSpec &judged) { return judged.validCard.readsHauntedBy(); });
+                if (readsHauntedBy) {
+                    // KW-HAUNT: the card is haunted by this watcher when a haunt link remembers the watcher and
+                    // names the card as its host.
+                    context.facts.hauntedBySourceKnown = watcher.card != nullptr;
+                    context.facts.hauntedBySource = false;
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (!entry.hauntLink || !watcher.card || entry.sourceCard != subject) {
+                            continue;
+                        }
+                        for (const RememberedObject &held : entry.remembered) {
+                            if (held.card == watcher.card.data() && serverrules::rememberedObjectPresent(game, held)) {
+                                context.facts.hauntedBySource = true;
+                            }
+                        }
+                    }
+                }
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
                 context.originalControllerKnown =
                     event.kind == rules::TriggerSpec::Event::ChangesController && event.originalControllerId >= 0;
@@ -3129,8 +3181,9 @@ void offerTriggers(Server_Game *game,
         QString grantSvar;
         bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
         if (c.ward < 0) {
-            const Prepared &prep =
-                fromEffect || granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
+            const Prepared &prep = fromEffect || granted
+                                       ? watcher.effectPrep
+                                       : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
             face = prep.face;
             const rules::TriggerSpec &spec = prep.specs.value(c.trigger);
             // DamageDoneOnce's DamageAmount judges the batch's total, which only the completed offer knows: the

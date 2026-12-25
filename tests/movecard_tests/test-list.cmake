@@ -53,6 +53,7 @@ set(MOVECARD_STANDARD_TESTS
   attack_restrict_test
   attacked_target_list_test
   attackers_declared_aura_test
+  attackers_this_turn_test
   attacks_player_test
   attacks_triggers_test
   aura_enchant_only_test
@@ -445,6 +446,7 @@ set(MOVECARD_STANDARD_TESTS
   loss_notices_test
   library_search_test
   life_end_test
+  link_expand_reentrant_test
   link_facts_resolve_test
   link_facts_types_test
   link_turn_mana_gate_test
@@ -726,6 +728,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_380_trigger_parameters_game_long_counter_p2_test
   t8_383_static_abilities_small_single_effect_pieces_3_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
+  t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
@@ -746,6 +749,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
+  t8_707_rem_producers_part_2_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
@@ -866,6 +870,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3130_amplify_from_stack_test
   train_t8_540_unleash_optional_counter_can_t_block_while_test
   t8_541_tribute_opponent_chosen_counters_if_tribute_wa_test
+  t8_534_haunt_test
   train_t8_542_infect_and_wither_combat_damage_to_creatures_test
   t8_543_infect_and_wither_on_noncombat_damage_test
   train_t8_544_printed_prevent_all_cardname_sentences_test
@@ -942,6 +947,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_606_dice_coin_and_vote_results_test
   train_t8_613_damage_replacement_effects_test
   train_t8_612_zone_change_counter_life_untap_and_phase_test
+  t8_616_other_static_restrictions_test
   train_t8_617_granting_static_abilities_and_continuous_param_test
   train_t8_619_voting_test
   train_t8_629_zone_moves_with_counters_test
@@ -999,6 +1005,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_734a_rem_memory_server_test
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  t8_744_copy_permanent_modifiers_test
   t8_739_trigger_validcause_test
   t8_742_sel_compare_x_chosen_test
   train_t8_740_dig_family_keys_test
@@ -1025,6 +1032,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
   train_t8_808_draw_ability_mana_restriction_test
+  t8_806_single_card_and_player_reader_words_test
   t8_799_zone_origin_lists_and_command_test
   train_t8_795_player_keyword_grants_test
   twisted_fates_test
@@ -1246,6 +1254,7 @@ set(MOVECARD_STANDARD_TESTS
   undauntedkw_test
   undo_dropped_remembered_test
   undo_fidelity_test
+  undo_removed_attacker_test
   undo_rewind_vote_test
   undo_rewind_resync_test
   undo_snapshot_entries_test

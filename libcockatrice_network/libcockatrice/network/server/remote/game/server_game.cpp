@@ -1350,6 +1350,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
     rules->notedPlayers.clear();
+    rules->ignoredEffects.clear();
     clearResolveHistory();
     rules->spellsCastThisGame.clear();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
@@ -2464,6 +2465,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             attacker.defenderId = event.defenderPlayerId;
             attacker.card = qMakePair(quintptr(card), card ? card->getZoneChanges() : event.subjectZoneChanges);
             attacker.facts = event.facts;
+            attacker.combat = history.combatsBegun;
             history.addAttacker(attacker);
             break;
         }
@@ -3160,6 +3162,16 @@ void Server_Game::pruneEffectStatics()
         if (rules->effectStatics[i].exileLink || rules->effectStatics[i].exiledWith) {
             // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
             // is gone; exilelinks::returnOrphaned acts on it.
+            if (rules->effectStatics[i].remembered.isEmpty() ||
+                !serverrules::rememberedObjectPresent(this, rules->effectStatics[i].remembered.first())) {
+                rules->effectStatics.removeAt(i);
+            }
+            continue;
+        }
+        if (rules->effectStatics[i].hauntLink) {
+            // KW-HAUNT: the link ends with the exiled card (here) or, after the haunted creature's death trigger has
+            // been offered, with the haunted creature (offerTriggers sweeps it). A state-based death prunes before it
+            // offers, so the dead host must not end it here; a controller's concession does not either (CR 800.4a).
             if (rules->effectStatics[i].remembered.isEmpty() ||
                 !serverrules::rememberedObjectPresent(this, rules->effectStatics[i].remembered.first())) {
                 rules->effectStatics.removeAt(i);
@@ -5978,6 +5990,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
           (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
         auto &history = editTurnHistory();
         ++history.combatsBegun;
+        ++rules->combatSerial;
         QList<QPair<int, int>> &log = history.combatLog[activePlayer];
         log.append({rules->turnHistoryEpoch, history.combatsBegun});
         while (log.size() > 2) {
@@ -6442,6 +6455,59 @@ void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
     for (int id : holders) {
         setCitysBlessing(id, false, ges);
     }
+}
+
+namespace
+{
+/// The entry of @p list for @p playerId and the object @p source is now, this turn; -1 when there is none.
+template <class List> int ignoredEffectIndex(const List &list, int playerId, const Server_Card *source, int turnEpoch)
+{
+    for (int i = 0; source && i < list.size(); ++i) {
+        if (list[i].playerId == playerId && list[i].source == source && list[i].timestamp == source->getTimestamp() &&
+            list[i].turnEpoch == turnEpoch) {
+            return i;
+        }
+    }
+    return -1;
+}
+} // namespace
+
+bool Server_Game::ignoresEffect(int playerId, const Server_Card *source) const
+{
+    return ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch) >= 0;
+}
+
+void Server_Game::ignoreEffect(int playerId, const Server_Card *source)
+{
+    rules->ignoredEffects.append({playerId, source, source->getTimestamp(), rules->turnHistoryEpoch, -1});
+}
+
+void Server_Game::noteIgnoredEffectUsed(int playerId, const Server_Card *source)
+{
+    const int i = ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch);
+    if (i >= 0 && ignoredEffectUnused(playerId, source)) {
+        rules->ignoredEffects[i].usedAtRecord = rules->nextResolveRecordId;
+    }
+}
+
+bool Server_Game::ignoredEffectUnused(int playerId, const Server_Card *source) const
+{
+    const int i = ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch);
+    if (i < 0) {
+        return false;
+    }
+    const int usedAt = rules->ignoredEffects[i].usedAtRecord;
+    return usedAt < 0 || (!getPendingResolve() && findResolveRecord(usedAt) < 0);
+}
+
+bool Server_Game::undoIgnoredEffect(int playerId, const Server_Card *source)
+{
+    if (!ignoredEffectUnused(playerId, source)) {
+        return false;
+    }
+    rules->ignoredEffects.removeAt(
+        ignoredEffectIndex(rules->ignoredEffects, playerId, source, rules->turnHistoryEpoch));
+    return true;
 }
 
 QSet<int> Server_Game::notedPlayers(const QString &name) const
@@ -8678,7 +8744,9 @@ void Server_Game::popResolveRecord()
         // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
         const ResolveRecord &last = rules->resolveHistory.last();
         if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
-            rules->turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            restored->keepAttackersOf(*rules->turnHistory);
+            rules->turnHistory = std::move(restored);
         }
         const bool isRecord = last.kind != ResolveRecord::Snapshot;
         releaseEntry(last);
@@ -8914,6 +8982,26 @@ void Server_Game::noteRegenerated(QPair<quintptr, int> source)
     ++editTurnHistory().regeneratedThisTurn[source];
 }
 
+void Server_Game::noteAttackDeclared(const TriggerEvent &event)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+    if (!card) {
+        return;
+    }
+    // Declared again after an unconfirm, having left the combat in between: still the one attack.
+    const QPair<quintptr, int> key(quintptr(card), card->getZoneChanges());
+    for (const rules::TurnAttacker &known : rules->turnHistory->attackers) {
+        if (known.combat == rules->turnHistory->combatsBegun && known.card == key) {
+            return;
+        }
+    }
+    recordTurnHistory(event);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 void Server_Game::forgetDeclaredAttackers()
 {
     if (!automateCardEffects) {
@@ -8921,7 +9009,24 @@ void Server_Game::forgetDeclaredAttackers()
     }
     // The attackers of this combat were unconfirmed: a re-confirm offers their Attacks events again, so the count
     // starts over instead of adding a second time.
-    editTurnHistory().attackersByCombat.remove(rules->turnHistory->combatsBegun);
+    rules::TurnHistory &history = editTurnHistory();
+    history.attackersByCombat.remove(history.combatsBegun);
+    for (const CombatAttack &attack : getCombat().getAttacks()) {
+        Server_AbstractPlayer *player = getPlayers().value(attack.attackerPlayerId, nullptr);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (!card || attack.enteredAttacking) {
+            continue;
+        }
+        const QPair<quintptr, int> key(quintptr(card), card->getZoneChanges());
+        for (int i = int(history.attackers.size()) - 1; i >= 0; --i) {
+            const rules::TurnAttacker &known = history.attackers.at(i);
+            if (known.combat == history.combatsBegun && known.card == key) {
+                --history.attackersDeclared[known.controllerId];
+                history.attackers.removeAt(i);
+            }
+        }
+    }
     serverrules::invalidateActiveEvalCache(this);
 }
 
@@ -8992,6 +9097,11 @@ void Server_Game::noteBlocksLocked(bool locked)
     serverrules::invalidateActiveEvalCache(this);
 }
 
+int Server_Game::getCombatSerial() const
+{
+    return rules->combatSerial;
+}
+
 int Server_Game::getTurnHistoryEpoch() const
 {
     return rules->turnHistoryEpoch;
@@ -9000,7 +9110,12 @@ int Server_Game::getTurnHistoryEpoch() const
 void Server_Game::restoreTurnHistory(const std::shared_ptr<const rules::TurnHistory> &snapshot, int epoch)
 {
     if (snapshot && epoch == rules->turnHistoryEpoch) {
-        rules->turnHistory = std::make_shared<rules::TurnHistory>(*snapshot);
+        auto restored = std::make_shared<rules::TurnHistory>(*snapshot);
+        // A payment can be undone after a later combat began and its attackers were confirmed or unconfirmed.
+        restored->keepAttackersOf(*rules->turnHistory);
+        restored->combatsBegun = rules->turnHistory->combatsBegun;
+        restored->combatLog = rules->turnHistory->combatLog;
+        rules->turnHistory = std::move(restored);
     }
     rules->enterPrompts.dropUndone(this);
 }

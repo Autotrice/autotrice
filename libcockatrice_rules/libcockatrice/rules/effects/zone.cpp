@@ -2169,9 +2169,37 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
     return reasons;
 }
 
+/// KW-HAUNT: `Haunting$ True` on a targeted ChangeZone exiles the card `Defined$ TriggeredNewCardLKICopy` names (the
+/// haunted card's last known object, in a graveyard) and links it to the creatures the link targets: they are the
+/// haunt hosts, never the moved cards. Only that graveyard-to-exile move is read.
+static QStringList checkChangeZoneHaunting(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Haunting",  "Origin",    "Destination", "Defined",
+                                          "ValidTgts", "TgtPrompt", "Mandatory"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Haunting")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Haunting"));
+    }
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Haunting"));
+    }
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("TriggeredNewCardLKICopy")) {
+        reasons.append(QStringLiteral("defined:ChangeZone.Haunting"));
+    }
+    const TargetSpec aimed = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+    if (aimed.players != TargetSpec::None || !aimed.hasCards) {
+        reasons.append(QStringLiteral("valid:ChangeZone.Haunting"));
+    }
+    return reasons;
+}
+
 static QStringList
 checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    if (ability.has(QStringLiteral("Haunting"))) {
+        return checkChangeZoneHaunting(ability, playerChosen);
+    }
     if (ability.isSpellSelfExile()) {
         // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
         // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.

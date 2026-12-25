@@ -2205,6 +2205,28 @@ static int shieldBodyAmount(const CardFace &face, const ScriptAbility &body)
     return qMax(amount.toInt(), 0);
 }
 
+/// Deflecting Palm: "prevent that damage; CARDNAME deals that much damage to that source's controller". The body is
+/// `DB$ DealDamage | Defined$ ChosenCardController | DamageSource$ EffectSource | NumDmg$ X` (X is
+/// `ReplaceCount$DamageAmount`) then the Effect's self-exile tail.
+static bool isReflectToSourceControllerBody(const CardFace &face, const ScriptAbility &body)
+{
+    static const QSet<QString> keys = {"Defined", "DamageSource", "NumDmg", "SubAbility"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("DealDamage") ||
+        !onlyKeys(body, keys) ||
+        body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCardController") ||
+        body.param(QStringLiteral("DamageSource")).trimmed() != QLatin1String("EffectSource") ||
+        face.svars.value(body.param(QStringLiteral("NumDmg")).trimmed()).trimmed() !=
+            QLatin1String("ReplaceCount$DamageAmount")) {
+        return false;
+    }
+    const ScriptAbility tail =
+        ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+    return tail.isValid() && tail.kind == QLatin1String("DB") && tail.api == QLatin1String("ChangeZone") &&
+           tail.params.size() == 3 && tail.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           tail.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           tail.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
 /// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to ..., prevent that damage":
 /// `PreventionEffect$ True | ReplaceWith$ <DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile>` (the
 /// Effect retires itself after one use), or "prevent all damage the chosen source would deal this turn": `Prevent$
@@ -2219,6 +2241,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     const bool plain =
         r.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") && !r.has(QStringLiteral("ReplaceWith"));
     int shieldAmount = 0;
+    bool reflect = false;
     if (!plain) {
         if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
             return {};
@@ -2227,7 +2250,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
             ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
         shieldAmount = r.has(QStringLiteral("ShieldsRemembered")) ? shieldBodyAmount(face, body) : 0;
         static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
-        if (shieldAmount == 0 &&
+        reflect = shieldAmount == 0 && isReflectToSourceControllerBody(face, body);
+        if (shieldAmount == 0 && !reflect &&
             (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
              !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
              body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
@@ -2276,6 +2300,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
         return {};
     }
     out.chosenSource = true;
+    out.reflectsToSourceController = reflect;
     out.shieldAmount = shieldAmount;
     out.nextOnly = shieldAmount == 0 && (!plain || out.retiresEffect);
     out.anySource = false;

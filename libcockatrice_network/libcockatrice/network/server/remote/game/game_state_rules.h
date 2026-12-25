@@ -369,7 +369,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
-           rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
+           rsame(a.exiledWith, b.exiledWith) && rsame(a.hauntLink, b.hauntLink) && rsame(a.melded, b.melded) &&
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
@@ -397,7 +397,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventCombatOnly, b.preventCombatOnly) && rsame(a.preventSpent, b.preventSpent) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) && rsame(a.preventReflect, b.preventReflect) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
@@ -549,8 +549,8 @@ struct RuleFields
     }
     static auto prompts(auto &r)
     {
-        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatAdvance,
-                        r.enterPrompts);
+        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatSerial,
+                        r.combatAdvance, r.enterPrompts);
     }
     static auto turn(auto &r)
     {
@@ -568,7 +568,7 @@ struct RuleFields
                         r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
                         r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
                         r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
-                        r.monarchId, r.initiativeId, r.pendingDesignations);
+                        r.ignoredEffects, r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {

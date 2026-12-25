@@ -80,7 +80,13 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
-    if (!mods.grantedAbility.isEmpty()) {
+    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
+    bool grantsLine = false;
+    for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        grantsLine =
+            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")));
+    }
+    if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
     }
     if (!mods.addTypes.isEmpty()) {
@@ -1969,6 +1975,21 @@ public:
                 return why;
             }
             spec.grantedAbility = triggers.join(QLatin1Char('\n')) + QLatin1Char('\n') + spec.grantedAbility;
+        }
+        // DoesntHaveThisAbility$ / SetLoyalty$: copy-face edits kept with the other granted lines (server_rules_support
+        // withGrantedAbility), so the one Copy undo step restores them with the rest of the mods.
+        if (!spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty) {
+            QStringList edits;
+            if (!spec.grantedAbility.isEmpty()) {
+                edits.append(spec.grantedAbility);
+            }
+            if (!spec.withoutSelfSvar.isEmpty()) {
+                edits.append(QStringLiteral("Without:") + spec.withoutSelfSvar);
+            }
+            if (spec.setsLoyalty) {
+                edits.append(QStringLiteral("Loyalty:") + QString::number(spec.setLoyalty));
+            }
+            spec.grantedAbility = edits.join(QLatin1Char('\n'));
         }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.

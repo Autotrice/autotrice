@@ -406,6 +406,9 @@ struct AlternativeCostStatic
     /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
     /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
     bool forOtherSpells = false;
+    /// `PayLife<ConvertedManaCost>` on a cost for other spells (Marshland Bloodcaster): life equal to the mana value of
+    /// the spell being cast. `cost` has no such part; the payment adds it once it knows the spell.
+    bool lifeEqualsManaValue = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
     /// `ManaRestriction$ Treasure` ("Spend only mana produced by Treasures to cast it this way"): which sources may pay
     /// for the spell cast with this cost; `present` is false when the static has none

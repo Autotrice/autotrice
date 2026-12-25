@@ -12,6 +12,7 @@
 
 #include "../ability_facts.h"
 #include "../ability_grant.h"
+#include "../alt_cast_spec.h"
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cant_action_static.h"
@@ -2982,6 +2983,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (ability.has(QStringLiteral("SetMaxHandSize")) || ability.has(QStringLiteral("RaiseMaxHandSize"))) {
             spec.reasons.append(QStringLiteral("static:handsize")); // some part of it isn't handled: all stays manual
             anyReason = true;
+        }
+        // EFFECT-ALT-COST: "rather than pay the mana cost of the next spell you cast, ..." (Marshland Bloodcaster). The
+        // payment reads it off the spell the effect is bound to (server_mana grantedAltCostsFor), so only a
+        // `ForgetOnCast$` effect with an ungated cost for spells runs.
+        if (ability.api == QLatin1String("AlternativeCost") && !spec.forgetOnCast.isEmpty()) {
+            static const QSet<QString> readParams = {"Mode",        "ValidSA", "ValidCard",
+                                                     "ValidPlayer", "Cost",    "Description"};
+            const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, svars);
+            const QString validCard = ability.param(QStringLiteral("ValidCard"));
+            usable = alt.isSupported() && alt.forOtherSpells &&
+                     ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) &&
+                     !validCard.contains(QLatin1String("IsRemembered")) &&
+                     !validCard.contains(QLatin1String("IsImprinted")) &&
+                     std::all_of(ability.params.cbegin(), ability.params.cend(),
+                                 [](const auto &param) { return readParams.contains(param.first); });
         }
         // EFFECT-GRANTS: `AddAbility$` / `AddTrigger$` hosted by an effect ("target land gains {T}: add ..."). Read by
         // the grantedAbilitiesOf / grantedManaOf / grantedTriggersOf walks beside the printed grants, keyed by the

@@ -956,6 +956,14 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     } else {
         out.cost = Cost::parse(costText);
         readPicks(out);
+        if (out.forOtherSpells) {
+            const auto isManaValueLife = [](const CostPart &part) {
+                return part.kind == QLatin1String("PayLife") &&
+                       part.amountText.trimmed() == QLatin1String("ConvertedManaCost");
+            };
+            out.lifeEqualsManaValue = std::any_of(out.cost.parts.cbegin(), out.cost.parts.cend(), isManaValueLife);
+            out.cost.parts.removeIf(isManaValueLife);
+        }
         if (!out.cost.mana.valid) {
             out.reasons.append(QStringLiteral("cost:mana"));
         }

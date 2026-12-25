@@ -620,6 +620,10 @@ SearchRestriction librarySearchRestriction(Server_Game *game,
         if (!spec.supported() || !spec.affects(controllerId == searching->getPlayerId())) {
             return;
         }
+        if (spec.ignoreCost > 0 && game->ignoresEffect(searching->getPlayerId(), card)) {
+            game->noteIgnoredEffectUsed(searching->getPlayerId(), card);
+            return;
+        }
         using Kind = rules::LibrarySearchStatic::Kind;
         if (spec.kind == Kind::TopFourOnly) {
             result.topOnly = card;

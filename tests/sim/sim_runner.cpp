@@ -802,8 +802,21 @@ private:
     bool probesDisabled = false; ///< after an XFAIL the state may have diverged; stop probing this game
     int promptsAnswered = 0;
     QList<GameCommand> answerLog;     ///< every accepted prompt answer, index = promptsAnswered at the time it was given
-    QList<QStringList> answerLabels;  ///< the labels of the options each logged answer picked (option order can change on a redo)
-    QList<QStringList> replayLabels;
+    /// An option an answer picked, by what it is: the option order can change on a redo.
+    struct PickedOption
+    {
+        QString label;
+        int playerId = -1;
+        QString zone;
+        int cardId = -1;
+    };
+    static PickedOption pickedOption(const ServerInfo_Prompt::Option &option)
+    {
+        return {QString::fromStdString(option.label()), int(option.player_id()), QString::fromStdString(option.zone_name()),
+                int(option.card_id())};
+    }
+    QList<QList<PickedOption>> answerPicks; ///< the options each logged answer picked
+    QList<QList<PickedOption>> replayPicks;
     QList<GameCommand> replayAnswers; ///< answers a redo gives first, in order, so it makes the same choices as the first resolve
     int replayUsed = 0;
     int promptsClosedByRefusal = 0; ///< answers the server refused that still closed the prompt (the spell stays on the stack)
@@ -837,6 +850,14 @@ private:
         return p.w + p.u + p.b + p.r + p.g + p.c;
     }
 
+    /// An undo history entry as far as the check for a pushed-out resolve needs it.
+    struct HistoryEntry
+    {
+        int id;
+        bool step;    ///< a server step: not counted toward the history's limit
+        bool resolve; ///< a spell, combat damage or a state-based action: what "last resolve" can name
+        QString label;
+    };
     /// The full game state as diffable lines: every card of every zone (ServerInfo_Card is the same view the
     /// reconnect snapshot serialises), player counters, the mana pool, and the omniscient snapshot minus its player list
     /// (stack order, combat, prompt, statics, phase). Library order is kept apart: a shuffle is not undoable.
@@ -845,6 +866,7 @@ private:
         QStringList lines;
         QStringList order;    ///< library positions
         QStringList triggerLines; ///< lines with trigger-offer ids replaced by their source (xfail redo-trigger-id only)
+        QList<HistoryEntry> history; ///< oldest first
     };
 
     /// Protobuf text format flattened to one "path.field: value" line per scalar, so a diff names the field.
@@ -916,6 +938,12 @@ private:
             d.lines << f;
             d.triggerLines << f;
         }
+        for (const ServerInfo_ResolveHistoryEntry &e : snap.resolve_history()) {
+            d.history.append({int(e.id()), e.is_step(),
+                              e.kind() != ServerInfo_ResolveHistoryEntry::ACTION &&
+                                  e.kind() != ServerInfo_ResolveHistoryEntry::STEP,
+                              QString::fromStdString(e.label())});
+        }
         snap.clear_player_list();
         snap.clear_seconds_elapsed();
         snap.clear_local_player_id();
@@ -979,6 +1007,46 @@ private:
         l.replace(field, QStringLiteral("\\1: "));
         return l;
     }
+    /// @p pre without its last resolve when the probed command pushed that resolve out of the full history, so that no
+    /// undo can name it again. The ids must prove it: the history drops its oldest entry first and ids only go up, so
+    /// the resolve has to be gone already in @p post (before the undo), older than all that is left there and in
+    /// @p got, with the history at its limit. Anything else stays in, and is reported when @p got lacks it.
+    Dump withoutPushedOutResolve(const Dump &pre, const Dump &post, const Dump &got)
+    {
+        constexpr int limit = 50; // Server_Game::MAX_UNDO_ENTRIES, steps not counted
+        const QLatin1String lastResolve("game last_resolve_");
+        const auto last = std::find_if(pre.history.crbegin(), pre.history.crend(),
+                                       [](const HistoryEntry &e) { return e.resolve; });
+        if (last == pre.history.crend() || post.history.isEmpty() || got.history.isEmpty()) {
+            return pre;
+        }
+        const auto actions =
+            std::count_if(post.history.cbegin(), post.history.cend(), [](const HistoryEntry &e) { return !e.step; });
+        const auto newer = [&last](const HistoryEntry &e) { return e.id > last->id; };
+        const bool pushedOut = actions == limit && std::all_of(post.history.cbegin(), post.history.cend(), newer) &&
+                               std::all_of(got.history.cbegin(), got.history.cend(), newer);
+        const bool namesOne = std::any_of(got.lines.cbegin(), got.lines.cend(), [&lastResolve](const QString &l) {
+            return l.startsWith(lastResolve);
+        });
+        if (!pushedOut || namesOne) {
+            return pre;
+        }
+        commandLog << QString("PROBE NOTE the full history (%1 actions) pushed out the last resolve %2 (id %3, oldest "
+                              "left is id %4): not expected back")
+                          .arg(actions)
+                          .arg(last->label)
+                          .arg(last->id)
+                          .arg(post.history.first().id);
+        std::cerr << commandLog.last().toStdString() << std::endl; // a run that passes writes no command file
+        Dump out = pre;
+        for (QStringList *lines : {&out.lines, &out.triggerLines}) {
+            lines->erase(std::remove_if(lines->begin(), lines->end(),
+                                        [&lastResolve](const QString &l) { return l.startsWith(lastResolve); }),
+                         lines->end());
+        }
+        return out;
+    }
+
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         // A history at its cap (Server_Game::MAX_UNDO_ENTRIES, 50 non-step entries) drops its oldest entry when the probed
@@ -1183,7 +1251,8 @@ private:
                 return;
             }
         }
-        const QString undone = compareDumps(pre, dumpState(), !usedRng);
+        const Dump afterUndo = dumpState();
+        const QString undone = compareDumps(withoutPushedOutResolve(pre, post, afterUndo), afterUndo, !usedRng);
         newHistoryRecords = 0; // only the undo-to-pre comparison spans the probed command's new records
         if (!undone.isEmpty()) {
             if (lastIdOnly) {
@@ -1208,7 +1277,7 @@ private:
         }
         const int replaySize = answeredAtPost - promptsBefore;
         replayAnswers = answerLog.mid(promptsBefore, replaySize);
-        replayLabels = answerLabels.mid(promptsBefore, replaySize);
+        replayPicks = answerPicks.mid(promptsBefore, replaySize);
         replayUsed = 0;
         send(seat, redo, "probe: redo " + subject);
         answerPrompts();
@@ -1224,7 +1293,7 @@ private:
         }
         const bool replayedAll = replaySize > 0 && replayUsed == replaySize;
         replayAnswers.clear();
-        replayLabels.clear();
+        replayPicks.clear();
         if ((!soft || replayedAll) && !usedRng) {
             const QString redone =
                 compareDumps(withResolveIdsByPosition(post), withResolveIdsByPosition(dumpState()), true);
@@ -2864,25 +2933,35 @@ private:
             attempts << cancel;
             if (!replayAnswers.isEmpty()) {
                 GameCommand again = replayAnswers.takeFirst();
-                const QStringList labels = replayLabels.takeFirst();
+                const QList<PickedOption> picks = replayPicks.takeFirst();
                 auto *ar = again.MutableExtension(Command_PromptResponse::ext);
                 ar->set_prompt_id(prompt.prompt_id());
-                if (!labels.isEmpty() && ar->option_size() == labels.size()) {
-                    // The same choices by what they are, not by position: the options can come in another order now.
-                    QList<unsigned> picked;
-                    bool all = true;
-                    for (const QString &lab : labels) {
-                        int found = -1;
-                        for (int i = 0; i < optionCount && found < 0; ++i) {
-                            found = !picked.contains(unsigned(i)) && QString::fromStdString(prompt.options(i).label()) == lab ? i : -1;
+                if (!picks.isEmpty() && ar->option_size() == picks.size()) {
+                    // The same choices by what they are, not by position: the options can come in another order now. The
+                    // same card first; by name only when its id is not on offer any more (it came back under a new one).
+                    QList<int> picked(picks.size(), -1);
+                    const auto find = [&](int at, const auto &matches) {
+                        for (int i = 0; i < optionCount && picked[at] < 0; ++i) {
+                            if (!picked.contains(i) && matches(pickedOption(prompt.options(i)))) {
+                                picked[at] = i;
+                            }
                         }
-                        all = all && found >= 0;
-                        picked << unsigned(qMax(found, 0));
+                    };
+                    for (int at = 0; at < picks.size(); ++at) {
+                        const PickedOption &pick = picks[at];
+                        find(at, [&](const PickedOption &o) {
+                            return pick.cardId >= 0 && o.cardId == pick.cardId && o.playerId == pick.playerId &&
+                                   o.zone == pick.zone && o.label == pick.label;
+                        });
                     }
+                    for (int at = 0; at < picks.size(); ++at) {
+                        find(at, [&](const PickedOption &o) { return o.label == picks[at].label; });
+                    }
+                    const bool all = !picked.contains(-1);
                     if (all) {
                         ar->clear_option();
-                        for (const unsigned o : picked) {
-                            ar->add_option(o);
+                        for (const int o : picked) {
+                            ar->add_option(unsigned(o));
                         }
                     }
                 }
@@ -2905,11 +2984,11 @@ private:
                     ++promptsAnswered;
                     answerLog << attempt;
                     {
-                        QStringList labels;
+                        QList<PickedOption> picks;
                         for (const unsigned o : attempt.GetExtension(Command_PromptResponse::ext).option()) {
-                            labels << (int(o) < prompt.options_size() ? QString::fromStdString(prompt.options(int(o)).label()) : QString());
+                            picks << (int(o) < prompt.options_size() ? pickedOption(prompt.options(int(o))) : PickedOption());
                         }
-                        answerLabels << labels;
+                        answerPicks << picks;
                     }
                     answered = true;
                     if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {

@@ -32,6 +32,7 @@ class CountExpr;
 
 class CombatState;
 struct CombatAdvance;
+struct CombatPlace;
 class GameEventStorage;
 class Server_Card;
 class Server_CardZone;
@@ -108,6 +109,8 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
     /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
     std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    /// #3617: the combat the permanent was in when it left the battlefield (null: none), for combat::putBack.
+    std::shared_ptr<const CombatPlace> combatPlace;
     /// #3563: the temporary effects and duties that go with it (left_effects.h).
     std::shared_ptr<const LeftEffects> leftEffects;
 };
@@ -208,6 +211,8 @@ struct EndOfTurnBuff
     bool preventSpent = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
+    /// Deflecting Palm: the damage the shield prevents is dealt to the controller of the damage's source instead.
+    bool preventReflect = false;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
     /// its amount. The player the follow-up works for (life gain), or -1 for none.
     int preventFollowUpPlayerId = -1;
@@ -338,7 +343,7 @@ struct EndOfTurnBuff
                preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
                preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
                preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
-               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               preventReflect == o.preventReflect && preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
