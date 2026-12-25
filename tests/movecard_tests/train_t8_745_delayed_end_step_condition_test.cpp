@@ -427,4 +427,51 @@ TEST_F(ConditionTest, CopyIsExiledUnlessTheSourceIsTheRingBearer)
     }
 }
 
+TEST_F(ConditionTest, CopyIsExiledWhenTheSourceLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    lord->setRingBearer(true);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(lord->getId());
+    cmd.set_ability_index(0);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], ability, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    // The source leaves play: it is no longer the Ring-bearer, so the copy is exiled.
+    CardToMove move;
+    move.set_card_id(lord->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    game->setActivePhase(10);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(ConditionTest, UndoOfAnEndStepThatOnlyKeptTheCopyBringsBackTheDuty)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Brief", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    game->setCitysBlessing(players[0]->getPlayerId(), true, ges);
+    game->setActivePhase(10);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    ASSERT_TRUE(game->getEndStepDuties().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the end step's record
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
+}
+
 } // namespace

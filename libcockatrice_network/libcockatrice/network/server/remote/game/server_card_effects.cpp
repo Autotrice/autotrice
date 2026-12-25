@@ -17824,24 +17824,36 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         if (!token || !controller || !library) {
             continue;
         }
+        const auto recordDuty = [&](int dutyControllerId, int oldCardId) {
+            dutyData.append(QVariantMap{{QStringLiteral("player"), dutyControllerId},
+                                        {QStringLiteral("card"), oldCardId},
+                                        {QStringLiteral("action"), duty.action},
+                                        {QStringLiteral("condition"), duty.condition},
+                                        {QStringLiteral("conditionPlayer"), duty.conditionSourcePlayerId},
+                                        {QStringLiteral("conditionCard"), duty.conditionSourceCardId},
+                                        {QStringLiteral("conditionZc"), duty.conditionSourceZoneChanges},
+                                        {QStringLiteral("source"), duty.source},
+                                        {QStringLiteral("creator"), duty.creatorId},
+                                        {QStringLiteral("made"), duty.madeInEndStep}});
+            record.casterPlayerId = dutyControllerId;
+        };
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const EndStepDuty::What what = duty.what();
         // AtEOTCondition$: the action is done only while the condition holds as the step begins ("... unless ...").
         // The duty is spent either way.
         if (duty.condition == int(rules::TokenEffect::EndStepCondition::NoCitysBlessing)) {
             if (game->hasCitysBlessing(duty.creatorId)) {
+                recordDuty(controller->getPlayerId(), token->getId()); // spent; undo gives it back
                 continue;
             }
         } else if (duty.condition == int(rules::TokenEffect::EndStepCondition::SourceNotRingBearer)) {
             Server_Player *sourceOwner = findLivePlayer(game, duty.conditionSourcePlayerId);
             Server_CardZone *sourceTable = sourceOwner ? sourceOwner->getZones().value(ZoneNames::TABLE) : nullptr;
             const Server_Card *source = sourceTable ? sourceTable->getCard(duty.conditionSourceCardId) : nullptr;
-            if (!source || source->getZoneChanges() != duty.conditionSourceZoneChanges) {
-                skipped(duty, token,
-                        QStringLiteral("its source is no longer on the battlefield to say if it is the Ring-bearer"));
-                continue;
-            }
-            if (source->isRingBearer()) {
+            // A source that left the battlefield, came back as a new object or changed control is no longer this
+            // player's Ring-bearer (CR 400.7, CR 701.54c), so the action is done.
+            if (source && source->getZoneChanges() == duty.conditionSourceZoneChanges && source->isRingBearer()) {
+                recordDuty(controller->getPlayerId(), token->getId());
                 continue;
             }
         } else if (duty.condition != 0) {
@@ -17911,22 +17923,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.leftBattlefield.last().movedCardId = token->getId();
         }
-        dutyData.append(QVariantMap{{QStringLiteral("player"), controllerId},
-                                    {QStringLiteral("card"), oldId},
-                                    {QStringLiteral("action"), duty.action},
-                                    {QStringLiteral("condition"), duty.condition},
-                                    {QStringLiteral("conditionPlayer"), duty.conditionSourcePlayerId},
-                                    {QStringLiteral("conditionCard"), duty.conditionSourceCardId},
-                                    {QStringLiteral("conditionZc"), duty.conditionSourceZoneChanges},
-                                    {QStringLiteral("source"), duty.source},
-                                    {QStringLiteral("creator"), duty.creatorId},
-                                    {QStringLiteral("made"), duty.madeInEndStep}});
-        record.casterPlayerId = controllerId;
+        recordDuty(controllerId, oldId);
     }
-    if (!undoStep.leftBattlefield.isEmpty()) {
+    if (!dutyData.isEmpty()) {
         undoStep.data.insert(QStringLiteral("duties"), dutyData);
         record.steps.append(undoStep);
         game->pushResolveRecord(record);
+    }
+    if (!undoStep.leftBattlefield.isEmpty()) {
         if (CombatAdvance *advance = game->activeCombatAdvance(); advance && advance->blockedBy.isEmpty()) {
             advance->blockedBy =
                 QStringLiteral("a delayed trigger of the step change moved a permanent"); // COMBAT-UNDO
