@@ -511,11 +511,11 @@ TEST_F(T8P795PlayerKeywordGrants, UndoingReproachRemovesTheProtection)
 
 TEST(T8P795PlayerKeywordStatic, KeywordsTheServerDoesNotEnforceStayManual)
 {
-    for (const char *kw :
-         {"Piracy", "Shaman's Trance", "PayLifeInsteadOf:B",
-          // Leonin Arbiter: nobody is offered the payment that ignores it.
-          "CantSearchLibrary | IgnoreEffectCost$ 2", "You assign combat damage of each creature attacking you.",
-          "You may pay 0 rather than pay the echo cost for permanents you control."}) {
+    for (const char *kw : {"Piracy", "Shaman's Trance", "PayLifeInsteadOf:B",
+                           // Only a mana payment to ignore it can be made (Leonin Arbiter), not a sacrifice.
+                           "CantSearchLibrary | IgnoreEffectCost$ Sac<1/Permanent>",
+                           "You assign combat damage of each creature attacking you.",
+                           "You may pay 0 rather than pay the echo cost for permanents you control."}) {
         const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\nS:Mode$ Continuous | "
                                             "Affected$ You | AddKeyword$ %1 | Description$ x\n")
                                  .arg(QString::fromLatin1(kw));
