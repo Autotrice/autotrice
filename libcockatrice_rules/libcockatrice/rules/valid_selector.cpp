@@ -1260,18 +1260,6 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
             prop = QStringLiteral("sharesNameWith Remembered");
         }
     }
-    // `RememberedLKI` is the card an Effect remembered (the `Remembered` slot) for the type tests too.
-    if (prop.endsWith(QLatin1String(" RememberedLKI")) && !prop.startsWith(QLatin1String("sharesNameWith "))) {
-        prop.chop(3);
-    }
-    // A plain selector as the name reference (`doesNotShareNameWith Aura.YouCtrl`) is the nested-selector reference
-    // `Valid Aura.YouCtrl`: the board cards it matches, filled by the server like any `Valid <selector>`.
-    if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
-        const QString named = prop.mid(21).trimmed();
-        if (named.contains(QLatin1Char('.')) && !named.contains(QLatin1Char(' '))) {
-            prop = QStringLiteral("doesNotShareNameWith Valid ") + named;
-        }
-    }
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
@@ -1281,6 +1269,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         return refs;
     }();
     const QSet<QString> &typeRefs = sharedShareRefs();
+    // A plain selector as the name reference (`doesNotShareNameWith Aura.YouCtrl`) is the nested-selector reference
+    // `Valid Aura.YouCtrl`: the board cards it matches, filled by the server like any `Valid <selector>`.
+    if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
+        const QString named = prop.mid(21).trimmed();
+        if (named.contains(QLatin1Char('.')) && !named.contains(QLatin1Char(' ')) && !nameRefs.contains(named)) {
+            prop = QStringLiteral("doesNotShareNameWith Valid ") + named;
+        }
+    }
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
