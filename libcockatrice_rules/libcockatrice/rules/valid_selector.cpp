@@ -4605,6 +4605,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
                prop == QLatin1String("!ExiledWithEffectSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("HauntedBy")) {
+        // KW-HAUNT: the card is haunted by the source (the exiled card watching it).
+        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("!HauntedBy")) {
+        m = !card.hauntedBySourceKnown ? Match::Unknown : card.hauntedBySource ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("ExiledByYou")) {
         m = !card.exiledByYouKnown ? Match::Unknown : card.exiledByYou ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("surveilledThisTurn")) {
