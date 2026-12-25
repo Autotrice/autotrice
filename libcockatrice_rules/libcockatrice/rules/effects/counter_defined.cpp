@@ -234,9 +234,9 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         const PlayerSpec::Kind whoKind = PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind;
         const bool namesChosenPlayer =
             whoKind == PlayerSpec::Kind::ChosenPlayer || whoKind == PlayerSpec::Kind::ChosenAndYou;
-        if (targeted || (ability.has(QStringLiteral("Defined")) &&
-                         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") &&
-                         !namesChosenPlayer)) {
+        if (targeted ||
+            (ability.has(QStringLiteral("Defined")) &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
         }
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
