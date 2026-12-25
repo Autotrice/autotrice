@@ -42,6 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The `RNG_Abstract *rng` the server_remote library references comes from the grouped movecard test runner.
 
 namespace
 {

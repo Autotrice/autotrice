@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -396,6 +397,14 @@ TEST_F(T8689Test, ShieldStopsOneCombatDamageAndIsNotUsedByOtherDamage)
     EXPECT_TRUE(game->getEotBuffs().first().preventCombatOnly);
     // Outside the combat damage step the shield prevents nothing.
     EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    {
+        // Real noncombat damage to the shielded player does not use the combat-only shield up.
+        ResolveRecord record;
+        GameEventStorage dmgGes;
+        EXPECT_EQ(effectsupport::usePreventShields(game, players[1], nullptr, 1, record, dmgGes, 0), 0);
+        ASSERT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+    }
     toDamage();
     const int before = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     const int oppBefore = players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
