@@ -4389,8 +4389,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     rules::ScriptAbility judgedLink = link;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
-             return each.api == QLatin1String("ChooseNumber");
-         }))) {
+            return each.api == QLatin1String("ChooseNumber");
+        }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
     }
     const QStringList linkCheck =
@@ -10137,9 +10137,8 @@ QString runResolveSegment(SegmentContext &seg,
     };
     QList<int> linkStarts; // where each link's steps begin
     // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
-    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const auto &each) {
-        return each.has(QStringLiteral("__UnlessLate"));
-    });
+    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
+                                           [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
                             (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once

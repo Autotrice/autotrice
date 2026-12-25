@@ -4290,9 +4290,9 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
-    /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the script
-    /// names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan reaches
-    /// its link, and only that chooser, paying, is read.
+    /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the
+    /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
+    /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
@@ -7258,8 +7258,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             bool conditioned = false;
             for (const auto &pair : withUnless.params) {
                 conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
-                              pair.first == QLatin1String("Optional") || pair.first == QLatin1String("OptionalDecider") ||
-                              pair.first == QLatin1String("Announce");
+                              pair.first == QLatin1String("Optional") ||
+                              pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
             const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
                               (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
@@ -7871,7 +7871,8 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
         // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
         ScriptAbility plain = ability;
-        plain.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        plain.params.removeIf(
+            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
         return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
                                        UnlessSpec::parse(plain, svars).payerText);
     }

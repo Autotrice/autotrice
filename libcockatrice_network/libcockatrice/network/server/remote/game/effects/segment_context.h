@@ -134,8 +134,8 @@ struct SegmentContext
     bool bargainedCommitted = false; ///< true once runResolveSegment captures spellSnapshot with bargainedBefore
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
-    /// t8-796a: what the expansion left of the unless questions (payer id -> mana pool after the payments planned so far,
-    /// and the question count), so an unless the plan reaches late carries on from them.
+    /// t8-796a: what the expansion left of the unless questions (payer id -> mana pool after the payments planned so
+    /// far, and the question count), so an unless the plan reaches late carries on from them.
     QMap<int, rules::ManaPool> unlessPoolLeft;
     int unlessQuestions = 0;
 };
