@@ -3109,7 +3109,13 @@ void checkParams(const ScriptAbility &ability,
                  (defined.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
                 (defined.kind == DefinedSpec::TriggeredSpellAbilityTargets &&
                  triggerScope.hasTriggeredSpellAbilityTargets);
-            if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
+            if (DefinedSpec::isAttackedDefenderForm(value)) {
+                // The attacked player, or the planeswalker instead (the attack record's defender); a battle stays
+                // manual at resolve. Needs an attack trigger's record and no targets of its own.
+                if (!triggerScope.hasTriggeredDefendingPlayer || ability.has(QStringLiteral("ValidTgts"))) {
+                    reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+                }
+            } else if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));

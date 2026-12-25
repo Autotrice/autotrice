@@ -13185,6 +13185,26 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!hurtPlayers.isEmpty()) {
                     reason = damagePlayers(hurtPlayers, amount);
                 }
+            } else if (rules::DefinedSpec::isAttackedDefenderForm(defined)) {
+                // The attacked player, or the planeswalker it attacks instead (a planeswalker's controller is not
+                // hurt). A battle, or a record without the attack, is dealt by hand.
+                if (!card->isOfferedTrigger() || card->getOfferedEvent().defendingPlayer < 0) {
+                    return QStringLiteral("there is no attack to read the defender from; deal the damage by hand");
+                }
+                const TriggerEventRecord &attack = card->getOfferedEvent();
+                auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(attack.defendingPlayer));
+                if (attack.defendingCardId >= 0 && !attack.defendingIsPlaneswalker) {
+                    return QStringLiteral("the attacked permanent is a battle; deal the damage by hand");
+                }
+                if (attack.defendingCardId >= 0) {
+                    Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *walker = table ? table->getCard(attack.defendingCardId) : nullptr;
+                    if (walker && serverrules::exists(walker)) {
+                        reason = damageCard(walker, defender, amount);
+                    }
+                } else if (defender && !defender->getConceded()) {
+                    reason = damagePlayers({defender}, amount);
+                }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
                 if (hit.card) {
                     reason = damageCard(hit.card, hit.controller, amount);

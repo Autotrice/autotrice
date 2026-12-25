@@ -1176,6 +1176,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_472_one_of_each_sacrifice_and_choosing_a_test
   t8_502_cast_copies_remembered_foretell_granted_in_han_test
   t8_794_effect_prevention_test
+  t8_798_triggered_defender_damage_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

@@ -176,6 +176,8 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     }
     if (scope.hasTriggeredDefendingPlayer) {
         record.defendingPlayer = event.defenderPlayerId;
+        record.defendingCardId = event.defenderCardId;
+        record.defendingIsPlaneswalker = event.defenderIsPlaneswalker;
     }
     if (scope.hasTriggeredTarget && event.kind == rules::TriggerSpec::Event::DamageDone && event.damageToPlayer) {
         record.damagedPlayer = event.damagedPlayerId;
