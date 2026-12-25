@@ -56,7 +56,7 @@ TEST(EffectMemoryRememberedP3, FlamesOfTheBloodHandTargetedOrControllerIsRead)
     EXPECT_FALSE(anyContains(reasons, QStringLiteral("RememberObjects"))) << reasons.join(", ").toStdString();
 }
 
-TEST(EffectMemoryRememberedP3, ReflectorMageTargetedAndOwnerIsRead)
+TEST(EffectMemoryRememberedP3, ReflectorMageTargetedAndOwnerStaysRefused)
 {
     const QStringList reasons = faceReasons(QStringLiteral(
         "Name:Test Mage\nManaCost:1 W U\nTypes:Creature Human Wizard\nPT:2/3\n"
@@ -67,7 +67,9 @@ TEST(EffectMemoryRememberedP3, ReflectorMageTargetedAndOwnerIsRead)
         "SVar:DBEffect:DB$ Effect | RememberObjects$ Targeted & TargetedOwner | StaticAbilities$ CantCast | "
         "Duration$ UntilYourNextTurn\n"
         "SVar:CantCast:Mode$ CantBeCast | ValidCard$ Card.sameName | Caster$ Player.IsRemembered | Description$ x\n"));
-    EXPECT_FALSE(anyContains(reasons, QStringLiteral("RememberObjects"))) << reasons.join(", ").toStdString();
+    // The target card has moved (or ceased to exist, for a token) before the Effect snapshots it, and the cast
+    // restriction reads only live remembered cards: the combined form stays manual.
+    EXPECT_TRUE(anyContains(reasons, QStringLiteral("RememberObjects"))) << reasons.join(", ").toStdString();
 }
 
 TEST(EffectMemoryRememberedP3, CasterAndValidPartIsRead)

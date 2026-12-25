@@ -1567,6 +1567,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             staticsReadPlayer =
                 staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
         }
+        // A `Targeted` card beside the target's owner/controller (Reflector Mage): the target has already moved (or
+        // ceased to exist, for a token) when the Effect snapshots it, and the cast restriction reads only live
+        // remembered cards, so the pair stays manual.
+        bool targetedCardPart = false;
+        bool targetedOwnerPart = false;
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            targetedCardPart = targetedCardPart || (!part.player && part.form == QLatin1String("Targeted"));
+            targetedOwnerPart = targetedOwnerPart || part.form == QLatin1String("TargetedOwner") ||
+                                part.form == QLatin1String("TargetedOrController");
+        }
+        if (targetedCardPart && targetedOwnerPart) {
+            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+        }
         for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
             if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {
                 part.player = true;
