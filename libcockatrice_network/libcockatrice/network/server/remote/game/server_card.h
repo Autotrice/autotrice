@@ -323,6 +323,13 @@ struct CardRulesState
     bool tempCopy = false;
     /// tempCopy: -1 ends at the turn's cleanup; a player id ends as that player's next turn begins.
     int tempCopyUntilPlayer = -1;
+    /// T8-506: a copy tied to a source (tempCopyUntilPlayer == kTempCopyWhileSource): the Aura or Equipment (or the
+    /// ability's source) it lasts with, that source's zone-change count then, and whether the source must stay
+    /// attached to this card (`UntilUnattached`) or only on the battlefield (`UntilHostLeavesPlay`). Z: any reset;
+    /// R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> tempCopySource;
+    int tempCopySourceZoneChanges = -1;
+    bool tempCopySourceAttached = false;
     QString tempBeforeCopyOf;
     QString tempBeforeNote;
     CopyMods tempBeforeMods;
@@ -2204,6 +2211,36 @@ public:
     {
         rules.tempCopy = false;
         rules.tempCopyUntilPlayer = -1;
+        rules.tempCopySource = nullptr;
+        rules.tempCopySourceZoneChanges = -1;
+        rules.tempCopySourceAttached = false;
+    }
+    /// The value of tempCopyUntilPlayer for a copy that lasts while its source stays (T8-506).
+    static constexpr int kTempCopyWhileSource = -3;
+    /// Ties the temporary copy to @p source: it ends when @p source leaves the battlefield or, with @p attached, stops
+    /// being attached to this card (Server_Game::endSourceTempCopies).
+    void tieTempCopyToSource(Server_ArrowTarget *source, int zoneChanges, bool attached)
+    {
+        rules.tempCopyUntilPlayer = kTempCopyWhileSource;
+        rules.tempCopySource = source;
+        rules.tempCopySourceZoneChanges = zoneChanges;
+        rules.tempCopySourceAttached = attached;
+    }
+    bool isTempCopyTiedToSource() const
+    {
+        return rules.tempCopy && rules.tempCopyUntilPlayer == kTempCopyWhileSource;
+    }
+    Server_ArrowTarget *getTempCopySource() const
+    {
+        return rules.tempCopySource.data();
+    }
+    int getTempCopySourceZoneChanges() const
+    {
+        return rules.tempCopySourceZoneChanges;
+    }
+    bool getTempCopySourceAttached() const
+    {
+        return rules.tempCopySourceAttached;
     }
     int getTempCopyUntilPlayer() const
     {
