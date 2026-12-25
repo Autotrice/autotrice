@@ -11,8 +11,6 @@ using namespace rules;
     do {                                                                                                               \
         const QStringList got = (expr);                                                                                \
         EXPECT_TRUE(got.isEmpty()) << got.join(QLatin1Char(',')).toStdString();                                        \
-        if (!got.isEmpty())                                                                                            \
-            std::fprintf(stderr, "error: T298 %s\n", got.join(QLatin1Char(',')).toUtf8().constData());                 \
     } while (false)
 
 namespace

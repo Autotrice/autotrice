@@ -9069,7 +9069,8 @@ QString runResolveSegment(SegmentContext &seg,
     };
     QList<Server_Card *> damagedByLink; // DR2g: the permanents the current DealDamage / DamageAll link really damages
     QList<Server_Player *> damagedPlayersByLink; // the players the same link really damages (RememberDamaged)
-    int damageDealtByLink = 0; // the damage the same link really deals, after prevention (RememberAmount)
+    int damageDealtByLink = 0;       // the damage the same link really deals, after prevention (RememberAmount)
+    bool rememberAmountLink = false; // the current link has RememberAmount$: a redirect body's damage is not counted
     // EXCESS-DAMAGE: the current DealDamage / DamageAll link's excess settings (CR 120.4a). `excessSVar` stores the
     // damage beyond lethal for later links, `excessDamageTo` sends it to the damaged permanent's controller instead,
     // and the totals are written once the link's targets are dealt with.
@@ -9378,6 +9379,10 @@ QString runResolveSegment(SegmentContext &seg,
                 permanent, amount, false, effectDamageSource, linkRetired());
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
+            }
+            if (body.applied && rememberAmountLink) {
+                return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be remembered; "
+                                      "resolve it by hand");
             }
             if (body.applied) {
                 for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
@@ -12920,6 +12925,7 @@ QString runResolveSegment(SegmentContext &seg,
             damagedByLink.clear();
             damagedPlayersByLink.clear();
             damageDealtByLink = 0;
+            rememberAmountLink = link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True");
             // EXCESS-DAMAGE: this link's own excess settings (each link starts clean).
             excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
             excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
@@ -12953,6 +12959,10 @@ QString runResolveSegment(SegmentContext &seg,
                             nullptr, hurtAmount, false, effectDamageSource, linkRetired());
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
+                        }
+                        if (body.applied && rememberAmountLink) {
+                            return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be "
+                                                  "remembered; resolve it by hand");
                         }
                         if (body.applied) {
                             for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
