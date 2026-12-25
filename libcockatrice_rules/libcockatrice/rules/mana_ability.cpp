@@ -2,8 +2,10 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "mana_ability.h"
 
+#include "ability_facts.h"
 #include "animate_spec.h"
 #include "cost.h"
+#include "effect_registry.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "script_support.h"
@@ -601,28 +603,13 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
 }
 
-/// CR 605.1a: a loyalty ability is not a mana ability, and neither is one whose rider chain targets. Such a `Mana` line
-/// is activated on the stack like any other ability (the server's isManaAbilityLine leaves it out of manaAbilities()).
+/// Whether @p ability is a `Mana` / `ManaReflected` line that is no mana ability (a loyalty ability, or some part of it
+/// targets): it is activated on the stack like any other ability, and left out of manaAbilities().
 bool usesStackPath(const CardFace &face, const ScriptAbility &ability)
 {
-    if (ability.api != QLatin1String("Mana") || ability.kind != QLatin1String("AB")) {
-        return false;
-    }
-    if (isLoyaltyAbility(ability)) {
-        return true;
-    }
-    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
-    for (int depth = 0; !next.isEmpty() && depth < 8; ++depth) {
-        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
-        if (!link.isValid()) {
-            return false;
-        }
-        if (link.has(QStringLiteral("ValidTgts"))) {
-            return true;
-        }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
-    }
-    return false;
+    return ability.kind == QLatin1String("AB") &&
+           (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) &&
+           !isManaAbility(face, ability);
 }
 
 /// The reasons the stack path would give @p ability: the line judged as the spell-like chain the stack resolves (the
@@ -777,6 +764,22 @@ void addLetters(const QString &text, QString &letters)
         }
     }
 }
+
+/// The reasons a Mana line that is no mana ability, resolved on the stack, can't be run: a printed or a granted one.
+QStringList stackManaReasons(const CardFace &face, const ScriptAbility &ability)
+{
+    // MANA-TARGET: a line with its own ValidTgts$ is not judged as a chain; only the cost parts the activation path
+    // cannot pay are named, with the reasons the mana path gave before the routing.
+    const CostShape shape = costShape(ability);
+    if (!shape.blocker.isEmpty()) {
+        return {QStringLiteral("mana-cost:") + shape.blocker};
+    }
+    if (shape.sacAmountIsX || shape.sacToExile) {
+        return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
+    }
+    // T8-110: a loyalty Mana line, or one whose rider chain targets, is judged as that chain.
+    return ability.has(QStringLiteral("ValidTgts")) ? QStringList() : stackPathReasons(face, ability);
+}
 } // namespace
 
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
@@ -789,29 +792,8 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
         return {};
     }
-    if (usesStackPath(face, ability) && !ability.has(QStringLiteral("ValidTgts"))) {
-        // T8-110: a loyalty Mana line, or one whose rider chain targets, resolves on the stack; judged as that chain.
-        const CostShape shape = costShape(ability);
-        if (!shape.blocker.isEmpty()) {
-            return {QStringLiteral("mana-cost:") + shape.blocker};
-        }
-        if (shape.sacAmountIsX || shape.sacToExile) {
-            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
-        }
-        return stackPathReasons(face, ability);
-    }
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a); it goes on the stack as an
-        // activated ability. The cost parts that path cannot pay are still named, with the reasons the mana path
-        // gave before the routing, so the cards stay measured as manual until the payment reads them.
-        const CostShape shape = costShape(ability);
-        if (!shape.blocker.isEmpty()) {
-            return {QStringLiteral("mana-cost:") + shape.blocker};
-        }
-        if (shape.sacAmountIsX || shape.sacToExile) {
-            return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
-        }
-        return {};
+    if (usesStackPath(face, ability) || ability.has(QStringLiteral("ValidTgts"))) {
+        return stackManaReasons(face, ability);
     }
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
@@ -836,7 +818,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // MANA-TARGET: a mana ability that targets is not a mana ability (CR 605.1a): it uses the stack, where the
     // target is chosen and the activation cost is paid like any activated ability's. Reading it here would run it
     // at tap speed with no target. The Mana effect's stack path resolves it (mana_handler.cpp).
-    if (ability.has(QStringLiteral("ValidTgts")) || usesStackPath(face, ability)) {
+    if (!isManaAbility(face, ability)) {
         return false;
     }
     // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, from which zone), so a
@@ -1022,6 +1004,22 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     return true;
 }
 } // namespace
+
+QStringList checkGrantedChain(const CardFace &grantor, const ScriptAbility &line, bool remembers)
+{
+    if (!usesStackPath(grantor, line)) {
+        return checkAbilityChain(grantor, line, remembers);
+    }
+    if (line.api == QLatin1String("ManaReflected")) {
+        return {QStringLiteral("grant:ManaReflected.stack")}; // the stack path resolves `Mana` only
+    }
+    QStringList reasons = stackManaReasons(grantor, line);
+    if (reasons.isEmpty() && line.has(QStringLiteral("ValidTgts"))) {
+        // A granted line is offered only when its resolve can run it, so its own target is judged here too.
+        reasons = stackPathReasons(grantor, line);
+    }
+    return reasons;
+}
 
 ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key)
 {

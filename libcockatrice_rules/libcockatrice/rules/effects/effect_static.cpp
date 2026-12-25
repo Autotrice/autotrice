@@ -10,6 +10,7 @@
 
 #include "effect_static.h"
 
+#include "../ability_facts.h"
 #include "../ability_grant.h"
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
@@ -1818,8 +1819,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ScriptAbility line = ScriptAbility::parse(svars.value(name));
-            if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
-                line.api == QLatin1String("ManaReflected")) {
+            if (!line.isValid() || line.kind != QLatin1String("AB") || isManaAbility(scratch, line)) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;
             }
@@ -1838,7 +1838,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // mirrored onto the effect object's card (the imprinted set is not).
             const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
             if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
-                !checkAbilityChain(scratch, line, keepsCards).isEmpty()) {
+                !checkGrantedChain(scratch, line, keepsCards).isEmpty()) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;
             }
