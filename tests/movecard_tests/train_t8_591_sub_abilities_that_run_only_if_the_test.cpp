@@ -111,6 +111,18 @@ const char *kScripts[][2] = {
               "ConditionPresent$ Card.YouCtrl\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Creature Golem\nPT:2/2\nK:Indestructible\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/9\n"},
+    // Unyielding Gatekeeper's chain on an enters trigger.
+    {"keeper", "Name:Test Keeper\nManaCost:1 W\nTypes:Creature Elephant\nPT:3/2\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigExile | TriggerDescription$ x\n"
+               "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Permanent.nonLand+Other | Origin$ Battlefield | "
+               "Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
+               "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | ConditionDefined$ Targeted | "
+               "GainControl$ True | ConditionPresent$ Card.YouCtrl | Destination$ Battlefield | SubAbility$ DBToken\n"
+               "SVar:DBToken:DB$ Token | TokenScript$ wu_2_2_detective_test | TokenOwner$ TargetedController | "
+               "ConditionDefined$ Targeted | ConditionPresent$ Card.YouCtrl | ConditionCompare$ EQ0 | "
+               "SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // Megatron, Destructive Force's shape: a remembered number gates the transform that follows the damage.
     {"tyrant", "Name:Test Tyrant\nManaCost:2 R\nTypes:Creature Robot\nPT:4/4\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
@@ -141,7 +153,7 @@ const char *kFallersFaithful =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test End", "Test Faithful", "Test Exile", "Test Rock", "Test Tyrant", "Test Wall"}) {
+    for (const char *name : {"Test End", "Test Faithful", "Test Exile", "Test Rock", "Test Tyrant", "Test Wall", "Test Keeper"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -172,6 +184,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("wu_2_2_detective_test",
+                                      "Name:Detective Token\nManaCost:no cost\nTypes:Creature Detective\nPT:2/2\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -546,6 +560,35 @@ TEST(T8_591Support, AChangeToTheTargetBeforeItMovesStaysManual)
         "SVar:DBKill:DB$ Destroy | Defined$ Targeted | SubAbility$ DBDraw\n"
         "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Card.!wasDealtDamageThisTurn\n");
     EXPECT_FALSE(reasons.filter(QStringLiteral("condition:after-")).isEmpty()) << reasons.join(' ').toStdString();
+}
+
+TEST_F(T8_591Test, KeeperReturnsYourOwnAndGivesAnotherPlayerADetective)
+{
+    startGame();
+    const auto detectives = [](Server_Player *player) {
+        int n = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            n += card->getTokenScript() == QLatin1String("wu_2_2_detective_test") ? 1 : 0;
+        }
+        return n;
+    };
+    for (Server_Player *owner : {players[0], players[1]}) {
+        const bool mine = owner == players[0];
+        Server_Card *bear = put(owner, "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        const int bears = count(owner, ZoneNames::TABLE, "Test Bear");
+        const int exiled = count(owner, ZoneNames::EXILE, "Test Bear");
+        ASSERT_NE(enter(players[0], "Test Keeper"), nullptr);
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        aim(offer, bear, owner);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+        EXPECT_TRUE(partialReasons(ges).isEmpty()) << partialReasons(ges).join('|').toStdString();
+        EXPECT_EQ(count(owner, ZoneNames::TABLE, "Test Bear"), mine ? bears : bears - 1);
+        EXPECT_EQ(count(owner, ZoneNames::EXILE, "Test Bear"), mine ? exiled : exiled + 1);
+        EXPECT_EQ(detectives(owner), mine ? 0 : 1);
+    }
 }
 
 TEST_F(T8_591Test, ExcessDamageTransformsThroughTheRememberedNumber)

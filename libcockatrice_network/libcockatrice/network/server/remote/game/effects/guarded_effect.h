@@ -90,6 +90,11 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
+        // A SubAbility$ is the next link, judged on its own (builtInGuardable skips it too): a Cleanup that clears the
+        // remembered cards does not make this link read them.
+        if (pair.first == QLatin1String("SubAbility")) {
+            continue;
+        }
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
         const QString value =
             pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
