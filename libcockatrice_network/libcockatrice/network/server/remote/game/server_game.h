@@ -1097,6 +1097,8 @@ public:
     }
     /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
     QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
+    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
+    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;
