@@ -57,7 +57,7 @@ struct CostModifier
         NotActive,  ///< `Player.!Active`: whoever is not the active player
         Remembered, ///< `Player.IsRemembered`: a player the hosting effect remembers (Will Kenrith, Academy Loremaster)
         EnchantedBy, ///< `Player.EnchantedBy`: the player the static's Aura source enchants (Curse of Silence)
-        Other,      ///< anything else, kept in activatorText
+        Other,       ///< anything else, kept in activatorText
     };
 
     Kind kind = Kind::Reduce;
@@ -95,7 +95,7 @@ struct CostModifier
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
         SharedTypesExiled,   ///< `Count$TypesSharedWith ValidExile Card.ExiledWithSource`: card types the spell being
                              ///< priced shares with the cards exiled with the static's source
-        TargetedObjects,         ///< `TargetedObjects$Amount`: targets of the spell being priced (needs Relative$)
+        TargetedObjects,     ///< `TargetedObjects$Amount`: targets of the spell being priced (needs Relative$)
         TargetedObjectsDistinct, ///< `TargetedObjectsDistinct$Amount`: different objects it targets (needs Relative$)
     };
     Tally tally = Tally::None;

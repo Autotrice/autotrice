@@ -173,8 +173,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tallyZones = zones;
         mod.tallySelector = parsed;
     }
-    const bool targetTally = mod.tally == CostModifier::Tally::TargetedObjects ||
-                             mod.tally == CostModifier::Tally::TargetedObjectsDistinct;
+    const bool targetTally =
+        mod.tally == CostModifier::Tally::TargetedObjects || mod.tally == CostModifier::Tally::TargetedObjectsDistinct;
     if (offset != 0 && !targetTally) {
         mod.tally = CostModifier::Tally::None;
         return false;

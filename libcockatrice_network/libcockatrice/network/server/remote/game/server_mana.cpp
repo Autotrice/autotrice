@@ -4438,8 +4438,7 @@ void considerCostStatic(CostChanges &out,
                 } else if (mod.validTargetController && targetPlayer == controller) {
                     // `ValidTarget$ You`: the static's controller.
                     m = rules::Match::Yes;
-                } else if (!mod.validTargetEnchantedPlayer &&
-                           !mod.validTargetText.contains(QLatin1String("Player")) &&
+                } else if (!mod.validTargetEnchantedPlayer && !mod.validTargetText.contains(QLatin1String("Player")) &&
                            !mod.validTargetText.contains(QLatin1String("Any"))) {
                     m = rules::Match::No; // a card selector never matches a player
                 }

@@ -69,8 +69,8 @@ TEST(CostRaiseP4, ParsedFields)
     ASSERT_TRUE(beyond.isSupported());
     EXPECT_EQ(beyond.tally, CostModifier::Tally::TargetedObjects);
     EXPECT_EQ(beyond.tallyOffset, -1);
-    const CostModifier distinct = mod("Mode$ RaiseCost | Type$ Spell | Amount$ X | Relative$ True",
-                                      {{"X", "TargetedObjectsDistinct$Amount"}});
+    const CostModifier distinct =
+        mod("Mode$ RaiseCost | Type$ Spell | Amount$ X | Relative$ True", {{"X", "TargetedObjectsDistinct$Amount"}});
     EXPECT_EQ(distinct.tally, CostModifier::Tally::TargetedObjectsDistinct);
     EXPECT_TRUE(mod("Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl | Type$ Spell | Amount$ 2").validTargetController);
 }
@@ -78,5 +78,6 @@ TEST(CostRaiseP4, ParsedFields)
 // Without Relative$ the count would be read from the wrong side: stays manual.
 TEST(CostRaiseP4, TargetCountNeedsRelative)
 {
-    EXPECT_FALSE(mod("Mode$ RaiseCost | Type$ Spell | Amount$ X", {{"X", "TargetedObjectsDistinct$Amount"}}).isSupported());
+    EXPECT_FALSE(
+        mod("Mode$ RaiseCost | Type$ Spell | Amount$ X", {{"X", "TargetedObjectsDistinct$Amount"}}).isSupported());
 }
