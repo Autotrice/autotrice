@@ -143,10 +143,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
     const HandSizeStatic handSize = HandSizeStatic::parse(ability);
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
-    // PLAYER-MANUAL-KEYWORD: a player keyword the players apply by hand; it grants nothing to a permanent.
-    const PlayerManualKeyword manualKeyword = PlayerManualKeyword::parse(ability, face.svars);
-    const bool untapKeyword = (untapAdjust.supported() || manualKeyword.supported()) &&
-                              !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
+    const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
+                              !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
@@ -518,7 +516,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("AddKeyword")) {
             // A refused grant: grant.unsupported or the other keys say why. A grant the keyword reader took is
             // read even when a P/T reader on the same line defines the card's own P/T.
-            genericAddKeyword = !grant.supported() && !untapKeyword;
+            genericAddKeyword = !grant.supported();
         } else if (key == QLatin1String("AffectedZone")) {
             // ZONE-CLAIM: this reason names only the zones no reader on the line walks. A reader that owns a zone is
             // judged by its own reasons (an unread keyword, a parameter it cannot take), so it claims its zone even

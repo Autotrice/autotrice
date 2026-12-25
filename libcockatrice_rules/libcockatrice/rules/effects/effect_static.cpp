@@ -2809,10 +2809,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const KeywordGrant grant = KeywordGrant::parse(ability, svars);
         if (grant.present) {
             QStringList grantReasons = grant.unsupported;
-            // PLAYER-MANUAL-KEYWORD: a player keyword the players apply by hand names no permanent.
-            if (PlayerManualKeyword::parse(ability, svars).supported()) {
-                grantReasons.clear();
-            } else if (playerKeywordRead) {
+            if (playerKeywordRead) {
                 // The `You` part of Affected$ is the player's, and the protection keywords are read above; the
                 // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
                 grantReasons.removeAll(QStringLiteral("valid:You"));

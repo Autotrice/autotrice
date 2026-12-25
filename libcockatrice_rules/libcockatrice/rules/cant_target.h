@@ -146,6 +146,8 @@ struct PlayerKeywordStatic
     bool present = false;
     bool hexproof = false;
     bool shroud = false;
+    /// Protection from everything (CR 702.16j).
+    bool everything = false;
     /// `Protection:<selector>:<text>` qualities the server can judge, as selectors a source is matched against.
     QList<ValidSelector> protections;
     StaticCondition condition;
@@ -153,7 +155,7 @@ struct PlayerKeywordStatic
 
     [[nodiscard]] bool supported() const
     {
-        return present && reasons.isEmpty() && (hexproof || shroud || !protections.isEmpty());
+        return present && reasons.isEmpty() && (hexproof || shroud || everything || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
     /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also
@@ -187,23 +189,6 @@ struct PlayerUntapAdjust
         return who == W::Player || (who == W::You && activeIsController) || (who == W::Opponent && !activeIsController);
     }
     static PlayerUntapAdjust parse(const ScriptAbility &ability);
-};
-
-/**
- * PLAYER-MANUAL-KEYWORD: `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ <keyword>` where the
- * keyword is a rule the players apply by hand (an alternative echo payment, a combat damage assignment).
- * The grant names players, never permanents, so no card gets the keyword; the line is shown on the card.
- */
-struct PlayerManualKeyword
-{
-    bool present = false;
-    QStringList reasons;
-
-    [[nodiscard]] bool supported() const
-    {
-        return present && reasons.isEmpty();
-    }
-    static PlayerManualKeyword parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

@@ -1,5 +1,4 @@
-// t8-795: `Affected$ You|Player|Player.Opponent | AddKeyword$ <player keyword>` statics. The keyword is shown on the
-// card and the players apply it by hand. Scripts are made-up cards.
+// t8-795: player keyword grants. Only keywords the server runs are accepted. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -28,38 +27,20 @@ bool supported(const char *line)
 }
 } // namespace
 
-TEST(PlayerKeywordGrants, ByHandSentencesAreSupported)
-{
-    EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You may pay 0 rather than pay the echo "
-                          "cost for permanents you control. | Description$ x"));
-    EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
-                          "creature attacking you. | Description$ x"));
-}
-
+// The server automates combat damage division and the echo sacrifice, which these two override, so accepting them
+// would run the card wrongly. Library searches, Piracy, Shaman's Trance and PayLifeInsteadOf likewise.
 TEST(PlayerKeywordGrants, KeywordsTheServerDoesNotEnforceStayManual)
 {
-    // Library searches, Piracy, Shaman's Trance and PayLifeInsteadOf would run wrongly if accepted.
+    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You may pay 0 rather than pay the echo "
+                           "cost for permanents you control. | Description$ x"));
+    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
+                           "creature attacking you. | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf:B | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x"));
     EXPECT_FALSE(
         supported("S:Mode$ Continuous | Affected$ Player.Opponent | AddKeyword$ LimitSearchLibrary | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Piracy | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Shaman's Trance | Description$ x"));
-}
-
-TEST(PlayerKeywordGrants, OtherFormsStayManual)
-{
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Frobnicate | Description$ x"));
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
-                           "creature attacking you. | IgnoreEffectCost$ 2 | Description$ x"));
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ CantSearchLibrary | "
-                           "Description$ x"));
-}
-
-TEST(PlayerKeywordGrants, UnmeasurableGateStaysManual)
-{
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
-                           "creature attacking you. | CheckSVar$ X | SVarCompare$ GE3 | Description$ x"));
 }
 
 TEST(PlayerKeywordGrants, EffectHostedProtectionFromEverythingIsSupported)

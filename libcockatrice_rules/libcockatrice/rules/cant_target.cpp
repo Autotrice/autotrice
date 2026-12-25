@@ -309,11 +309,8 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
         } else if (keyword == QLatin1String("Protection from everything")) {
-            // Every source is covered: any card matches `Card`.
-            const ValidSelector everything = ValidSelector::parse(QStringLiteral("Card"));
-            if (everything.unsupported.isEmpty()) {
-                out.protections.append(everything);
-            }
+            // CR 702.16j: every source, so no selector: an emblem or an unknown source is covered too.
+            out.everything = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
@@ -389,51 +386,6 @@ PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)
     }
     out.condition = StaticCondition::parse(ability);
     out.reasons.append(out.condition.reasons);
-    out.reasons.removeDuplicates();
-    return out;
-}
-
-PlayerManualKeyword PlayerManualKeyword::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
-{
-    PlayerManualKeyword out;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !ability.has(QStringLiteral("AddKeyword"))) {
-        return out;
-    }
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
-    if (affected != QLatin1String("You") && affected != QLatin1String("Player") &&
-        affected != QLatin1String("Player.Opponent")) {
-        return out;
-    }
-    if (ability.has(QStringLiteral("AffectedDefined")) || ability.has(QStringLiteral("AffectedZone"))) {
-        return out;
-    }
-    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
-    // Only sentences the players apply by hand: the server runs no search limit, alternative payment or
-    // mana-type keyword, so those stay manual.
-    const bool manual =
-        keyword == QLatin1String("You assign combat damage of each creature attacking you.") ||
-        keyword == QLatin1String("You may pay 0 rather than pay the echo cost for permanents you control.");
-    if (!manual) {
-        return out;
-    }
-    out.present = true;
-    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
-    for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
-        if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
-            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
-        }
-    }
-    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
-        out.reasons.append(QStringLiteral("zone:") + zone);
-    }
-    const StaticCondition condition = StaticCondition::parse(ability);
-    out.reasons.append(condition.reasons);
-    if (condition.conditional && condition.isSupported()) {
-        out.reasons.append(condition.unmeasurable(svars));
-    }
     out.reasons.removeDuplicates();
     return out;
 }
