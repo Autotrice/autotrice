@@ -153,6 +153,12 @@ const char *kScripts[][2] = {
                "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
                "SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    // t8-712: the dying card is exiled by the first part, so it can't be collected as evidence by the second.
+    {"evrector", "Name:Test Evrector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
+                 "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
+                 "Execute$ TrigA\n"
+                 "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<3> | "
+                 "LifeAmount$ 3\n"},
     // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it" (#3470).
     {"times", "Name:Test Times\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
               "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
@@ -169,11 +175,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mana",  "Test Sac",    "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
-                             "Test Ret",   "Test Both",   "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
-                             "Test Mand",  "Test Nick",   "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
-                             "Test Xmand", "Test Clife",  "Test Csac",    "Test Mdisc",  "Test Mtwo",  "Test Saga",
-                             "Test Xdraw", "Test Rector", "Test Mover",   "Test Xrmana", "Test Times"}) {
+    for (const char *name :
+         {"Test Mana",  "Test Sac",    "Test Disc",     "Test Life",   "Test Exile",  "Test Sub",
+          "Test Ret",   "Test Both",   "Test Selfsac",  "Test Energy", "Test Free",   "Test Draw",
+          "Test Mand",  "Test Nick",   "Test Xenergy",  "Test Xlife",  "Test Xdisc",  "Test Xmana",
+          "Test Xmand", "Test Clife",  "Test Csac",     "Test Mdisc",  "Test Mtwo",   "Test Saga",
+          "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",  "Test Xrmana", "Test Times"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -980,6 +987,21 @@ TEST_F(TriggerCostTest, ExileAnyGraveExilesTheDiedCardThenRunsTheChain)
     undoOne();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Rector")), 1) << "cost and effect undo as one";
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ExileAnyGraveWithEvidenceDoesNotCountTheDiedCardTowardTheEvidence)
+{
+    startGame();
+    Server_Card *rector = place(players[0], QStringLiteral("Test Evrector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const QList<Server_Card *> offered = offers(players[0]);
+    if (!offered.isEmpty()) {
+        resolveCmd(players[0], offered[0]);
+    }
+    // Its own mana value (4) would reach 3 if the card could be collected after it was exiled: it can't.
+    EXPECT_EQ(lifeOf(players[0]), life);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Evrector")), 0);
 }
 
 TEST_F(TriggerCostTest, DecliningExileAnyGraveLeavesTheCardAndTheEffect)

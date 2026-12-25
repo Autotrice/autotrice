@@ -5600,6 +5600,12 @@ private:
         if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
             return reason;
         }
+        // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+        // (`ExileAnyGrave<1/Card.TriggeredNewCard>` then a CollectEvidence pick), which must not count or pick it
+        // again.
+        if (ctx.markLeaving && destination == QLatin1String(ZoneNames::EXILE)) {
+            ctx.markLeaving(card, destination);
+        }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
             faceDownPower, faceDownToughness, enterFace, attachHost, hostController, attachPlayer));
