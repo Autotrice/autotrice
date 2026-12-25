@@ -25,13 +25,13 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 using namespace rules;
 
@@ -84,7 +84,8 @@ TEST(T8CostExiledWithSourceGraveyard, OtherSelectorsStayRefused)
 TEST(T8CostExiledWithSourceGraveyard, TheCostIsMandatoryAndNamesNoOpponent)
 {
     // "Put a card exiled with it into its owner's graveyard. If you do, ...": not a choice (Foreboding Steamboat).
-    const UnlessSpec spec = specOf(QStringLiteral("ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>"));
+    const UnlessSpec spec =
+        specOf(QStringLiteral("ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>"));
     ASSERT_TRUE(spec.isSupported());
     EXPECT_TRUE(spec.mandatory);
     const QString text = spec.partText();
@@ -147,14 +148,15 @@ public:
 // Exiles a card of the controller's hand when they draw (recorded as exiled with it); when an opponent draws, the
 // cost puts one of those cards into its owner's graveyard, then the controller gains 3 and 2 life.
 const char *kScripts[][2] = {
-    {"hoard", "Name:Test Hoarder\nManaCost:3 B\nTypes:Artifact\n"
-              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigExile\n"
-              "SVar:TrigExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
-              "Hidden$ True | Mandatory$ True\n"
-              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
-              "SVar:TrigPay:AB$ GainLife | Cost$ ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME> | "
-              "LifeAmount$ 3 | SubAbility$ DBMore\n"
-              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    {"hoard",
+     "Name:Test Hoarder\nManaCost:3 B\nTypes:Artifact\n"
+     "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+     "Hidden$ True | Mandatory$ True\n"
+     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
+     "SVar:TrigPay:AB$ GainLife | Cost$ ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME> | "
+     "LifeAmount$ 3 | SubAbility$ DBMore\n"
+     "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };

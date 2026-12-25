@@ -4562,15 +4562,15 @@ private:
                     }
                     zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
                 }
-                const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
+                const QString where = oppExilePick     ? QStringLiteral("an opponent's exile")
                                       : graveExilePick ? QStringLiteral("exile")
-                                      : anyGrave   ? QStringLiteral("a graveyard")
-                                                   : whose + (!zonesText.isEmpty() ? zonesText
-                                                              : fromHand           ? QStringLiteral(" hand")
-                                                              : fromSideboard      ? QStringLiteral(" sideboard")
-                                                              : graveOrExile       ? QStringLiteral(" graveyard or exile")
-                                                              : commandOnly        ? QStringLiteral(" command zone")
-                                                                                   : QStringLiteral(" graveyard"));
+                                      : anyGrave       ? QStringLiteral("a graveyard")
+                                                       : whose + (!zonesText.isEmpty() ? zonesText
+                                                                  : fromHand           ? QStringLiteral(" hand")
+                                                                  : fromSideboard      ? QStringLiteral(" sideboard")
+                                                                  : graveOrExile       ? QStringLiteral(" graveyard or exile")
+                                                                  : commandOnly        ? QStringLiteral(" command zone")
+                                                                                       : QStringLiteral(" graveyard"));
                 prompt.text =
                     destination == QLatin1String(ZoneNames::TABLE)
                         ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
