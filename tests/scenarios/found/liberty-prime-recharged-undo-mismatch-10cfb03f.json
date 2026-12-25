@@ -1,0 +1,241 @@
+{
+    "cards": [
+        "Island",
+        "Swamp",
+        "Forest",
+        "Liberty Prime, Recharged",
+        "Plains",
+        "Mountain"
+    ],
+    "name": "liberty-prime-recharged-undo-mismatch-10cfb03f",
+    "origin": "found by sim_runner --probe-card \"Liberty Prime, Recharged\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Liberty Prime, Recharged did not restore the state:\n  + (extra) A.counter#9 = 0\n  + (extra) player 0 counter_list count: 0\n  + (ex)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Liberty Prime, Recharged"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 33
+    },
+    "steps": [
+        {
+            "card": "Liberty Prime, Recharged",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Liberty Prime, Recharged",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "u": 1,
+                "w": 3
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Liberty Prime, Recharged",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Liberty Prime, Recharged",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Liberty Prime, Recharged",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "10cfb03f undo_mismatch (Bespoke Battlewagon): undo probe: undo-resolve of Bespoke Battlewagon did not restore the state: + (extra) A.counter = + (extra) player counter_list count: + (extra) ..."
+}

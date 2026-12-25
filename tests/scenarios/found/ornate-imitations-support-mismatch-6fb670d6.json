@@ -1,0 +1,165 @@
+{
+    "cards": [
+        "Forest",
+        "Island",
+        "Mountain",
+        "Swamp",
+        "Ornate Imitations",
+        "Plains"
+    ],
+    "name": "ornate-imitations-support-mismatch-6fb670d6",
+    "origin": "found by sim_runner --probe-card \"Ornate Imitations\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Ornate Imitations code 11: no card can be named here; choose by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Ornate Imitations"
+            ],
+            "library_top": [
+                "Forest",
+                "Ornate Imitations",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Ornate Imitations",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Ornate Imitations",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1,
+                "w": 2
+            },
+            "x": 2
+        },
+        {
+            "card": "Ornate Imitations",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "6fb670d6 support_mismatch (Ornate Imitations): RESOLVE_REFUSED: Ornate Imitations code : no card can be named here; choose by hand"
+}

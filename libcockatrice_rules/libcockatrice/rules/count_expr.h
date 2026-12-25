@@ -277,6 +277,9 @@ struct BoardView
     std::optional<QList<CardFacts>> targetedControllerGraveyardCards;
     /// That player's speed (`TargetedController$Speed`); unset when the game does not track it.
     std::optional<int> targetedControllerSpeed;
+    /// The highest speed among the players other than the targeted card's controller
+    /// (`PlayerCountDefinedNonTargetedController$HighestSpeed`); unset when the game does not track speed.
+    std::optional<int> nonTargetedControllerHighestSpeed;
     /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
     /// when no earlier link had a card target.
     std::optional<CardFacts> parentTargetedCard;

@@ -1,0 +1,96 @@
+{
+  "name": "issue-2901-witch-king-counts-only-wraiths",
+  "origin": "#2901: attacking with Witch-king (a 5/5 Wraith) and a 4/4 that is not a Wraith: X is the Wraiths' total power, so five cards are exiled, not nine",
+  "cards": [
+    {
+      "name": "Witch-king, Sky Scourge",
+      "file": "w/witch_king_sky_scourge.txt"
+    },
+    "Air Elemental",
+    "Forest"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Witch-king, Sky Scourge",
+          "ready": true
+        },
+        {
+          "name": "Air Elemental",
+          "ready": true
+        }
+      ],
+      "library_top": [
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Witch-king, Sky Scourge",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Air Elemental",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Witch-king, Sky Scourge"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Witch-king, Sky Scourge",
+      "expect": {
+        "zones": {
+          "A.exile": [
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest"
+          ]
+        }
+      }
+    }
+  ]
+}
