@@ -4442,6 +4442,26 @@ CostChanges costChanges(Server_Game *game,
             considerCostStatic(out, game, pricedFor, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
                                caster, false, std::nullopt, castFacts);
         }
+        // ANIMATE-HAND-PERPETUAL: the self cost statics an `AnimateAll | Zone$ Hand | Duration$ Perpetual` gave this
+        // card; the buff follows the card object, the line and its SVars are the animating card's.
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() ||
+                buff.duration.kind != serverrules::Duration::Kind::Perpetual || buff.duration.card.data() != spell) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addStatics) {
+                if (grantor.svars.contains(name)) {
+                    considerCostStatic(out, game, pricedFor, library, rules::grantedAbilityLine(grantor, name), grantor,
+                                       spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt, castFacts);
+                }
+            }
+        }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
