@@ -152,6 +152,11 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
+        // list is comma separated.
+        for (QString &option : spec.options) {
+            option.replace(QLatin1Char(';'), QLatin1Char(','));
+        }
         // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
         // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !link.has(QStringLiteral("ChooseFromList"));
@@ -502,6 +507,18 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("choose:defined"));
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
+    // The server asks the name through the permanent that makes the choice, which must still be on the battlefield. A
+    // face that sacrifices itself (`SacValid$ Self`) in the same chain has moved it by then (The Heron Moon).
+    if (name && svars) {
+        for (const QString &text : *svars) {
+            const ScriptAbility other = ScriptAbility::parse(text);
+            if (other.api == QLatin1String("Sacrifice") &&
+                other.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self")) {
+                reasons.append(QStringLiteral("choose:name-source-leaves"));
+                break;
+            }
+        }
+    }
     if (name && ability.kind == QLatin1String("SP")) {
         // N2: a spell has no permanent to keep the name on; it lasts for the resolve and only some links are given it.
         reasons.append(chosenNameSpellReaderReasons(ability, svars));
