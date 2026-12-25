@@ -276,10 +276,10 @@ TEST(T8733Support, GoadNoLonger)
 TEST(T8733Support, InvestigateForEachGoadedCreature)
 {
     const QMap<QString, QString> svars;
-    EXPECT_TRUE(rules::checkAbilityLink(
-                    rules::ScriptAbility::parse("DB$ Investigate | Num$ Count$Valid Creature.IsGoaded+YouCtrl"),
-                    false, &svars)
-                    .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(
+            rules::ScriptAbility::parse("DB$ Investigate | Num$ Count$Valid Creature.IsGoaded+YouCtrl"), false, &svars)
+            .isEmpty());
 }
 
 TEST(T8733Support, SereneSleuthIsFullySupported)
@@ -294,7 +294,8 @@ TEST(T8733Support, SereneSleuthIsFullySupported)
         "DBNoGoad\nSVar:DBNoGoad:DB$ Goad | NoLonger$ True | Defined$ Valid Creature.YouCtrl\n"));
     const rules::FaceSupport support = rules::checkSupport(script.faces.first());
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << " " << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << " "
+                                       << ability.reasons.join(",").toStdString();
     }
 }
 
@@ -327,8 +328,8 @@ TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
-                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     EXPECT_NE(undo(), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no goad may come back for a card that left";
