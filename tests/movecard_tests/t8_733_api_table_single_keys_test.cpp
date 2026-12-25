@@ -125,6 +125,19 @@ const char *kScripts[][2] = {
     {"horn", "Name:Test Horn\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | Defined$ Valid Creature.OppCtrl\n"},
     {"calm", "Name:Test Calm\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ Goad | NoLonger$ True | Defined$ Valid Creature.OppCtrl\n"},
+    {"sleuth",
+     "Name:Serene Sleuth\nManaCost:1 W\nTypes:Creature Human Detective\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+     "TrigInvestigate\nSVar:TrigInvestigate:DB$ Investigate\n"
+     "T:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | Execute$ TrigInvestigateEach | TriggerZones$ "
+     "Battlefield\n"
+     "SVar:TrigInvestigateEach:DB$ Investigate | Num$ Count$Valid Creature.IsGoaded+YouCtrl | SubAbility$ DBNoGoad\n"
+     "SVar:DBNoGoad:DB$ Goad | NoLonger$ True | Defined$ Valid Creature.YouCtrl\n"},
+    {"aura", "Name:Test Goad Aura\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | Goad$ True\n"},
+    {"raise", "Name:Test Raise\nManaCost:1 W\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Battlefield | "
+              "SubAbility$ DBNoGoad\nSVar:DBNoGoad:DB$ Goad | NoLonger$ True | Defined$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -132,7 +145,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Horn", "Test Calm", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Horn", "Test Calm", "Test Bear", "Test Bear", "Serene Sleuth", "Test Goad Aura", "Test Raise"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -159,6 +173,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -251,6 +266,50 @@ protected:
         return players[0]->cmdResolveCard(cmd, rc, ges);
     }
 
+    Response::ResponseCode command(Server_Player *player, const GameCommand &cmd)
+    {
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode aim(Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        GameEventStorage ges;
+        return players[0]->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// The goad reports when, of the active player's creatures, only @p bystander attacks.
+    int goadIssues(const Server_Card *bystander, int attackerPlayerId) const
+    {
+        CombatAttack attack;
+        attack.attackerPlayerId = attackerPlayerId;
+        attack.attackerCardId = bystander->getId();
+        attack.defenderPlayerId = players[2]->getPlayerId();
+        int count = 0;
+        for (const CombatIssue &issue : combatRestrictionIssues(game, server.library, {attack}, false)) {
+            count += issue.reason.contains(QStringLiteral("goaded")) ? 1 : 0;
+        }
+        return count;
+    }
+
+    static int clues(Server_Player *player)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            count += card->getName().startsWith(QStringLiteral("Clue")) ? 1 : 0;
+        }
+        return count;
+    }
+
     Response::ResponseCode undo()
     {
         Command_UndoResolve cmd;
@@ -333,6 +392,80 @@ TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
               Response::RespOk);
     EXPECT_NE(undo(), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no goad may come back for a card that left";
+}
+
+TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
+{
+    startGame();
+    Server_Card *first = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sleuth = place(players[0], "Serene Sleuth", ZoneNames::TABLE);
+    // Two of the three creatures are goaded by effects of player 1.
+    for (Server_Card *bear : {first, second}) {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = players[0]->getPlayerId();
+        buff.targetCardId = bear->getId();
+        buff.goadedBy = players[1]->getPlayerId();
+        buff.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+        game->addEotBuffs({buff});
+    }
+    ASSERT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 2);
+
+    GameCommand toCombat;
+    toCombat.MutableExtension(Command_SetActivePhase::ext)->set_phase(4); // beginning of combat
+    ASSERT_EQ(command(players[0], toCombat), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger() && card->getName() == QStringLiteral("Serene Sleuth")) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    const int before = clues(players[0]);
+    ASSERT_EQ(resolve(offer), Response::RespOk);
+    EXPECT_EQ(clues(players[0]), before + 2);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 0);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(clues(players[0]), before);
+    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 2);
+}
+
+/// CR 611.3a: a static ability's effect applies at all times, so "no longer goaded" can't end an Aura's goad (Forge
+/// too: unGoad clears the goads and the static re-adds its own). Only the effect goad ends.
+TEST_F(T8733Test, NoLongerLeavesAStaticGoadInForce)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = place(players[0], "Test Goad Aura", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(aura->getId());
+    attach.set_target_player_id(players[1]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(bear->getId());
+    ResponseContainer response(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdAttachCard(attach, response, ges), Response::RespOk);
+    ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_EQ(goadIssues(other, players[1]->getPlayerId()), 1);
+}
+
+TEST_F(T8733Test, NoLongerNeverGoadsAnArrivingTarget)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Raise", ZoneNames::STACK);
+    ASSERT_EQ(aim(spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 } // namespace

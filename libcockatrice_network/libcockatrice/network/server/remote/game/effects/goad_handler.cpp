@@ -68,7 +68,9 @@ private:
     bool permanent;
 };
 
-/// NoLonger$ True: drops every goad buff on one permanent. Undo puts the very buffs back (in endedBuffs).
+/// NoLonger$ True: drops every goad buff on one permanent. A live `Goad$ True` static is left alone: it applies at all
+/// times (CR 611.3a), so the creature stays goaded (in Forge too, the static re-adds its goad). Undo puts the very
+/// buffs back (in endedBuffs).
 class UngoadEffect : public PlannedEffect
 {
 public:
@@ -163,9 +165,13 @@ public:
     {
         QList<EffectTarget> subjects;
         const bool permanent = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent");
+        const bool noLonger = link.param(QStringLiteral("NoLonger")).trimmed() == QLatin1String("True");
         if (!link.has(QStringLiteral("ValidTgts")) &&
-            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && ctx.caster &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && (ctx.caster || noLonger) &&
             ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            if (noLonger) {
+                return {}; // a card only now arriving carries no goad effect to end, and must not be goaded
+            }
             QList<Server_Card *> arriving;
             for (const EffectTarget &target : ctx.targets) {
                 if (target.card) {
@@ -228,11 +234,10 @@ public:
                    !reason.isEmpty()) {
             return reason;
         }
-        if (!ctx.caster) {
+        if (!noLonger && !ctx.caster) { // ending a goad needs no player
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        const bool noLonger = link.param(QStringLiteral("NoLonger")).trimmed() == QLatin1String("True");
         const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
         QList<Server_Card *> goaded; // collected first: a refusal partway leaves the shared memory untouched
         for (const EffectTarget &each : subjects) {
