@@ -826,6 +826,7 @@ const QString kKind = QStringLiteral("kind"); // F3-3: a CardStateEffect::Kind
 const QString kBefore = QStringLiteral("before");
 const QString kBeforePlayers = QStringLiteral("beforePlayers");
 const QString kBeforeKnown = QStringLiteral("beforeKnown");
+const QString kOnStack = QStringLiteral("onStack"); // the source is a spell keeping players
 
 /// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
 QStringList refsOf(const QList<Server_Card *> &cards)
@@ -896,7 +897,10 @@ public:
     {
         Server_CardZone *zone = source->getZone();
         auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        // A spell on the stack keeps players (never cards) its own cast trigger named; it loses them when it moves.
+        const bool spellPlayers =
+            zone && kind == Remembered && cards.isEmpty() && zone->getName() == QLatin1String(ZoneNames::STACK);
+        if (!controller || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !spellPlayers)) {
             return; // the source left the battlefield: a new object keeps nothing
         }
         if (kind == ChosenPlayer) {
@@ -984,6 +988,9 @@ public:
         }
         step.data.insert(kBeforePlayers, playerIds);
         step.data.insert(kBeforeKnown, beforeKnown);
+        if (spellPlayers) {
+            step.data.insert(kOnStack, true);
+        }
         undoSteps.append(step);
     }
 
@@ -1777,7 +1784,8 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            p ? p->getZones().value(step.data.value(kOnStack).toBool() ? ZoneNames::STACK : ZoneNames::TABLE) : nullptr;
         if (!table || !table->getCard(step.cardId)) {
             return QStringLiteral("a permanent that chose or imprinted cards is no longer on the battlefield");
         }
@@ -1787,7 +1795,8 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_Card *source = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        const char *const held = step.data.value(kOnStack).toBool() ? ZoneNames::STACK : ZoneNames::TABLE;
+        Server_Card *source = p->getZones().value(held)->getCard(step.cardId);
         if (step.data.value(kKind).toInt() == CardStateEffect::ChosenPlayer) {
             source->setChosenPlayerId(step.data.value(kBeforeKnown).toInt());
             serverrules::invalidateActiveEvalCache(game);

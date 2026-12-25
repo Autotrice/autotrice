@@ -4805,6 +4805,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         }
     }
     rules->endStepHandled = false;
+    rules->mainTwoEndedThisTurn = false;
     rules->offeredPhasesThisTurn = 0;
     rules->stopsNotifiedThisTurn = 0;
     if (!rules->extraPhaseQueue.isEmpty()) {
@@ -5582,6 +5583,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
 {
     QMutexLocker locker(&gameMutex);
 
+    const int requestedPhase = newPhase;
     bool beginPhaseAllowed = true;
     if (automateCardEffects && gameStarted && newPhase != activePhase) {
         if (const rules::CardScriptLibrary *library =
@@ -5612,10 +5614,24 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
     }
     serverrules::expireEndOfCombatEffects(this, activePhase, newPhase);
     const int previousPhase = activePhase;
-    if (newPhase != previousPhase) {
+    // An extra copy of the step just left (the extra end step) sends a forward move back to the same number: the step
+    // still ended and a new one begins, so it empties mana (CR 500.4) and starts its bookkeeping over like any change.
+    const bool reenteredPhase = newPhase == previousPhase && requestedPhase > previousPhase;
+    if (newPhase != previousPhase || reenteredPhase) {
         emptyManaPools(this);
     }
+    if (reenteredPhase && previousPhase == END_PHASE) {
+        rules->endStepHandled = false;
+        for (EndStepDuty &duty : rules->endStepDuties) {
+            duty.madeInEndStep = false; // made in the end step just over: it waits for this one
+        }
+    }
     activePhase = newPhase;
+    if (turnChange) {
+        rules->mainTwoEndedThisTurn = false;
+    } else if (previousPhase == 9 && newPhase != 9) {
+        rules->mainTwoEndedThisTurn = true;
+    }
     // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
     // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
     // active, so the upkeep that ends is the outgoing one's.
@@ -6526,6 +6542,11 @@ bool Server_Game::passTurn(bool force)
             }
         }
     }
+    // Passing out of the end step: an extra end step queued after it (Y'shtola Rhul) starts here and the turn waits in
+    // it. Only a pass gets here, so a concession or a departure (which call nextTurn() directly) never starts one.
+    if (gameStarted && activePlayer != -1 && !force && beginExtraEndStep()) {
+        return false;
+    }
     nextTurn();
     return false;
 }
@@ -6940,6 +6961,40 @@ int Server_Game::addExtraPhase(int afterPhase,
     return entry.id;
 }
 
+bool Server_Game::beginExtraEndStep()
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || activePlayer == -1 || activePhase != END_PHASE) {
+        return false;
+    }
+    bool owed = false;
+    for (const RulesState::ExtraPhaseEntry &entry : rules->extraPhaseQueue) {
+        owed = owed || (entry.remaining > 0 && ((!entry.active && entry.afterPhase == END_PHASE) ||
+                                                (entry.active && entry.exitPhase == END_PHASE)));
+    }
+    if (!owed) {
+        return false;
+    }
+    // A replacement that stops the phase from beginning leaves the queue to the turn change, which clears it.
+    if (automateCardEffects) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            if (!::beginPhaseAllowed(this, *library, QStringLiteral("beginExtraEndStep"))) {
+                return false;
+            }
+        }
+    }
+    ++editTurnHistory().endStepsFinished;
+    // Leaving the end step forward: the queue sends the game back to the start of the extra end step, and
+    // setActivePhase treats that as leaving and entering a step (mana empties, end-step bookkeeping starts over).
+    setActivePhase(END_PHASE + 1);
+    if (activePhase != END_PHASE) {
+        return false; // a skip or a replacement moved it elsewhere: carry on from where it is
+    }
+    offerPhaseTriggers(END_PHASE, END_PHASE, activePlayer);
+    return true;
+}
+
 bool Server_Game::removeExtraPhase(int id)
 {
     QMutexLocker locker(&gameMutex);
@@ -7183,8 +7238,23 @@ int Server_Game::RulesState::takeExtraPhaseRedirect(Server_Game &game,
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;
             redirect.origin = entry.followedByPhase != -1 ? -1 : entry.afterPhase;
+            const int finishedAfter = entry.afterPhase;
+            const int finishedExit = entry.exitPhase;
+            const bool followedBySomething = entry.followedByPhase != -1;
             extraPhaseQueue.removeAt(i);
             extraPhasesDirty = true;
+            // Another copy queued at the same insertion point (a copied trigger) starts now, resuming where this
+            // one would have gone, instead of being dropped.
+            if (finishedExit == fromPhase && !followedBySomething) {
+                for (ExtraPhaseEntry &next : extraPhaseQueue) {
+                    if (!next.active && next.afterPhase == finishedAfter && next.remaining > 0) {
+                        next.capturedResumePhase = resumePhase;
+                        --next.remaining;
+                        next.active = true;
+                        return begin(next);
+                    }
+                }
+            }
             return resumePhase;
         }
     }
@@ -9325,6 +9395,11 @@ QList<int> Server_Game::getExtraTurnQueue() const
 int Server_Game::getTurnsToSkip(int playerId) const
 {
     return rules->turnsToSkip.value(playerId, 0);
+}
+
+bool Server_Game::hasMainTwoEndedThisTurn() const
+{
+    return rules->mainTwoEndedThisTurn;
 }
 
 int Server_Game::getExtraPhaseQueueSize() const

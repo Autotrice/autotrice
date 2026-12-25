@@ -4172,6 +4172,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, int> playerVoteCounts;                  // VOTE-PLAYER: votes per player id (playerVote), this plan pass
     bool playerVoted = false;                          // VOTE-PLAYER: a VotePlayer$ vote ran (maybe 0 votes)
     QList<int> delayedPlayers;                         // DR2j: the players a reflexive trigger carries
+    bool castRemembersPlayers = false;                 // the spell's cast trigger stored its players (maybe none)
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
     // The number a resolved Effect stamped with `SetChosenNumber$`: an Effect's own trigger reads it back as
@@ -4520,7 +4521,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
+        // A spell's own cast trigger is offered with no source card (the spell is judged as a cardless watcher).
+        // Its Bookkeeping link keeps players on that spell.
+        if (!sourcePermanent && firstLink.api == QLatin1String("Bookkeeping")) {
+            const int offered = card->getOfferedTrigger();
+            if (offered >= 0 && offered < face.triggers.size() &&
+                rules::cachedTriggerSpec(face, face.triggers[offered]).event == rules::TriggerSpec::Event::SpellCast &&
+                face.triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                sourcePermanent = card->getOfferedEventSpell();
+            }
+        }
     } else {
+        // A spell's `Static$ True` cast trigger kept players on the card (a move clears them): the spell's own
+        // links read them as `Remembered` / `RememberedPlayerCtrl`.
+        if (card->isRememberedKnown()) {
+            delayedPlayers = card->getRememberedPlayers();
+            castRemembersPlayers = true;
+        }
         int spell = -1;
         for (int i = 0; i < face.abilities.size(); ++i) {
             if (face.abilities[i].kind == QLatin1String("SP")) {
@@ -8811,7 +8828,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             seg.remembered.players.append(p);
         }
     }
-    seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.playersProduced = !delayedPlayers.isEmpty() || castRemembersPlayers;
     // The players a ChoosePlayer link with RememberChosen$ picked while the chain expanded.
     for (Server_Player *p : std::as_const(expansionRemembered.players)) {
         if (!seg.remembered.players.contains(p)) {
@@ -10251,6 +10268,11 @@ QString runResolveSegment(SegmentContext &seg,
     // T8-384: a Cleanup that ends a Branch arm is applied once the arms are planned (see armCleanups).
     QList<rules::ScriptAbility> armCleanups;
     const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
+        // T8-675: a spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
+        if (cleanup.param(QStringLiteral("EmptyRemembered")) == QLatin1String("True") && !sourcePermanent &&
+            !remembered.produced) {
+            remembered.cleared = true;
+        }
         if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
@@ -11155,9 +11177,11 @@ QString runResolveSegment(SegmentContext &seg,
             }
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
+            bool boardPlayers = false; // players a board property names, judged now (`Opponent.IsCorrupted`)
             if (!remember.isEmpty()) {
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
-                if (who.usesTriggered()) {
+                boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
+                if (who.usesTriggered() || boardPlayers) {
                     if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
                         !reason.isEmpty()) {
                         return reason;
@@ -11251,13 +11275,21 @@ QString runResolveSegment(SegmentContext &seg,
             // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
             QList<Server_Card *> forgotten;
             QList<Server_Player *> forgottenPlayers;
-            bool forgetImprinted = false;
             bool forgetChosen = false;
             if (!forget.isEmpty()) {
                 const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
                 if (spec.kind == rules::DefinedSpec::Imprinted) {
-                    forgetImprinted = true;
+                    // T8-675: the imprinted cards are forgotten; they stay imprinted (Forge's removeRemembered), so a
+                    // later `sharesCardTypeWith Imprinted` still reads them.
+                    forgotten = remembered.imprinted;
+                    if (sourcePermanent) {
+                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                            if (!forgotten.contains(each)) {
+                                forgotten.append(each);
+                            }
+                        }
+                    }
                 } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
                     forgetChosen = true;
                 } else if (who.usesTriggered()) {
@@ -11290,7 +11322,10 @@ QString runResolveSegment(SegmentContext &seg,
                  // A conspiracy or commander in the command zone keeps memory too (Hold the
                  // Perimeter remembers each player's first upkeep). Only players: a card
                  // remembered there has no battlefield lifetime to be dropped by.
-                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()));
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()) ||
+                 // A spell keeps the players its own cast trigger named until it resolves. An empty set is
+                 // kept too: it says no player qualified when the spell was cast.
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
             if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
@@ -11320,14 +11355,6 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
                 steps.append(step);
                 ++supportedEffects;
-            }
-            if (holdsSource && forgetImprinted && !remembered.imprinted.isEmpty()) {
-                Step step{Step::Handler, {}, 0};
-                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, remembered.imprinted, false,
-                                                                effecthandlers::RememberMode::Remove);
-                steps.append(step);
-                ++supportedEffects;
-                remembered.imprinted.clear();
             }
             if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
                 Step step{Step::Handler, {}, 0};
