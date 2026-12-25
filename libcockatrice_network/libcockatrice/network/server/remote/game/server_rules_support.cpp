@@ -2873,6 +2873,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
         // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.

@@ -2154,7 +2154,13 @@ void offerTriggers(Server_Game *game,
                     const QString destination =
                         event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
                     QSet<int> disabledBatch;
-                    if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                    // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
+                    // (CR 702.109a), so a Torpor Orb doesn't stop it.
+                    const bool dashReturn =
+                        prep.face && i < prep.face->triggers.size() &&
+                        prep.face->triggers.at(i).param(QStringLiteral("Execute")) == QLatin1String("DashSchedule");
+                    if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
+                        (watcher.card || watcher.leaverEvent >= 0)) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         for (const Doubler &disabler : disablers) {
                             const bool covers =

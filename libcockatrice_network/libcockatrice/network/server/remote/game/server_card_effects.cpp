@@ -3654,6 +3654,7 @@ struct SegmentContext
     Server_Player *targetedOwner = nullptr;
     Server_Player *chosenPlayer = nullptr;
     bool playerWasChosen = false;
+    bool playerPickedHere = false; ///< picked by a link of this chain, not read from the ability on the stack
     bool choiceResolvedToNoOp = false;
     bool fizzled = false;
     bool wardCountered = false; ///< the spell was countered because a Ward cost was not paid
@@ -4313,6 +4314,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const EffectStatic &candidate : game->getEffectStatics()) {
                 if (candidate.id == rules::effectIdOfOffer(index)) {
                     sourcePermanent = serverrules::effectSourceCard(game, candidate);
+                    if (candidate.delayed && sourcePermanent && candidate.sourceZoneChanges >= 0 &&
+                        sourcePermanent->getZone() &&
+                        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                        sourcePermanent->getZoneChanges() != candidate.sourceZoneChanges) {
+                        sourcePermanent = nullptr; // it left the battlefield and came back: a new object (CR 400.7)
+                    }
                     break;
                 }
             }
@@ -4450,6 +4457,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool stoppedExpand = false;
     bool retireOfferedEffect = false;                  // P3b: the Effect's static chain exiles the Effect itself
     bool playerWasChosen = chosenPlayerIdAtStack >= 0; // the permanent's own entering choice counts
+    bool playerPickedHere = false;                     // a ChoosePlayer link of this chain picked one
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
     // A Remember producer behind an Optional$ "may" (see the optional prompt below): the memory after it is known
@@ -4763,6 +4771,33 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     nothing.params.append({QStringLiteral("SubAbility"), link.param(QStringLiteral("SubAbility"))});
                 }
                 self(self, nothing, depth + 1);
+                return;
+            }
+        }
+        // A loop's ConditionPresent$ / ConditionDefined$ gate is measured here too: the passes don't carry it (#3316).
+        if (link.api == QLatin1String("RepeatEach") && rules::LinkGate::parse(link).present) {
+            EffectPlanContext gateContext;
+            gateContext.game = game;
+            gateContext.caster = caster;
+            gateContext.library = &library;
+            gateContext.spell = card;
+            gateContext.svars = &expandedSvars;
+            gateContext.sourcePermanent = sourcePermanent;
+            gateContext.players = players;
+            QList<rules::ScriptAbility> gates = chain;
+            gates.append(link);
+            const QString gate = linkgate::check(gates, int(gates.size()) - 1, gateContext);
+            if (gate == linkgate::skip()) {
+                rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                if (link.has(QStringLiteral("SubAbility"))) {
+                    nothing.params.append({QStringLiteral("SubAbility"), link.param(QStringLiteral("SubAbility"))});
+                }
+                self(self, nothing, depth + 1);
+                return;
+            }
+            if (!gate.isEmpty()) {
+                halted = true;
+                prompts.refusal = gate;
                 return;
             }
         }
@@ -6139,6 +6174,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
             }
             playerWasChosen = true;
+            playerPickedHere = true;
             if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
                 // CHOICES-PLAYER: the chosen player joins the resolve's remembered players, so a later
                 // `Choices$ Player.!IsRemembered`, `Player.IsRemembered` or `Defined$ Remembered` reads it.
@@ -6187,8 +6223,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spec.kind = PromptSpec::Confirm;
                 // CopySpellAbility `Controller$ TargetedController`: the target permanent's controller decides, read
                 // like the other target-controller deciders below (the targets aren't known during prompt expansion).
+                // `TargetedPlayer` / `Targeted` (Chain of Smog, Parnesse) name the targeted player, or the controller
+                // of a targeted card, the same way.
                 const bool copyTargetCtrl = link.api == QLatin1String("CopySpellAbility") &&
-                                            controllerParam == QLatin1String("TargetedController");
+                                            (controllerParam == QLatin1String("TargetedController") ||
+                                             controllerParam == QLatin1String("TargetedPlayer") ||
+                                             controllerParam == QLatin1String("Targeted"));
                 const bool forTargetCtrl =
                     targetControllerDecides || copyTargetCtrl ||
                     link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
@@ -6220,6 +6260,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (forTargetCtrl) {
                     Server_Player *responder = nullptr;
+                    bool nobodyTargeted = false; // an "up to one target" with no target
                     for (const rules::ScriptAbility &prev : chain) {
                         if (!prev.has(QStringLiteral("ValidTgts"))) {
                             continue;
@@ -6243,16 +6284,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         if (earlyTargets.size() == 1) {
                             responder = earlyTargets.first().controller;
+                            if (!responder && copyTargetCtrl) {
+                                responder = earlyTargets.first().player;
+                            }
                         }
+                        nobodyTargeted = copyTargetCtrl && earlyMin == 0 && earlyArrows.isEmpty();
                         break;
                     }
-                    if (!responder) {
+                    if (nobodyTargeted) {
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else if (!responder) {
                         halted = true;
                         prompts.refusal =
                             QStringLiteral("this effect needs a targeted permanent or spell's controller");
                         return;
                     }
-                    if (responder->getConceded()) {
+                    if (nobodyTargeted) {
+                        // nothing to copy for
+                    } else if (responder->getConceded()) {
                         run = false;
                         choiceResolvedToNoOp = true;
                     } else {
@@ -6980,6 +7030,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<bool> skippedTargetedBefore;
     bool stoppedAtUnsupported = false;
     bool skippedHasTarget = false;
+    QStringList skippedClears; // `ClearNotedCardsFor$` names in the part left to the players
     const QString spellDisplayName = nameOf(card);
     // EXCESS-DAMAGE: an earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
     // partition judges each link with the SVars the links before it produce, as the support side does.
@@ -7003,6 +7054,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const QStringList linkReasons =
             rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
+            if (link.api == QLatin1String("Bookkeeping") && link.has(QStringLiteral("ClearNotedCardsFor")) &&
+                linkReasons.isEmpty()) {
+                skippedClears.append(link.param(QStringLiteral("ClearNotedCardsFor")));
+            }
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
                 link.api != QLatin1String("Nothing")) {
@@ -7031,6 +7086,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (link.has(QStringLiteral("ExcessSVar"))) {
             chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
         }
+    }
+    if (!skippedClears.isEmpty() && !supportedLinks.isEmpty() && !repeatPass.contains(int(supportedLinks.size()))) {
+        // The notes are kept for the whole game by a name several cards share, so the clear still runs when the players
+        // finish the rest by hand (#3327).
+        const rules::ScriptAbility clear = rules::ScriptAbility::parse(
+            QStringLiteral("DB$ Bookkeeping | ClearNotedCardsFor$ %1").arg(skippedClears.join(QLatin1Char(','))));
+        skippedTargetedBefore.append(false);
+        linkGates.append(clear);
+        supportedLinks.append(clear);
     }
     if (stoppedAtUnsupported && skippedHasTarget && !supportedLinks.isEmpty()) {
         return QStringLiteral("an unautomated part of this spell takes targets (%1); resolve it by hand")
@@ -8105,6 +8169,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(skippedWarnings)};
     seg.chosenPlayer = chosenPlayer;
     seg.playerWasChosen = playerWasChosen;
+    seg.playerPickedHere = playerPickedHere;
     seg.choiceResolvedToNoOp = choiceResolvedToNoOp;
     seg.fizzled = fizzled;
     seg.wardCountered = wardCountered;
@@ -9137,8 +9202,9 @@ QString runResolveSegment(SegmentContext &seg,
         steps.append(step);
     }
     // #3153: when a permanent's own ability chooses a player, store it on the permanent too so combat statics
-    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice.
-    if (chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
+    // (attacking ChosenPlayer) can see it. Undo will restore the previous choice. A choice only read from the ability
+    // on the stack isn't written back: the permanent may be a new object with a choice of its own (CR 400.7).
+    if (seg.playerPickedHere && chosenPlayer && sourcePermanent && sourcePermanent->getZone() &&
         sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         Step step{Step::Handler, {}, 0};
         step.effect = effecthandlers::makeChosenPlayerEffect(sourcePermanent, chosenPlayer->getPlayerId());

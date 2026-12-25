@@ -1538,6 +1538,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.kickedKnown = item.card->getTimesKicked() >= 0;
         facts.kicked = item.card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, item.card->getTimesKicked());
+        facts.extraCostRepeatedKnown = item.card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = item.card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = item.card->isSolved();
         // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
@@ -1675,6 +1677,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.kickedKnown = card->getTimesKicked() >= 0;
     facts.kicked = card->getTimesKicked() > 0;
     facts.timesKicked = qMax(0, card->getTimesKicked());
+    facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+    facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
     facts.solvedKnown = true;
     facts.solved = card->isSolved();
     facts.evokedKnown = true;

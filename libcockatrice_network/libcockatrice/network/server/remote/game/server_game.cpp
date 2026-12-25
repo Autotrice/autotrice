@@ -137,6 +137,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
@@ -1345,6 +1346,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->citysBlessingHolders.clear();
     rules->notedPlayers.clear();
     clearResolveHistory();
+    rules->spellsCastThisGame.clear();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
     combat::discard(this);
     nextTurn();
@@ -7013,6 +7015,28 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     }
 
     rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER, prepareGameEvent(event2, -1));
+
+    // A static that shows a hand to everyone (Telepathy) sends each card once, so someone who joins or reconnects gets
+    // the ones already shown.
+    for (Server_AbstractPlayer *owner : getPlayers()) {
+        Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND, nullptr);
+        if (!hand || owner == joiningParticipant || omniscient) {
+            continue;
+        }
+        const QSet<int> &shown = hand->staticRevealedCardIds();
+        Event_RevealCards reveal;
+        for (Server_Card *card : hand->getCards()) {
+            if (shown.contains(card->getId())) {
+                reveal.add_card_id(card->getId());
+                card->getInfo(reveal.add_cards());
+            }
+        }
+        if (reveal.card_id_size() > 0) {
+            reveal.set_zone_name(hand->getName().toStdString());
+            rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER,
+                                       prepareGameEvent(reveal, owner->getPlayerId()));
+        }
+    }
 
     // A prerelease event lobby: someone joining or reconnecting after round 1 started gets the current pairings and
     // standings, which were only broadcast when they changed (webatrice: the lobby showed "waiting for round 1").
