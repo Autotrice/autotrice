@@ -13416,7 +13416,7 @@ QString runResolveSegment(SegmentContext &seg,
                             QStringLiteral("Distribute up to %1 %2 counters among the targets").arg(total).arg(type);
                         for (int i = 0; i < allTargets.size(); ++i) {
                             PromptOption o;
-                            o.key = QStringLiteral("c%1").arg(allTargets[i].card->getId());
+                            o.key = effectsupport::cardOptionKey(allTargets[i].card);
                             o.label = allTargets[i].card->getName();
                             o.playerId = allTargets[i].controller ? allTargets[i].controller->getPlayerId() : -1;
                             o.zoneName = allTargets[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : allTargets[i].zone;
