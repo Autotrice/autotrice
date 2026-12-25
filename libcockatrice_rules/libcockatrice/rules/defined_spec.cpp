@@ -326,8 +326,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
 
 bool DefinedSpec::isAttackedDefenderForm(const QString &value)
 {
-    return value.trimmed() ==
-           QLatin1String("TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender");
+    return value.trimmed() == QLatin1String("TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender");
 }
 
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const

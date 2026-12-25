@@ -406,7 +406,6 @@ protected:
     }
 };
 
-
 int loyalty(const Server_Card *card)
 {
     int sum = 0;
