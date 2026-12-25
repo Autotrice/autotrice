@@ -287,6 +287,7 @@ TEST_F(ChangecombatantsTest, SelfReselectsAnOpponentAndUndoes)
     ASSERT_EQ(resolve(players[0], ability, asked), Response::RespOk);
     const Event_PromptRequest prompt = lastPrompt(asked);
     ASSERT_EQ(prompt.prompt().options_size(), 1) << "only the other opponent is offered";
+    EXPECT_EQ(prompt.prompt().min(), 0u) << "\"you may reselect\": the controller can keep the defender";
     Command_PromptResponse answer;
     answer.set_prompt_id(prompt.prompt().prompt_id());
     answer.add_option(0);

@@ -498,6 +498,9 @@ public:
                 Response_ValidTargets asked;
                 CardEffectResolver(ctx.game, controller, *ctx.library).validTargets(spell, asked);
                 if (asked.status() != Response_ValidTargets::OK) {
+                    if (spec.defined == QLatin1String("ValidStack SpellAbility")) {
+                        continue; // "any number of other spells": one that can't be worked out is left alone
+                    }
                     return QStringLiteral("the spell's legal targets are not known (%1); change its target by hand")
                         .arg(QString::fromStdString(asked.reason()));
                 }
