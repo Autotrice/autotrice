@@ -481,13 +481,12 @@ TEST_F(ConditionGateTest, TheGatedRealScriptsAreAutomatedAndABoardCountBehindAMo
     EXPECT_TRUE(reasonsOf(server.library, "Dire Tactics").isEmpty())
         << reasonsOf(server.library, "Dire Tactics").join(' ').toStdString();
     // A condition on the still-present target after a pump or a counter is measured at its step.
-    for (const char *name : {"Compleat Devotion", "Strider, Ranger of the North", "Eagle of Deliverance"}) {
+    // So is one on a creature destroyed first (was it dealt damage, was it attacking): its gate is read before the
+    // Destroy step runs.
+    for (const char *name : {"Compleat Devotion", "Strider, Ranger of the North", "Eagle of Deliverance",
+                             "Faller's Faithful", "Prophesied End"}) {
         EXPECT_TRUE(reasonsOf(server.library, name).isEmpty())
             << name << ": " << reasonsOf(server.library, name).join(' ').toStdString();
-    }
-    // A condition on a creature destroyed first (was it dealt damage, was it attacking) is still the players'.
-    for (const char *name : {"Faller's Faithful", "Prophesied End"}) {
-        EXPECT_FALSE(reasonsOf(server.library, name).isEmpty()) << name;
     }
 }
 
