@@ -28,6 +28,19 @@ bool dealDamageTargetControllerDecider(const ScriptAbility &ability)
            (decider == QLatin1String("TargetedController") || decider == QLatin1String("ParentTargetedController"));
 }
 
+bool digExilesEveryLookedCard(const ScriptAbility &ability)
+{
+    QString filter = ability.param(QStringLiteral("ChangeValid")).trimmed();
+    if (filter.isEmpty()) {
+        filter = ability.param(QStringLiteral("ChangeType")).trimmed();
+    }
+    return ability.api == QLatin1String("Dig") &&
+           ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") &&
+           (filter.isEmpty() || filter == QLatin1String("Card")) &&
+           ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") &&
+           ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True");
+}
+
 bool scryAsksEachPlayer(const ScriptAbility &ability)
 {
     if ((ability.api != QLatin1String("Scry") && ability.api != QLatin1String("Surveil")) ||
@@ -222,7 +235,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
         digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggerAmount() ||
         digNum.usesTriggeredCard()) {
-        checkCount(ability, QStringLiteral("DigNum"), reasons);
+        // A RepeatEach pass writes its computed count here as a plain number, 0 included.
+        bool isCount = false;
+        const int count = ability.param(QStringLiteral("DigNum")).trimmed().toInt(&isCount);
+        if (!digExilesEveryLookedCard(ability) || !isCount || count < 0) {
+            checkCount(ability, QStringLiteral("DigNum"), reasons);
+        }
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
     // number, or an amount the server computes (X, Count$...), says how many.
