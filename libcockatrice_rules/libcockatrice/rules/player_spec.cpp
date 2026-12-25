@@ -700,6 +700,8 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
             return single(facts.ownedBy.targeted);
         case Kind::TriggeredPlayer:
             return single(facts.ownedBy.triggered);
+        case Kind::TargetedController:
+            return single(facts.ownedBy.targetedController);
         case Kind::TriggeredTarget:
             return single(facts.ownedBy.triggeredTarget);
         case Kind::TriggeredDefendingPlayer:

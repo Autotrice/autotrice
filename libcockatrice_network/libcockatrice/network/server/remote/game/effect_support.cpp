@@ -174,6 +174,32 @@ void applyRememberedDefenderFacts(rules::CardFacts &facts,
     facts.combat.rememberedDefenderCtrl = defenderCtrl;
 }
 
+/// The seat after the caster's in turn order (player id order, conceded seats skipped), the same player
+/// `Defined$ NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+int nextOpponentLeftId(const EffectPlanContext &ctx)
+{
+    QList<const Server_Player *> seats;
+    for (const Server_Player *p : ctx.players) {
+        if (p && !p->getConceded()) {
+            seats.append(p);
+        }
+    }
+    std::sort(seats.begin(), seats.end(),
+              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+    const int at = seats.indexOf(ctx.caster);
+    return at >= 0 && seats.size() > 1 ? seats[(at + 1) % seats.size()]->getPlayerId() : -1;
+}
+
+/// The player references a selector reads by id beyond the controller booleans: `OwnedBy TargetedController`,
+/// `ControlledBy NextOpponentToYourLeft` and `ControlledBy ChoosingPlayer`. Only the caster's own choice is modelled
+/// for the last (a Charm with another Chooser$ is refused), as in the Defined$ reader.
+void applyPlayerRefFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Player *targetedController)
+{
+    facts.ownedBy.targetedController = targetedController ? targetedController->getPlayerId() : -1;
+    facts.nextOpponentLeftId = nextOpponentLeftId(ctx);
+    facts.choosingPlayerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+}
+
 } // namespace
 
 void showHand(Server_AbstractPlayer *owner,
@@ -663,6 +689,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             // RememberedPlayerOwn reads that player's cards.
             applyRememberedFacts(facts, ctx.remembered, card, player);
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+            applyPlayerRefFacts(facts, ctx, controlledByTargeted);
             if (ctx.game) {
                 serverrules::fillCombatRelations(
                     facts, card, source,
@@ -683,6 +710,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.youOwn = mine;
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId()); // `OwnedBy Spawner>...`
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -708,6 +736,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -757,6 +786,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     applyRememberedFacts(facts, ctx.remembered, card, player);
                 }
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                applyPlayerRefFacts(facts, ctx, controlledByTargeted);
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
