@@ -204,7 +204,9 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
                                    bool tapped,
-                                   const QString &pt)
+                                   const QString &pt,
+                                   const QString &chosenType,
+                                   const QString &chosenColor)
 {
     rules::CardFacts facts;
     facts.tapped = tapped;
@@ -221,6 +223,13 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
     const rules::CardFace &face = token->faces.first();
     facts.typesKnown = true;
     facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.colorsKnown = rules::faceColors(face.colors, face.manaCost, facts.colors);
+    // The chosen creature type joins the script's type line ("Creature" -> "Creature Elf"), as createTokenCard gets it.
+    serverrules::applyTokenChosenFacts(chosenType.isEmpty()
+                                           ? QString()
+                                           : (face.types.isEmpty() ? QStringLiteral("Creature") : face.types) +
+                                                 QLatin1Char(' ') + chosenType,
+                                       chosenColor, facts);
     facts.keywordsKnown = true;
     facts.keywords = face.keywords;
     if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
@@ -264,6 +273,11 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
+    if ((effect.chosenType || effect.chosenColor) && !countersHandled) {
+        return QStringLiteral("Token of the chosen type or colour is not resolved by this action yet");
+    }
+    plan.chosenType = effect.chosenType;
+    plan.chosenColor = effect.chosenColor;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker

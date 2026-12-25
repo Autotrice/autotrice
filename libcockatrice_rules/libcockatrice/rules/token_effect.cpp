@@ -379,6 +379,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("TokenTypes") || key == QLatin1String("TokenColors")) {
+            // Only the host's own choice: a named type or colour list stays manual.
+            const bool types = key == QLatin1String("TokenTypes");
+            if (value == (types ? QLatin1String("ChosenType") : QLatin1String("ChosenColor"))) {
+                (types ? effect.chosenType : effect.chosenColor) = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("RememberSource")) {
             // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
             // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
