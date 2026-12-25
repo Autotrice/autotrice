@@ -211,7 +211,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TargetMax"),
         QStringLiteral("TargetsForEachPlayer"),
         QStringLiteral("Mandatory"),
-        QStringLiteral("AnyNumber"), // judged by the support check; the pick handler reads it
+        QStringLiteral("AnyNumber"),   // judged by the support check; the pick handler reads it
+        QStringLiteral("MinTotalCMC"), // CollectEvidence: the graveyard pick handler reads the least total
         QStringLiteral("ChangeTypeDesc"),
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated

@@ -914,6 +914,25 @@ private:
     int defenderPlayerId;
 };
 
+/// CollectEvidence cost (`MinTotalCMC$` on a graveyard exile pick): the cards were exiled as collecting evidence
+/// (CR 701.59), which `Mode$ CollectEvidence` triggers hear.
+class CollectEvidenceEffect : public PlannedEffect
+{
+public:
+    CollectEvidenceEffect(Server_Game *_game, int _playerId) : game(_game), playerId(_playerId)
+    {
+    }
+
+    void execute(GameEventStorage & /*ges*/, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        game->notePlayerEvent(rules::TriggerSpec::Event::CollectEvidence, playerId);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+};
+
 /// param:ChangeZone.Blocking (`Blocking$ TriggeredAttacker`): the creature that just entered the battlefield blocks
 /// the attacker of the event that triggered this ability (Aetherplasm). The combat edit is the Block effect's: one
 /// undo unit puts the combat back, and the block triggers are offered after it.
@@ -1769,9 +1788,8 @@ public:
         const auto effectsBefore = moveStart;
         if (holds && !old.isEmpty()) {
             // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
-            out.effects.insert(
-                effectsBefore,
-                effecthandlers::makeImprintEffect(holder, old, false, effecthandlers::RememberMode::Remove));
+            out.effects.insert(effectsBefore, effecthandlers::makeImprintEffect(holder, old, false,
+                                                                                effecthandlers::RememberMode::Remove));
         }
         if (ctx.remembered) {
             // Only the cards this move imprinted: whatever planMove forgot or kept of the old ones is dropped.
@@ -4386,6 +4404,30 @@ private:
         if (ctx.remembered) {
             ctx.remembered->produced = true;
         }
+        // `MinTotalCMC$ N` (a CollectEvidence cost): the pick is any number of the cards whose mana values total at
+        // least N. A pool that cannot reach N refuses the whole payment, so nothing moves.
+        int minTotalCmc = 0;
+        if (link.has(QStringLiteral("MinTotalCMC"))) {
+            if (!effectsupport::amountOf(link, QStringLiteral("MinTotalCMC"), ctx, &minTotalCmc) || minTotalCmc < 1 ||
+                origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
+                return manual;
+            }
+            int available = 0;
+            for (const Server_Card *card : std::as_const(candidates)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, holderOf(card) == caster, false);
+                if (!facts.cmcKnown) {
+                    return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(card));
+                }
+                available += facts.cmc;
+            }
+            if (available < minTotalCmc) {
+                return QStringLiteral("the graveyard has mana value %1, not the %2 needed to collect evidence")
+                    .arg(available)
+                    .arg(minTotalCmc);
+            }
+            wanted = int(candidates.size());
+        }
         if (candidates.isEmpty() || wanted == 0) {
             forgetOthers(spec, ctx);
             // CR 701.20 / 701.24: "put ... into your library. Shuffle" shuffles even when no card was put there.
@@ -4607,6 +4649,19 @@ private:
                 }
             }
         }
+        if (minTotalCmc > 0) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false);
+                total += facts.cmcKnown ? facts.cmc : 0;
+            }
+            if (total < minTotalCmc) {
+                return QStringLiteral("the chosen cards total mana value %1, less than the %2 needed")
+                    .arg(total)
+                    .arg(minTotalCmc);
+            }
+        }
         // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
         // nothing moves; the player picks again.
         if (spec.differentNames) {
@@ -4801,6 +4856,9 @@ private:
                 ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
                 ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(card));
             }
+        }
+        if (minTotalCmc > 0 && !chosen.isEmpty()) {
+            out.effects.append(std::make_shared<CollectEvidenceEffect>(ctx.game, caster->getPlayerId()));
         }
         bool enterPending = false;
         if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
