@@ -588,7 +588,9 @@ QStringList targetZoneRoute(const QString &api)
         // keyed by card, so the stack is offered beside the battlefield.
         {QStringLiteral("Animate"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A Pump grants a keyword to a card in a graveyard (flashback, encore, ...); PumpZone$ applies it there.
-        {QStringLiteral("Pump"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
+        // `TgtZone$ Stack` aims it at a spell, which a perpetual `PumpZone$ Stack` pump then changes (Undersimplify).
+        {QStringLiteral("Pump"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Stack")}},
         {QStringLiteral("PumpAll"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
         // Branch hands its target to a TargetOnly carrier link, which reads TgtZone$ itself.
         {QStringLiteral("Branch"),
