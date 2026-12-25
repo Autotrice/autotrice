@@ -7720,7 +7720,11 @@ bool isPlayerKeywordPump(const ScriptAbility &ability)
     bool any = false;
     for (const QString &part : ability.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
-        if (keyword != QLatin1String("Hexproof") && keyword != QLatin1String("Shroud") && !qualifiedKeyword(keyword)) {
+        // PLAYER-PROTECTION-FROM-PLAYER: `Protection:Player.PlayerUID_ChosenPlayerUID` with a `DefinedKW$` that names
+        // the player (Eon Frolicker, Guardian Archon); the server resolves it to that player's id when the pump runs.
+        const bool fromPlayer = isChosenPlayerProtection(keyword) && ability.has(QStringLiteral("DefinedKW"));
+        if (keyword != QLatin1String("Hexproof") && keyword != QLatin1String("Shroud") && !qualifiedKeyword(keyword) &&
+            !fromPlayer) {
             return false;
         }
         any = true;
