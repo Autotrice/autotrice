@@ -4914,8 +4914,8 @@ void Server_Game::holdUntapRestricted()
         for (const effectsupport::UntapCounterTake &take :
              effectsupport::untapCounterTakes(this, *library, activePlayer)) {
             Server_Card *card = activeTable ? activeTable->getCard(take.cardId) : nullptr;
-            if (!card) {
-                continue;
+            if (!card || card->getDoesntUntap()) {
+                continue; // already held (exert, stun, static or effect hold): it doesn't untap, so nothing is replaced
             }
             const int counterId = card->counterIdForType(take.counterType);
             const int have = counterId >= 0 ? card->getCounter(counterId) : 0;
@@ -4924,7 +4924,7 @@ void Server_Game::holdUntapRestricted()
                 (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, take.counterType,
                                                      have - removed);
             }
-            if ((take.untapIfRemoved && removed > 0) || card->getDoesntUntap()) {
+            if (take.untapIfRemoved && removed > 0) {
                 continue;
             }
             active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,

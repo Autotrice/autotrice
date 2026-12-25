@@ -5148,7 +5148,7 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
             return;
         }
         for (const Server_Card *card : activeTable->getCards()) {
-            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+            if (!card->getTapped() || card->getFaceDown() || card->getPhasedOut() || card->isOfferedTrigger() ||
                 std::any_of(out.cbegin(), out.cend(),
                             [card](const UntapCounterTake &t) { return t.cardId == card->getId(); })) {
                 continue;
@@ -5166,7 +5166,7 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+            if (holder->getFaceDown() || holder->getPhasedOut() || holder->isOfferedTrigger()) {
                 continue;
             }
             const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
@@ -5182,7 +5182,8 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
     // A line a Continuous static granted (`AddReplacementEffect$`): the receiver is the card the source names, the
     // grantor's face holds the SVars.
     for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
-        if (source.effectId >= 0 || !source.face || !source.card || !source.controller) {
+        if (source.effectId >= 0 || !source.face || !source.card || !source.controller ||
+            source.card->getPhasedOut()) {
             continue;
         }
         for (const rules::ScriptAbility &line : source.lines) {

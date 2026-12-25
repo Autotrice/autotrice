@@ -248,8 +248,8 @@ public:
 
 int counterOn(const Server_Card *card, const char *type)
 {
-    return card->getCounter(
-        Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QString::fromLatin1(type))));
+    const int id = card->counterIdForType(QString::fromLatin1(type));
+    return id >= 0 ? card->getCounter(id) : 0;
 }
 
 void tapWith(Server_Card *card, const char *type, int n)
@@ -317,6 +317,32 @@ TEST_F(T8_648UntapCounterTest, GrantedLineKeepsACreatureWithoutCountersTapped)
     game->markCommandStart();
     game->setActivePlayer(1);
     EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(T8_648UntapCounterTest, AnExertedPermanentKeepsItsCountersBecauseItDoesntUntapAnyway)
+{
+    startGame();
+    put(players[0], "Test Winds");
+    Server_Card *bear = put(players[1], "Test Bear");
+    tapWith(bear, "WIND", 2);
+    bear->setExerted(true);
+    game->markCommandStart();
+    game->setActivePlayer(1);
+    EXPECT_EQ(counterOn(bear, "WIND"), 2);
+    EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(T8_648UntapCounterTest, APhasedOutHolderReplacesNothing)
+{
+    startGame();
+    Server_Card *winds = put(players[0], "Test Winds");
+    winds->setPhasedOut(true);
+    Server_Card *bear = put(players[1], "Test Bear");
+    tapWith(bear, "WIND", 2);
+    game->markCommandStart();
+    game->setActivePlayer(1);
+    EXPECT_EQ(counterOn(bear, "WIND"), 2);
+    EXPECT_FALSE(bear->getTapped());
 }
 
 TEST_F(T8_648UntapCounterTest, TheReasonsAreGone)

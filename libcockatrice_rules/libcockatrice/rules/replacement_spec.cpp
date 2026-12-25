@@ -3642,7 +3642,8 @@ parseUntapCounterRemoval(const CardFace &face, const ScriptAbility &r, Replaceme
     out.counterType = type;
     out.amount = num == QLatin1String("All") ? 0 : amount;
     out.condition = StaticCondition::parseParams(r);
-    if (out.condition.conditional && !out.condition.isSupported()) {
+    if (out.condition.conditional &&
+        (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty())) {
         return false;
     }
     return out.validCard.isSupported();
