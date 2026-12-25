@@ -126,13 +126,16 @@ const char *kScripts[][2] = {
              "S:Mode$ MustTarget | ValidSA$ Spell.OppCtrl,Activated.OppCtrl | ValidTarget$ Flagbearer | ValidZone$ "
              "Battlefield | "
              "Description$ Must target a Flagbearer.\n"},
+    {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Standard Bearer", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Raise", "Test Standard Bearer", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -453,6 +456,18 @@ TEST_F(MustTargetTest, WithoutAFlagbearerOnTheBattlefieldAnyTargetStands)
     ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[1], bolt, players[0], bear), Response::RespOk);
     EXPECT_EQ(resolveCmd(players[1], bolt), Response::RespOk) << refusalText().toStdString();
+}
+
+TEST_F(MustTargetTest, ASpellAimedAtAnotherZoneIsNotBoundByABattlefieldFlagbearer)
+{
+    startGame();
+    place(players[0], "Test Standard Bearer", ZoneNames::TABLE);
+    Server_Card *dead = place(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *raise = place(players[1], "Test Raise", ZoneNames::HAND);
+    ASSERT_NE(dead, nullptr);
+    ASSERT_EQ(moveCmd(players[1], {raise}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], raise, players[0], dead), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[1], raise), Response::RespOk) << refusalText().toStdString();
 }
 
 TEST(MustTargetParse, OnlyTheFormsTheServerRunsAreRead)

@@ -2235,13 +2235,6 @@ QString namedTargetController(Server_Player *caster,
     return {};
 }
 
-QString mustTargetRefusal(const rules::CardScriptLibrary &library,
-                          Server_Player *caster,
-                          const Server_Card *spell,
-                          const Server_Card *source,
-                          const rules::ScriptAbility &link,
-                          const QList<Target> &targets);
-
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
 /// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
@@ -2338,8 +2331,7 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     if (const QString reason = equalToughnessReason(library, caster, link, targets); !reason.isEmpty()) {
         return reason;
     }
-    // MUST-TARGET: a `Mode$ MustTarget` static asks for at least one target of its kind when one is available.
-    return mustTargetRefusal(library, caster, spell, source, link, targets);
+    return {};
 }
 
 /// OFFER-TARGET: every target @p link could take, for an offered trigger with no arrow: the players and the cards on
@@ -2415,35 +2407,53 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
-/// MUST-TARGET: the refusal when @p targets (read for @p link of @p spell) include none of what a `Mode$ MustTarget`
-/// static demands although a legal target of that kind exists. Nothing is asked of a link with no target read.
+/// One targeted link of a spell, as MUST-TARGET reads it.
+struct MustTargetLink
+{
+    const rules::ScriptAbility *link = nullptr;
+    QStringList otherZones;
+};
+
+/// MUST-TARGET: the refusal when @p chosen (every target the spell's @p links took, together) include none of what a
+/// `Mode$ MustTarget` static demands although a legal target of that kind exists on the battlefield (601.2c: the
+/// requirement is on the whole set of targets, not on each link). Counter links and links aimed at other zones can't
+/// offer a battlefield permanent and are left out.
 QString mustTargetRefusal(const rules::CardScriptLibrary &library,
                           Server_Player *caster,
                           const Server_Card *spell,
                           const Server_Card *source,
-                          const rules::ScriptAbility &link,
-                          const QList<Target> &targets)
+                          const QList<MustTargetLink> &links,
+                          const QList<Target> &chosen,
+                          bool allowX,
+                          std::optional<int> xValue)
 {
     Server_Game *game = caster ? caster->getGame() : nullptr;
-    if (targets.isEmpty() || !link.has(QStringLiteral("ValidTgts"))) {
+    if (chosen.isEmpty()) {
         return {};
     }
     for (const serverrules::MustTargetRule &rule : serverrules::mustTargetRules(game, library, caster, spell)) {
         bool satisfied = false;
-        for (const Target &target : targets) {
+        for (const Target &target : chosen) {
             satisfied = satisfied || (target.card && serverrules::mustTargetMatches(library, rule, target.card));
         }
         if (satisfied) {
             continue;
         }
-        QList<Target> legal;
-        bool unknownSeen = false;
-        collectLegalTargets(library, caster, spell, source, link, {}, livePlayers(game), false, std::nullopt, legal,
-                            unknownSeen);
-        for (const Target &candidate : legal) {
-            if (candidate.card && serverrules::mustTargetMatches(library, rule, candidate.card)) {
-                return QStringLiteral("%1 requires you to choose %2 as a target if able")
-                    .arg(nameOf(rule.host), nameOf(candidate.card));
+        for (const MustTargetLink &each : links) {
+            if (!each.link || each.link->api == QLatin1String("Counter") ||
+                !each.link->has(QStringLiteral("ValidTgts")) ||
+                (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
+                continue;
+            }
+            QList<Target> legal;
+            bool unknownSeen = false;
+            collectLegalTargets(library, caster, spell, source, *each.link, each.otherZones, livePlayers(game), allowX,
+                                xValue, legal, unknownSeen);
+            for (const Target &candidate : legal) {
+                if (candidate.card && serverrules::mustTargetMatches(library, rule, candidate.card)) {
+                    return QStringLiteral("%1 requires you to choose %2 as a target if able")
+                        .arg(nameOf(rule.host), nameOf(candidate.card));
+                }
             }
         }
     }
@@ -6348,9 +6358,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            }
                            QList<Target> bidTargets;
                            QStringList bidDropped;
-                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
-                                                                  bidArrows, bidTargets, bidDropped,
-                                                                  targetZonesOf(link), true);
+                           const QString bidWhy =
+                               readLinkTargets(library, caster, card, sourcePermanent, link, bidArrows, bidTargets,
+                                               bidDropped, targetZonesOf(link), true);
                            return bidWhy.isEmpty() && bidTargets.isEmpty();
                        }(),
                        halted, prompts.refusal)) {
@@ -7922,6 +7932,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (legalTotal == 0 && anyTargetsNeeded) {
                     fizzled = true;
+                }
+            }
+            // MUST-TARGET (601.2c): judged once on every target the spell took, however they were chosen. A target
+            // that was dropped as illegal since leaves the question open (608.2b), so nothing is refused then.
+            if (!fizzled && droppedTargets.isEmpty()) {
+                QList<MustTargetLink> mustLinks;
+                QList<Target> mustChosen;
+                for (const LinkRange &range : ranges) {
+                    mustLinks.append({&supportedLinks.at(range.index), range.otherZones});
+                    mustChosen.append(linkTargets.value(range.index));
+                }
+                if (const QString reason = mustTargetRefusal(library, caster, card, sourcePermanent, mustLinks,
+                                                             mustChosen, allowX, targetX);
+                    !reason.isEmpty()) {
+                    return reason;
                 }
             }
         }
