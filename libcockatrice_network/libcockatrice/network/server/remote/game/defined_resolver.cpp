@@ -178,6 +178,8 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
                                                   ctx.sourcePermanent && card == ctx.sourcePermanent,
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+    // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
+    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
     // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
     // unknown rather than answering No (the chain may have more than the one target kept here).
     if (ctx.targetCard && card == ctx.targetCard) {

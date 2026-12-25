@@ -638,10 +638,22 @@ public:
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
                 if (line.prevention.hasTargetCard && !line.prevention.targetYou) {
-                    const QList<EffectTarget> &named =
-                        link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
-                    if (link.param(QStringLiteral("ImprintCards")).trimmed() != QLatin1String("Targeted") ||
-                        named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
+                    QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                    // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
+                    // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
+                    const QString imprintForm = link.param(QStringLiteral("ImprintCards")).trimmed();
+                    bool imprintRead = imprintForm == QLatin1String("Targeted");
+                    if (!imprintForm.isEmpty() && !imprintRead) {
+                        named.clear();
+                        const rules::DefinedSpec imprintSpec = rules::DefinedSpec::parse(imprintForm);
+                        if (imprintSpec.isSupported() &&
+                            definedresolver::resolveCardsAnywhere(imprintSpec, ctx, named).isEmpty()) {
+                            imprintRead = true; // read: the single named card is the victim
+                        } else {
+                            named.clear();
+                        }
+                    }
+                    if (!imprintRead || named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
                         named.first().card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
                         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
