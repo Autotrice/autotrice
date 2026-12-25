@@ -65,7 +65,7 @@ SVar:DBPutCounter:DB$ PutCounter | Defined$ Tapped | CounterType$ P1P1
 const char *kUnder = R"(Name:Undersimplify
 ManaCost:1 U
 Types:Instant
-A:SP$ Pump | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Card | SubAbility$ DBEffect
+A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Card | SubAbility$ DBEffect
 SVar:DBEffect:DB$ Pump | ConditionDefined$ Targeted | ConditionPresent$ Spell.Creature | ConditionZone$ Stack | Defined$ TargetedSource | PumpZone$ Stack | NumAtt$ -2 | Duration$ Perpetual | SubAbility$ DBCounter
 SVar:DBCounter:DB$ Counter | Defined$ Targeted | UnlessCost$ 2 | UnlessPayer$ TargetedController
 )";
