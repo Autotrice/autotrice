@@ -1768,6 +1768,7 @@ public:
         }
         PlannedEffect *drafted = ctx.remembered->pendingConjure;
         ctx.remembered->pendingConjure = nullptr;
+        ctx.remembered->conjured = drafted;
         const QString zoneName =
             destination == QLatin1String("Battlefield") ? QString(ZoneNames::TABLE) : QString(ZoneNames::EXILE);
         if (!drafted->foldConjureMove(zoneName, tapped)) {

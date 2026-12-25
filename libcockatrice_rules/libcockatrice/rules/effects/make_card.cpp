@@ -150,9 +150,32 @@ bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QS
         (move.has(QStringLiteral("Tapped")) && (!tapped || destination != QLatin1String("Battlefield")))) {
         return false;
     }
-    const ScriptAbility tail = next(move);
+    ScriptAbility tail = next(move);
     if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
         return false;
+    }
+    // MAY-PLAY: a drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
+    // an `Effect` that remembers that card and watches the exile, whose one static is the play permission. The server
+    // binds the effect to the conjured card once it exists.
+    if (tail.isValid() && tail.api == QLatin1String("Effect")) {
+        static const QSet<QString> effectKeys = {"RememberObjects", "StaticAbilities", "ExileOnMoved", "SubAbility"};
+        for (const auto &pair : tail.params) {
+            if (!effectKeys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+                return false;
+            }
+        }
+        const QString remembers = tail.param(QStringLiteral("RememberObjects")).trimmed();
+        if (destination != QLatin1String("Exile") ||
+            (remembers != QLatin1String("RememberedCard") && remembers != QLatin1String("Remembered")) ||
+            tail.param(QStringLiteral("ExileOnMoved")).trimmed() != QLatin1String("Exile") ||
+            tail.param(QStringLiteral("StaticAbilities")).trimmed().isEmpty()) {
+            return false;
+        }
+        const ScriptAbility after = next(tail);
+        if (tail.has(QStringLiteral("SubAbility")) && !after.isValid()) {
+            return false;
+        }
+        tail = after;
     }
     if (tail.isValid()) {
         if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility"))) {
