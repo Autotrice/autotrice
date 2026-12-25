@@ -5099,7 +5099,8 @@ void checkChain(const CardFace &face,
             ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
             // #2443: the resolver splices the chosen modes into the chain, and the server only pauses a chain it can
             // follow link by link from the first (pausableChain), so a pick inside a mode after an earlier board or
-            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow.
+            // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow. Only a Charm
+            // that opens the chain can be followed (T8-678, headCharm).
             modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice")) {
