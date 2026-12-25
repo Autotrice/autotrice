@@ -374,4 +374,28 @@ TEST_F(T8634Test, OfferedAbilityKeepsItsSourceZoneCount)
     EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
 }
 
+// Undo re-attaches the source after restoreRules(): the snapshotted count (LKI) must survive, not the source's count
+// now (CR 400.7).
+TEST_F(T8634Test, UndoReattachKeepsSnapshottedSourceZoneCount)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    Server_Card token(CardRef{}, 0, 0, 0, nullptr);
+    token.setOfferedTrigger(0, source);
+    const int then = source->getZoneChanges();
+    Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(source->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, grave, 0, 0), Response::RespOk);
+    ASSERT_GT(source->getZoneChanges(), then);
+    token.setOfferedTrigger(0, source, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+    token.setOfferedAbility(0, source, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+    token.setOfferedAbility(0, nullptr, true);
+    EXPECT_EQ(token.getOfferedSourceZoneChanges(), then);
+}
+
 } // namespace

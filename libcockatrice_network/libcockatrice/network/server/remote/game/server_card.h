@@ -2150,11 +2150,15 @@ public:
     {
         return offeredAbility;
     }
-    void setOfferedAbility(int index, Server_Card *source)
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count (LKI,
+    /// CR 400.7) stays, instead of the source's count now.
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredAbility = index;
         offeredTriggerSource = source;
-        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        if (!keepZoneChanges) {
+            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     int getOfferedTrigger() const
@@ -2373,11 +2377,15 @@ public:
     {
         offeredEvent.sourceSa = card;
     }
-    void setOfferedTrigger(int index, Server_Card *source)
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count (LKI,
+    /// CR 400.7) stays, instead of the source's count now.
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredTrigger = index;
         offeredTriggerSource = source;
-        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        if (!keepZoneChanges) {
+            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     const QString &getActiveFace() const
