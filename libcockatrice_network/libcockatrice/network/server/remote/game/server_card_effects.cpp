@@ -18,6 +18,7 @@
 #include "effects/vote_expand.h"
 #include "resolve_pause.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -12078,6 +12079,13 @@ QString runResolveSegment(SegmentContext &seg,
                 ++supportedEffects;
                 continue;
             }
+            if (api == QLatin1String("RemoveCounter")) {
+                if (const QString reason =
+                        effectsupport::stunRemovalRefusal(game, library, players, link, nameOf(card));
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
             // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
             // subject: Defined$ names the permanents the counters go on.
@@ -13630,6 +13638,10 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
                 const int previous = game->getDesignationHolder(step.designation);
+                if (step.designation == int(Command_SetDesignation::MONARCH) &&
+                    !serverrules::canBecomeMonarch(holder)) {
+                    break; // a CantBecomeMonarch static names them: the designation stays where it is
+                }
                 if (previous != holder->getPlayerId()) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::Designation;
