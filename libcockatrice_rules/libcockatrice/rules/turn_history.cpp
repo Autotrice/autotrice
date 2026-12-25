@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "turn_history.h"
 
+#include <QSet>
 #include <algorithm>
 
 namespace rules
@@ -442,6 +443,30 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, i
         return std::nullopt;
     }
     return total;
+}
+
+std::optional<int> TurnHistory::countSacrificedTypes(int viewerId) const
+{
+    static const QStringList coreTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                          "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+    QSet<QString> seen;
+    for (const TurnSacrifice &sac : sacrifices) {
+        if (sac.playerId != viewerId) {
+            continue;
+        }
+        if (!sac.facts.typesKnown) {
+            return std::nullopt;
+        }
+        for (const QString &word : sac.facts.types) {
+            if (coreTypes.contains(word)) {
+                seen.insert(word);
+            }
+        }
+    }
+    if (sacrificesTruncated) {
+        return std::nullopt;
+    }
+    return static_cast<int>(seen.size());
 }
 
 void TurnHistory::addNonCombatDamage(const TurnDamage &damage)

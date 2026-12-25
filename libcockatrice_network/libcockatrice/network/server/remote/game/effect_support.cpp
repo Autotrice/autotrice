@@ -1293,6 +1293,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         if (ctx.targetedController->getGame() && ctx.targetedController->getGame()->getAutomateCardEffects()) {
             board.targetedControllerSpeed = ctx.targetedController->getSpeed();
+            int best = 0;
+            for (const Server_Player *p : ctx.players) {
+                if (p != ctx.targetedController && !p->getConceded()) {
+                    best = qMax(best, p->getSpeed());
+                }
+            }
+            board.nonTargetedControllerHighestSpeed = best;
         }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
