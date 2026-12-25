@@ -648,6 +648,10 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     if (zoneWord.remove(QLatin1Char(' ')) == QLatin1String("Graveyard,Stack") ||
         zoneWord == QLatin1String("Stack,Graveyard")) {
         zoneWord = QStringLiteral("Graveyard");
+    } else if (zoneWord == QLatin1String("Battlefield,Stack") || zoneWord == QLatin1String("Stack,Battlefield")) {
+        // `Battlefield,Stack`: the battlefield half is KeywordGrant's (combatKeywordsOf); the spell half is read from
+        // the stack (grantedStackKeywordsOf), so the pair is a stack grant (Shieldmage Elder's prevention sentence).
+        zoneWord = QStringLiteral("Stack");
     }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         (!ability.has(QStringLiteral("AddKeyword")) && !ability.has(QStringLiteral("AddHiddenKeyword"))) ||

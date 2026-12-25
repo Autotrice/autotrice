@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -36,4 +38,14 @@ TEST(T8794StaticKeywordTextForms, OtherDottedKeywordsStayManual)
     const FaceSupport s = support("Prevent all damage that would be dealt by somebody else.");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
+}
+
+TEST(T8794StaticKeywordTextForms, BattlefieldAndStackGrantIsReadAsAStackGrant)
+{
+    const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Battlefield,Stack | AddKeyword$ Prevent all "
+        "damage that would be dealt by CARDNAME.")));
+    EXPECT_TRUE(g.present);
+    EXPECT_TRUE(g.stack);
+    EXPECT_TRUE(effectStackKeywordGrantSupported(g));
 }
