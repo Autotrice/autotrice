@@ -32,6 +32,7 @@ class CountExpr;
 
 class CombatState;
 struct CombatAdvance;
+struct CombatPlace;
 class GameEventStorage;
 class Server_Card;
 class Server_CardZone;
@@ -105,6 +106,8 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
     /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
     std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    /// #3617: the combat the permanent was in when it left the battlefield (null: none), for combat::putBack.
+    std::shared_ptr<const CombatPlace> combatPlace;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.

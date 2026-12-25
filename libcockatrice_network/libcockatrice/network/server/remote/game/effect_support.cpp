@@ -2124,6 +2124,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         if (!kept.isEmpty()) {
             snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
         }
+        snap.combatPlace = combat::placeOf(zone->getPlayer()->getGame(), controllerId, card);
     }
     return snap;
 }
