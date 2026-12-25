@@ -192,6 +192,9 @@ struct BoardView
     /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
+    /// `TriggerCountMax$Result`: the highest result (die plus modifier, CR 706.2) among the dice of the roll a die
+    /// trigger is about; unset outside those triggers.
+    std::optional<int> triggerRollHighest;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.

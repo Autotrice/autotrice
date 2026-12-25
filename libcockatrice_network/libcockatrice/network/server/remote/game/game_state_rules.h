@@ -281,6 +281,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.token == b.token &&
            a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld && a.controllerId == b.controllerId &&
            a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn && a.rollSides == b.rollSides &&
+           a.rollHighest == b.rollHighest &&
            a.eventAmount == b.eventAmount && a.firstCardInDrawStep == b.firstCardInDrawStep &&
            a.abilityToken == b.abilityToken && rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
            a.spellPaidEvent == b.spellPaidEvent && rsame(a.target, b.target) &&

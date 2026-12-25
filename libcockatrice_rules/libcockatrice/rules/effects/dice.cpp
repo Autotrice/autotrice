@@ -45,7 +45,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             "Sides",       "ResultSubAbilities", "Defined",          "Amount",         "Modifier",
             rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",     "ChosenSVar",
             "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower",    "MaxRollsResults",
-            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam()};
+            "NoteDoubles", "SubsForEach",        "UseHighestRoll",   rolledKeptParam(),  rolledHighestParam()};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),

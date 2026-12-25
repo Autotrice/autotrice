@@ -130,6 +130,7 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
     return same(a.player, b.player) && same(a.cmc, b.cmc) && same(a.owner, b.owner) && same(a.amount, b.amount) &&
+           same(a.rollHighest, b.rollHighest) &&
            same(a.rememberedAmount, b.rememberedAmount) && same(a.opponentsAttacked, b.opponentsAttacked) &&
            same(a.attackers, b.attackers) && same(a.matchedAttackers, b.matchedAttackers) && same(a.card, b.card) &&
            same(a.spell, b.spell) && same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) &&

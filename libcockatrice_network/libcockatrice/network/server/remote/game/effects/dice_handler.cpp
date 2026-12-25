@@ -34,9 +34,10 @@ public:
                bool _isDie,
                QList<int> _dice,
                QList<int> _kept,
-               bool _called)
-        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice)), kept(std::move(_kept)),
-          called(_called)
+               bool _called,
+               int _highest)
+        : roller(_roller), sides(_sides), value(_value), highest(_highest), isDie(_isDie), dice(std::move(_dice)),
+          kept(std::move(_kept)), called(_called)
     {
     }
 
@@ -81,6 +82,7 @@ private:
         event.controllerId = roller->getPlayerId();
         event.eventAmount = amount;
         event.rollSides = sides;
+        event.rollHighest = highest;
         event.turnPlayerId = game->getActivePlayer();
         game->noteTriggerEvent(event);
     }
@@ -88,6 +90,7 @@ private:
     Server_Player *roller;
     int sides;
     int value;
+    int highest; ///< the highest die result, modifier included (TriggerCountMax$Result); -1 unknown
     bool isDie;
     QList<int> dice;
     QList<int> kept; ///< the dice that count after ignored ones are dropped; empty for a single-die roll
@@ -153,9 +156,11 @@ public:
         if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
             return {}; // no dice were rolled
         }
+        bool hasHighest = false;
+        const int highest = link.param(rules::rolledHighestParam()).toInt(&hasHighest);
         out.effects.append(std::make_shared<RollEffect>(
             ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
-            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True")));
+            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1));
         return {};
     }
 
