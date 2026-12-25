@@ -928,6 +928,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  t8_753_game_end_test
   twisted_fates_test
   tap_untap_defined_test
   taps_mana_bonus_test
