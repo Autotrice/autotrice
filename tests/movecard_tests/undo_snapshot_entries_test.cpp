@@ -108,6 +108,7 @@ const char *kScripts[][2] = {
             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
             "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, gain 1 life.\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"slay", "Name:Test Slay\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
 };
 
 std::string makeDeck()
@@ -118,6 +119,8 @@ std::string makeDeck()
             deck.addCard(name, "main");
         }
     }
+    deck.addCard("Test Slay", "main");
+    deck.addCard("Test Slay", "main");
     for (int i = 0; i < 60; ++i) {
         deck.addCard("Test Meadow", "main");
     }
@@ -249,6 +252,20 @@ protected:
         token->set_destroy_on_zone_change(true);
         token->set_x(2);
         token->set_y(1);
+        return command;
+    }
+
+    /// An arrow from a spell of @p player to a permanent of theirs.
+    static GameCommand aimCommand(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        GameCommand command;
+        auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+        arrow->set_start_player_id(player->getPlayerId());
+        arrow->set_start_zone(ZoneNames::STACK);
+        arrow->set_start_card_id(spell->getId());
+        arrow->set_target_player_id(player->getPlayerId());
+        arrow->set_target_zone(ZoneNames::TABLE);
+        arrow->set_target_card_id(target->getId());
         return command;
     }
 
@@ -630,6 +647,71 @@ GameCommand setPhaseCommand(int phase)
     command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
     return command;
 }
+/// #3674: a land played while a token is there keeps the battlefield as it was, the token included. The spell that
+/// destroys the token deletes it, and the undo of the spell makes it again as another object.
+TEST_F(UndoSnapshotEntriesTest, UndoOfALandPlayedNextToATokenKeepsTheTokenAnEarlierUndoMadeAgain)
+{
+    Server_Player *p = active();
+    Server_Card *slay = put(p, "Test Slay", ZoneNames::STACK);
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    ASSERT_TRUE(table->getCards().isEmpty());
+
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), 1);
+    ASSERT_EQ(run(p, aimCommand(p, slay, table->getCards().first())), Response::RespOk);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), 2);
+    ASSERT_EQ(newest().kind, ResolveRecord::Snapshot);
+    ASSERT_EQ(run(p, resolveCommand(slay)), Response::RespOk);
+    ASSERT_EQ(table->getCards(), QList<Server_Card *>{land});
+
+    ASSERT_EQ(undo(p), Response::RespOk) << "the spell";
+    ASSERT_EQ(table->getCards().size(), 2);
+    Server_Card *token = table->getCards().first() == land ? table->getCards().last() : table->getCards().first();
+    ASSERT_EQ(undo(p), Response::RespOk) << "the land";
+    ASSERT_EQ(table->getCards(), QList<Server_Card *>{token});
+    EXPECT_EQ(token->getName(), QStringLiteral("Goblin"));
+    EXPECT_GE(handIndex(p, land), 0);
+}
+
+/// Ids are each player's own, so two players can have equal tokens under one id. A saved arrow goes to the right one.
+TEST_F(UndoSnapshotEntriesTest, UndoOfAnArrowAimsTheOtherOneAtTheTokenOfTheSamePlayer)
+{
+    Server_Player *first = players[0];
+    Server_Player *p = players[1];
+    Server_Card *waiting = put(p, "Test Slay", ZoneNames::STACK);
+    Server_Card *slay = put(p, "Test Slay", ZoneNames::STACK);
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *firstTable = first->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), 1);
+    const int id = table->getCards().first()->getId();
+    Server_Card *twin = nullptr;
+    for (int i = 0; i < 20 && !twin; ++i) {
+        ASSERT_EQ(run(first, tokenCommand("Goblin")), Response::RespOk);
+        twin = firstTable->getCard(id);
+    }
+    ASSERT_NE(twin, nullptr) << "a token of the first player under the same id";
+    ASSERT_EQ(run(p, aimCommand(p, waiting, table->getCards().first())), Response::RespOk);
+    ASSERT_EQ(run(p, aimCommand(p, slay, table->getCards().first())), Response::RespOk);
+    GameCommand other = aimCommand(p, waiting, twin);
+    other.MutableExtension(Command_CreateArrow::ext)->set_target_player_id(first->getPlayerId());
+    ASSERT_EQ(run(p, other), Response::RespOk);
+    ASSERT_EQ(run(p, resolveCommand(slay)), Response::RespOk);
+    ASSERT_TRUE(table->getCards().isEmpty());
+
+    ASSERT_EQ(undo(p), Response::RespOk) << "the spell";
+    ASSERT_EQ(table->getCards().size(), 1);
+    ASSERT_EQ(undo(p), Response::RespOk) << "the arrow to the other token";
+    int aims = 0;
+    for (const Server_Arrow *arrow : p->getArrows()) {
+        EXPECT_NE(arrow->getTargetItem(), twin);
+        aims += arrow->getStartCard() == waiting && arrow->getTargetItem() == table->getCards().first() ? 1 : 0;
+    }
+    EXPECT_EQ(aims, 1);
+}
+
 } // namespace
 
 TEST_F(UndoSnapshotEntriesTest, UndoingTheTurnDrawRestoresTheCardAndTheDrawStepAndNothingRedraws)

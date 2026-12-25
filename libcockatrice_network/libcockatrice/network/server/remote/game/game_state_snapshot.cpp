@@ -7,6 +7,8 @@
 #include "server_game.h"
 
 #include <QDebug>
+#include <algorithm>
+#include <libcockatrice/utility/zone_names.h>
 
 // ---- Server_Card: whole-card capture and restore ---------------------------------------------------------------
 
@@ -217,6 +219,22 @@ void Access::restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue
     }
 }
 
+void Access::dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards)
+{
+    for (auto it = player.arrows.begin(); it != player.arrows.end();) {
+        const Server_Arrow *arrow = it.value();
+        const bool ends = std::any_of(cards.cbegin(), cards.cend(), [arrow](const Server_Card *card) {
+            return arrow->getStartCard() == card || arrow->getTargetItem() == card;
+        });
+        if (ends) {
+            delete arrow;
+            it = player.arrows.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void Access::restoreScalars(Server_Player &p, const PlayerScalars &state)
 {
     p.lastDrawList = state.lastDrawList;
@@ -345,12 +363,48 @@ PlayerDelta wholePlayer(const PlayerState &state)
     return delta;
 }
 
+/// Finds the cards the before-values name whose object is gone: a token the game destroyed comes back with an undo as a
+/// new object under its old id. Only a parked card can be read, so whoever holds the before-values holds every card
+/// they name (GameStateDelta::referencedCards).
+class CardsMadeAgain
+{
+public:
+    CardsMadeAgain(Server_Game *_game, const QSet<Server_Card *> &_live, const QList<Server_Card *> &_leaving)
+        : game(_game), live(_live), leaving(_leaving)
+    {
+    }
+    /// @p card itself while it is in play, else the token made again for it in @p zone, where @p card was: ids are the
+    /// player's own, so another player can have an equal token under the same id. Null when there is neither.
+    Server_Card *current(Server_Card *card, const Server_CardZone *zone) const
+    {
+        if (live.contains(card)) {
+            return card;
+        }
+        if (!zone || !game->snapshotRegistry().isParked(card) || !card->getDestroyOnZoneChange()) {
+            return nullptr;
+        }
+        for (Server_Card *other : zone->getCards()) {
+            if (other->getId() == card->getId() && other->getDestroyOnZoneChange() &&
+                other->getName() == card->getName() && !leaving.contains(other)) {
+                return other;
+            }
+        }
+        return nullptr;
+    }
+
+private:
+    Server_Game *game;
+    const QSet<Server_Card *> &live;
+    const QList<Server_Card *> &leaving; ///< cards the undo takes away, never the ones it looks for
+};
+
 /// Writes the given before-values back in place. Validates first: nothing changes unless every card, zone and player
 /// is there to write to.
 bool writeBack(Server_Game *game,
-               const QHash<Server_Card *, Server_CardState> &cards,
-               const QMap<ZoneKey, CardZoneState> &zones,
-               const QMap<int, PlayerDelta> &players,
+               QHash<Server_Card *, Server_CardState> cards,
+               QMap<ZoneKey, CardZoneState> zones,
+               QMap<int, PlayerDelta> players,
+               const QHash<const Server_Card *, ZoneKey> &places,
                const QList<Server_Card *> &toRetire)
 {
     SnapshotRegistry &registry = game->snapshotRegistry();
@@ -378,6 +432,64 @@ bool writeBack(Server_Game *game,
         if (!all.contains(it.key().first) || !all.value(it.key().first)->getZones().contains(it.key().second)) {
             return false;
         }
+    }
+    // #3674: the zones, attachments and arrows name cards too, and those may be gone.
+    const CardsMadeAgain madeAgain(game, live, toRetire);
+    const auto nowOf = [&](Server_Card *card, const Server_CardZone *zone) {
+        return cards.contains(card) ? card : madeAgain.current(card, zone);
+    };
+    for (auto it = zones.begin(); it != zones.end(); ++it) {
+        const Server_CardZone *zone = all.value(it.key().first)->getZones().value(it.key().second);
+        for (Server_Card *&card : it.value().cards) {
+            card = nowOf(card, zone);
+            if (!card) {
+                qWarning() << "writeBack: a card that was in zone" << it.key().second << "is gone";
+                return false;
+            }
+        }
+        for (auto &row : it.value().coordinateMap) {
+            for (Server_Card *&card : row) {
+                card = nowOf(card, zone);
+                if (!card) {
+                    qWarning() << "writeBack: a card that was in the grid of zone" << it.key().second << "is gone";
+                    return false;
+                }
+            }
+        }
+    }
+    const auto nowAtPlace = [&](Server_Card *card) {
+        const ZoneKey place = places.value(card, ZoneKey(-1, QString()));
+        const Server_AbstractPlayer *player = all.value(place.first, nullptr);
+        return nowOf(card, player ? player->getZones().value(place.second, nullptr) : nullptr);
+    };
+    for (Server_CardState &state : cards) {
+        if (state.parentCard) {
+            state.parentCard = nowAtPlace(state.parentCard);
+        }
+        for (Server_Card *&attached : state.attachedCards) {
+            attached = nowAtPlace(attached);
+        }
+        state.attachedCards.removeAll(nullptr);
+    }
+    for (PlayerDelta &delta : players) {
+        if (!delta.arrows) {
+            continue;
+        }
+        // An arrow with an end that is gone for good is not drawn again.
+        QList<ArrowValue> arrows;
+        for (ArrowValue arrow : std::as_const(*delta.arrows)) {
+            const bool atPlayer = std::any_of(all.cbegin(), all.cend(), [&arrow](Server_AbstractPlayer *player) {
+                return static_cast<Server_ArrowTarget *>(player) == arrow.targetItem;
+            });
+            arrow.startCard = nowAtPlace(arrow.startCard);
+            if (!atPlayer) {
+                arrow.targetItem = nowAtPlace(static_cast<Server_Card *>(arrow.targetItem));
+            }
+            if (arrow.startCard && arrow.targetItem) {
+                arrows.append(arrow);
+            }
+        }
+        delta.arrows = arrows;
     }
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         const Server_AbstractPlayer *player = all.value(it.key(), nullptr);
@@ -428,6 +540,12 @@ bool writeBack(Server_Game *game,
     for (Server_Card *card : toRetire) {
         card->takeStashedCard();
         card->takeMergedCards();
+    }
+    // An arrow drawn since to or from a card that goes away goes with it.
+    if (!toRetire.isEmpty()) {
+        for (Server_AbstractPlayer *player : all) {
+            Access::dropArrowsOf(*player, toRetire);
+        }
     }
     for (Server_Card *card : toRetire) {
         registry.retire(card, false);
@@ -505,7 +623,7 @@ bool GameStateSnapshot::restore(Server_Game *game) const
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         deltas.insert(it.key(), wholePlayer(it.value()));
     }
-    if (!writeBack(game, cards, zones, deltas, toRetire)) {
+    if (!writeBack(game, cards, zones, deltas, {}, toRetire)) {
         return false;
     }
     restoreGameScalars(game, this->game);
@@ -565,6 +683,30 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
             delta.players.insert(it.key(), pd);
         }
     }
+    // Where the other cards it names were: a token among them may have to be looked up there (#3674).
+    const auto notePlace = [&](const Server_Card *card) {
+        if (!card || delta.places.contains(card)) {
+            return;
+        }
+        for (auto it = before.zones.constBegin(); it != before.zones.constEnd(); ++it) {
+            if (it.value().cards.contains(const_cast<Server_Card *>(card))) {
+                delta.places.insert(card, it.key());
+                return;
+            }
+        }
+    };
+    for (const Server_CardState &state : std::as_const(delta.cards)) {
+        notePlace(state.parentCard);
+        for (const Server_Card *attached : state.attachedCards) {
+            notePlace(attached);
+        }
+    }
+    for (const PlayerDelta &player : std::as_const(delta.players)) {
+        for (const ArrowValue &arrow : player.arrows.value_or(QList<ArrowValue>())) {
+            notePlace(arrow.startCard);
+            notePlace(qobject_cast<const Server_Card *>(arrow.targetItem));
+        }
+    }
     if (!(before.game == after.game)) {
         delta.game = before.game;
     }
@@ -592,6 +734,27 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
         for (Server_Card *merged : it.value().mergedCards) {
             out.insert(merged);
         }
+        if (it.value().parentCard) {
+            out.insert(it.value().parentCard);
+        }
+        for (Server_Card *attached : it.value().attachedCards) {
+            out.insert(attached);
+        }
+    }
+    // The zones and arrows name cards that did not change themselves. A token among them can be destroyed, and made
+    // again by a later undo, before this delta is applied (#3674).
+    for (const CardZoneState &zone : zones) {
+        for (Server_Card *card : zone.cards) {
+            out.insert(card);
+        }
+    }
+    for (const PlayerDelta &player : players) {
+        for (const ArrowValue &arrow : player.arrows.value_or(QList<ArrowValue>())) {
+            out.insert(arrow.startCard);
+            if (const auto *target = qobject_cast<const Server_Card *>(arrow.targetItem)) {
+                out.insert(target);
+            }
+        }
     }
     return out;
 }
@@ -604,7 +767,7 @@ bool GameStateDelta::apply(Server_Game *game) const
             return false;
         }
     }
-    if (!writeBack(game, cards, zones, players, added)) {
+    if (!writeBack(game, cards, zones, players, places, added)) {
         return false;
     }
     if (this->game) {
