@@ -98,6 +98,7 @@ struct CountExpr::Node
         TriggerRollResult,             ///< TriggerCount$Result (a RolledDie trigger)
         TriggerRollHighest,            ///< TriggerCountMax$Result (the highest result of the roll)
         TriggerScryNum,                ///< TriggerCount$ScryNum (a Scry trigger)
+        TriggerScryBottom,             ///< TriggerCount$ScryBottom (a Scry trigger)
         TriggerAmount,                 ///< TriggerCount$Amount
         ResolvedThisTurn,              ///< Count$ResolvedThisTurn
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
@@ -3407,6 +3408,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerScryNum:
             value = board.triggerAmount; // the event's own number; the trigger scope says which event carries it
             break;
+        case Node::TriggerScryBottom:
+            value = board.triggerScryBottom;
+            break;
         case Node::TriggerRollHighest:
             value = board.triggerRollHighest;
             break;
@@ -4315,6 +4319,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$ScryNum")) {
         node->kind = Node::TriggerScryNum;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$ScryBottom")) {
+        node->kind = Node::TriggerScryBottom;
         return node;
     }
     if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
@@ -6929,6 +6937,11 @@ bool CountExpr::usesTriggerRollHighest() const
 bool CountExpr::usesTriggerScryNum() const
 {
     return root && nodeUsesKind(*root, Node::TriggerScryNum);
+}
+
+bool CountExpr::usesTriggerScryBottom() const
+{
+    return root && nodeUsesKind(*root, Node::TriggerScryBottom);
 }
 
 bool CountExpr::usesTriggerStormCount() const
