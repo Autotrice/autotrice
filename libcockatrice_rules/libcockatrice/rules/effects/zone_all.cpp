@@ -12,6 +12,8 @@
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -193,6 +195,17 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() ==
             ability.param(QStringLiteral("Defined")).trimmed()) {
         allowedHere.insert(QStringLiteral("DefinedPlayer"));
+    }
+    // t8-757: `AbilityCount$ X` only names the SVar the ChangeType$ test (`toughnessLTX`) already reads; the resolver
+    // takes the value from the selector. A name no selector test reads stays refused.
+    if (ability.has(QStringLiteral("AbilityCount"))) {
+        const QString var = ability.param(QStringLiteral("AbilityCount")).trimmed();
+        static const QRegularExpression ident(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+        const QRegularExpression reads(QStringLiteral("(?:LT|LE|GT|GE|EQ|NE)") + QRegularExpression::escape(var) +
+                                       QStringLiteral("(?![A-Za-z0-9_])"));
+        if (ident.match(var).hasMatch() && ability.param(QStringLiteral("ChangeType")).contains(reads)) {
+            allowedHere.insert(QStringLiteral("AbilityCount"));
+        }
     }
     // T8-293: the mass move never reads `ChangeNum$` (it moves every card ChangeType$ matches), so a literal 1 is only
     // restated where the selector itself names one card: `TopGraveyardCreature`. Any other ChangeType$ stays refused.

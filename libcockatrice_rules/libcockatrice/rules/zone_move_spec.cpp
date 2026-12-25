@@ -213,6 +213,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("Mandatory"),
         QStringLiteral("AnyNumber"), // judged by the support check; the pick handler reads it
         QStringLiteral("ChangeTypeDesc"),
+        QStringLiteral(
+            "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated
         QStringLiteral("SelectPrompt"),
