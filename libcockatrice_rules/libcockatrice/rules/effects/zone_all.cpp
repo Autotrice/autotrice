@@ -430,6 +430,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // one move per origin, each one the single-origin rules below already run for a targeted player
     } else if (multiOriginList) {
         // one move per origin, each one the single-origin rules below already run
+    } else if (spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Command && spec.hasDestination &&
+               spec.destination == ZoneMoveSpec::Zone::Battlefield && !playerTargeted &&
+               !ability.has(QStringLiteral("ValidTgts"))) {
+        // Command zone onto the battlefield ("put all commanders from the command zone onto the battlefield"): the
+        // handler scans each player's command zone like any other origin.
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
