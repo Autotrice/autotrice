@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <functional>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
 
@@ -530,6 +531,18 @@ void applyCardName(Server_Card *card,
                    GameEventStorage &ges,
                    QList<ResolveUndoStep> &undoSteps);
 
+/// t8-742: stores the number named as @p card entered and appends the undo step. A @p secret one is not published.
+void applyChosenNumber(Server_Card *card,
+                       Server_Player *controller,
+                       int value,
+                       bool secret,
+                       GameEventStorage &ges,
+                       QList<ResolveUndoStep> &undoSteps);
+
+/// t8-742: the question for an enters-with-a-number line: one option per number in range, or a typed amount when the
+/// line sets no upper bound. Either way the answer's one key is the number.
+PromptSpec enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName);
+
 /// Resolve on a permanent spell: moves @p spell from @p caster's stack to their battlefield and appends the undo
 /// step. Returns false, having changed nothing, when the spell is no longer on the stack
 /// (effects/permanent_handler.cpp).
@@ -618,6 +631,9 @@ std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
+/// Moves @p card from @p owner's graveyard to exile when the plan runs and it is still there (undone by the zone
+/// family). Defined in effects/zone_handler.cpp.
+std::shared_ptr<PlannedEffect> makeGraveyardExileEffect(Server_Game *game, Server_Card *card, Server_Player *owner);
 /// Keeps @p playerId on @p source as the player it chose (ChoosePlayer; read as `Player.Chosen`) when the plan runs
 /// and the source is still on the battlefield. Undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeChosenPlayerEffect(Server_Card *source, int playerId);

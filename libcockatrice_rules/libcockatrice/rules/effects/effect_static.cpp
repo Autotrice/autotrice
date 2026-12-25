@@ -571,6 +571,17 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             out.retiresEffect = true;
         }
     }
+    // "If that spell would be put into your graveyard, put it on the bottom of your library instead": the body's
+    // self-exile tail ends the Effect once its one remembered card has been replaced.
+    if (out.line.api == QLatin1String("Moved") && out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && body.api == QLatin1String("ChangeZone") &&
+            isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
+            out.retiresEffect = true;
+        }
+    }
     // t8-487: Soltari Guerrillas: "the next time CARDNAME would deal combat damage to an opponent, it deals that
     // damage to target creature instead". The line filters on the imprinted card and the body deals that damage to
     // the remembered card from the same imprinted source: read it as the Redirect Remembered body damageBody plans.
@@ -2316,6 +2327,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine &&
                                         parsed.damageBody.api == ReplacementSpec::DamageBody::Chain &&
                                         parsed.bodySupported(scratch);
+            // A once-only move body ends its whole Effect, after one card: it must be the only thing the Effect holds
+            // and its subject the remembered card.
+            if (read.retiresEffect && parsed.kind == ReplacementSpec::MoveBodyLine &&
+                (!read.cardRemembered || link.has(QStringLiteral("StaticAbilities")) ||
+                 link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("Abilities")) ||
+                 link.param(QStringLiteral("ReplacementEffects")).trimmed() != name)) {
+                spec.reasons.append(QStringLiteral("replacement:once-only-move"));
+                continue;
+            }
             if (onceOnlyDrawBody || heldDamageBody) {
                 // kept below
             } else if (parsed.prevention.present) {
@@ -2908,7 +2928,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
         if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {
-            const QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            if (prevent.affectedRemembered && !spec.remembersCards) {
+                why.append(QStringLiteral("param:CantPreventDamage.Affected")); // nothing it could name is remembered
+            }
             for (const QString &reason : why) {
                 spec.reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
             }

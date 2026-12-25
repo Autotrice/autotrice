@@ -110,6 +110,10 @@ const char *kScripts[][2] = {
                 "A:SP$ ChangeZone | ValidTgts$ Creature.attacking | Origin$ Battlefield | Destination$ Library | "
                 "LibraryPosition$ -1\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"ruin", "Name:Test Ruin\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"tuck", "Name:Test Tuck\nManaCost:2 U\nTypes:Instant\n"
+             "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Library | "
+             "LibraryPosition$ -1\n"},
     {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
@@ -560,6 +564,31 @@ TEST_F(UndoRemovedAttackerTest, AttackOnAPlaneswalkerIsOnThatPlaneswalkerAgain)
     EXPECT_EQ(combatNow(), before);
     ASSERT_NE(attackOf(bear), nullptr);
     EXPECT_EQ(attackOf(bear)->defenderCardId, walker->getId());
+}
+
+// The attack stays when the planeswalker leaves (CR 506.4c), and is on that planeswalker when it is back.
+TEST_F(UndoRemovedAttackerTest, AttackedPlaneswalkerIsAttackedAgain)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *walker = put(players[1], "Test Walker");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear, 1, walker->getId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    for (const char *removal : {"Test Ruin", "Test Tuck"}) { // from the library it comes back under a new id
+        const Server_Card *spell = cast(players[1], removal, walker, players[1]);
+        ASSERT_EQ(resolve(players[1], spell), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[1], "Test Walker"), nullptr) << removal;
+        ASSERT_NE(attackOf(bear), nullptr) << removal;
+        EXPECT_TRUE(bear->getAttacking()) << removal;
+        ASSERT_EQ(undo(players[1]), Response::RespOk);
+        walker = onTableCalled(players[1], "Test Walker");
+        ASSERT_NE(walker, nullptr) << removal;
+        ASSERT_NE(attackOf(bear), nullptr) << removal;
+        EXPECT_EQ(attackOf(bear)->defenderPlayerId, players[1]->getPlayerId()) << removal;
+        EXPECT_EQ(attackOf(bear)->defenderCardId, walker->getId()) << removal;
+        EXPECT_TRUE(bear->getAttacking()) << removal;
+    }
 }
 
 TEST_F(UndoRemovedAttackerTest, DestroyedAttackingTokenAttacksAgain)

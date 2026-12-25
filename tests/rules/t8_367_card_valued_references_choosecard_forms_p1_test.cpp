@@ -144,8 +144,7 @@ TEST(T8_367ChooseCardFormsP1, OtherDefinedCardsPoolsStillStayManual)
 {
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ RememberedLKI | Mandatory$ True")
                     .contains(QStringLiteral("choosecard:definedcards.RememberedLKI")));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ TriggeredSources")
-                    .contains(QStringLiteral("choosecard:definedcards.TriggeredSources")));
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ TriggeredSources").isEmpty()); // t8-702: now pooled
     // ExiledWith is read in exile, not from the battlefield or a graveyard
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | DefinedCards$ ExiledWith | ChoiceZone$ Graveyard")
                     .contains(QStringLiteral("choosecard:definedcards-shape")));

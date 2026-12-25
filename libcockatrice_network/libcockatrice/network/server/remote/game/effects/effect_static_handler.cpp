@@ -404,7 +404,9 @@ private:
         }
         for (const Server_Card *card : held) {
             const Server_CardZone *zone = card->getZone();
-            if (!zone || card->getFaceDown()) {
+            // A card exiled face down may still be played by the one the permission names (who may then look at
+            // it, see playPermissionsOf). In any other zone a face-down card says nothing of itself.
+            if (!zone || (card->getFaceDown() && zone->getName() != QLatin1String(ZoneNames::EXILE))) {
                 continue;
             }
             const int owner = zone->getPlayer()->getPlayerId();
@@ -481,6 +483,7 @@ private:
                 g.card = const_cast<Server_Card *>(card);
                 g.cardZoneChanges = card->getZoneChanges();
                 g.effectHost = const_cast<Server_Card *>(source);
+                g.faceDownCard = card->getFaceDown();
                 out.append(g);
             }
         }

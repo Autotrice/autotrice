@@ -238,6 +238,11 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             if (param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
+            // T8-675: forgetting the imprinted cards only narrows the set, which was planned with them gone.
+            if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
+                param.second.trimmed() == QLatin1String("Imprinted")) {
+                continue;
+            }
             const bool destroys = (link.api == QLatin1String("Destroy") || link.api == QLatin1String("DestroyAll")) &&
                                   key == QLatin1String("RememberDestroyed");
             const bool sacrifices =

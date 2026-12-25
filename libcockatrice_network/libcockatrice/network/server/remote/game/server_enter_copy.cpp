@@ -133,6 +133,23 @@ PendingResolve questionFor(const Server_Player *controller, const Server_Card *c
     return pending;
 }
 
+/// exileAsEntered for a card that entered outside a resolve: the exile gets an undo record of its own.
+void exileWithOwnRecord(Server_Game *game,
+                        Server_Player *controller,
+                        Server_Card *card,
+                        Server_Card *chosen,
+                        GameEventStorage &ges)
+{
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("Enters with a choice");
+    record.casterPlayerId = controller->getPlayerId();
+    exileAsEntered(game, controller, card, chosen, ges, record.steps);
+    if (chosen) {
+        game->pushResolveRecord(record);
+    }
+}
+
 /// Applies the answer to an enters-with-a-choice prompt; the card keeps no choice when the player declined.
 Response::ResponseCode answerEnterChoice(Server_Game *game,
                                          const rules::CardScriptLibrary *library,
@@ -151,6 +168,52 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     // The prompt is min 1 / max 1: an empty or multiple answer is an error and the prompt stays open (CR 704.5f).
     if (keys.size() != 1) {
         return Response::RespContextError;
+    }
+    // Living Lore: the graveyard card picked to be exiled as the permanent enters.
+    if (spec.exileChoice) {
+        const auto candidates = enterExileCandidates(*library, spec, controller);
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!candidates || !table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        Server_Card *chosen = nullptr;
+        for (Server_Card *candidate : *candidates) {
+            if (effectsupport::cardOptionKey(candidate) == keys.first()) {
+                chosen = candidate;
+            }
+        }
+        if (!chosen) {
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        exileWithOwnRecord(game, controller, card, chosen, ges);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
+    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    if (spec.numberChoice) {
+        bool numeric = false;
+        const int value = keys.first().toInt(&numeric);
+        if (!numeric || value < spec.number.min || value > spec.number.max) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
     }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
@@ -929,6 +992,45 @@ Response::ResponseCode answerEnterBackup(Server_Game *game,
 
 } // namespace
 
+std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScriptLibrary &library,
+                                                         const rules::EtbChooseSpec &spec,
+                                                         Server_Player *controller)
+{
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(spec.link.param(QStringLiteral("ChangeType")).trimmed());
+    QList<Server_Card *> candidates;
+    const Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+    for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        facts.ownerKnown = true;
+        facts.ownerId = controller->getPlayerId();
+        facts.youOwn = true;
+        const rules::Match match = selector.matches(facts);
+        if (match == rules::Match::Yes) {
+            candidates.append(card);
+        } else if (match != rules::Match::No) {
+            return std::nullopt;
+        }
+    }
+    return candidates;
+}
+
+void exileAsEntered(Server_Game *game,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    Server_Card *chosen,
+                    GameEventStorage &ges,
+                    QList<ResolveUndoStep> &steps)
+{
+    QList<Server_Card *> remembered;
+    if (chosen) {
+        effecthandlers::makeGraveyardExileEffect(game, chosen, controller)->execute(ges, steps);
+        remembered.append(chosen);
+    }
+    effecthandlers::makeRememberEffect(card, remembered, {}, effecthandlers::RememberMode::Replace)
+        ->execute(ges, steps);
+}
+
 std::optional<int> evaluateEtbCopyGate(Server_Game *game,
                                        const rules::CardScriptLibrary &library,
                                        Server_Player *controller,
@@ -1054,6 +1156,29 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
+    // Living Lore: exile a card from your graveyard as this enters and remember it; ask only between several.
+    if (spec.exileChoice) {
+        const auto candidates = enterExileCandidates(library, spec, controller);
+        if (!candidates) {
+            refuse(game, controller, card, QStringLiteral("a graveyard card can't be judged"), ges, what);
+            settled = true;
+            refused = true;
+            return std::nullopt;
+        }
+        if (candidates->size() < 2) {
+            exileWithOwnRecord(game, controller, card, candidates->value(0, nullptr), ges);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec.kind = PromptSpec::PickCards;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Choose a card to exile as %1 enters").arg(card->getName());
+        appendCardOptions(pending.spec, *candidates);
+        return pending;
+    }
     // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
@@ -1117,6 +1242,22 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                     {QStringLiteral("p%1").arg(id), QString::fromStdString(p->getUserInfo()->name()), id});
             }
         }
+        return pending;
+    }
+    if (spec.numberChoice) {
+        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            game->pushResolveRecord(record);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();

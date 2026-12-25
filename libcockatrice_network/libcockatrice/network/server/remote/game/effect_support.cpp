@@ -6,6 +6,7 @@
 #include "effects/exiled_with.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
+#include "left_effects.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -536,6 +537,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *triggerSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -771,7 +774,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (player->getZones().value(ZoneNames::GRAVE)) {
             const QList<const Server_Card *> grave = cardsIn(player, ZoneNames::GRAVE);
             for (const Server_Card *card : grave) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
+                // 400.7).
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -1437,7 +1442,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.targetPlayerGraveyardCards = cards;
         }
         for (const Server_Counter *counter : ctx.targetPlayer->getCounters()) {
-            board.targetPlayerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetPlayerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.targetPlayerCommanderCasts = serverrules::commanderCastCount(ctx.targetPlayer);
         if (board.turnHistory) {
@@ -1454,7 +1459,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
         for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
-            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetedControllerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         if (ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
             QList<rules::CardFacts> cards;
@@ -1540,7 +1545,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     numbers.graveyard = sizeIn(p, ZoneNames::GRAVE);
                 }
                 for (const Server_Counter *counter : p->getCounters()) {
-                    numbers.counters.insert(counter->getName().toLower(), counter->getCount());
+                    numbers.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
                 }
                 view = numbers;
                 return;
@@ -1553,6 +1558,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // t8-742: the number its source named as it entered, as it was when the ability went on the stack (CR 608.2h
+        // last-known information, CR 400.7: a flickered source is a new object). Unset: no faithful value, so unknown.
+        board.chosenNumber = ctx.spell->getOfferedChosenNumber();
+    } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered (static/replacement)
     } else if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger() &&
                ctx.spell->getAnnouncedNumber() >= 0) {
         board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER: chosen as it was cast
@@ -2063,6 +2074,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.destinationZone = destinationZone;
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
+    snap.tokenObject = snap.wasToken ? card : nullptr;
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
@@ -2125,6 +2137,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
             snap.controlEffects = std::make_shared<const QList<ControlEffect>>(kept);
         }
         snap.combatPlace = combat::placeOf(zone->getPlayer()->getGame(), controllerId, card);
+        snap.leftEffects = zone->getPlayer()->getGame()->effectsLeavingWith(card, controllerId);
     }
     return snap;
 }
@@ -2373,7 +2386,8 @@ bool cantPreventConditionHolds(Server_Game *game,
 }
 
 /// CANT-PREVENT: whether a CantPreventDamage static on the battlefield or in a resolved Effect passes @p covers, which
-/// gets the static, the permanent carrying it (null for an Effect's) and its controller.
+/// gets the static, the permanent carrying it (null for an Effect's), its controller and the Effect (null for a
+/// permanent's or a spell's own line).
 template <typename Covers>
 bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, const Covers &covers)
 {
@@ -2386,11 +2400,11 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
                 (holder->getFaceDown() || !serverrules::exists(holder)) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                 const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(line, &face->svars);
-                if (!spec.supported() || spec.stackOnly ||
+                if (!spec.supported() || spec.stackOnly || spec.affectedRemembered ||
                     !cantPreventConditionHolds(game, library, spec, face, holder, player)) {
                     continue;
                 }
-                if (covers(spec, holder, player)) {
+                if (covers(spec, holder, player, nullptr)) {
                     return true;
                 }
             }
@@ -2403,7 +2417,7 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
             !cantPreventConditionHolds(game, library, spec, effect.face, nullptr, effect.controller)) {
             continue;
         }
-        if (covers(spec, nullptr, effect.controller)) {
+        if (covers(spec, nullptr, effect.controller, &effect)) {
             return true;
         }
     }
@@ -2424,7 +2438,7 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
                     !cantPreventConditionHolds(game, library, spec, face, spell, player)) {
                     continue;
                 }
-                if (covers(spec, spell, player)) {
+                if (covers(spec, spell, player, nullptr)) {
                     return true;
                 }
             }
@@ -2443,6 +2457,18 @@ const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary 
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     return face ? rules::preventionStopper(*face) : nullptr;
+}
+
+/// CANT-PREVENT: whether the Charm spell @p card on the stack has a mode (the chosen ones, once picked) whose Effect
+/// stops all prevention before the damage of a mode that follows it.
+bool charmModeStopsOnStack(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card->isOfferedTrigger()) {
+        return false;
+    }
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+    return face && rules::charmModeStopsPrevention(*face, card->getCastModesChosen() ? &card->getCastModes() : nullptr);
 }
 
 /// Whether ownPreventionStopper() applies as the spell resolves now: its condition is measured as the resolver does.
@@ -2622,11 +2648,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
             preventionOff = game && anyCantPrevent(game, library,
                                                    [](const rules::CantPreventStatic &spec, const Server_Card *,
-                                                      const Server_Player *) { return !spec.combatOnly; });
+                                                      const Server_Player *, const serverrules::EffectStaticSource *) {
+                                                       return !spec.combatOnly;
+                                                   });
             for (Server_Player *p : players) {
                 const Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
                 for (const Server_Card *spell : stack ? stack->getCards() : QList<Server_Card *>()) {
-                    preventionOff = *preventionOff || ownPreventionStopper(library, spell);
+                    preventionOff =
+                        *preventionOff || ownPreventionStopper(library, spell) || charmModeStopsOnStack(library, spell);
                 }
             }
         }
@@ -3403,7 +3432,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     // @p p controls. Returns true when the verdict is settled (a blocker was set).
     auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
                         const rules::ScriptAbility &r, bool fromEffect,
-                        const QList<const Server_Card *> *remembered = nullptr) {
+                        const QList<const Server_Card *> *remembered = nullptr, int rememberedCount = 0) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
         const bool graveyard = spec.kind == rules::ReplacementSpec::GraveyardRedirect;
         const bool body = spec.kind == rules::ReplacementSpec::MoveBodyLine;
@@ -3471,6 +3500,12 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             if (match == rules::Match::No) {
                 return false;
             }
+        }
+        // A once-only line ends its Effect after one card. With one stored card that card is then a new object and the
+        // line no longer matches it; with more, the server has nothing that ends the Effect.
+        if (body && r.has(QStringLiteral("RetiresEffect")) && rememberedCount > 1) {
+            verdict.blocker = holder;
+            return true;
         }
         const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
                              : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
@@ -3542,7 +3577,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
-                if (consider(source.controller, source.card, *source.face, r, true, &source.remembered)) {
+                if (consider(source.controller, source.card, *source.face, r, true, &source.remembered,
+                             source.rememberedCount)) {
                     return verdict;
                 }
             }
@@ -4012,7 +4048,8 @@ bool damageCantBePrevented(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *source,
                            int sourceControllerId,
-                           bool combat)
+                           bool combat,
+                           const Server_Card *victimCard)
 {
     if (!game->getAutomateCardEffects()) {
         return false;
@@ -4022,8 +4059,13 @@ bool damageCantBePrevented(Server_Game *game,
     }
     return anyCantPrevent(
         game, library,
-        [&](const rules::CantPreventStatic &spec, const Server_Card *holder, const Server_Player *controller) {
+        [&](const rules::CantPreventStatic &spec, const Server_Card *holder, const Server_Player *controller,
+            const serverrules::EffectStaticSource *effect) {
             if (spec.combatOnly && !combat) {
+                return false;
+            }
+            // `Affected$ Creature.IsRemembered`: only damage to a card the Effect remembers.
+            if (spec.affectedRemembered && !(effect && victimCard && effect->remembered.contains(victimCard))) {
                 return false;
             }
             switch (spec.source) {
@@ -4052,7 +4094,7 @@ bool effectPreventsDamage(Server_Game *game,
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return false;
     }
-    if (damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+    if (damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard)) {
         return false;
     }
     // KW-PROTECTION: damage from a source the victim permanent has protection from is prevented.
@@ -4294,7 +4336,7 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
 {
     const DamageTokenPrevention tokens =
         tokenPreventionLine(game, library, source, sourceControllerId, victim, victimCard, amount);
-    return tokens.controller && damageCantBePrevented(game, library, source, sourceControllerId, true)
+    return tokens.controller && damageCantBePrevented(game, library, source, sourceControllerId, true, victimCard)
                ? DamageTokenPrevention()
                : tokens;
 }
@@ -4307,7 +4349,7 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
                                          const Server_Card *victimCard,
                                          int amount)
 {
-    if (amount <= 0 || !victim || !damageCantBePrevented(game, library, source, sourceControllerId, true)) {
+    if (amount <= 0 || !victim || !damageCantBePrevented(game, library, source, sourceControllerId, true, victimCard)) {
         return nullptr;
     }
     const Server_Card *tokenLine = nullptr;
@@ -4384,7 +4426,7 @@ int replacedDamageAmount(Server_Game *game,
     // to this damage, and the shield keeps all it has. Doubling, tripling, additions, "minus N" and "put that many
     // counters on it instead" are not prevention and still apply.
     const bool unpreventable =
-        forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat);
+        forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard);
     if (unpreventable) {
         shield = 0;
     }
@@ -5009,7 +5051,7 @@ DamageBodyHit damageBody(Server_Game *game,
                             .arg(holder->getName()));
         return out;
     }
-    if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+    if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard)) {
         if (victimCard) {
             // CR 615.12: damage that can't be prevented is dealt whatever a preventing line says. The rest of an
             // `AlwaysReplace$` run chain still happens (Weeping Angel's shuffle); another body has nothing to do.

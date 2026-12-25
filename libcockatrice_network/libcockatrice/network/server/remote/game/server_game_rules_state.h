@@ -184,6 +184,7 @@ struct Server_Game::RulesState
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
     bool extraPhasesDirty = false;
+    bool mainTwoEndedThisTurn = false; ///< the postcombat main phase has been left this turn (reset on turn change)
     std::function<void()> startingExtraPhase;
     QList<PhaseSkipEntry> phaseSkips;
     int nextPhaseSkipId = 1;

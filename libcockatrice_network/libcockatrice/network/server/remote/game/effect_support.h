@@ -561,12 +561,14 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
-/// prevention functions below ask this themselves; only Fog and the combat plan need to call it.
+/// prevention functions below ask this themselves; only Fog and the combat plan need to call it. @p victimCard is the
+/// permanent the damage is dealt to (null for a player or unknown): an `Affected$` line only covers a card it names.
 bool damageCantBePrevented(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *source,
                            int sourceControllerId,
-                           bool combat);
+                           bool combat,
+                           const Server_Card *victimCard = nullptr);
 
 /// CANT-PREVENT: the card whose "prevent that damage and make tokens" line applies to this combat damage although it
 /// can't be prevented, or null. What the tokens line still does isn't read, so the damage is left to the players.

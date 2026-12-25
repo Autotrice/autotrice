@@ -468,11 +468,11 @@ TEST(TrigManaSupport, EffectGrantedManaTriggersParseFully)
     EXPECT_EQ(supportReasons("p/pyre_rhymer_molten_tide.txt", 1), QStringList());
 }
 
-// This candidate card is blocked by a reason outside this slice; this pins which.
-TEST(TrigManaSupport, MyriadLandscapeIsBlockedByAnotherReason)
+// Its search used to be refused for ShareLandType$, which is read now (t8-701).
+TEST(TrigManaSupport, MyriadLandscapeParsesFully)
 {
     NEED_SCRIPTS();
-    EXPECT_EQ(supportReasons("m/myriad_landscape.txt"), QStringList{"param:ChangeZone.ShareLandType"});
+    EXPECT_EQ(supportReasons("m/myriad_landscape.txt"), QStringList());
 }
 
 TEST(TrigManaSupport, FormsTheManaPathCannotRunStayRefused)
