@@ -24,12 +24,12 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -398,8 +398,7 @@ public:
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
                link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
-               link.has(QStringLiteral("RandomType")) ||
-               link.has(QStringLiteral("CounterNumPerDefined")) ||
+               link.has(QStringLiteral("RandomType")) || link.has(QStringLiteral("CounterNumPerDefined")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 

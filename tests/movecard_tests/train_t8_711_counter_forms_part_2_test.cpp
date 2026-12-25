@@ -268,7 +268,6 @@ protected:
     }
 };
 
-
 TEST_F(T8711CounterFormsPart2Test, RandomUniqueTypeSupport)
 {
     const auto reasons = [](const char *line) {
@@ -278,10 +277,9 @@ TEST_F(T8711CounterFormsPart2Test, RandomUniqueTypeSupport)
                       "CounterType$ Charge,Time,Ice"),
               QStringList{});
     // Only the pair with a list of kinds is read.
-    EXPECT_FALSE(reasons("SP$ PutCounter | ValidTgts$ Permanent | UniqueType$ True | CounterType$ Charge,Time")
-                     .isEmpty());
     EXPECT_FALSE(
-        reasons("SP$ PutCounter | ValidTgts$ Permanent | RandomType$ True | CounterType$ Charge").isEmpty());
+        reasons("SP$ PutCounter | ValidTgts$ Permanent | UniqueType$ True | CounterType$ Charge,Time").isEmpty());
+    EXPECT_FALSE(reasons("SP$ PutCounter | ValidTgts$ Permanent | RandomType$ True | CounterType$ Charge").isEmpty());
     EXPECT_FALSE(reasons("SP$ PutCounter | ValidTgts$ Permanent | UniqueType$ False | RandomType$ True | "
                          "CounterType$ Charge,Time")
                      .isEmpty());
