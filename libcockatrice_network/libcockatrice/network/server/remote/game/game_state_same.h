@@ -149,7 +149,8 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.eventBlockers, b.eventBlockers) && same(a.eventBlockerZoneChanges, b.eventBlockerZoneChanges) &&
            same(a.eventSources, b.eventSources) && same(a.eventSourceZoneChanges, b.eventSourceZoneChanges) &&
            same(a.eventTargets, b.eventTargets) && same(a.eventTargetZoneChanges, b.eventTargetZoneChanges) &&
-           same(a.eventTargetPlayers, b.eventTargetPlayers);
+           same(a.eventTargetPlayers, b.eventTargetPlayers) && same(a.produced, b.produced) &&
+           same(a.producedKnown, b.producedKnown);
 }
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
