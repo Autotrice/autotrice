@@ -559,8 +559,11 @@ TEST(UnlessNonManaSupportTest, ARepeatEachCardsControllerIsAPayer)
         EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
         EXPECT_TRUE(rules::checkAbilityLink(chain.first(), false, nullptr, rules::TriggerScope(), false).isEmpty());
     }
-    // Outside a RepeatEach over cards there is no such controller: it stays unsupported.
-    EXPECT_FALSE(parseUnless("DB$ Tap | UnlessCost$ PayLife<1> | UnlessPayer$ RememberedController").isSupported());
+    // #2768: outside a RepeatEach it is the controller of a card the source remembers. The card's owner is not read.
+    const UnlessSpec outside = parseUnless("DB$ Tap | UnlessCost$ PayLife<1> | UnlessPayer$ RememberedController");
+    EXPECT_TRUE(outside.isSupported()) << outside.unsupported.join(",").toStdString();
+    EXPECT_EQ(outside.payer, UnlessSpec::Payer::Defined);
+    EXPECT_FALSE(parseUnless("DB$ Tap | UnlessCost$ PayLife<1> | UnlessPayer$ RememberedOwner").isSupported());
 }
 
 TEST(UnlessNonManaSupportTest, ADefinedPayerPaysThroughLinksNamingOnlyThatPlayer)

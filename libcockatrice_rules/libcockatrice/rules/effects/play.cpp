@@ -57,6 +57,11 @@ QString playSASelector(const QString &part)
     const QString text = part.trimmed();
     const int dot = int(text.indexOf(QLatin1Char('.')));
     const QString base = dot < 0 ? text : text.left(dot);
+    // `SpellAbility.Land`: playing a land is the one non-spell play, so the card must be a land. Any other property
+    // of a bare SpellAbility (an ability kind, not a card fact) is not read.
+    if (base == QLatin1String("SpellAbility")) {
+        return dot >= 0 && text.mid(dot + 1) == QLatin1String("Land") ? QStringLiteral("Card.Land") : QString();
+    }
     if (!bases.contains(base)) {
         return {};
     }
@@ -158,7 +163,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
     const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
     const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
-    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+    // Only the one remembered list, filtered or not: a union (`Remembered & Imprinted`) would drop its other parts.
+    if (playDefined.isSupported() && playDefined.kind == DefinedSpec::Remembered) {
         reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
     }
     // Amount$ All is validated below rather than as an integer.
@@ -263,12 +269,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
     // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
-    // would stay in the list), and a copy is a token that does not exist while the chain is planned.
+    // would stay in the list). A cast copy is a token made while the plan runs: it is remembered once it exists
+    // (the resolver pauses before the first link that reads it, TOKEN-MEMORY), so CopyCard$ is allowed.
     if (ability.has(QStringLiteral("RememberPlayed"))) {
         const bool fromRemembered = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
                                     ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
         if (ability.param(QStringLiteral("RememberPlayed")).trimmed() != QLatin1String("True") || fromRemembered ||
-            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
             ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.RememberPlayed"));
         }
@@ -402,8 +408,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
                 reasons.append(QStringLiteral("defined:Play.") + defined);
             }
-        } else if (!defined.startsWith(QLatin1String("Remembered")) && !noted) {
-            reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
+        } else if ((!defined.startsWith(QLatin1String("Remembered")) || defined.contains(QLatin1Char('&'))) && !noted) {
+            const QString reason = QStringLiteral("defined:Play.") + defined;
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
         }
     } else if (hasValid) {
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
@@ -455,8 +464,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 namesTerm(valid, QStringLiteral("TargetedPlayerOwn")) ||
                 valid.contains(QLatin1String("ControlledBy ")) || valid.contains(QLatin1String("OwnedBy ")) ||
                 valid.contains(QLatin1String("Targeted."));
-            bool own = exiledWith || namesPlayer || exileOnly || valid.contains(QLatin1String("YouOwn")) ||
-                       valid.contains(QLatin1String("YouCtrl"));
+            // `Controller$ You`: the caster is the player whose pool is searched (Twinning Glass casts from the
+            // caster's own hand), so the selector needs no YouOwn of its own.
+            const bool casterPool = ability.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            bool own = exiledWith || namesPlayer || exileOnly || casterPool ||
+                       valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -497,7 +509,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         const QString amt = ability.param(QStringLiteral("Amount")).trimmed();
         bool ok = false;
         const int n = amt.toInt(&ok);
-        if (amt != QLatin1String("All") && (!ok || n < 1)) {
+        // T8-601: `Amount$ X` is "up to X" cards, X read from an SVar the server can work out (Wand of Wonder's roll).
+        const bool computedX =
+            !ok && svars && svars->contains(amt) && CountExpr::parseAmount(amt, *svars).isSupported();
+        if (amt != QLatin1String("All") && !computedX && (!ok || n < 1)) {
             reasons.append(QStringLiteral("expr:Play.Amount"));
         }
     }

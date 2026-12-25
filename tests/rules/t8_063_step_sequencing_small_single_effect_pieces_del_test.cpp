@@ -123,23 +123,22 @@ TEST(T8StepSequencingPieces, ABareSVarCompareWithNoCountStaysManual)
         << linkReasons("AB$ Draw | Cost$ T | SVarCompare$ GE4", &svars).toStdString();
 }
 
-TEST(T8StepSequencingPieces, EnergyCountersRemovedCountStaysManual)
+TEST(T8StepSequencingPieces, EnergyCountersRemovedCountIsRead)
 {
-    // The Izzet Generatorium shape: the gate itself is read, but its count (`Count$CountersRemovedThisTurn ENERGY
-    // You`) has no board reader yet, so the link stays manual with that reason.
+    // The Izzet Generatorium shape: the gate and its count (`Count$CountersRemovedThisTurn ENERGY You`) are read
+    // from the turn history's removed-counter tally.
     const QMap<QString, QString> svars{
         {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn ENERGY You")}};
-    EXPECT_TRUE(linkReasons("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4", &svars)
-                    .contains(QStringLiteral("param:Draw.SVarCompare")));
+    EXPECT_EQ(linkReasons("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4", &svars), QString());
 }
 
-// REPEAT: a Repeat with no fixed count is an optional loop, which the resolver cannot ask yet.
+// REPEAT: a Repeat with no fixed count is an optional loop; the resolver asks between passes.
 
-TEST(T8StepSequencingPieces, RepeatWithNoFixedCountStaysManual)
+TEST(T8StepSequencingPieces, RepeatWithNoFixedCountIsAnOptionalLoop)
 {
     const QString reasons = faceReasons("A:SP$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
                                         "SVar:DBDig:DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Hand\n");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Repeat.RepeatOptional"))) << reasons.toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.toStdString();
 }
 
 // REPEAT-EACH: RepeatEach over spells and abilities has no iteration yet.

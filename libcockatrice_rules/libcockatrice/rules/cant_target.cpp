@@ -32,8 +32,9 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     }
     out.present = true;
 
-    static const QSet<QString> plain = {"Mode",        "Description", "Secondary", "EffectZone",  "ValidTarget",
-                                        "ValidSource", "ValidSA",     "Activator", "AffectedZone"};
+    static const QSet<QString> plain = {"Mode",         "Description",        "Secondary", "EffectZone",
+                                        "ValidTarget",  "ValidSource",        "ValidSA",   "Activator",
+                                        "AffectedZone", "SourceCanOnlyTarget"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -121,6 +122,16 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
         }
     }
 
+    if (ability.has(QStringLiteral("SourceCanOnlyTarget"))) {
+        // CANT-TARGET: "can't be the target of spells or abilities that can target only <sel>". The targeting
+        // object's own `ValidTgts$` lines are read on the server when a target is picked.
+        out.hasSourceCanOnlyTarget = true;
+        out.sourceCanOnlyTarget = ValidSelector::parse(ability.param(QStringLiteral("SourceCanOnlyTarget")).trimmed());
+        for (const QString &why : out.sourceCanOnlyTarget.unsupported) {
+            out.reasons.append(QStringLiteral("source_only_target:") + why);
+        }
+    }
+
     if (ability.has(QStringLiteral("Activator"))) {
         out.hasActivator = true;
         out.activator = playerWord(ability.param(QStringLiteral("Activator")));
@@ -133,6 +144,77 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     out.condition = StaticCondition::parseParams(ability);
     out.reasons.append(out.condition.reasons);
     out.reasons.removeDuplicates();
+    return out;
+}
+
+IgnoreProtectionStatic IgnoreProtectionStatic::parse(const ScriptAbility &ability)
+{
+    IgnoreProtectionStatic out;
+    const bool hexproof = ability.api == QLatin1String("IgnoreHexproof");
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (!hexproof && ability.api != QLatin1String("IgnoreShroud"))) {
+        return out;
+    }
+    out.present = true;
+    out.hexproof = hexproof;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Activator", "ValidEntity"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    if (ability.has(QStringLiteral("Activator"))) {
+        out.hasActivator = true;
+        const QString who = ability.param(QStringLiteral("Activator")).trimmed();
+        if (who == QLatin1String("Player.IsRemembered")) {
+            out.rememberedActivator = true;
+            out.activator = ValidSelector::PlayerWord::Player;
+        } else {
+            out.activator = playerWord(who);
+            if (out.activator == ValidSelector::PlayerWord::None) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activator")));
+                out.activator = ValidSelector::PlayerWord::Player;
+            }
+        }
+    }
+    if (!ability.has(QStringLiteral("ValidEntity"))) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+        return out;
+    }
+    QStringList cardParts;
+    QSet<int> words;
+    for (const QString &raw :
+         ability.param(QStringLiteral("ValidEntity")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        const auto word = playerWord(part);
+        if (word != ValidSelector::PlayerWord::None) {
+            words.insert(static_cast<int>(word));
+        } else if (part == QLatin1String("Card.EffectSource") || part == QLatin1String("Creature.EffectSource") ||
+                   part == QLatin1String("Permanent.EffectSource")) {
+            out.effectSource = true; // alone: the card itself
+        } else {
+            cardParts.append(part);
+        }
+    }
+    if (!words.isEmpty()) {
+        out.hasPlayer = true;
+        out.players = words.size() > 1 ? ValidSelector::PlayerWord::Player
+                                       : static_cast<ValidSelector::PlayerWord>(*words.begin());
+    }
+    if (out.effectSource && !cardParts.isEmpty()) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+    }
+    if (!cardParts.isEmpty()) {
+        out.card = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
+        for (const QString &why : out.card.unsupported) {
+            out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+    out.hasCard = out.effectSource || !cardParts.isEmpty();
+    if (!out.hasCard && !out.hasPlayer) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+    }
     return out;
 }
 
@@ -180,6 +262,10 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
                 quality = QStringLiteral("Card.OppCtrl");
             } else if (quality == QLatin1String("Player.You")) {
                 quality = QStringLiteral("Card.YouCtrl");
+            }
+            if (quality == QLatin1String("ChosenName")) {
+                // Runed Halo: the name the static's host stored, read as `NamedCard` against the host's facts.
+                quality = QStringLiteral("Card.NamedCard");
             }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {

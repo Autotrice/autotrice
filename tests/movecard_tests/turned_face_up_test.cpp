@@ -483,17 +483,16 @@ TEST(TurnedFaceUpSpec, OtherCausesStayManual)
     EXPECT_FALSE(spec.unsupported.isEmpty());
 }
 
-TEST(TurnedFaceUpSpec, GraveyardAndCommandWatchersAreSupported)
+TEST(TurnedFaceUpSpec, WatchersOutsideTheBattlefieldAreSupportedExceptAnte)
 {
-    for (const char *zone : {"Graveyard", "Command"}) {
+    for (const char *zone : {"Graveyard", "Command", "Stack"}) {
         const rules::TriggerSpec spec = specOf(QStringLiteral("Mode$ TurnFaceUp | ValidCard$ Permanent.YouCtrl | "
                                                               "Execute$ TrigChange | TriggerZones$ ") +
                                                zone);
         EXPECT_TRUE(spec.unsupported.isEmpty()) << zone << ": " << spec.unsupported.join(",").toStdString();
     }
-    const rules::TriggerSpec stack =
-        specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ T | TriggerZones$ Stack");
-    EXPECT_FALSE(stack.unsupported.isEmpty());
+    const rules::TriggerSpec ante = specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ T | TriggerZones$ Ante");
+    EXPECT_FALSE(ante.unsupported.isEmpty());
 }
 
 TEST(TurnedFaceUpSpec, CauseIsJudgedFromTheWatchersSide)

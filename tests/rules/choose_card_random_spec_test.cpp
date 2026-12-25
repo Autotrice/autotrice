@@ -41,11 +41,16 @@ TEST(ChooseCardRandomSpecTest, RandomSpecFlagIsSet)
 TEST(ChooseCardRandomSpecTest, OtherRandomFormsStayManual)
 {
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ False"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | ChoiceZone$ Library"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.OppCtrl | AtRandom$ True | ChoiceZone$ Library"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | Amount$ Random"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Permanent | AtRandom$ True | IncludeSpellsOnStack$ True"));
     EXPECT_FALSE(supported("ChooseCard | ChooseEach$ Creature & Land | Choices$ Permanent | AtRandom$ True"));
+}
+
+TEST(ChooseCardRandomSpecTest, ARandomPickReadsAnyLibrary)
+{
+    // Nobody is shown the pool: the server draws it, so the library and the selector's controller words are read.
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature | AtRandom$ True | ChoiceZone$ Library"));
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.OppCtrl | AtRandom$ True | ChoiceZone$ Library"));
 }
 
 TEST(ChooseCardRandomSpecTest, TgtZoneReadsTheGraveyardOnly)
@@ -80,24 +85,34 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     const auto reasonsOf = [](const char *text) {
         return ChooseCardSpec::parse(ScriptAbility::parse(QString::fromLatin1(text))).reasons;
     };
-    // the whole library, an alternative that is not remembered, a negated remembered, and an unscoped random pick
+    // the whole library, an alternative that is not remembered, a negated remembered
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature.IsRemembered,Land | ChoiceZone$ Library").contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.YouOwn+!IsRemembered | ChoiceZone$ Library").contains(zone));
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Land | ChoiceZone$ Library | AtRandom$ True").contains(zone));
-    // another player choosing, or reading another player's library
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
-                    .contains(zone));
-    // a targeted opponent chooses from the caster's remembered library (Thran Tome), so that shape is read
+    // a random pick reveals nothing: any library is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | Choices$ Land | ChoiceZone$ Library | AtRandom$ True").contains(zone));
+    // an opponent, named or targeted, chooses from the caster's remembered cards (Thran Tome), so that shape is read
+    EXPECT_FALSE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
+                     .contains(zone));
     EXPECT_FALSE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library")
                      .contains(zone));
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Library | ChoiceController$ "
                           "Remembered")
                     .contains(zone));
-    // a reveal of the pick is not emitted, and the other zones stay refused
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
-    // The command zone is a readable choice zone now.
+    // another chooser is offered every remembered card, so a line that keeps one player's cards is refused
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
+    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
+                          "ControlledByPlayer$ Chooser")
+                    .contains(zone));
+    // the pick is revealed since #2989, but a reveal doesn't open the rest of the library
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
+                          "Reveal$ True"));
+    EXPECT_FALSE(supported("ChooseCard | Choices$ Creature | ChoiceZone$ Library | Reveal$ True"));
+    // The sideboard (outside the game) is a readable choice zone now, like the command zone.
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
     EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));
 }
 

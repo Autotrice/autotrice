@@ -1,0 +1,101 @@
+# name: Miirym Bracket 3
+# commander: Miirym, Sentinel Wyrm
+# tier: seed
+1 Miirym, Sentinel Wyrm
+1 Ancient Bronze Dragon
+1 Ancient Copper Dragon
+1 Ancient Silver Dragon
+1 Arcane Signet
+1 Arena of Glory
+1 Arid Mesa
+1 Auton Soldier
+1 Balefire Dragon
+1 Beast Within
+1 Birds of Paradise
+1 Bloom Tender
+1 Boseiju, Who Endures
+1 Breeding Pool
+1 Carpet of Flowers
+1 Cavern of Souls
+1 Chaos Warp
+1 Cinder Glade
+1 City of Brass
+1 Command Tower
+1 Commercial District
+1 Cultivate
+1 Cyclonic Rift
+1 Defense of the Heart
+1 Deflecting Swat
+1 Delighted Halfling
+1 Doors of Durin
+1 Doubling Season
+1 Dragon Tempest
+1 Fanatic of Rhonas
+1 Farseek
+1 Finale of Devastation
+1 Force of Vigor
+2 Forest
+1 Ganax, Astral Hunter
+1 Garruk's Uprising
+1 Gemstone Caverns
+1 Ghostly Flicker
+1 Gilded Lotus
+1 Goldspan Dragon
+1 Gwenna, Eyes of Gaea
+1 Haven of the Spirit Dragon
+1 Hedge Maze
+1 Hellkite Tyrant
+1 Heroic Intervention
+1 Homeward Path
+1 Horizon of Progress
+1 Island
+1 Ketria Triome
+1 Kindred Discovery
+1 Klauth, Unrivaled Ancient
+1 Last March of the Ents
+1 Lathliss, Dragon Queen
+1 Lightning Greaves
+1 Llanowar Elves
+1 Mana Confluence
+1 Mana Drain
+1 Misty Rainforest
+2 Mountain
+1 Old Gnawbone
+1 Otawara, Soaring City
+1 Path of Ancestry
+1 Pongify
+1 Reflecting Pool
+1 Rejuvenating Springs
+1 Return of the Wildspeaker
+1 Rhystic Study
+1 Rhythm of the Wild
+1 Rising of the Day
+1 Roaming Throne
+1 Rootbound Crag
+1 Scalding Tarn
+1 Scourge of Valkas
+1 Scourge of the Throne
+1 Selvala, Heart of the Wilds
+1 Shared Summons
+1 Skyshroud Claim
+1 Smuggler's Surprise
+1 Sol Ring
+1 Somberwald Sage
+1 Spark Double
+1 Spinerock Knoll
+1 Steam Vents
+1 Stomping Ground
+1 Temur Ascendancy
+1 Terror of the Peaks
+1 The Great Henge
+1 The One Ring
+1 Three Visits
+1 Thundering Falls
+1 Training Center
+1 Twinflame Tyrant
+1 Untimely Malfunction
+1 Utvara Hellkite
+1 Virtue of Knowledge // Vantress Visions
+1 Warstorm Surge
+1 Wooded Foothills
+1 Yavimaya, Cradle of Growth

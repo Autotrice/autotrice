@@ -379,9 +379,12 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
     // automated by #1364 (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
-            .isEmpty());
+    // automated by #3398: an opponent of the controller gains control.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ NonsenseController"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
@@ -588,7 +591,9 @@ TEST_F(GainControlTest, ACardThatLeftIsPrunedAndUndoIsRefused)
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
     game->setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the spell and the bear
+    // CR 400.3: the stolen bear goes to its owner's graveyard, not the taker's.
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // the spell
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // the bear
 }
 
 TEST_F(GainControlTest, StealingTwiceInATurnReturnsTheCardToTheFirstController)

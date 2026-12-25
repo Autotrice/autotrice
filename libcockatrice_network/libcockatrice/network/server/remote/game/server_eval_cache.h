@@ -33,7 +33,7 @@ namespace serverrules
 /**
  * Per-thread, strictly read-only evaluation cache valid only inside a BoardEvalScope.
  * Never spans mutations (Layer 2 moves, attribute writes, SBA moves, or trigger offer creation).
- * Callers with re-entrancy guards (abilityLossWalkActive, keywordWalkActive, isGrantingTypes)
+ * Callers with re-entrancy guards (abilityLossWalkActive, keywordWalkActive, isGrantingTypes, goadFillActive)
  * MUST check those guards before reading or writing per-card results.
  */
 struct BoardEvalCache
@@ -71,6 +71,9 @@ struct BoardEvalCache
         bool built = false;
         rules::CardFacts::NameRef yourGraveyardNames;
         rules::CardFacts::NameRef roomYouCtrlNames;
+        /// `SharesColorWith TopOfLibrary`: the colours of this player's library top card, read once per command.
+        bool topLibraryBuilt = false;
+        rules::CardFacts::ColorRef topLibraryColorRef;
         QStringList allBattlefieldNames;
         QHash<QString, int> nameCounts;
         int unknownNameCards = 0;
@@ -113,6 +116,8 @@ struct BoardEvalCache
     std::optional<bool> hasKeywordGrant;
     /// Some `Event$ ProduceMana` line on the board may change the type of mana a permanent makes (CR 106.7).
     std::optional<bool> manaTypeReplaced;
+    /// Some static or effect on the board is a `Goad$` line, or may grant one: `IsGoaded` is read only then.
+    std::optional<bool> anyGoadStatic;
 
     bool staticIndexBuilt = false;
     QList<StaticCardRef> cardsWithStatics;

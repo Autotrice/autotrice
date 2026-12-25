@@ -1,9 +1,15 @@
 name: Server Tests
 
-# Coalesced post-merge check for the server rules work: a headless build (servatrice, the rules
-# libraries and every test target that does not need the desktop client or Oracle) and a ctest
-# run on pushes to develop (with cancel-in-progress: false so running jobs finish). No Qt GUI client, no Oracle,
+# Check for every PR and for develop and main themselves: a headless build (servatrice, the rules libraries and every
+# test target that does not need the desktop client or Oracle) and a ctest run. No Qt GUI client, no Oracle,
 # no CodeQL, no packaging.
+#
+#   libraries  compiles the objects that several shards need, so they are compiled once
+#   shards     each builds its share of the test programs and runs the tests in them
+#   result     "Headless server tests": passes only if every job above did and every test ran exactly once
+#
+# .ci/server_test_shards.py decides who builds what. To use more or fewer machines, change a matrix below;
+# there is no list of tests to update.
 
 permissions:
   contents: read
@@ -12,124 +18,235 @@ on:
   push:
     branches:
       - develop
+      - main
+  # No path filter: "Headless server tests" is meant to be a required check, and a PR it never runs on could not merge.
+  # Draft PRs are not built: every job is skipped and takes no runner, so an agent that pushes a draft again and again
+  # does not hold up everyone else's checks. Marking the PR ready for review (ready_for_review) starts the real run,
+  # and a draft cannot be merged before then.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
+      - develop
       - main
   workflow_dispatch:
 
+# A newer commit replaces the running check of a branch or PR. Once started, a run on develop or main always finishes.
 concurrency:
   group: "${{ github.workflow }} @ ${{ github.ref }}"
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
+
+env:
+  # Far more than one build needs. ccache must not evict during a build; what the build did not use is
+  # dropped before the cache is passed on.
+  CCACHE_MAXSIZE: 6G
+  CCACHE_COMPRESS: "1"
+  CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
+  SHARDS: 6
 
 jobs:
-  server-tests:
-    name: Headless server tests
+  libraries:
+    name: Libraries ${{ matrix.part }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    # A cold build (empty ccache) runs past 45 minutes; 120 leaves room for it and the tests.
-    timeout-minutes: 120
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 2G
-      CCACHE_COMPRESS: "1"
-      CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        part: [1, 2, 3, 4]
 
     steps:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: "Install dependencies"
-        shell: bash
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ccache \
-            cmake \
-            g++ \
-            libgl-dev \
-            libgtest-dev \
-            liblzma-dev \
-            libmariadb-dev-compat \
-            libprotobuf-dev \
-            libssl-dev \
-            ninja-build \
-            protobuf-compiler \
-            qt6-base-dev \
-            qt6-tools-dev \
-            qt6-tools-dev-tools \
-            qt6-l10n-tools \
-            qt6-svg-dev \
-            qt6-websockets-dev \
-            zlib1g-dev
+      - name: "Set up the build"
+        uses: ./.github/actions/server-tests-setup
 
-      # Restore and save are separate steps so the cache is saved after the build even when a later
-      # step (tests, sim gate) fails or the job times out; the combined actions/cache only saves on
-      # success. The key is unique per run (caches are immutable); restore falls back to the newest
-      # cache from this ref, then from any ref (PR runs can read develop's cache).
-      - name: "Restore ccache"
-        uses: actions/cache/restore@v6
+      - name: "Compile shared objects"
+        shell: bash
+        run: |
+          python3 .ci/server_test_shards.py libs --shards "$SHARDS" \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
+          xargs -a targets.txt ninja -C build
+          ccache -s
+
+      - name: "Pack compiler cache"
+        shell: bash
+        run: |
+          ccache --evict-older-than "$(( $(date +%s) - BUILD_STARTED ))s"
+          tar -cf ccache.tar .ccache
+
+      - name: "Upload compiler cache"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: .ccache
-          key: ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-
-            ccache-server-tests-${{ runner.os }}-
+          name: ccache-libraries-${{ matrix.part }}
+          path: ccache.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
 
-      - name: "Zero ccache stats"
+  shards:
+    name: Shard ${{ matrix.shard }}
+    needs: libraries
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep SHARDS above equal to the number of entries; the first step checks it.
+        shard: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      - name: "Check the number of shards"
         shell: bash
-        run: ccache -z || true
+        run: test "$SHARDS" = "${{ strategy.job-total }}"
 
-      - name: "Configure"
-        shell: bash
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
-            -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: "Build server, rules libraries and tests"
+      - name: "Set up the build"
+        uses: ./.github/actions/server-tests-setup
+
+      - name: "Download the libraries' compiler cache"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ccache-libraries-*
+          path: ccache-libraries
+
+      - name: "Build this shard"
         id: build
         shell: bash
         run: |
-          # "all" under this configuration is servatrice plus every test target that does not
-          # need the client or Oracle: the rules tests, the movecard_tests suite and, once it
-          # exists, scenario_runner.
-          cmake --build build
-          ccache -s || true
-
-      - name: "Save ccache"
-        # always(): save whatever was compiled, even if the build failed or was cut short.
-        if: always()
-        uses: actions/cache/save@v6
-        with:
-          path: .ccache
-          key: ccache-server-tests-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
-
-      - name: "Build scenario_runner (if the target exists)"
-        shell: bash
-        run: |
-          if cmake --build build --target help | grep -q '^scenario_runner'; then
-            cmake --build build --target scenario_runner
-          else
-            echo "scenario_runner target not present on this branch, skipping"
+          mkdir -p ccache-libraries # the download makes no folder when there is nothing to download
+          archives=$(find ccache-libraries -name ccache.tar)
+          if [ -z "$archives" ]; then
+            echo "::error::The library jobs' compiler caches are gone (they are kept for a day). Re-run all jobs."
+            exit 1
           fi
+          for archive in $archives; do tar -xf "$archive"; done
+          rm -rf ccache-libraries
+          ccache -z
+          python3 .ci/server_test_shards.py shard \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
+          xargs -a targets.txt ninja -C build
+          ccache -s
 
       - name: "Run tests"
         shell: bash
-        run: ctest --test-dir build --output-on-failure -LE bench -j "$(nproc)"
+        run: |
+          python3 .ci/server_test_shards.py test \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
 
       - name: "Sim gate (sim_runner Tier A)"
-        # Runs whenever the build succeeded, even if "Run tests" failed, so the gate reports its own
-        # result instead of being skipped behind unrelated ctest failures. A failure here still fails the job.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Runs on the shard that built sim_runner, whenever the build succeeded, even if "Run tests" failed, so
+        # the gate reports its own result instead of being skipped behind unrelated ctest failures. A failure
+        # here still fails the job.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.has_sim == 'true' }}
         shell: bash
         run: |
           # Tier A = the synthetic 4-player pod (clean-room scripts in tests/sim/fixtures), 8 turns x 3
           # fixed seeds. Run it as its own step so a 4P runtime regression is named in the job log, with
           # per-game telemetry and wall time. Tier B needs FORGE_CARDSFOLDER and stays out of CI.
-          start=$(date +%s)
-          rc=0
-          build/tests/sim/sim_runner --gtest_filter='*TierASyntheticPod*' || rc=$?
-          echo "sim_runner Tier A wall time: $(( $(date +%s) - start )) s (exit $rc)"
-          exit "$rc"
+          # CTest has these three games as PodTest.TierASyntheticPod too: the same program, seeds and checks. So "Run
+          # tests" leaves them to this step, which plays each once, alone, with CTest's time limit. Nothing compared
+          # the two rounds. The undo and adversarial games (Suite 3) are other tests and stay in "Run tests"; they
+          # skip themselves unless SIM_SUITE3=1.
+          python3 .ci/server_test_shards.py gate \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
+
+      - name: "Add build times to the report"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p reports
+          cp build/.ninja_log "reports/ninja-log-${{ matrix.shard }}.txt"
+
+      - name: "Upload report"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ matrix.shard }}
+          path: reports
+          retention-days: 7
+          overwrite: true
+
+      # Only develop saves the cache, so only develop has to collect it.
+      - name: "Pack compiler cache"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/develop' }}
+        shell: bash
+        run: |
+          ccache --evict-older-than "$(( $(date +%s) - BUILD_STARTED ))s"
+          tar -cf ccache.tar .ccache
+
+      - name: "Upload compiler cache"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/develop' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ccache-shard-${{ matrix.shard }}
+          path: ccache.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  result:
+    # The one check to require: it always runs, and anything but success above makes it fail. On a draft PR it is
+    # skipped with the rest, and the run that marking the PR ready starts gives the result.
+    name: Headless server tests
+    needs: [libraries, shards]
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "Download reports"
+        # Without any report this step may fail; the next one then says what is missing.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+
+      - name: "Check that every shard passed and no test is missing"
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .ci/server_test_shards.py verify
+
+  save-cache:
+    name: Save compiler cache
+    needs: [libraries, shards]
+    # Failing tests are fine, an incomplete build is not: the first step wants the cache of every shard.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/develop' && needs.libraries.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: "Download the shards' compiler caches"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ccache-shard-*
+          path: parts
+
+      - name: "Merge them"
+        id: merge
+        shell: bash
+        run: |
+          mkdir -p parts
+          archives=$(find parts -name ccache.tar)
+          found=$(wc -w <<< "$archives")
+          if [ "$found" != "$SHARDS" ]; then
+            echo "::notice::Only $found of $SHARDS shards finished building; keeping the previous cache."
+            exit 0
+          fi
+          for archive in $archives; do tar -xf "$archive"; done
+          du -sh .ccache
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+
+      - name: "Save compiler cache"
+        if: steps.merge.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: server-tests-ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}

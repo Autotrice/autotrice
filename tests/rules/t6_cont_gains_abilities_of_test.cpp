@@ -59,8 +59,11 @@ TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 
 TEST(T6ContGainsAbilitiesOfTest, ALinkSelectorNamesTheLink)
 {
-    const QStringList reasons = reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature.ExiledWithSource | "
-                                                                  "GainsAbilitiesOfZones$ Exile"));
+    // Since #2904 the cards exiled with the source are read in exile (Dark Impostor), and only there.
+    const QStringList exiled = reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature.ExiledWithSource | "
+                                                                 "GainsAbilitiesOfZones$ Exile"));
+    EXPECT_TRUE(exiled.isEmpty()) << exiled.join(',').toStdString();
+    const QStringList reasons = reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature.ExiledWithSource"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("valid:Creature.ExiledWithSource"))) << reasons.join(',').toStdString();
     EXPECT_FALSE(hasGainsKeyReason(reasons)) << reasons.join(',').toStdString();
 }

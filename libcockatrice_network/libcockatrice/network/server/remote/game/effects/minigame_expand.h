@@ -19,6 +19,7 @@
 // the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -233,6 +234,10 @@ struct PileState
     QList<Server_Card *> all;
     QList<Server_Card *> chosen;
     QList<Server_Card *> unchosen;
+    /// The pool was gathered by ValidCards$, so it is not itself part of the remembered set.
+    bool gathered = false;
+    QList<Server_Card *> before; ///< remembered before the split
+    bool producedBefore = false;
 };
 
 class PileNoteEffect : public PlannedEffect
@@ -253,11 +258,16 @@ private:
     QString name;
 };
 
-inline QString pileLabel(const QList<Server_Card *> &cards)
+inline QString pileLabel(const QList<Server_Card *> &cards, bool hidden = false)
 {
+    if (hidden) {
+        // Hidden pile: only its size is shown, never the names.
+        const int n = int(cards.size());
+        return n == 1 ? QStringLiteral("1 face-down card") : QStringLiteral("%1 face-down cards").arg(n);
+    }
     QStringList names;
     for (const Server_Card *c : cards) {
-        names.append(c->getName());
+        names.append(effecthandlers::nameOf(c)); // a face-down permanent is never named
     }
     return names.isEmpty() ? QStringLiteral("(no cards)") : names.join(QStringLiteral(", "));
 }
@@ -343,10 +353,29 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
-            ctx.remembered->cards =
-                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ? it->chosen : it->all;
+            const bool rememberChosen =
+                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+            if (it->gathered) {
+                // The ValidCards$ pool was only gathered for the split: what was remembered before stays, and
+                // RememberChosen$ True adds the chosen pile to it (each RepeatEach pass adds its own).
+                ctx.remembered->cards = it->before;
+                if (rememberChosen) {
+                    for (Server_Card *card : it->chosen) {
+                        if (!ctx.remembered->cards.contains(card)) {
+                            ctx.remembered->cards.append(card);
+                        }
+                    }
+                    // An empty pile is still a known set, also after the pass is over.
+                    ctx.remembered->producedExplicitly = true;
+                }
+                ctx.remembered->produced = it->producedBefore || rememberChosen;
+            } else {
+                // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
+                ctx.remembered->cards = rememberChosen ? it->chosen : it->all;
+                ctx.remembered->produced = true;
+            }
             states.remove(ctx.remembered);
+            return {};
         }
         ctx.remembered->produced = true;
         return {};
@@ -363,6 +392,9 @@ public:
 private:
     QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        PileState state;
+        state.before = ctx.remembered->cards;
+        state.producedBefore = ctx.remembered->produced;
         const bool fromTargets = link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Targeted");
         if (fromTargets) {
             // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
@@ -378,6 +410,51 @@ private:
             }
             ctx.remembered->cards = cards;
             ctx.remembered->produced = true;
+        } else if (link.has(QStringLiteral("ValidCards")) && link.param(QStringLiteral("DefinedCards")).isEmpty()) {
+            // ValidCards$ + Zone$: every card of that zone the selector names, whoever holds it. A pass of a
+            // RepeatEach frames its player as the remembered one, so `RememberedPlayerCtrl` reads that player's cards.
+            const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+            const char *zoneName = zoneWord == QLatin1String("Graveyard")     ? ZoneNames::GRAVE
+                                   : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                                                                              : nullptr;
+            if (!zoneName || !selector.isSupported() || !ctx.library) {
+                return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
+            }
+            QList<Server_Card *> cards;
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
+                        (ctx.isLeaving && ctx.isLeaving(card))) {
+                        continue;
+                    }
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,
+                                                                  false, ctx.sourcePermanent);
+                    // The pass frame holds the iteration's player among the remembered ones.
+                    effectsupport::applyRememberedPlayers(facts, ctx.remembered, player);
+                    if (zoneWord == QLatin1String("Graveyard")) {
+                        facts.offBattlefield = true;
+                        facts.ownerKnown = true; // a graveyard card is in its owner's zone
+                        facts.ownerId = player->getPlayerId();
+                        facts.youOwn = player == ctx.caster;
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is one of the cards to separate; resolve it by "
+                                              "hand")
+                            .arg(effecthandlers::nameOf(card));
+                    }
+                    if (m == rules::Match::Yes) {
+                        cards.append(card);
+                    }
+                }
+            }
+            ctx.remembered->cards = cards;
+            ctx.remembered->produced = true;
+            state.gathered = true;
         } else if (!ctx.remembered->produced) {
             return QStringLiteral("the cards to separate are not known here; resolve it by hand");
         }
@@ -399,8 +476,13 @@ private:
         } else if (!playerFor(chooserWord, ctx, chooser, why, waiting)) {
             return waiting ? QString() : why;
         }
-        PileState state;
         state.all = ctx.remembered->cards;
+        // FaceDown$ One hides pile 1 (the picked cards) and True hides both: a hidden pile is named by its size
+        // only, in the chooser's prompt and in the note everyone reads. The separator sees the cards in the split
+        // prompt, so they are told which pile will be face down.
+        const QString faceDown = link.param(QStringLiteral("FaceDown")).trimmed();
+        const bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True");
+        const bool hidePile2 = faceDown == QLatin1String("True");
         const int n = int(state.all.size());
         if (n > 0) {
             PromptSpec split;
@@ -410,11 +492,15 @@ private:
             split.max = n;
             split.text =
                 QStringLiteral("Separate the cards into two piles: pick the cards for pile 1, the rest make pile 2");
+            if (hidePile1) {
+                split.text += hidePile2 ? QStringLiteral(" (both piles will be face down)")
+                                        : QStringLiteral(" (pile 1 will be face down)");
+            }
             for (Server_Card *c : state.all) {
                 auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
                 PromptOption o;
                 o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId());
-                o.label = c->getName();
+                o.label = effecthandlers::nameOf(c);
                 o.playerId = holder->getPlayerId();
                 o.zoneName = c->getZone()->getName();
                 o.cardId = c->getZone()->getName() == QLatin1String(ZoneNames::DECK)
@@ -433,26 +519,29 @@ private:
                 (inFirst ? state.chosen : state.unchosen).append(c);
             }
             // state.chosen holds pile 1 until the chooser answers.
+            const QString pile1Label = pileLabel(state.chosen, hidePile1);
+            const QString pile2Label = pileLabel(state.unchosen, hidePile2);
             PromptSpec pick;
             pick.kind = PromptSpec::PickMode;
             pick.responderId = chooser->getPlayerId();
             pick.text = QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator));
-            pick.options = {{QStringLiteral("pile1"), QStringLiteral("Pile 1: %1").arg(pileLabel(state.chosen))},
-                            {QStringLiteral("pile2"), QStringLiteral("Pile 2: %1").arg(pileLabel(state.unchosen))}};
+            pick.options = {{QStringLiteral("pile1"), QStringLiteral("Pile 1: %1").arg(pile1Label)},
+                            {QStringLiteral("pile2"), QStringLiteral("Pile 2: %1").arg(pile2Label)}};
             pick.min = 1;
             pick.max = 1;
             QStringList answer;
             if (!ctx.ask(pick, answer)) {
                 return {};
             }
-            if (answer.value(0) == QLatin1String("pile2")) {
+            const bool pickedPile2 = answer.value(0) == QLatin1String("pile2");
+            if (pickedPile2) {
                 std::swap(state.chosen, state.unchosen);
             }
             out.effects.append(std::make_shared<PileNoteEffect>(
                 ctx.caster,
                 QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
-                    .arg(playerName(separator), playerName(chooser), pileLabel(state.chosen),
-                         pileLabel(state.unchosen)),
+                    .arg(playerName(separator), playerName(chooser), pickedPile2 ? pile2Label : pile1Label,
+                         pickedPile2 ? pile1Label : pile2Label),
                 effecthandlers::nameOf(ctx.spell)));
         }
         states.insert(ctx.remembered, state);

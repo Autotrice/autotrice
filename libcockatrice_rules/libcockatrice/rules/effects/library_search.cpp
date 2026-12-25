@@ -10,6 +10,7 @@
 // `Shuffle$ False` (a later link shuffles) stay manual and report `zone:` / `param:` reasons.
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../static_condition.h"
@@ -29,6 +30,11 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
         return reasons;
     }
     const QString text = ability.param(QStringLiteral("ChangeNum")).trimmed();
+    if (text == QLatin1String("All") || text == QLatin1String("Any")) {
+        // T8-599: every card the pick offers. A RepeatEach pass plans its own pick this way when the
+        // count is only the size of that pick's pool, and the handler caps the pick at the pool.
+        return reasons;
+    }
     bool ok = false;
     const int n = text.toInt(&ok);
     if (ok) {
@@ -90,9 +96,14 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
     if (text.startsWith(QLatin1String("MANDATORY "))) {
         text = text.mid(10).trimmed();
     }
-    // Only a library search runs the destination choice today: a targeted return's plan is in the zone handler,
-    // which this slice doesn't own.
-    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+    // A library search and a targeted return from a graveyard (T8-442: the zone handler picks the destination while
+    // planning) run the destination choice; any other origin stays manual.
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const bool targetedGraveReturn = origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("ValidTgts")) &&
+                                     !ability.has(QStringLiteral("Defined")) &&
+                                     !ability.has(QStringLiteral("Chooser")) &&
+                                     !ability.has(QStringLiteral("DefinedPlayer"));
+    if (origin != QLatin1String("Library") && !targetedGraveReturn) {
         reasons.append(QStringLiteral("param:ChangeZone.DestAltSVar"));
         return reasons;
     }
@@ -261,6 +272,45 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedToPlayer")};
 }
 
+/// CONNECT: `AttachAfter$ <selector>` on a search of a library onto the battlefield: the one found card enters, then
+/// the searcher picks a host among the permanents the selector names and it is attached there (Quest for the Holy
+/// Relic, Stonehewer Giant). The host is picked after the card pick, so the search must find exactly one card; the
+/// selector is read by the server when the search is planned. Another destination, several cards, a fixed
+/// `AttachedTo$`/`AttachedToPlayer$` host or a `GainControl$` (whose controller is not the searcher) stay manual.
+QStringList attachAfterSearchReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AttachAfter"))) {
+        return {};
+    }
+    const QString selector = ability.param(QStringLiteral("AttachAfter")).trimmed();
+    bool ok = !selector.isEmpty() && ValidSelector::parse(selector).isSupported() &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+              ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1") &&
+              !ability.has(QStringLiteral("AttachedTo")) && !ability.has(QStringLiteral("AttachedToPlayer")) &&
+              !ability.has(QStringLiteral("GainControl")) && !ability.has(QStringLiteral("DefinedPlayer"));
+    for (const char *key : {"Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachAfter")};
+}
+
+/// `AtRandom$ True` on a search: the server takes the found cards itself instead of asking. Only True is read, and a
+/// pick a player would shape (an order, a chooser, different names, one per EACH type, a second origin, an attached
+/// host) stays manual.
+QStringList atRandomSearchReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AtRandom"))) {
+        return {};
+    }
+    const bool atRandom = ability.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
+    const bool shaped = ability.has(QStringLiteral("Reorder")) || ability.has(QStringLiteral("Chooser")) ||
+                        ability.has(QStringLiteral("DifferentNames")) ||
+                        !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty() ||
+                        ability.has(QStringLiteral("OriginAlternative")) || ability.has(QStringLiteral("AttachedTo")) ||
+                        ability.has(QStringLiteral("AttachAfter"));
+    return atRandom && !shaped ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AtRandom")};
+}
+
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -287,6 +337,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "NoReveal",
                                        "AttachedTo",
                                        "AttachedToPlayer",
+                                       "AttachAfter",
                                        "ExileFaceDown",
                                        "GainControl",
                                        "ForgetChanged",
@@ -297,7 +348,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "DestAltSVarCompare",
                                        "AlreadyRevealed",
                                        "WithCountersType",
-                                       "WithCountersAmount"};
+                                       "WithCountersAmount",
+                                       "AtRandom",
+                                       "ChooseFromDefined"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -311,7 +364,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         allowed.insert(QStringLiteral("Optional"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // The search's pool is the top third of the library (Assemble the Team); any other Defined$ pool stays manual.
+    if (ability.has(QStringLiteral("ChooseFromDefined")) &&
+        topFractionOfLibraryDivisor(ability.param(QStringLiteral("ChooseFromDefined"))) == 0) {
+        reasons.append(QStringLiteral("param:ChangeZone.ChooseFromDefined"));
+    }
     reasons.append(reorderReasons(ability));
+    reasons.append(atRandomSearchReasons(ability));
     // Z6: a search may always be declined (failing to find is allowed), so Optional$ True/You adds nothing; another
     // value would name a decider the search doesn't ask.
     if (ability.has(QStringLiteral("Optional"))) {
@@ -324,11 +383,10 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
     // Bribery). Only the caster taking the found card onto the battlefield is read.
     if (ability.has(QStringLiteral("GainControl"))) {
-        const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
-        if ((gain != QLatin1String("True") && gain != QLatin1String("You")) ||
-            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
-            reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
-        }
+        // A named single player (`Targeted`, `ParentTarget`...) takes the card too (Yavimaya Dryad): the server
+        // resolves it when the search is planned.
+        reasons.append(gainControlReasons(ability, ability.param(QStringLiteral("Destination")).trimmed(),
+                                          QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     }
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();
@@ -387,6 +445,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     reasons.append(destAltSVarReasons(ability, svars)); // T8-131
     reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
+    reasons.append(attachAfterSearchReasons(ability));
     if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
         const QString val = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
         if (val != QLatin1String("True") && val != QLatin1String("False")) {
@@ -401,12 +460,14 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
         }
     }
-    // NO-SHUFFLE: like `Shuffle$ False`, the shuffle has to come from a later link.
+    // NO-SHUFFLE: like `Shuffle$ False`, the shuffle has to come from a later link, unless the pick is random: a
+    // random pick reads no order, so it needs no shuffle at all.
+    const bool randomPick = ability.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("NoShuffle"))) {
         const QString val = ability.param(QStringLiteral("NoShuffle")).trimmed();
         if (val != QLatin1String("True") && val != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:ChangeZone.NoShuffle"));
-        } else if (val == QLatin1String("True") && !laterLinkShuffles(ability, svars)) {
+        } else if (val == QLatin1String("True") && !randomPick && !laterLinkShuffles(ability, svars)) {
             reasons.append(QStringLiteral("zone:ChangeZone.NoShuffle"));
         }
     }
@@ -441,8 +502,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("LibraryPosition")) && destination != QLatin1String("Library")) {
         reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
     }
+    // A search that puts the pick on top or at the bottom may also remember it (Sunforger: put it on top, then cast
+    // the remembered card). Any other position stays manual; the handler reads only 0 and -1 here.
     if (ability.has(QStringLiteral("LibraryPosition")) && remember) {
-        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // one or the other
+        const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+        if (position != QLatin1String("0") && position != QLatin1String("-1")) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        }
     }
     for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Shuffle")}) {
         if (!ability.has(key)) {

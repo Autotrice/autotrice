@@ -223,6 +223,13 @@ const char *kScripts[][2] = {
              "Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Gear\nSVar:Gear:Mode$ "
               "Continuous | Affected$ Land.YouCtrl | AddType$ Artifact\n"},
+    // An Effect made by a permanent grants the type that permanent chose.
+    {"tidecaller",
+     "Name:Test Tidecaller\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\nT:Mode$ SpellCast | ValidCard$ Creature | "
+     "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigEffect | TriggerDescription$ Whenever you "
+     "cast a creature spell, lands you control become the chosen type until end of turn.\n"
+     "SVar:TrigEffect:DB$ Effect | StaticAbilities$ Tide\nSVar:Tide:Mode$ Continuous | Affected$ Land.YouCtrl | "
+     "AddType$ ChosenType | RemoveLandTypes$ True\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land Forest\n"},
 };
 
@@ -271,7 +278,7 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Mire", "Test Relic", "Test Mire", "Test Meadow", "Test Meadow"}) {
+    for (const char *name : {"Test Mire", "Test Relic", "Test Mire", "Test Meadow", "Test Meadow", "Test Tidecaller"}) {
         deck.addCard(name, "main"); // EFFECT-TYPES
     }
     return deck.writeToString_Native().toStdString();
@@ -1387,10 +1394,12 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     const char *owned = "SP$ Effect | ValidTgts$ Opponent | EffectOwner$ Targeted | StaticAbilities$ Pump";
     EXPECT_TRUE(parse(owned).supported());
     EXPECT_TRUE(parse(owned).ownedByTarget);
-    for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump"}) {
-        EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
-    }
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump")
+                    .reasons.contains("param:Effect.EffectOwner"));
+    // With no target of its own the link names the player an earlier link targeted (Moonhold's second Effect).
+    const char *earlier = "DB$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump";
+    EXPECT_TRUE(parse(earlier).supported());
+    EXPECT_FALSE(parse(earlier).ownedByTarget);
     // Duration$ is judged by the Effect family, not the owner word.
     EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
                       "StaticAbilities$ Pump")
@@ -1735,6 +1744,25 @@ TEST_F(EffectStaticTest, AnAddCardTypeEffectKeepsCardTypeTestsHonest)
     EXPECT_TRUE(types.contains("Forest"));
 }
 
+TEST_F(EffectStaticTest, AnEffectGrantsTheTypeItsSourceChose)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    put(players[0], "Test Tidecaller", ZoneNames::TABLE)->setChosenType(QStringLiteral("Swamp"));
+    Server_Card *bearSpell = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCardCmd(players[0], bearSpell, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QStringList types = serverrules::factsOf(server.library, mine, true).types;
+    EXPECT_TRUE(types.contains("Swamp"));
+    EXPECT_FALSE(types.contains("Forest"));
+}
+
 TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
 {
     const auto reasons = [](const QString &line) {
@@ -1744,7 +1772,16 @@ TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
     };
     EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True").isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ ChosenType").isEmpty());
+    // The type the effect's source chose is read from that card (typeGrantsOf). A spell keeps its choice only while it
+    // resolves, so a spell that chooses and then makes such an effect stays manual.
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ ChosenType").isEmpty());
+    const rules::CardScript charm = rules::CardScript::parse(
+        "Name:Test Type Charm\nManaCost:U\nTypes:Instant\nA:SP$ ChooseType | Type$ Basic Land | SubAbility$ DBEffect\n"
+        "SVar:DBEffect:DB$ Effect | StaticAbilities$ G\n"
+        "SVar:G:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ ChosenType\n");
+    const rules::FaceSupport support = rules::checkSupport(charm.faces.first());
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_FALSE(support.abilities.first().reasons.isEmpty());
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddType$ Artifact").isEmpty());
     // automated by #1863: the server measures the gate when it applies the grant (typeGrantsOf).
     EXPECT_TRUE(

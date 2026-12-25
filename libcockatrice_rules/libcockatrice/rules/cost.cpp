@@ -215,6 +215,13 @@ Cost Cost::parse(const QString &text)
                 part.kind = token;
                 cost.parts.append(part);
                 cost.unknownTokens.append(token);
+                // `XMin<N>` stays an unknown token (a spell or keyword cost that ignores the bound is refused); the
+                // readers that enforce or may ignore it (activated SetState) read xMin and drop the token.
+                bool minOk = false;
+                const int minimum = token.startsWith(QLatin1String("XMin")) ? token.mid(4).toInt(&minOk) : 0;
+                if (minOk && minimum >= 0) {
+                    cost.xMin = qMax(cost.xMin, minimum);
+                }
             }
         }
     }
@@ -263,6 +270,27 @@ std::optional<int> CostPart::loyaltyDelta() const
 bool CostPart::isLoyaltyX() const
 {
     return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
+}
+
+bool Cost::hasLoyaltyCost() const
+{
+    for (const CostPart &p : parts) {
+        // A third argument naming another permanent would not be the source's own loyalty.
+        const bool own = p.description.isEmpty() || p.description == QLatin1String("CARDNAME") ||
+                         p.description == QLatin1String("NICKNAME");
+        if (own && p.selector == QLatin1String("LOYALTY") &&
+            (p.kind == QLatin1String("AddCounter") || p.kind == QLatin1String("SubCounter"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isLoyaltyAbility(const ScriptAbility &line)
+{
+    return line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+               0 ||
+           Cost::parse(line.param(QStringLiteral("Cost"))).hasLoyaltyCost();
 }
 
 bool Cost::hasLoyaltyX() const
@@ -348,6 +376,7 @@ Cost Cost::plus(const Cost &extra, int times) const
         out.untap = out.untap || extra.untap;
         out.parts.append(extra.parts);
         out.unknownTokens.append(extra.unknownTokens);
+        out.xMin = qMax(out.xMin, extra.xMin);
     }
     out.empty = out.empty && extra.empty;
     return out;

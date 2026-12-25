@@ -72,6 +72,7 @@ class Server_AbstractParticipant;
 class ServerInfo_User;
 class ServerInfo_Game;
 class Server_AbstractUserInterface;
+class Event_GameLogNotice;
 class Event_GameStateChanged;
 class Server_DeckValidationStrategy;
 class Server_GameLifecycleStrategy;
@@ -256,6 +257,7 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -276,8 +278,10 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
+    quint64 draftSecret = 0;               ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
     QStringList draftSeats;      ///< once the draft starts, the seats it locked: no other player may join
     bool sealedCommander;        ///< the prerelease event is a sealed Commander event
@@ -318,8 +322,9 @@ private:
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
-    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check. True when the active player's hand is over
-    /// their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn.
+    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check (Commander rules). True when the active
+    /// player's hand is over their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn. An offered cleanup
+    /// trigger is held through cleanupTriggerHold instead.
     bool runCleanupHooks(GameEventStorage &ges);
     /// The maximum hand size of @p player now (statics included); -1 when unlimited.
     int handSizeLimit(Server_Player *player);
@@ -460,6 +465,11 @@ public:
     {
         return gameId;
     }
+    /// #3187: a secret per-game seed mixed into draft offers so they cannot be predicted in advance.
+    quint64 getDraftSecret() const
+    {
+        return draftSecret;
+    }
     QString getDescription() const
     {
         return description;
@@ -540,8 +550,48 @@ public:
     /// Ends the pending prompt (does nothing without one) and tells the table. @p reason is an
     /// Event_PromptClosed::Reason; a non-empty @p why also logs a RESOLVE_REFUSED notice.
     void closePrompt(int reason, const QString &why, GameEventStorage &ges);
+    /// Tells the table how the question @p pending ended. @p build makes the notice from the card name and @p why it is
+    /// given. When the question is about a hidden card, or @p why names one (a card in a hand, a library or a
+    /// sideboard, or a face-down one), only the player who was asked, or the caster, gets that name; the others get
+    /// the notice without it. Every notice about a question that ended goes through here, except a splice offer's,
+    /// which only its own player gets.
+    void enqueuePromptNotice(const PendingResolve &pending,
+                             const QString &why,
+                             const std::function<Event_GameLogNotice(const QString &, const QString &)> &build,
+                             GameEventStorage &ges) const;
+    /// What the reason of a refusal is about. Resolve: an effect that may have read cards in a hand or a library, so a
+    /// name that also belongs to a card in a hand counts as hidden. Public: a card in play or a player's own action, so
+    /// a name some public card has is public.
+    enum class RefusalAbout
+    {
+        Public,
+        Resolve
+    };
+    /// Tells the table that something @p actorId tried was refused. Every refusal that can name a hidden card (in a
+    /// hand, a library or a sideboard, or face down) goes through here. The actor gets @p notice as it is, unless its
+    /// reason names a card only another player knows. The others get it without the hidden name: "a card", no
+    /// hand card id and no reason when @p source, the card it is about, is hidden, and a neutral reason when only the
+    /// reason names one. Without a @p source, a card name in a Public refusal counts as hidden when only hidden cards
+    /// have it.
+    /// @p nameForOthers, when given, is the card name they get instead (a face-down spell).
+    void enqueueRefusal(const Event_GameLogNotice &notice,
+                        int actorId,
+                        const Server_Card *source,
+                        GameEventStorage &ges,
+                        RefusalAbout about = RefusalAbout::Public,
+                        const QString &nameForOthers = {}) const;
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
+    /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and
+    /// whoever sees their private events, is told of one: it is not the pending resolve and it blocks nobody else.
+    const PendingResolve *spliceOfferById(int promptId) const;
+    const PendingResolve *spliceOfferFor(int casterId, int cardId) const;
+    void openSpliceOffer(PendingResolve offer, GameEventStorage &ges);
+    /// @p reason is an Event_PromptClosed::Reason; a non-empty @p why also logs a notice, for the caster only.
+    void closeSpliceOffer(int promptId, int reason, const QString &why, GameEventStorage &ges);
+    /// At the end of a command: drops the offers whose spell has left the stack, tells the casters what an undo took
+    /// back or restored, and sends an offer again that another question had hidden.
+    void syncSpliceOffers(GameEventStorage &ges);
     void fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const;
     CombatState &getCombat();
     const CombatState &getCombat() const;
@@ -670,6 +720,16 @@ public:
     /// re-confirm replaces it, it never adds).
     void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
+    /// EXILED-BY-YOU: the controller of the effect being resolved right now, -1 outside a resolve. A card moved into
+    /// exile meanwhile is recorded as exiled by that player.
+    int getResolvingControllerId() const
+    {
+        return resolvingControllerId;
+    }
+    void setResolvingControllerId(int playerId)
+    {
+        resolvingControllerId = playerId;
+    }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
     {
@@ -704,6 +764,8 @@ public:
     /// CAST-OTHERS: removes the newest cast from this turn's history when it is @p playerId's; false when it is not
     /// (a later cast came after it, or the history dropped entries), changing nothing.
     bool forgetLastCast(int playerId);
+    /// How many spells @p playerId has cast this game (`Count$YouCastThisGame`).
+    int spellsCastThisGame(int playerId) const;
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
@@ -794,6 +856,30 @@ public:
     {
         return destroyDepth > 0;
     }
+    /// #3010: while one is alive, cards are being moved to take a resolve back, so a permanent returning to the stack
+    /// is the spell it was, not a new object.
+    class ResolveUndoScope
+    {
+    public:
+        explicit ResolveUndoScope(Server_Game *game) : game(game)
+        {
+            ++game->resolveUndoDepth;
+        }
+        ~ResolveUndoScope()
+        {
+            --game->resolveUndoDepth;
+        }
+        ResolveUndoScope(const ResolveUndoScope &) = delete;
+        ResolveUndoScope &operator=(const ResolveUndoScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a ResolveUndoScope is alive.
+    bool isUndoingResolve() const
+    {
+        return resolveUndoDepth > 0;
+    }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
@@ -804,10 +890,22 @@ public:
     /// @p firstCardInDrawStep: Drawn events, 1 for the first card the player drew in the draw step, 0 for another,
     /// -1 when not a draw in the draw step.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1, int firstCardInDrawStep = -1);
+    /// Notes counters of @p counterType (the server's name, "energy") put on player @p playerId: CounterAddedOnce
+    /// for a player. Nothing when automation is off or @p amount is not positive.
+    void notePlayerCounterEvent(int playerId, const QString &counterType, int amount);
+    /// Notes @p change counters of @p kind removed from (positive) or put back on (negative) player @p playerId this
+    /// turn, for `Count$CountersRemovedThisTurn`. Nothing when automation is off.
+    void notePlayerCountersRemoved(int playerId, const QString &kind, int change);
     /// Notes a permanent changing controller (Mode$ ChangesController); @p originalControllerId controlled it before.
     void noteControllerChanged(QObject *card, int originalControllerId);
     /// Notes day becoming night or night becoming day (Mode$ DayTimeChanges).
     void noteDayTimeChanged(DayTime before, DayTime after, int controllerId);
+    /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
+    /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
+    void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
+    /// CR 702.145: shows every Daybound/Nightbound permanent on a battlefield the face for the current day/night
+    /// state, recording each change in @p ges. @p noteEvents fires Transformed for each change (false on undo).
+    void showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents = true);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
     void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()
@@ -844,6 +942,22 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
+    /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
+    /// play once the move is done). Defined here because the events are private to this class.
+    void markLandPlayBatch(QObject *card, const QString &originZone)
+    {
+        for (TriggerEvent &event : pendingTriggerEvents) {
+            if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
+                continue;
+            }
+            for (ZoneBatchCard &entry : event.batch) {
+                if (entry.card == card) {
+                    entry.facts.landPlayCause = true;
+                }
+            }
+        }
+    }
     /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps, a
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.
@@ -865,6 +979,10 @@ public:
     QSet<int> getCitysBlessingHolders() const;
     void setCitysBlessing(int playerId, bool has, GameEventStorage &ges);
     void clearAllCitysBlessing(GameEventStorage &ges);
+    /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
+    QSet<int> notedPlayers(const QString &name) const;
+    void notePlayer(const QString &name, int playerId);
+    void clearNotedPlayers(const QString &name);
     /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).
     void passDesignationsFrom(int playerId, GameEventStorage &ges);
     Response::ResponseCode
@@ -960,6 +1078,13 @@ public:
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
     void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
+    /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
+    /// the place the card leaves, settleStackBuffs once it is in its new zone.
+    void holdStackBuffs(int playerId, int cardId, Server_Card *card);
+    void settleStackBuffs(Server_Card *card);
+    /// A resolve undo puts the spell's rules state back, zone-change count included; its buffs are still its own.
+    void restampStackBuffs(const Server_Card *card);
     /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
     /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
     const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;
@@ -972,6 +1097,9 @@ public:
     const QList<EffectStatic> &getEffectStatics() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
+    /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an
+    /// effect stays valid after the effect has ended.
+    void keepSpellCopy(const std::shared_ptr<Server_Card> &card);
     void removeEffectStatic(const EffectStatic &entry);
     void pruneEffectStatics();
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
@@ -1033,6 +1161,10 @@ public:
     {
         return turnsTaken.value(playerId);
     }
+    /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
+    QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
+    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
+    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;
@@ -1125,16 +1257,22 @@ public:
     /// Returns true when it halted.
     bool passTurn(bool force = false);
     /// Ends the turn. Commander rules: cleanup runs once and holds the turn while the active player's hand is over
-    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway.
+    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway. Any ruleset:
+    /// a trigger offered in the cleanup step also holds the turn until it is dealt with (CR 514.3a).
     void nextTurn(bool force = false);
     /// The player whose cleanup is held for discarding down to their maximum hand size; -1 when none.
     int handSizeHeldPlayer() const;
+    /// The player whose cleanup is held for an offered trigger still on the stack; -1 when none.
+    int cleanupTriggerHeldPlayer() const;
     /// A player's choice to keep an oversized hand: lifts the hold and finishes the turn. False when @p playerId is
     /// not the held player.
     bool keepHandSize(int playerId, GameEventStorage &ges);
     /// After a command: releases the hold once the held player's hand is within their (re-evaluated) limit.
     /// True when the turn went on.
     bool releaseHandSizeHoldIfMet(GameEventStorage &ges);
+    /// After a command: releases a cleanup-trigger hold once nothing is offered on the stack any more, running
+    /// cleanup again. True when the turn went on.
+    bool releaseCleanupTriggerHoldIfMet(GameEventStorage &ges);
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
     /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
     /// nextTurn().
@@ -1151,8 +1289,9 @@ public:
         return secondsElapsed;
     }
     /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first;
-    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`).
-    void addExtraTurns(int playerId, int count, bool skipUntap = false);
+    /// @p skipUntap starts each without its untap step (`AddTurn | SkipUntap$ True`), and @p delayedTrigger is
+    /// registered as an EndOfTurn delayed trigger when each extra turn begins (`AddTurn | ExtraTurnDelayedTrigger$`).
+    void addExtraTurns(int playerId, int count, bool skipUntap = false, const EffectStatic *delayedTrigger = nullptr);
     /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
     /// fewer are still queued (one of them already started).
     bool removeExtraTurns(int playerId, int count);
@@ -1202,6 +1341,7 @@ public:
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
     bool rewindResyncPending = false;
+    void sendSpliceOffer(const PendingResolve &offer, GameEventStorage &ges);
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

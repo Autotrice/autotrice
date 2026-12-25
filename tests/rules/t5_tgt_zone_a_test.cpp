@@ -97,10 +97,11 @@ TEST(TgtZoneAttributionTest, ContinuousStaticReportsEachAffectedZone)
 
 TEST(TgtZoneAttributionTest, TriggerZonesKeepTheirTagPerZone)
 {
+    // Exile and Hand are watched now; Ante is not, so the list is refused. The zones the reader knows keep their tag.
     const QString text =
         QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\nPT:1/1\n"
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self "
-                       "| TriggerZones$ Hand,Exile | Execute$ TrigDraw\n"
+                       "| TriggerZones$ Exile,Hand,Ante | Execute$ TrigDraw\n"
                        "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
     const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
     ASSERT_FALSE(support.abilities.isEmpty());
@@ -109,6 +110,7 @@ TEST(TgtZoneAttributionTest, TriggerZonesKeepTheirTagPerZone)
     EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-zone:TriggerZones.Exile")))
         << reasons.join(", ").toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("Exile")));
+    EXPECT_FALSE(reasons.contains(QStringLiteral("Hand")));
 }
 
 TEST(TgtZoneAttributionTest, AbilityChainReasonsAreAttributedToo)

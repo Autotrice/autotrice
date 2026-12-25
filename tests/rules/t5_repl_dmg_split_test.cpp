@@ -52,10 +52,9 @@ TEST(DamageSplitSpec, CardVictimToRememberedIsSupported)
     EXPECT_TRUE(effect.replacements.contains(QStringLiteral("EnKor")));
 }
 
-// Eladamri / Vassal's Duty: a remembered card is the victim and the damage is dealt to you instead. The parser
-// reads the body; the Effect stays manual because EffectStatic only accepts a DamageBody redirect to the
-// remembered set (effect_static.cpp, another slice's file).
-TEST(DamageSplitSpec, CardVictimToYouIsParsedButTheEffectStaysManual)
+// Eladamri / Vassal's Duty: a remembered card is the victim and the damage is dealt to you instead (the Effect's
+// controller).
+TEST(DamageSplitSpec, CardVictimToYouIsSupported)
 {
     const QMap<QString, QString> svars{
         {"DamageEvent",
@@ -67,14 +66,11 @@ TEST(DamageSplitSpec, CardVictimToYouIsParsedButTheEffectStaysManual)
     EXPECT_TRUE(spec.damageBody.filter.hasTargetCard);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted");
-    EXPECT_FALSE(effect.supported());
-    EXPECT_TRUE(effect.reasons.contains(QStringLiteral("replacement:DamageDone")))
-        << effect.reasons.join(",").toStdString();
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
-// Personal Incarnation: the permanent holding the Effect is the victim (EffectSource). Parsed, but the Effect is
-// still manual for the same reason as above.
-TEST(DamageSplitSpec, EffectSourceVictimIsParsedButTheEffectStaysManual)
+// Personal Incarnation: the permanent holding the Effect is the victim (EffectSource); the damage goes to you.
+TEST(DamageSplitSpec, EffectSourceVictimIsSupported)
 {
     const QMap<QString, QString> svars{
         {"RedirectDamage", "Event$ DamageDone | ValidTarget$ Creature.EffectSource | ReplaceWith$ RedirectDmg | "
@@ -85,12 +81,11 @@ TEST(DamageSplitSpec, EffectSourceVictimIsParsedButTheEffectStaysManual)
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Controller);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ RedirectDamage | "
                                                     "Duration$ UntilHostLeavesPlayOrEOT");
-    EXPECT_FALSE(effect.supported());
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
-// Daughter of Autumn: the remembered victim's damage goes to the permanent holding the Effect. Parsed, but the
-// Effect is still manual for the same reason as above.
-TEST(DamageSplitSpec, CardVictimToEffectSourceIsParsedButTheEffectStaysManual)
+// Daughter of Autumn: the remembered victim's damage goes to the permanent holding the Effect.
+TEST(DamageSplitSpec, CardVictimToEffectSourceIsSupported)
 {
     const QMap<QString, QString> svars{
         {"DamageEvent",
@@ -102,7 +97,7 @@ TEST(DamageSplitSpec, CardVictimToEffectSourceIsParsedButTheEffectStaysManual)
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Holder);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted");
-    EXPECT_FALSE(effect.supported());
+    EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
 
 // Razia: `VarName$ X` caps the redirect at X's literal number.

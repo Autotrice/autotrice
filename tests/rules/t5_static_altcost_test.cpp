@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
 
@@ -149,15 +150,14 @@ TEST(T5StaticAltCost, GraveyardCastShapeIsRead)
     EXPECT_EQ(parsed.picks[0].count, 4);
 }
 
-TEST(T5StaticAltCost, ShapesNeedingAnotherSeamStayManual)
+TEST(T5StaticAltCost, AManaSourceRestrictionIsRead)
 {
-    // Security Rhox: "spend only mana produced by Treasures" is a mana-source restriction, not a cost shape.
+    // Security Rhox: "spend only mana produced by Treasures" is carried as a spend rule on the mana's sources.
     const AlternativeCostStatic rhox = alt(
         QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R G | ManaRestriction$ "
                        "Treasure"));
-    EXPECT_FALSE(rhox.isSupported());
-    EXPECT_TRUE(rhox.reasons.contains(QStringLiteral("param:ManaRestriction")))
-        << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.isSupported()) << rhox.reasons.join(", ").toStdString();
+    EXPECT_TRUE(rhox.manaRestriction.present);
 }
 
 TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)
@@ -174,5 +174,34 @@ TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)
         const QList<AlternativeCostStatic> alts = AlternativeCostStatic::forSpell(script.faces.value(0));
         ASSERT_EQ(alts.size(), 1) << file;
         EXPECT_TRUE(alts[0].isSupported()) << file << ": " << alts[0].reasons.join(", ").toStdString();
+    }
+}
+
+// #2718: the payment reads the costs of the card being cast, so a cost a permanent grants to other spells is manual.
+TEST(T5StaticAltCost, CostsGrantedToOtherSpellsStayManual)
+{
+    const auto faceWith = [](const QString &line) {
+        return CardScript::parse(QStringLiteral("Name:Test\nManaCost:5 U\nTypes:Enchantment\nS:") + line).faces.first();
+    };
+    for (const char *line : {
+             "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Creature.Zombie | ValidPlayer$ You | Cost$ 0",
+             "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Rune | ValidPlayer$ You | Cost$ 1",
+             "Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G",
+             "Mode$ AlternativeCost | ValidSA$ Spell.Samurai | ValidPlayer$ You | Cost$ 2",
+         }) {
+        const CardFace face = faceWith(QString::fromLatin1(line));
+        EXPECT_TRUE(checkSupport(face).vetoReasons.contains(QStringLiteral("static:AlternativeCost:other-spells")))
+            << line << ": " << checkSupport(face).vetoReasons.join(',').toStdString();
+        EXPECT_TRUE(AlternativeCostStatic::forSpell(face).isEmpty()) << line;
+    }
+    for (const char *line : {
+             "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | EffectZone$ All | "
+             "Cost$ 0",
+             "Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0",
+         }) {
+        const CardFace face = faceWith(QString::fromLatin1(line));
+        EXPECT_TRUE(checkSupport(face).vetoReasons.isEmpty())
+            << line << ": " << checkSupport(face).vetoReasons.join(',').toStdString();
+        EXPECT_EQ(AlternativeCostStatic::forSpell(face).size(), 1) << line;
     }
 }

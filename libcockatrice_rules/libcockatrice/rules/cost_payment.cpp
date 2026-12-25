@@ -37,7 +37,9 @@ struct ManaNeeds
 {
     QList<Alt> alts{Alt()};
     bool valid = true; ///< false when a shard names a type outside `WUBRGC`
-    bool snow = false; ///< the cost has `{S}`: any mana pays it here (the pool does not know its source)
+    /// The `{S}` symbols: any mana pays one here (the pool does not know its source), so each reading counts them in
+    /// its generic mana, but they are not generic: Delve and Improvise can't pay them (CR 107.4h).
+    int snow = 0;
 
     /// Folds one shard's options in: every reading so far crossed with every option.
     void apply(const QList<Alt> &options)
@@ -76,7 +78,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -128,7 +130,7 @@ ManaNeeds needsOf(const ManaCost &mana)
             case ManaShard::Snow: {
                 Alt a;
                 a.generic = 1;
-                needs.snow = true;
+                ++needs.snow;
                 needs.apply({a});
                 break;
             }
@@ -136,6 +138,28 @@ ManaNeeds needsOf(const ManaCost &mana)
                 needs.valid = false; // X: Unsupported before we get here
                 break;
         }
+    }
+    if (minimumMana > 0) {
+        // A SetCost floor applies after the payer picked how to read each shard (CR 601.2f), so a reading that pays
+        // life for Phyrexian shards still has to pay the floor in mana.
+        QList<Alt> raised;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic += qMax(0, minimumMana - a.manaCount());
+            if (!raised.contains(a)) {
+                raised.append(a);
+            }
+        }
+        needs.alts = raised;
+    }
+    if (genericPaid > 0) {
+        QList<Alt> left;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic -= genericPaid;
+            if (a.generic >= needs.snow && !left.contains(a)) {
+                left.append(a);
+            }
+        }
+        needs.alts = left;
     }
     return needs;
 }
@@ -454,6 +478,16 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
+int mostGenericOwed(const Cost &effectiveCost)
+{
+    int most = 0;
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
+    for (const Alt &alt : needs.alts) {
+        most = qMax(most, alt.generic - needs.snow);
+    }
+    return most;
+}
+
 PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
@@ -483,8 +517,8 @@ PaymentPlan planPayment(const Cost &cost,
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana);
-    if (needs.snow) {
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana, effective.genericPaid);
+    if (needs.snow > 0) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
     }
@@ -627,7 +661,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;
@@ -721,6 +755,55 @@ std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers)
         modifiers[modifierIndex].extraParts.removeAt(partIndex);
     }
     return found;
+}
+
+/// The token @p raw with its first argument replaced by @p amount (`Discard<1/Card>` -> `Discard<2/Card>`).
+QString partWithAmount(const QString &raw, int amount)
+{
+    const int open = raw.indexOf(QLatin1Char('<'));
+    if (open < 0) {
+        return raw;
+    }
+    const int close = raw.indexOf(QLatin1Char('>'), open);
+    const int slash = raw.indexOf(QLatin1Char('/'), open);
+    const int end = slash > open && (close < 0 || slash < close) ? slash : close;
+    if (end < 0) {
+        return raw;
+    }
+    QString out = raw;
+    out.replace(open + 1, end - open - 1, QString::number(amount));
+    return out;
+}
+
+Cost addExtraUseCost(const Cost &baseCost, const Cost &extra, int times)
+{
+    Cost out = baseCost.plus(extra, times);
+    if (times <= 1) {
+        return out;
+    }
+    // A part paid once per use is one pick in all: the payer chooses the whole count for a single part.
+    QList<CostPart> folded;
+    for (const CostPart &part : std::as_const(out.parts)) {
+        bool merged = false;
+        if (!part.amountIsX) {
+            for (CostPart &into : folded) {
+                if (!into.amountIsX && into.kind == part.kind && into.selector == part.selector &&
+                    into.description == part.description) {
+                    into.amount += part.amount;
+                    into.amountText = QString::number(into.amount);
+                    into.raw = partWithAmount(part.raw, into.amount);
+                    merged = true;
+                    break;
+                }
+            }
+        }
+        if (!merged) {
+            folded.append(part);
+        }
+    }
+    out.parts = folded;
+    out.empty = out.mana.isEmpty() && out.parts.isEmpty() && !out.tap && !out.untap;
+    return out;
 }
 
 ModeCostSpec ModeCostSpec::parse(const ScriptAbility &modeLink)

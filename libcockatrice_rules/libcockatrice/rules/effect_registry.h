@@ -110,8 +110,12 @@ QStringList checkTriggerLine(const CardFace &face,
                              bool remembersPlayers = false);
 /// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
 /// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
-/// Effect keeps cards its trigger and chain read as `Remembered`.
-QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// Effect keeps cards its trigger and chain read as `Remembered`. @p delayed says a DelayedTrigger link makes it, so
+/// its chain can read the trigger that made it (`Spawner>`).
+QStringList checkEffectTriggerLine(const CardFace &face,
+                                   const ScriptAbility &trigger,
+                                   bool remembers = false,
+                                   bool delayed = false);
 /// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
 /// asking nothing). The offer then lifts the static refusal and queues it.
 bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
@@ -171,6 +175,12 @@ QStringList eachChangeTypes(const QString &changeType);
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// asked their own "may" by the handler, not the caster by the generic prompt.
+bool scryAsksEachPlayer(const ScriptAbility &ability);
+/// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
+/// the targeted permanent's controller answers the "may", not the caster.
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
@@ -227,6 +237,7 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerAttackExertChecks(EffectRegistry &registry);
+void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerRearrangeTopChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);

@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "player_edit_helpers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -478,7 +479,7 @@ TEST_F(DamageRunChainTest, PutCounterBodyPutsThatManyOnTheHolderAndUndoes)
     startGame();
     Server_Card *bubble = put(players[1], "Test Bubble");
     Server_Card *bear = put(players[0], "Test Bear");
-    bear->setPT("3/3");
+    typePt(bear, "3/3");
     const int before = lifeOf(players[1]);
     GameEventStorage ges;
     ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
@@ -622,44 +623,50 @@ TEST(DamageRunChainSpec, MoreLinksAndTokenBodiesAreApplied)
     EXPECT_EQ(token.kind, rules::ReplacementSpec::DamageBodyLine);
 }
 
+TEST(DamageRunChainSpec, LaterSlicesReadTheseShapes)
+{
+    const QString amount = QStringLiteral("\nSVar:X:ReplaceCount$DamageAmount");
+    // A card victim (#2810).
+    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
+                                       "ReplaceWith$ Hit"),
+                        QStringLiteral("SVar:Hit:DB$ GainLife | Defined$ You | LifeAmount$ X") + amount)
+                  .kind,
+              rules::ReplacementSpec::DamageBodyLine);
+    // A fixed number.
+    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
+                                       "ReplaceWith$ Hit | PreventionEffect$ True"),
+                        QStringLiteral("SVar:Hit:DB$ Mill | Defined$ ReplacedTarget | NumCards$ 3"))
+                  .kind,
+              rules::ReplacementSpec::DamageBodyLine);
+}
+
 TEST(DamageRunChainSpec, ShapesTheServerDoesNotRunStayUnsupported)
 {
     const QString line = QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
                                         "ReplaceWith$ Hit | PreventionEffect$ True");
-    // An API of another slice.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ DealDamage | Defined$ ReplacedTarget | NumDmg$ X\n"
-                                             "SVar:X:ReplaceCount$DamageAmount"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
-    // A card victim: the damage body path only runs for players.
-    EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
-                                       "ReplaceWith$ Hit"),
-                        QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:ReplaceCount$DamageAmount"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
-    // A player the body can't name, and an amount that isn't the replaced damage.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ Mill | Defined$ Targeted | NumCards$ X\n"
-                                             "SVar:X:ReplaceCount$DamageAmount"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ Mill | Defined$ ReplacedTarget | NumCards$ 3")).kind,
-              rules::ReplacementSpec::Unsupported);
-    // A target of its own or an optional link.
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ Draw | ValidTgts$ Player | NumCards$ X\n"
-                                             "SVar:X:ReplaceCount$DamageAmount"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseLine(line, QStringLiteral("DB$ Draw | Optional$ True | NumCards$ X\n"
-                                             "SVar:X:ReplaceCount$DamageAmount"))
-                  .kind,
-              rules::ReplacementSpec::Unsupported);
-    // An Effect-held line (ActiveZones Command) is not this slice's.
+    // The body is really there, so each of these is refused for its own shape.
+    for (const char *body : {
+             "DB$ Sacrifice | Defined$ ReplacedTarget",          // an API the chain doesn't run
+             "DB$ Mill | Defined$ Targeted | NumCards$ X",       // a player the body can't name
+             "DB$ Mill | Defined$ ReplacedTarget | NumCards$ Y", // an amount that isn't the damage
+             "DB$ Draw | ValidTgts$ Player | NumCards$ X",       // a target of its own
+             "DB$ Draw | Optional$ True | NumCards$ X",          // an optional link
+         }) {
+        const QString svars = QStringLiteral("SVar:Hit:") + QLatin1String(body) +
+                              QStringLiteral("\nSVar:X:ReplaceCount$DamageAmount\nSVar:Y:Count$CardsInYourHand");
+        EXPECT_EQ(parseLine(line, svars).kind, rules::ReplacementSpec::Unsupported) << body;
+    }
+    // A line naming a remembered card is read only when an Effect holds it (Gatta and Luzzu, #2823), not as the
+    // permanent's own.
     EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Command | ValidTarget$ Card.IsRemembered | "
                                        "ReplaceWith$ Hit | PreventionEffect$ True"),
-                        QStringLiteral("DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-                                       "SVar:X:ReplaceCount$DamageAmount"))
+                        QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | "
+                                       "CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               rules::ReplacementSpec::Unsupported);
+    // The first line with a body the server runs is read.
+    EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ Draw | NumCards$ X\nSVar:X:ReplaceCount$DamageAmount")).kind,
+              rules::ReplacementSpec::DamageBodyLine);
 }
 
 } // namespace

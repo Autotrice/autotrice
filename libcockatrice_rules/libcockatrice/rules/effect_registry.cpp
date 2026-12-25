@@ -210,6 +210,7 @@ EffectRegistry::EffectRegistry()
     registerChangeTextChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
+    registerAttackEnlistChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
     registerRepeatChecks(*this);

@@ -79,6 +79,10 @@ struct PlayPermissionStatic
     /// FLASHBACK-GRANT: the line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
     /// card without a mana cost can't be cast this way (CR 118.6).
     bool flashback = false;
+    /// `ValidSA$ Spell.<mode>`: the permission is only for casting the card through that cast mode (Blitz, Surge,
+    /// ...). Empty for the plain `Spell` permission, which is any cast. The server keeps it with the permission so
+    /// the spell it cast is priced by that mode and not the normal cost.
+    QString castMode;
     QStringList reasons;
 
     /// True when the server has a permission to list.
@@ -116,7 +120,8 @@ struct PlayPermissionStatic
  * (`MayLookAt$ Player`) is not: the server cannot turn a face-down card face up for everyone from a static.
  *
  * For the battlefield, a private look at face-down permanents is read (the card is sent to the looker with its
- * face). The hand is not read: it is a hidden zone the server sends only to its owner.
+ * face). A shared hand reveal (`AffectedZone$ Hand | MayLookAt$ Player`, every hand or `Card.OppOwn`) is read: the
+ * server reveals those hands to everyone. A private look at a hand is not read.
  *
  * Lines that also carry `MayPlay$` are read here for their look part; PlayPermissionStatic reads the play part.
  */
@@ -141,6 +146,14 @@ struct LookTopStatic
     ValidSelector battlefieldSelector;
     /// The selector of an Exile look, read as a whole.
     ValidSelector exileSelector;
+    /// Whose hands a shared `AffectedZone$ Hand` reveal shows (Revelation: every hand; Telepathy: the opponents').
+    enum class HandScope
+    {
+        None,
+        All,       ///< no Affected$: every player's hand
+        Opponents, ///< `Affected$ Card.OppOwn`: the controller's opponents' hands
+    };
+    HandScope handScope = HandScope::None;
     QStringList reasons;
 
     /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Library`); a list names each of its words.

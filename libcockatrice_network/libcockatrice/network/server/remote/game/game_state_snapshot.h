@@ -145,6 +145,8 @@ struct ManaState
     int actionsRecorded = 0;
     rules::RestrictedMana restricted;
     rules::ManaPool persistent;
+    /// The CombatMana$ True part of @p persistent, which ends with the combat phase.
+    rules::ManaPool combat;
     /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
     bool operator==(const ManaState &other) const;
 };

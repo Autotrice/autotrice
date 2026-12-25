@@ -254,6 +254,10 @@ struct PendingResolve
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
+    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (a morph form, an
+    /// Aura's attach, a copy). The card is face up on the battlefield; the answer applies it and the TurnFaceUp
+    /// event is offered after it (server_enter_copy.cpp).
+    bool turnUpChoice = false;
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
@@ -283,9 +287,9 @@ struct PendingResolve
     /// cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the stack to be paid.
     bool madness = false;
     /// KW-MIRACLE (CR 702.94): the question is whether to reveal the first card drawn this turn and cast it for its
-    /// miracle cost (UNLESS_PAY, options `pay` and `decline`). casterId is the drawer and cardId the card in their
-    /// hand; miracleKeyword is the `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in
-    /// hand.
+    /// miracle cost (UNLESS_PAY, options `pay` and `decline`; a split card lists its halves instead: PICK_MODE, options
+    /// `pay:<face>` and `decline`). casterId is the drawer and cardId the card in their hand; miracleKeyword is the
+    /// `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in hand.
     bool miracle = false;
     QString miracleKeyword;
     int crewNeeded = -1;
@@ -297,6 +301,9 @@ struct PendingResolve
     {
         NoCastChoice = 0,
         CastModes = 1,
+        /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
+        /// index). Asked first; answering it reopens the question for the modes.
+        CastExtraCost = 2,
     } castChoice = NoCastChoice;
 };
 

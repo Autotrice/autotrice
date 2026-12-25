@@ -7,6 +7,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../player_spec.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../valid_selector.h"
@@ -143,7 +144,12 @@ CarriedObjects carriedObjects(const QString &value)
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
-                                          "RememberObjects", "TriggerAmount", "RememberSVarAmount",
+                                          "ConditionZone", "IsPresent", "PresentCompare", "PresentZone",
+                                          "PresentDefined", "RememberObjects", "RememberDiscarded", "TriggerAmount",
+                                          "RememberSVarAmount",
+                                          // REMEMBER-EACH: one "when you do" trigger per remembered object; the
+                                          // handler builds one offer per carried object.
+                                          "RememberEach",
                                           // Markers that change nothing the server does: Secondary$ True only says
                                           // the text is printed as a secondary part of the card, and
                                           // XAnnounceTitle$ is the prompt title for the X the cost announces (the
@@ -200,7 +206,8 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
     const bool hasCondDef = ability.has(QStringLiteral("ConditionDefined"));
     const bool hasCondPres = ability.has(QStringLiteral("ConditionPresent"));
     const bool hasCondCmp = ability.has(QStringLiteral("ConditionCompare"));
-    if (hasCondDef || hasCondPres || hasCondCmp) {
+    const bool hasCondZone = ability.has(QStringLiteral("ConditionZone"));
+    if (hasCondDef || hasCondPres || hasCondCmp || hasCondZone) {
         const QString defined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
         // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
         const bool lki = defined == QLatin1String("RememberedLKI") &&
@@ -216,15 +223,72 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         }
         const QString present = ability.param(QStringLiteral("ConditionPresent")).trimmed();
         const ValidSelector sel = ValidSelector::parse(present);
-        if (present.isEmpty() || !sel.isSupported()) {
+        // A player word beside ConditionDefined$ Remembered counts the remembered players (the shared
+        // LinkCondition's rememberedPlayerForm): the handler matches the same base words.
+        bool rememberedPlayer = false;
+        if (defined == QLatin1String("Remembered") && !sel.isSupported()) {
+            const PlayerSpec who = PlayerSpec::parse(present);
+            rememberedPlayer = who.kind == PlayerSpec::Kind::Each || who.kind == PlayerSpec::Kind::Opponents ||
+                               who.kind == PlayerSpec::Kind::You;
+        }
+        if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer)) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
         if (hasCondCmp && !validLiteralCompare(ability.param(QStringLiteral("ConditionCompare")))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionCompare"));
         }
+        if (hasCondZone) {
+            // The shared LinkCondition reads ConditionZone$ beside ConditionPresent$ (a zone the handler counts,
+            // ignored when ConditionDefined$ names the objects).
+            const LinkCondition condition = LinkCondition::parse(ability);
+            reasons.append(condition.reasons);
+            if (condition.isSupported() && !condition.present) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
+            }
+        }
+    }
+    if (ability.has(QStringLiteral("IsPresent")) || ability.has(QStringLiteral("PresentCompare")) ||
+        ability.has(QStringLiteral("PresentZone")) || ability.has(QStringLiteral("PresentDefined"))) {
+        // Forge's own presence spelling on the reflexive trigger: the handler counts it like ConditionPresent$.
+        // A compare, zone or defined form without the count names nothing.
+        if (!ability.has(QStringLiteral("IsPresent"))) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
+        } else {
+            const QString present = ability.param(QStringLiteral("IsPresent")).trimmed();
+            const ValidSelector sel = ValidSelector::parse(present);
+            if (present.isEmpty() || !sel.isSupported()) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
+            }
+            if (ability.has(QStringLiteral("PresentCompare"))) {
+                ConditionCompare compare;
+                if (!ConditionCompare::parse(ability.param(QStringLiteral("PresentCompare")), compare)) {
+                    reasons.append(QStringLiteral("param:ImmediateTrigger.PresentCompare"));
+                }
+            }
+            for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+                const QString zone = raw.trimmed();
+                static const QStringList zones = {"Battlefield", "Graveyard", "Exile", "Stack", "Hand", "Library"};
+                if (!zone.isEmpty() && !zones.contains(zone)) {
+                    reasons.append(QStringLiteral("param:ImmediateTrigger.PresentZone"));
+                }
+            }
+            if (ability.has(QStringLiteral("PresentDefined")) &&
+                !LinkGate::definedForm(ability.param(QStringLiteral("PresentDefined")).trimmed())) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.PresentDefined"));
+            }
+        }
     }
 
-    if (ability.has(QStringLiteral("RememberObjects"))) {
+    // RememberDiscarded$ True: the cards an earlier Discard link of this resolve remembered ride into the reflexive
+    // trigger exactly like `RememberObjects$ Discarded`.
+    const QString rememberDiscarded = ability.param(QStringLiteral("RememberDiscarded")).trimmed();
+    const bool carriesDiscarded = rememberDiscarded == QLatin1String("True");
+    if (ability.has(QStringLiteral("RememberDiscarded")) && !carriesDiscarded &&
+        rememberDiscarded != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ImmediateTrigger.RememberDiscarded"));
+    }
+
+    if (ability.has(QStringLiteral("RememberObjects")) || carriesDiscarded) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
         // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
         // reads what would be carried, or when the server carries the named objects itself (DR2j): the remembered
@@ -232,8 +296,13 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         // attacker that set the trigger off (TriggeredAttacker, TriggeredAttackerLKICopy), the card chosen earlier
         // (ChosenCard), the sacrificed / discarded cards and the named players (TargetedPlayer, TriggeredPlayer,
         // ChosenPlayer). Each is read back as `Remembered` / `TriggerRemembered$` in the chain.
+        // RememberDiscarded$ True is the same carried set as `RememberObjects$ Discarded`: the cards an earlier
+        // Discard link of this resolve remembered.
         // Remembered forms carry the remembered cards' mana value only with a condition on Remembered.
-        const CarriedObjects carried = carriedObjects(rem);
+        CarriedObjects carried = carriedObjects(rem);
+        if (carriesDiscarded) {
+            carried.cards = true;
+        }
         const bool carriesCmc = carried.allCarried && (carried.remembered ? hasCondDef : carried.cards);
         bool unread = true;
         if (svars) {
@@ -241,8 +310,10 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
             unread = reads.unsupported || (reads.cards && !(carried.allCarried && carried.cards)) ||
                      (reads.players && !(carried.allCarried && carried.players)) || (reads.cmc && !carriesCmc);
         }
-        if (rem != QLatin1String("TriggeredCardLKICopy") && unread) {
-            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
+        if ((rem != QLatin1String("TriggeredCardLKICopy") || carriesDiscarded) && unread) {
+            reasons.append(ability.has(QStringLiteral("RememberObjects"))
+                               ? QStringLiteral("param:ImmediateTrigger.RememberObjects")
+                               : QStringLiteral("param:ImmediateTrigger.RememberDiscarded"));
         }
     }
 

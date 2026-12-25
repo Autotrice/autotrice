@@ -1285,7 +1285,13 @@ TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
     EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
     card.triggeredCardColorRef.known = true;
     card.triggeredCardColorRef.colors = {"Green"};
+    // `Other` under a Triggered base is "not the trigger's card", so the trigger card must be known.
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardObject.known = true;
+    card.triggeredCardObject.isObject = false;
     EXPECT_EQ(sharesColor.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(sharesColor.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggerObjectsAndChosenCardStrict)
@@ -1482,7 +1488,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:Token.TokenToughness"});
+    // T8-078: one side alone is read; the other stays the token script's printed value.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3").isEmpty());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
               (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
@@ -2469,8 +2476,12 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(
+    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Other | SetMaxHandSize$ 4"))
             .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.

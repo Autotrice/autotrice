@@ -58,9 +58,9 @@ TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadStackKeywordKeepsOnlyItsKeywordRe
 
 TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadHandKeywordKeepsOnlyItsKeywordReason)
 {
-    const QString line = handLine(QStringLiteral("AddKeyword$ Foretell"));
+    const QString line = handLine(QStringLiteral("AddKeyword$ Madness:ManaCost"));
     const QStringList veto = vetoOf(line);
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Foretell"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Madness"))) << veto.join(',').toStdString();
     EXPECT_FALSE(veto.contains(zoneReason("Hand"))) << veto.join(',').toStdString();
 }
 

@@ -43,6 +43,7 @@ struct Step
         Damage,
         CardCounter,
         NamedCounter,
+        PlayerCounter, ///< a counter on `players` (poison), the player counterpart of NamedCounter
         CreateTokens,
         Discard,
         Pump,
@@ -50,6 +51,8 @@ struct Step
         Handler,
         Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
         Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
+        Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
+                    ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.89a)
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -59,12 +62,16 @@ struct Step
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
+    /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
+    Server_Card *umbraAura = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
     /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.
     int causeControllerId = -1;
     /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id
     QMap<int, DiscardRedirect> discardRedirects = {};
+    /// Discard: the resolve pauses after this step, so the question for a madness card waits until it has finished
+    bool holdMadness = false;
     /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make
     QString counterType = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
@@ -100,14 +107,24 @@ struct Step
     /// `tokenGroup`; a NamedCounter or Pump step with the same id (no card) puts its counters or template buff on each
     /// matching token (if `tokenScripts` is non-empty, only tokens whose script is in `tokenScripts`).
     int tokenGroup = -1;
+    /// NamedCounter: PLACER: the player the counters are put by (`Placer$`), so a "whenever a player puts counters"
+    /// trigger and the turn history see that player; -1 keeps the resolving controller.
+    int placerId = -1;
     /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
+    /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
+    /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
+    bool rememberSourceOnTokens = false;
     QSet<QString> tokenScripts = {};
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
+    /// CreateTokens: TOKEN-BLOCKING: the tokens join the combat blocking this attacker (`TokenBlocking$`)
+    bool blockIn = false;
+    int blockAttackerPlayerId = -1;
+    int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
     /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
@@ -119,6 +136,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
+    /// counter count can differ from it through the counter replacement lines).
+    int damageAmount = 0;
     /// F1-5: the step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
     /// does nothing and is reported as a partial resolve (guardLabel names the part).
     guardedeffect::Reader guard = {};
@@ -126,6 +146,10 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Life: the amount is the damage the resolving spell has dealt so far (a later link's
+    /// `Count$TotalDamageDoneByThisTurn`; the damage tally is only written after the whole resolve). 1 gains that
+    /// much, -1 loses it, 0 when the step reads something else.
+    int amountIsDamageDealt = 0;
     /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
     bool reveal = false;
 };
@@ -216,10 +240,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
 /// Runs a LeaveBattlefield @p step: the permanents leave together, sacrificed ones are noted as such, and the undo
 /// record (with a notice when a replacement sends them elsewhere) is appended. @p dealtTo: the damage this resolve
 /// marked on a permanent, which undo leaves out. @p forget, when set, returns true for a permanent undo must not bring
-/// back.
+/// back. A card no longer on the battlefield is skipped, with a CARD_PARTIALLY_RESOLVED notice in @p notices and a
+/// gap record, both under @p cardName (the resolving card).
 void runLeaveStep(Server_Game *game,
                   const rules::CardScriptLibrary &library,
                   const Step &step,
+                  const QString &cardName,
                   const std::function<int(Server_Card *)> &dealtTo,
                   GameEventStorage &ges,
                   QList<ResolveUndoStep> &undoSteps,

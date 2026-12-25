@@ -1,6 +1,6 @@
 /** @file changezone_exiled_with_test.cpp
  *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source has
- *         left, undo, and the support check.
+ *         left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
  *  @ingroup Tests
  */
 
@@ -23,6 +23,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -97,6 +99,13 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | SubAbility$ DBDelay\n"
      "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
+    {"pit",
+     "Name:Test Pit\nTypes:Land\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | TargetMin$ 0 | TargetMax$ 3 | "
+     "ValidTgts$ Card\n"
+     "A:AB$ Mana | Cost$ T | Produced$ C\n"
+     "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
 };
 
 std::string makeDeck()
@@ -105,6 +114,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Jailer", "main");
         deck.addCard("Test Blink", "main");
+        deck.addCard("Test Pit", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -300,6 +310,58 @@ protected:
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
+    /// Taps @p card's reflected ability (the second mana ability of Test Pit).
+    static Response::ResponseCode tapReflected(Server_Player *player, const Server_Card *card)
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdTapForMana(cmd, rc, ges);
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    /// Enters a Pit and resolves its exile at @p target. Returns the Pit.
+    Server_Card *pitExiling(Server_Card *target)
+    {
+        Server_Card *pit = enter(players[0], "Test Pit");
+        Server_Card *offer = offerOn(players[0]);
+        EXPECT_NE(offer, nullptr);
+        if (!offer) {
+            return pit;
+        }
+        EXPECT_EQ(arrow(players[0], offer, target), Response::RespOk);
+        EXPECT_EQ(resolve(players[0], offer), Response::RespOk);
+        return pit;
+    }
+
+    static void
+    move(Server_Player *player, const Server_Card *card, const char *from, Server_Player *to, const char *zone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(zone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
     int count(int player, const char *zone) const
     {
         return players[player]->getZones().value(zone)->getCards().size();
@@ -309,6 +371,69 @@ protected:
 
 
 } // namespace
+
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaHasTheExiledCardsColourAndUndoes)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+
+    ASSERT_EQ(tapReflected(players[0], pit), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_TRUE(pit->getTapped());
+
+    Command_UndoMana undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoMana(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_FALSE(pit->getTapped());
+}
+
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsGoneWhenTheExileIsUndone)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    EXPECT_NE(tapReflected(players[0], pit), Response::RespOk);
+}
+
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaFollowsTheSourceToAnotherController)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    move(players[0], pit, ZoneNames::TABLE, players[1], ZoneNames::TABLE);
+    ASSERT_EQ(pit->getZone()->getPlayer(), players[1]);
+
+    ASSERT_EQ(tapReflected(players[1], pit), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 1);
+}
+
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotSharedWithAnotherSourceOfTheSameId)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    Server_Card *other = enter(players[1], "Test Pit");
+    // Card ids are only unique per player: give the second Pit the first one's. It entered the same way, so its
+    // zone-change count matches too.
+    ASSERT_EQ(other->getZoneChanges(), pit->getZoneChanges());
+    other->setId(pit->getId());
+    EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotKeptByASourceThatLeftAndReturned)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    die(players[0], pit);
+    move(players[0], players[0]->getZones().value(ZoneNames::GRAVE)->getCards().last(), ZoneNames::GRAVE, players[0],
+         ZoneNames::TABLE);
+    Server_Card *back = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(back->getName(), QString("Test Pit"));
+    EXPECT_NE(tapReflected(players[0], back), Response::RespOk);
+}
 
 TEST_F(ChangeZoneExiledWithTest, SupportCheck)
 {

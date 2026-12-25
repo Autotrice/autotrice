@@ -507,6 +507,13 @@ public:
         return {QStringLiteral("SetState"), QStringLiteral("Meld"), QStringLiteral("UnlockDoor")};
     }
 
+    /// T8-474: plan() turns every entry of EffectPlanContext::targets over, one effect each. Meld and UnlockDoor
+    /// links keep one target: their bounds are refused by their own checks.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("UnlockDoor")) {
@@ -550,10 +557,17 @@ public:
                 return {}; // nothing remembered: nothing to turn over
             }
         } else if (spec.target == rules::SetStateSpec::Targeted) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            // T8-474: the link may take several arrows ("turn any number of target creatures face down"); each one
+            // is a subject. A player target is not a permanent the server can turn over.
+            if (!ctx.targeted || ctx.targets.isEmpty() || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.card) {
+                    return QStringLiteral("this effect needs a permanent as its target");
+                }
+                subjects.append({nullptr, each.card, each.controller});
+            }
         } else {
             Server_Card *self = ctx.sourcePermanent;
             if (!self || !self->getZone() || self->getZone()->getName() != ZoneNames::TABLE) {
@@ -562,17 +576,19 @@ public:
             subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
-        for (const EffectTarget &subject : subjects) {
+        // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
+        // turned over is its reason. The caller decides whether that reason refuses the whole effect.
+        const auto planOne = [&](const EffectTarget &subject) -> QString {
             Server_Card *card = subject.card;
             Server_AbstractPlayer *controller = subject.controller;
             if (turnDown && card->getFaceDown()) {
-                continue; // already face down: nothing to do
+                return {}; // already face down: nothing to do
             }
             // A card an earlier link puts onto the battlefield is still where it was: it may enter face down, and the
             // turn-up step itself leaves it alone if it comes in face up.
             const bool entering = ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
             if (turnUp && !card->getFaceDown() && !entering) {
-                continue; // already face up: nothing to do
+                return {}; // already face up: nothing to do
             }
             // A `Event$ TurnFaceUp | Layer$ CantHappen` line keeps it face down (Karlov Watchdog, Unable to Scream).
             if (turnUp && !entering && ctx.library &&
@@ -584,7 +600,19 @@ public:
             }
             // A `Mode$ ...CantTransform` static keeps the permanent on the face it shows.
             if (spec.mode == rules::SetStateSpec::Transform && !serverrules::canTransform(card)) {
-                continue;
+                return {};
+            }
+            // CR 702.145d: while it is day or night, a Daybound or Nightbound permanent turns only as day becomes
+            // night or night becomes day, never by another transform effect.
+            if (spec.mode == rules::SetStateSpec::Transform && card->getZone() &&
+                card->getZone()->getName() == ZoneNames::TABLE &&
+                ctx.game->getDayTime() != Server_Game::DayTime::Neither) {
+                if (const auto lookup = ctx.library->find(card->getName())) {
+                    const rules::FaceLayout bound = rules::FaceLayout::of(*lookup.script);
+                    if (bound.daybound || bound.nightbound) {
+                        return {};
+                    }
+                }
             }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
@@ -592,7 +620,7 @@ public:
             }
             if (turnUp) {
                 planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));
-                continue;
+                return {};
             }
             const auto lookup = ctx.library->find(card->getName());
             if (!lookup) {
@@ -609,13 +637,23 @@ public:
                 }
                 planned.append(std::make_shared<TurnFaceDownEffect>(controller, card, faceDownSetTypes(spec),
                                                                     ctx.spell ? nameOf(ctx.spell) : QString()));
-                continue;
+                return {};
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
+            return {};
+        };
+        for (const EffectTarget &subject : subjects) {
+            const QString reason = planOne(subject);
+            // With several targets one permanent that can't be turned over does not cancel the rest (CR 608.2b):
+            // it is skipped and the others are acted on. A single target keeps its refusal, so that form stays
+            // manual.
+            if (!reason.isEmpty() && subjects.size() == 1) {
+                return reason;
+            }
         }
         for (const auto &effect : planned) {
             out.effects.append(effect);
@@ -723,6 +761,76 @@ public:
     }
 
 private:
+    /// UNLOCK-DOOR-CHOICES: the Room an UnlockDoor link's `Choices$` selector lists, picked by the controller
+    /// (Ghostly Dancers) instead of targeted. One candidate is taken without asking, unless the link is optional.
+    /// None does nothing. @p picked stays empty while a question is open.
+    static QString
+    planUnlockChoices(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectTarget &picked)
+    {
+        if (!ctx.library || !ctx.caster) {
+            return QStringLiteral("can't read the cards to choose from; change the doors by hand");
+        }
+        const QString valid = link.param(QStringLiteral("Choices")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.isSupported()) {
+            return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
+        }
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = optional ? 0 : 1;
+        prompt.max = 1;
+        const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+        prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
+        QMap<QString, EffectTarget> byKey;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(
+                    *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; choose it by hand").arg(nameOf(card), valid);
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
+                o.label = nameOf(card);
+                o.playerId = p->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+                byKey.insert(o.key, {nullptr, card, p});
+            }
+        }
+        if (prompt.options.isEmpty()) {
+            return {};
+        }
+        QStringList keys;
+        if (prompt.options.size() > 1 || optional) {
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            if (keys.isEmpty()) {
+                return {}; // declined: the "may" was answered no
+            }
+        } else {
+            keys.append(prompt.options.first().key);
+        }
+        if (!byKey.contains(keys.first())) {
+            return QStringLiteral("the chosen Room is no longer there; change its doors by hand");
+        }
+        picked = byKey.value(keys.first());
+        return {};
+    }
+
     /// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). A Room on the battlefield has one
     /// unlocked door; unlocking opens the other half, locking closes the second one again.
     static QString planUnlockDoor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
@@ -732,10 +840,22 @@ private:
         }
         bool targetMin0 = false;
         link.param(QStringLiteral("TargetMin")).trimmed().toInt(&targetMin0);
-        if (!ctx.targetCard && targetMin0) {
+        const bool choices = link.has(QStringLiteral("Choices"));
+        if (!ctx.targetCard && targetMin0 && !choices) {
             return {}; // an optional target that wasn't taken: nothing to unlock
         }
         Server_Card *card = ctx.targetCard;
+        if (!card && choices) {
+            // The controller picks a Room the selector lists instead of targeting one.
+            EffectTarget picked;
+            if (const QString reason = planUnlockChoices(link, ctx, picked); !reason.isEmpty()) {
+                return reason;
+            }
+            if (!picked.card) {
+                return {}; // nothing matched, or the question is open / was declined
+            }
+            card = picked.card;
+        }
         Server_CardZone *table = card ? card->getZone() : nullptr;
         if (!card || !table || table->getName() != ZoneNames::TABLE) {
             return QStringLiteral("UnlockDoor needs a permanent on the battlefield as its target");

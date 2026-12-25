@@ -3,8 +3,9 @@
 // Mode$ ChangesZoneAll: one or more cards moved together from one zone to another. It fires once per batch, however
 // many of its cards match ValidCards$. A batch is the cards of one move (a hand-made drag of several cards, one
 // effect's move, one state-based action), so the server hands over one event per batch with every card in it.
-// Origin$ and Destination$ are comma lists of zones ("Any" or nothing is every zone). Limits such as
-// ActivationLimit$ and ResolvedLimit$ and ValidCause$ are not judged and keep the trigger manual.
+// Origin$ and Destination$ are comma lists of zones ("Any" or nothing is every zone). ValidCause$ is read only as
+// `LandAbility` (the cards moved because a land was played), inverted by InvertValidCause$ True; other limits such as
+// ActivationLimit$ and ResolvedLimit$ are judged centrally, and any other cause keeps the trigger manual.
 // Mode$ Milled / MilledOnce / MilledAll: cards put from a library into a graveyard. Milled is offered per card (the
 // ZoneChanged event), MilledOnce once per player who milled and MilledAll once in the command
 // (TriggerSpec::BatchScope). ValidPlayer$ names the milled player, ValidCard$ judges each milled card.
@@ -23,8 +24,26 @@ void parseChangesZoneAll(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::ChangesZoneAll;
     eventparams::checkParams(trigger, spec, QStringLiteral("ChangesZoneAll"),
                              {"ValidCards", "Origin", "Destination", "Execute", "TriggerZones", "OptionalDecider",
-                              "PlayerTurn", "OpponentTurn"});
+                              "PlayerTurn", "OpponentTurn", "ValidCause", "InvertValidCause"});
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("ChangesZoneAll"));
+    // ValidCause$ LandAbility: the batch moved because a land was played. InvertValidCause$ True wants the others
+    // (Deep Gnome Terramancer: lands that entered without being played). Every other cause stays manual.
+    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
+    if (!cause.isEmpty()) {
+        if (cause == QLatin1String("LandAbility")) {
+            spec.validCauseLandAbility = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZoneAll.ValidCause"));
+        }
+    }
+    const QString invert = trigger.param(QStringLiteral("InvertValidCause")).trimmed();
+    if (!invert.isEmpty()) {
+        if (invert == QLatin1String("True") && spec.validCauseLandAbility) {
+            spec.invertValidCause = true;
+        } else if (invert != QLatin1String("False") || !spec.validCauseLandAbility) {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZoneAll.InvertValidCause"));
+        }
+    }
     eventparams::parseZones(trigger.param(QStringLiteral("Origin")), QStringLiteral("Origin"), spec.originZones, spec);
     eventparams::parseZones(trigger.param(QStringLiteral("Destination")), QStringLiteral("Destination"),
                             spec.destinationZones, spec);
@@ -68,6 +87,16 @@ bool batchMatches(const TriggerSpec &spec, const TriggerContext &context)
     if ((!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
         return false;
+    }
+    if (spec.validCauseLandAbility) {
+        // Every card of one move has the same cause, so one played land speaks for the batch.
+        bool played = false;
+        for (const CardFacts &facts : context.batch) {
+            played = played || facts.landPlayCause;
+        }
+        if (played == spec.invertValidCause) {
+            return false;
+        }
     }
     for (const CardFacts &facts : context.batch) {
         // ValidPlayer$ (MilledOnce / MilledAll): the player the cards came from.

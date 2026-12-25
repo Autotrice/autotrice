@@ -101,8 +101,11 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
     EXPECT_TRUE(spec.optional);
     EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::Watcher);
 
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Hand"}));
+    // #2721 watches the hand; the ante zone has no watcher.
+    EXPECT_TRUE(
+        specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Ante | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Ante"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
@@ -123,9 +126,18 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
     EXPECT_FALSE(spec.damageDone.once);
     EXPECT_EQ(spec.turn, TriggerSpec::TurnFilter::YourTurn);
     EXPECT_TRUE(spec.unsupported.isEmpty());
+    // #2944: AtLeastOneInstance$ is compared with each hit. A value that isn't a number, or another mode, is refused.
+    const TriggerSpec instance =
+        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X");
+    EXPECT_TRUE(instance.unsupported.isEmpty()) << instance.unsupported.join(' ').toStdString();
+    EXPECT_EQ(instance.damageDone.amountCompare, QStringLiteral("EQ"));
+    EXPECT_EQ(instance.damageDone.amountOperand, 2);
     EXPECT_EQ(
-        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQX | Execute$ X").unsupported,
         (QStringList{"trigger-param:DamageDealtOnce.AtLeastOneInstance"}));
+    EXPECT_EQ(
+        specOf("Mode$ DamageDoneOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+        (QStringList{"trigger-param:DamageDoneOnce.AtLeastOneInstance"}));
     EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | PlayerTurn$ False | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDealtOnce.Turn"}));
 }

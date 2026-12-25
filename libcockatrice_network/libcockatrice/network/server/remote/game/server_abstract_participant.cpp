@@ -346,11 +346,12 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
     // The card the id names among the asker's own cards, when the name matches too. The command zone is where an
-    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield.
+    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield; a
+    // card kept in exile can hold abilities an Animate granted it (t8-507).
     const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
     Server_Card *ownCard = nullptr;
     if (cmd.has_card_id() && asker) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::EXILE}) {
             Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
             Server_Card *card = zone ? zone->getCard(static_cast<int>(cmd.card_id())) : nullptr;
             if (card && !card->getFaceDown() && card->getName() == QString::fromStdString(cmd.card_name())) {
@@ -1017,6 +1018,17 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
         return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
+    if (type == GameCommand::PROMPT_RESPONSE) {
+        // Turning a splice offer down changes nothing the others may see, so it runs none of a command's visible
+        // follow-ups (an undo entry in the history, a rewind request or draw offer called off).
+        const Command_PromptResponse &answer = command.GetExtension(Command_PromptResponse::ext);
+        const PendingResolve *offer = game->spliceOfferById(int(answer.prompt_id()));
+        if (offer && (offer->responderId == playerId || isJudge()) && (answer.cancel() || answer.option_size() == 0)) {
+            const Response::ResponseCode response = cmdPromptResponse(answer, rc, ges);
+            game->syncSpliceOffers(ges);
+            return response;
+        }
+    }
     QElapsedTimer totalTimer;
     totalTimer.start();
     if (isReadOnlyOrUiPrefCommand(type, command)) {
@@ -1165,13 +1177,20 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->applyAdvisorySbas(ges, isUndo);
     }
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
-    bool handHoldReleased = false;
-    if (response == Response::RespOk && g->handSizeHeldPlayer() != -1 && type != GameCommand::NEXT_TURN &&
-        type != GameCommand::KEEP_HAND_SIZE) {
-        handHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+    // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
+    bool cleanupHoldReleased = false;
+    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE) {
+        if (g->handSizeHeldPlayer() != -1) {
+            cleanupHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+        }
+        if (g->cleanupTriggerHeldPlayer() != -1) {
+            cleanupHoldReleased = g->releaseCleanupTriggerHoldIfMet(ges) || cleanupHoldReleased;
+        }
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    // Before the step advance below, which closes this command's undo entry: a later change would get one of its own.
+    effectsupport::refreshOfferNames(g, ges);
     serverrules::flushPlayState(g, ges);
     postCmdScope.reset();
     const qint64 playStateNs = stageTimer.nsecsElapsed();
@@ -1189,7 +1208,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
         const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
-                                                      type == GameCommand::KEEP_HAND_SIZE || handHoldReleased);
+                                                      type == GameCommand::KEEP_HAND_SIZE || cleanupHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
         if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
             undoentries::releaseAutoAdvanceHold(g);
@@ -1206,6 +1225,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
+    g->syncSpliceOffers(ges);
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
         // action

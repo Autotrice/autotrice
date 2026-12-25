@@ -27,7 +27,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
 {
     const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                         CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-    const ControlSpec spec = ControlSpec::parse(ability, allowX);
+    // SELX: the face's SVars let ValidTgts$ read Y and named values too (`powerLTZ` with `Z:Count$CardPower`),
+    // matching what the target picker binds at resolve.
+    const ControlSpec spec = ControlSpec::parse(ability, allowX, svars);
     if (spec.api != ControlSpec::Api::GainControl && spec.api != ControlSpec::Api::GainControlVariant) {
         return {QStringLiteral("unparsed")};
     }
@@ -48,7 +50,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
     // event does not fill the player. isSinglePlayerRef is the parser's own table (ControlSpec::parse), so the two
     // sides can't disagree.
-    if (!isSinglePlayerRef(spec.newController)) {
+    // T8-653: `NewController$ Opponent` hands the card to the one opponent; newControllerOf names the player through
+    // the shared resolver and refuses at resolve (not here) when the game has several opponents.
+    if (!isSinglePlayerRef(spec.newController) && spec.newController != QLatin1String("Opponent")) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
     // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that
@@ -88,6 +92,17 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// CONTROL-SPELL (T8-494): taking control of a spell on the stack. The same reader the resolve side
+/// (gain_control_handler.cpp) parses the link with.
+QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
+{
+    ControlSpellSpec spec;
+    if (!ControlSpellSpec::parse(ability, spec)) {
+        return {QStringLiteral("unparsed")};
+    }
+    return spec.reasons;
+}
+
 } // namespace
 
 void registerGainControlChecks(EffectRegistry &registry)
@@ -106,6 +121,14 @@ void registerGainControlChecks(EffectRegistry &registry)
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;
     registry.add(QStringLiteral("ExchangeControl"), exchange);
+    // CONTROL-SPELL (T8-494): ControlSpell moves a spell between stack zones.
+    EffectCheck controlSpell;
+    controlSpell.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkControlSpell(ability, playerChosen, nullptr);
+    };
+    controlSpell.checkWithSvars = checkControlSpell;
+    controlSpell.changesBoard = true;
+    registry.add(QStringLiteral("ControlSpell"), controlSpell);
 }
 
 } // namespace rules

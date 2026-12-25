@@ -312,7 +312,18 @@ public:
         if (link.api == QLatin1String("Blight")) {
             return planBlight(link, ctx, out);
         }
-        if (ctx.targeted || !ctx.library || !ctx.caster) {
+        // ACTING-PLAYER: `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
+        // controller). You or no Defined$ is the caster.
+        Server_Player *actor = ctx.caster;
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && ctx.definedPlayers) {
+            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (named.size() != 1) {
+                return QStringLiteral("Amass for %1 is not resolved by the server yet").arg(who);
+            }
+            actor = named.first();
+        }
+        if ((ctx.targeted && who.isEmpty()) || !ctx.library || !actor) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         const QString type = link.param(QStringLiteral("Type")).trimmed();
@@ -339,8 +350,8 @@ public:
                 }
             }
         }
-        // The caster's Armies, from the live board.
-        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        // The amassing player's Armies, from the live board.
+        Server_CardZone *table = actor->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> armies;
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             if (card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
@@ -377,7 +388,7 @@ public:
                 int replaced = 1;
                 QString why;
                 if (!effectsupport::replacedTokenCount(
-                        *ctx.library, ctx.players, ctx.caster,
+                        *ctx.library, ctx.players, actor,
                         effectsupport::plannedTokenFacts(*ctx.library, script, true, false), 1, &replaced, &why)) {
                     return why;
                 }
@@ -390,8 +401,8 @@ public:
                 *ctx.tokensPlanned = tokenPlan.total;
             }
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
-            auto effect = std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
-                                                        ctx.library, ctx.players);
+            auto effect = std::make_shared<AmassEffect>(ctx.game, actor, -1, script, look, amount, addType, ctx.library,
+                                                        ctx.players);
             // REMEMBER-AMASS: the Army token is made when this effect runs, so a later link reads it by token group.
             if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
                 effect->tokenGroup = (*ctx.nextTokenGroup)++;
@@ -404,7 +415,7 @@ public:
         if (armies.size() > 1) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = actor->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Amass %1: choose an Army you control").arg(amount);
@@ -412,7 +423,7 @@ public:
                 PromptOption o;
                 o.key = QString::number(card->getId());
                 o.label = nameOf(card);
-                o.playerId = ctx.caster->getPlayerId();
+                o.playerId = actor->getPlayerId();
                 o.zoneName = ZoneNames::TABLE;
                 o.cardId = card->getId();
                 prompt.options.append(o);
@@ -428,7 +439,7 @@ public:
         }
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, army, true);
         const QString addType = hasType(facts.types, type) || facts.changeling ? QString() : type;
-        out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(),
+        out.effects.append(std::make_shared<AmassEffect>(ctx.game, actor, army->getId(), QString(),
                                                          rules::TokenAppearance(), amount, addType, ctx.library,
                                                          ctx.players));
         // REMEMBER-AMASS: an Army already on the board is remembered by card; the Attach that follows finds it.

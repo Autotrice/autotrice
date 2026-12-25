@@ -27,6 +27,10 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
+    /// `TopCardOfLibraryIs$ <selector>`: the grant applies only while the top card of the source controller's library
+    /// matches. The server's ContinuousWalk reads it for every grant line (same gate as GainedAbilities).
+    bool hasTopCard = false;
+    ValidSelector topCard;
     QStringList abilities;    ///< SVar names from AddAbility$ (split on " & ")
     QStringList triggers;     ///< SVar names from AddTrigger$
     QStringList statics;      ///< SVar names from AddStaticAbility$
@@ -116,7 +120,8 @@ int grantedActivationLimit(int lineLimit, int grantLimit);
 
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
-/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
+/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. #3026: neither
+/// is a counter cost (`AddCounter<1/M1M1>`, `SubCounter<2/SPORE>`): nothing on that path moves the counters.
 bool grantedCostPayable(const QString &costText);
 
 /// GRANTED-ABILITIES-REST: the line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only
@@ -151,9 +156,9 @@ struct GainedAbilities
         std::optional<bool> loyalty; ///< true: loyalty abilities only, false: none of them
         std::optional<bool> mana;    ///< true: mana abilities only, false: none of them
 
-        /// Whether @p line is one the filter keeps. A mana ability is `Mana$` / `ManaReflected$`; a loyalty ability is
-        /// a `Planeswalker$ True` line (the same test the activate path uses).
-        [[nodiscard]] bool accepts(const ScriptAbility &line) const;
+        /// Whether @p line, whose SVars are on @p face, is one the filter keeps: isManaAbility() and
+        /// isLoyaltyAbility() (the same tests the activate path uses).
+        [[nodiscard]] bool accepts(const ScriptAbility &line, const CardFace &face = {}) const;
     };
 
     /// What `GainsAbilitiesOfDefined$` names, when the server can find it.
@@ -178,7 +183,11 @@ struct GainedAbilities
     /// `GainsAbilitiesLimitPerTurn$ N`: each gained ability may be activated N times per turn (0: no limit given).
     /// The activate path counts it per receiving permanent and grant, like `ActivationLimit$` on the gained line.
     int limitPerTurn = 0;
-    QStringList zones; ///< Battlefield, Graveyard, Exile
+    QStringList zones; ///< Battlefield, Graveyard, Exile, Library (the top card only)
+    /// `TopCardOfLibraryIs$ <selector>`: the gate on the top card of the source controller's library, read from
+    /// the live top card like KeywordGrant's. hasTopCard is false when the line has no such gate.
+    bool hasTopCard = false;
+    ValidSelector topCard;
     StaticCondition condition;
     QStringList unsupported;
     /// The keys this parse did not read, each with the reason it left (an empty list: no reason more specific than

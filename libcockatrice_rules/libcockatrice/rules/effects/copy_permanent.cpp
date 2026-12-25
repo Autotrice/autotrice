@@ -13,7 +13,8 @@
 // (optionally tapped), or populating (`Populate$ True`: a copy of a creature token the caster controls); `Clone` that
 // makes the ability's own permanent a copy of one permanent, targeted or picked from `Choices$`. A Clone with
 // exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
-// `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
+// `TokenAttacking$ True` makes the tokens enter attacking; `TokenAttacking$ Remembered` (Myriad) makes them attack the
+// player the RepeatEach pass is on. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
 // `AddKeywords$`, `SetPower$`, `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
 // on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
 // `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an
@@ -176,6 +177,13 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             ((spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
              spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
+        }
+        // `TokenBlocking$ <card>`: the tokens enter blocking that card. The handler reads the pass's imprinted card
+        // (Mirror Match) and adds the tokens to its attack's blockers, so only the form where the blocked card is
+        // the copied imprinted set is planned; every other reference stays manual.
+        if (spec.blocking && (spec.blockingDefined != QLatin1String("Imprinted") ||
+                              spec.defined != QLatin1String("Imprinted") || spec.populate)) {
+            reasons.append(QStringLiteral("param:CopyPermanent.TokenBlocking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
         // included) is left manual too.

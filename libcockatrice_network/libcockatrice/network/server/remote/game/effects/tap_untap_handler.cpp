@@ -6,10 +6,12 @@
 #include "../server_abilities.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "link_condition_gate.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -98,6 +100,33 @@ bool untapEffectBlocked(Server_Game *game,
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
                                          holder->getParentCard() == card, holder);
                 if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    // An Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered | Layer$ CantHappen` line with no step holds the
+    // cards it remembers against untap effects too (Spider-Woman, Secret Agent).
+    if (card) {
+        for (const serverrules::EffectReplacementSource &effect :
+             serverrules::effectReplacementSources(game, library)) {
+            for (const rules::ScriptAbility &line : effect.lines) {
+                rules::ReplacementSpec::UntapBlock block;
+                if (line.api != QLatin1String("Untap") || !rules::ReplacementSpec::parseEffectUntapBlock(line, block) ||
+                    block.stepOnly || !block.rememberedCards || !effect.remembered.contains(card)) {
+                    continue;
+                }
+                if (block.condition.conditional &&
+                    (!effect.face || !effect.controller ||
+                     serverrules::gateConditionHolds(game, library, block.condition, *effect.face, effect.controller,
+                                                     effect.card) != rules::Match::Yes)) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, effect.controller == cardController, false, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                if (block.validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -347,8 +376,10 @@ public:
     UntapRememberedEffect(Server_Player *_controller,
                           QList<Server_Card *> _cards,
                           rules::LinkCondition _condition,
-                          const rules::CardScriptLibrary *_library)
-        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library)
+                          const rules::CardScriptLibrary *_library,
+                          const Server_Card *_spell)
+        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library),
+          spell(_spell)
     {
     }
 
@@ -367,8 +398,12 @@ public:
                 counted = cards;
             } else if (!condition.zone.isEmpty()) {
                 for (Server_Player *each : serverrules::livePlayers(controller->getGame())) {
-                    if (Server_CardZone *zone = each->getZones().value(condition.zone)) {
-                        counted.append(zone->getCards());
+                    Server_CardZone *zone = each->getZones().value(linkgate::conditionZoneName(condition.zone));
+                    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                        // On the stack, the resolving spell itself and trigger or ability tokens are not counted.
+                        if (card != spell && !card->isOfferedTrigger()) {
+                            counted.append(card);
+                        }
                     }
                 }
             } else {
@@ -405,6 +440,7 @@ private:
     QList<Server_Card *> cards;
     rules::LinkCondition condition;
     const rules::CardScriptLibrary *library;
+    const Server_Card *spell; ///< the resolving spell or ability, never one of the counted cards
 };
 
 class TapUntapHandler : public EffectHandler
@@ -683,6 +719,24 @@ public:
         if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
             return QStringLiteral("Tap needs the card scripts; tap by hand");
         }
+        // The player who picks and taps is the link's Defined player when it names one (an unless cost's payer),
+        // the caster otherwise. `YouCtrl` in the selector is judged against that player.
+        Server_Player *picker = ctx.caster;
+        // Tapper$ names the same player (a RepeatEach pass's player); the support check keeps it equal to Defined$.
+        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")).trimmed()
+                                                                    : link.param(QStringLiteral("Tapper")).trimmed();
+        if (!defined.isEmpty()) {
+            QList<Server_Player *> named;
+            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            named.removeAll(nullptr);
+            if (named.size() != 1) {
+                return QStringLiteral("can't tell who taps for %1; tap by hand").arg(defined);
+            }
+            picker = named.first();
+        }
         const bool rememberTapped = link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
         if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
             return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
@@ -703,7 +757,8 @@ public:
                     continue;
                 }
                 rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
                 // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
                 // is that player's cards.
@@ -742,7 +797,7 @@ public:
         };
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = picker->getPlayerId();
         // ChoiceExactly$ True: a cost, so the payer must tap exactly the amount picked above.
         prompt.min = link.param(QStringLiteral("ChoiceExactly")).trimmed() == QLatin1String("True") ? most : 0;
         prompt.max = most;
@@ -794,8 +849,8 @@ public:
                 !condition.isSupported()) {
                 return QStringLiteral("Untap is not resolved by the server yet");
             }
-            out.effects.append(
-                std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
+            out.effects.append(std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition,
+                                                                       ctx.library, ctx.spell));
             return {};
         }
         if (link.api == QLatin1String("Untap") && !link.has(QStringLiteral("ValidTgts")) &&

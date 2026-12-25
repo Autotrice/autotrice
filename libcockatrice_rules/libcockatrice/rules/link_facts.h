@@ -9,6 +9,7 @@
 
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -41,7 +42,8 @@ enum Fact : quint32
     Combat = 1u << 10,  ///< attacking and blocking
     Attach = 1u << 11,  ///< what is attached to what
     Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
-    AllFacts = (1u << 13) - 1,
+    Game = 1u << 13,    ///< whether the game is over (a WinsGame); no condition reads it
+    AllFacts = (1u << 14) - 1,
 };
 
 struct Facts
@@ -111,6 +113,8 @@ struct Reads
     }
 };
 
+inline Facts selectorFacts(const QString &selector);
+
 /// What the earlier links of a chain write.
 struct Writes
 {
@@ -118,6 +122,9 @@ struct Writes
     Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
     int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
     bool any = false;    ///< some earlier link did something
+    /// CR 608.2h: a link wrote something before any link could take a permanent off the battlefield, so target facts
+    /// recorded when the chain was planned may no longer be what the target last was.
+    bool alteredBeforeRemoval = false;
 
     /// APIs that write nothing a condition can read.
     static bool isNeutral(const QString &api)
@@ -153,12 +160,93 @@ struct Writes
         return true;
     }
 
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p link, which runs ungated after a guarded step, takes
+    /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate, target or question
+    /// of its own, no producer of remembered cards, only literal amounts and no selector or value that names an SVar
+    /// (`cmcEQX`, `Defined$ X`). A step that reads no result of the guarded link works the same whether that link ran
+    /// or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
+    /// parser and server agree. When @p reads is given, it receives the facts the link's selectors read.
+    static bool readsNothingFromChain(const ScriptAbility &link, Facts *reads = nullptr)
+    {
+        static const QStringList amounts = {
+            "NumCards",  "LifeAmount",   "NumDmg",      "CounterNum",  "NumAtt",
+            "NumDef",    "ScryNum",      "Amount",      "TokenAmount", "Num",
+            "ChangeNum", "RevealNumber", "CharmNum",    "MinCharmNum", "DividedAsYouChoose",
+            "Power",     "Toughness",    "NumToughness"};
+        static const QRegularExpression namedCompare(QStringLiteral("(EQ|GE|LE|GT|LT|NE)[A-Za-z_]"));
+        static const QRegularExpression bareSvar(QStringLiteral("^[+-]?[A-Z]$"));
+        if (link.api.isEmpty() || link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Optional")) ||
+            link.has(QStringLiteral("OptionalDecider"))) {
+            return false;
+        }
+        Facts read;
+        for (const auto &pair : link.params) {
+            const QString &key = pair.first;
+            if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+                continue;
+            }
+            if (key.startsWith(QLatin1String("Condition")) || key.startsWith(QLatin1String("Remember")) ||
+                key.startsWith(QLatin1String("Imprint")) || key.startsWith(QLatin1String("Unless"))) {
+                return false;
+            }
+            const QString value = pair.second.trimmed();
+            if (value.contains(QLatin1String("Remembered")) || value.contains(QLatin1String("Imprinted")) ||
+                value.contains(QLatin1String("Chosen")) || value.contains(QLatin1String("Targeted")) ||
+                value.contains(QLatin1String("Parent")) || value.contains(QLatin1String("Sacrificed")) ||
+                value.contains(QLatin1String("Returned")) || value.contains(QLatin1String("Count$")) ||
+                namedCompare.match(value).hasMatch() || bareSvar.match(value).hasMatch()) {
+                return false;
+            }
+            if (amounts.contains(key)) {
+                bool ok = false;
+                value.toInt(&ok);
+                if (!ok) {
+                    return false;
+                }
+            }
+            const Facts selector = selectorFacts(value);
+            read.add(selector);
+            if (!selector.isEmpty() || value.contains(QLatin1Char('.'))) {
+                read.bits |= Members; // a selector picks among the permanents on the battlefield
+            }
+        }
+        if (reads) {
+            reads->add(read);
+        }
+        return true;
+    }
+
+    /// T8-605 (GUARD-TAIL-INDEPENDENT, rule a): true when @p tail, running ungated after the guarded link @p guarded,
+    /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts its
+    /// selectors read, and the facts it works on, are not among the facts @p guarded writes. Skipping @p guarded then
+    /// leaves @p tail working the same.
+    static bool independentTail(const ScriptAbility &guarded, const ScriptAbility &tail)
+    {
+        Facts read;
+        if (!readsNothingFromChain(tail, &read)) {
+            return false;
+        }
+        Writes before;
+        before.add(guarded);
+        Facts written = before.general;
+        written.add(before.others);
+        // A step also works on what it changes (a Draw takes from the library, a pump needs its creature's power), so
+        // what the tail writes counts as read too, the Game flag aside (a WinsGame touches no card).
+        Writes touched;
+        touched.add(tail);
+        read.add(touched.general);
+        read.add(touched.others);
+        read.bits &= ~static_cast<quint32>(Game);
+        return !overlaps(read, written);
+    }
+
     void merge(const Writes &other)
     {
         general.add(other.general);
         others.add(other.others);
         targetLinks = qMax(targetLinks, other.targetLinks); // a sub-flow starts as a copy of this one
         any = any || other.any;
+        alteredBeforeRemoval = alteredBeforeRemoval || other.alteredBeforeRemoval;
     }
 
     /// True when a link with these writes may take a permanent off the battlefield, so a later read of the chain's
@@ -179,6 +267,16 @@ struct Writes
 
     void add(const ScriptAbility &link)
     {
+        const bool removedBefore = mayRemoveFromBattlefield();
+        addFacts(link);
+        if (!isNeutral(link.api) && !removedBefore && !mayRemoveFromBattlefield()) {
+            alteredBeforeRemoval = true;
+        }
+    }
+
+    /// The write table behind add().
+    void addFacts(const ScriptAbility &link)
+    {
         const QString &api = link.api;
         if (isNeutral(api)) {
             return;
@@ -193,6 +291,9 @@ struct Writes
             written.bits = Other;
         } else if (api == QLatin1String("Draw")) {
             written.bits = Hand | Library;
+        } else if (api == QLatin1String("WinsGame")) {
+            // T8-605: the game ends for a player; no permanent, zone, counter or life total changes.
+            written.bits = Game;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
         } else if (api == QLatin1String("Mill")) {
@@ -222,6 +323,18 @@ struct Writes
                     written.kinds.append(QStringLiteral("P1P1"));
                 }
             }
+        } else if (api == QLatin1String("Token")) {
+            // A token entering changes which permanents are on the battlefield and who controls them, and nothing
+            // else (its enters triggers wait on the stack).
+            written.bits = Members | Control;
+        } else if (api == QLatin1String("Amass")) {
+            // T8-643: puts +1/+1 counters on an Army the named player controls, making a 0/0 Goblin Army token first.
+            // The Army is another permanent, so a read of the chain's own targets only sees the counters; a read of
+            // anything else also sees the token (who is on the battlefield, who controls it, its types).
+            written.kinds = {QStringLiteral("P1P1"), QStringLiteral("M1M1")};
+            Facts newArmy;
+            newArmy.bits = Members | Control | Other;
+            others.add(newArmy);
         } else if (api == QLatin1String("Sacrifice")) {
             // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
@@ -428,7 +541,7 @@ inline bool selectorSurvivesMove(const QString &selector)
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
                        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
@@ -561,6 +674,61 @@ inline bool svarStableAfter(const QString &text, const Writes &writes)
 {
     Reads reads;
     return svarReads(text, reads) && !conflicts(reads, writes);
+}
+
+/// True when @p link may move a card that is not on the battlefield, or put one onto it. The board a later amount is
+/// planned against doesn't show such a move (it only models permanents that leave), so a remembered card is still read
+/// in its old zone. Unknown effects count as moving.
+inline bool movesCardsOffBoard(const ScriptAbility &link)
+{
+    static const QSet<QString> still = {"Animate",       "AnimateAll",    "BecomeMonarch", "ChooseCard", "ChooseColor",
+                                        "ChooseNumber",  "ChoosePlayer",  "ChooseType",    "Cleanup",    "DamageAll",
+                                        "DamageResolve", "DealDamage",    "Destroy",       "DestroyAll", "Effect",
+                                        "GainControl",   "GainLife",      "LookAt",        "LoseLife",   "NameCard",
+                                        "Nothing",       "PeekAndReveal", "Pump",          "PumpAll",    "PutCounter",
+                                        "PutCounterAll", "RemoveCounter", "Reveal",        "RevealHand", "Sacrifice",
+                                        "SacrificeAll",  "Shuffle",       "StoreSVar",     "Tap",        "TapAll",
+                                        "TargetOnly",    "Token",         "Untap",         "UntapAll"};
+    if (still.contains(link.api)) {
+        return false;
+    }
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        return link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield");
+    }
+    return true;
+}
+
+/// True when some amount or condition of @p link passes @p test. Text parameters and the next link are not amounts.
+template <typename Test>
+bool anyAmount(const ScriptAbility &link, const QMap<QString, QString> &svars, const Test &test)
+{
+    for (const auto &[key, value] : link.params) {
+        if (key == QLatin1String("SubAbility") || key.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        QString text = value.trimmed();
+        if (key.endsWith(QLatin1String("SVarCompare"))) {
+            text = text.mid(2); // `GEX`: the operand after the two-letter operator
+        }
+        bool number = false;
+        text.toInt(&number);
+        if (text.isEmpty() || number ||
+            (!text.contains(QLatin1Char('$')) && !svars.contains(text) && !svars.contains(text.mid(1)))) { // `-X`, `+X`
+            continue;
+        }
+        const CountExpr expr = CountExpr::parseAmount(text, svars);
+        if (expr.isSupported() && test(expr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True when @p link counts remembered cards by the zone they are in, so it must be read after an earlier link moved
+/// them.
+inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    return anyAmount(link, svars, [](const CountExpr &expr) { return expr.countsRememberedInZone(); });
 }
 
 } // namespace rules::linkfacts

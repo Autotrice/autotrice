@@ -80,7 +80,10 @@ TEST(T8_201Choices, ChooseNumberByTheIterationPlayerIsRead)
     EXPECT_TRUE(pass.reasons.isEmpty()) << joined(pass.reasons).toStdString();
     EXPECT_EQ(pass.chooserId, 4);
 
-    for (const char *defined : {"Opponent", "TargetedAndYou", "EnchantedController", "Remembered"}) {
+    // The enchanted card's controller is read since #3086.
+    EXPECT_TRUE(ChooseNumberSpec::parse(link("DB$ ChooseNumber | Defined$ EnchantedController | Min$ 0 | Max$ 3"))
+                    .reasons.isEmpty());
+    for (const char *defined : {"Opponent", "TargetedAndYou", "Remembered"}) {
         EXPECT_TRUE(ChooseNumberSpec::parse(link(QStringLiteral("DB$ ChooseNumber | Defined$ %1 | Min$ 0 | Max$ 3")
                                                      .arg(QLatin1String(defined))
                                                      .toLatin1()
@@ -104,7 +107,7 @@ TEST(T8_201Choices, BookkeepingRememberAllReadsTheSpellsChosenType)
     EXPECT_TRUE(linkReasons("DB$ Bookkeeping | RememberAll$ Creature.ChosenType", &svars).isEmpty());
 
     QMap<QString, QString> unread = svars;
-    unread.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ GainControl | AllValid$ Creature.ChosenType"));
+    unread.insert(QStringLiteral("DBRemember"), QStringLiteral("DB$ Play | Valid$ Card.ChosenType | Amount$ 1"));
     EXPECT_TRUE(chosenTypeSpellReaderReasons(choose, &unread).contains("choose:spell-reader"));
 }
 
