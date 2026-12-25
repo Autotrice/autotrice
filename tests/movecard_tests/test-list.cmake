@@ -787,6 +787,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test
   train_t8_443_trigger_flags_test
   t8_467_moved_cards_that_enter_with_a_lasting_test
+  train_t8_467_moved_cards_that_enter_with_a_lasting_test
   train_t8_481_names_a_permanent_has_already_chosen_test
   t8_485_damage_becomes_counters_test
   train_t8_484_damage_removes_counters_then_something_happens_test
@@ -942,12 +943,14 @@ set(MOVECARD_STANDARD_TESTS
   t8_713_trig_modes_test
   t8_720_repl_damage_test
   t8_719_death_clauses_test
+  t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
   train_t8_745_delayed_end_step_condition_test
   t8_746_copyspell_retarget_choices_test
+  train_t8_740_dig_family_keys_test
   t8_756_copyspell_flags_test
   train_t8_736_must_target_test
   train_t8_737_cumul_upkeep_test
@@ -955,6 +958,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
+  train_t8_718_combat_statics_test
   t8_775_drainmana_activateability_test
   train_t8_760_putcounter_divide_and_random_test
   train_t8_766_token_chosen_type_color_test

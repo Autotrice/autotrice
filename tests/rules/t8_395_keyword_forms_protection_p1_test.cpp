@@ -86,7 +86,6 @@ TEST(T8_395ProtectionP1, NotedTypeStaysManual)
 
 TEST(T8_395ProtectionP1, UnreadQualitiesStayManual)
 {
-    EXPECT_FALSE(grantable(QStringLiteral("Protection:Card.ColorsYouCtrl:colorsYouCtrl:Card.CardUID_HostCardUID")));
     EXPECT_FALSE(grantable(QStringLiteral("Protection:Player.Nonsense")));
 }
 

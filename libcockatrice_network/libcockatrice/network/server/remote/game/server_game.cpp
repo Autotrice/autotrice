@@ -4632,7 +4632,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (rules->turnChange.outgoingPlayer >= 0) {
         QSet<int> defenders;
         const auto &byDefender =
-            rules->lastTurnHistory->attackedOpponentsByPlayer.value(rules->turnChange.outgoingPlayer);
+            rules->lastTurnHistory->attackedDirectlyByPlayer.value(rules->turnChange.outgoingPlayer);
         for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
             if (!it.value().isEmpty()) {
                 defenders.insert(it.key());
@@ -5392,6 +5392,11 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         runDuties(DutyMoment::EndStep);
     }
     rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
+    if (gameStarted && previousPhase != newPhase && activePhase == combat::DECLARE_ATTACKERS_PHASE) {
+        GameEventStorage attackGes;
+        combat::attackStepBegan(this, attackGes);
+        attackGes.sendToGame(this);
+    }
 }
 
 void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
@@ -5815,6 +5820,12 @@ QSet<int> Server_Game::notedPlayers(const QString &name) const
 {
     QMutexLocker locker(&gameMutex);
     return rules->notedPlayers.value(name);
+}
+
+QHash<QString, QSet<int>> Server_Game::allNotedPlayers() const
+{
+    QMutexLocker locker(&gameMutex);
+    return rules->notedPlayers;
 }
 
 void Server_Game::notePlayer(const QString &name, int playerId)
@@ -8160,14 +8171,22 @@ void Server_Game::noteNonCombatDamage(const rules::TurnDamage &damage)
     editTurnHistory().addNonCombatDamage(damage);
 }
 
-void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId)
+bool Server_Game::noteAttackedPlayer(QPair<quintptr, int> source,
+                                     int playerId,
+                                     bool attacked,
+                                     int attackerPlayerId,
+                                     bool playerItself)
 {
+    bool forgotDirect = false;
     rules::TurnHistory &history = editTurnHistory();
     if (attacked) {
         ++history.attacksDeclaredBySource[source];
         history.attackedPlayersBySource[source].insert(playerId);
         if (attackerPlayerId >= 0 && attackerPlayerId != playerId) {
             history.attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
+            if (playerItself) {
+                history.attackedDirectlyByPlayer[attackerPlayerId][playerId].insert(source);
+            }
         }
     } else {
         // Taking an attack back lowers the declaration count; the entry goes at zero so a re-declare starts fresh.
@@ -8185,8 +8204,17 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
                     byDefender.erase(it);
                 }
             }
+            auto &direct = history.attackedDirectlyByPlayer[attackerPlayerId];
+            auto directIt = direct.find(playerId);
+            if (directIt != direct.end()) {
+                forgotDirect = directIt->remove(source);
+                if (directIt->isEmpty()) {
+                    direct.erase(directIt);
+                }
+            }
         }
     }
+    return forgotDirect;
 }
 
 void Server_Game::noteRegenerated(QPair<quintptr, int> source)
@@ -8481,8 +8509,7 @@ void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEf
         const bool restoredNow = entry.subject == card;
         for (Server_Player *player : serverrules::livePlayers(this)) {
             for (const Server_Card *source : player->getZones().value(ZoneNames::TABLE)->getCards()) {
-                if ((restoredNow || source == card) &&
-                    reinterpret_cast<quintptr>(source) == entry.duration.sourceKey &&
+                if ((restoredNow || source == card) && reinterpret_cast<quintptr>(source) == entry.duration.sourceKey &&
                     source->getName() == entry.sourceName) {
                     entry.duration.sourceZoneChanges = source->getZoneChanges();
                 }

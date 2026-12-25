@@ -179,9 +179,11 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ExileFaceDown",
                                           "ExileWithCounters",
                                           "DestZone2Optional",
+                                          "RandomChange",
                                           "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
+                                          "StaticEffect",
                                           "WithMayLook",
                                           "StaticEffect",
                                           "ForceRevealToController",
@@ -355,6 +357,11 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     }
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
+    // RandomChange$ True: the taken cards are drawn at random instead of picked (a Dig of one set of cards only).
+    flag(QStringLiteral("RandomChange"),
+         ability.api == QLatin1String("Dig") &&
+             ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") &&
+             ability.param(QStringLiteral("ChangeNum")).trimmed() != QLatin1String("Any"));
     // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
     flag(QStringLiteral("FromBottom"), true);
     // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the
@@ -411,6 +418,20 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.WithCounters"));
         }
     }
+    // DIG-STATIC: `StaticEffect$ <SVar>` is a lasting change the picked cards get as they enter the battlefield
+    // (the server's planStaticEffectBuff); on any other destination the cards have nothing to carry it.
+    if (ability.has(QStringLiteral("StaticEffect"))) {
+        QStringList staticReasons;
+        if (svars) { // without the face's SVars the line can't be read yet; the SVar-aware check reads it
+            (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(), *svars,
+                                                      staticReasons);
+        }
+        if (destination != QLatin1String("Battlefield") || !staticReasons.isEmpty() ||
+            ability.has(QStringLiteral("StaticEffectCheckSVar")) ||
+            ability.has(QStringLiteral("StaticEffectSVarCompare"))) {
+            reasons.append(QStringLiteral("param:Dig.StaticEffect"));
+        }
+    }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
     // A Choser$ naming a third player is the script's own intent, so only the caster's own pick is held to it.
     const bool chooserIsCaster = !ability.has(QStringLiteral("Choser")) ||
@@ -438,7 +459,8 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
         // form, read only with ChosenZone$ (the resolver ignores ChooseAmount$ and takes up to one per kind otherwise).
         const bool oneChosen = pair.first == QLatin1String("ChooseAmount") &&
                                pair.second.trimmed() == QLatin1String("1") && ability.has(QStringLiteral("ChosenZone"));
-        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") && !oneChosen) {
+        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone") &&
+            pair.first != QLatin1String("ChosenZone") && !oneChosen) {
             asDig.params.append(pair);
         }
     }
@@ -458,6 +480,18 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     if (ability.has(QStringLiteral("SourceZone")) &&
         ability.param(QStringLiteral("SourceZone")).trimmed() != QLatin1String("Library")) {
         refuse(QStringLiteral("param:DigMultiple.SourceZone"));
+    }
+    // ChosenZone$ names where one of the chosen cards goes (the others go to DestinationZone$); the resolver reads it
+    // beside the one-card ChooseAmount$ only, and not with a library destination (no position to place it at).
+    if (ability.has(QStringLiteral("ChosenZone"))) {
+        const QString zone = ability.param(QStringLiteral("ChosenZone")).trimmed();
+        static const QSet<QString> chosenTo = {"Hand", "Graveyard", "Exile", "Battlefield"};
+        if (!chosenTo.contains(zone) || !ability.has(QStringLiteral("ChooseAmount"))) {
+            refuse(QStringLiteral("param:DigMultiple.ChosenZone"));
+        }
+    }
+    if (ability.has(QStringLiteral("RandomChange"))) {
+        refuse(QStringLiteral("param:DigMultiple.RandomChange"));
     }
     for (const QString &key : {QStringLiteral("ChangeNum"), QStringLiteral("LibraryPosition2")}) {
         if (ability.has(key)) {
