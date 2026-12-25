@@ -5302,6 +5302,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
+                facts.attachedToSource = source && card->getParentCard() == source;
                 facts.typesMutable = typesMutable;
                 if (typesMutable) {
                     facts.sourceTypeRef.typesMutable = true;

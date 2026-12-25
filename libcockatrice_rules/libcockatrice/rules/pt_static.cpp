@@ -8,6 +8,7 @@
 #include "mana_ability.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -44,9 +45,9 @@ bool parseAmount(const ScriptAbility &ability,
         // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
         // for counts about that card (its counters, colours, mana value, mana symbols, attacks, keyword values, its
         // own types) or the permanents the static's controller sees (`Count$Valid`, with "You" meaning the static's
-        // controller and "Other" excluding the affected card). `Attached` would need the selector to say attached to
-        // *that* card, which it does not.
-        const QString body = svars.value(text);
+        // controller and "Other" excluding the affected card). In a `Count$Valid`, `Attached` is attached to *that*
+        // card: it is read as `AttachedHere`, which the server marks on the board built for each affected card.
+        QString body = svars.value(text);
         static const QStringList heads = {"Count$CardCounters.", "Count$CardNumAttacksThisTurn",
                                           "Count$CardNumColors", "Count$CardManaCost",
                                           "Count$ChromaSource.", "Count$TotalValue ",
@@ -55,7 +56,11 @@ bool parseAmount(const ScriptAbility &ability,
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);
         }
-        bool attached = body.contains(QLatin1String("Attached"));
+        if (body.startsWith(QLatin1String("Count$Valid "))) {
+            static const QRegularExpression attachedWord{QStringLiteral("(?<=[.+])Attached(?![A-Za-z])")};
+            body.replace(attachedWord, QStringLiteral("AttachedHere"));
+        }
+        bool attached = QString(body).remove(QLatin1String("AttachedHere")).contains(QLatin1String("Attached"));
         for (auto it = svars.cbegin(); it != svars.cend() && !attached; ++it) {
             if (it.key() != text && body.contains(it.key()) && it.value().contains(QLatin1String("Attached"))) {
                 attached = true;
@@ -68,7 +73,15 @@ bool parseAmount(const ScriptAbility &ability,
         perAffected = true;
     }
     // A named SVar, or inline Count$ text (which Forge also allows where an amount is expected).
-    const CountExpr expr = CountExpr::parseAmount(text, svars);
+    QMap<QString, QString> read = svars;
+    if (perAffected) {
+        QString &body = read[text];
+        if (body.startsWith(QLatin1String("Count$Valid "))) {
+            static const QRegularExpression attachedWord{QStringLiteral("(?<=[.+])Attached(?![A-Za-z])")};
+            body.replace(attachedWord, QStringLiteral("AttachedHere"));
+        }
+    }
+    const CountExpr expr = CountExpr::parseAmount(text, read);
     if (!expr.isSupported()) {
         reasons.append(expr.unsupported);
         return false;
