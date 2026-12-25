@@ -4085,6 +4085,18 @@ QString digestOf(const CombatState &state)
     return parts.join(QLatin1Char('|'));
 }
 
+/// The game as it stands now is what an undo of the deal has to find.
+void noteAfter(Server_Game *game, CombatAdvance &advance)
+{
+    const Print print = printOf(game);
+    advance.coreAfter = print.core;
+    advance.flagsAfter = print.flags;
+    advance.ptAfter = print.pt;
+    advance.effectFlagsAfter = effectFlagsOf(game);
+    advance.combatAfter = digestOf(game->getCombat());
+    advance.historyAfter = game->getTurnHistory();
+}
+
 } // namespace
 
 std::shared_ptr<CombatAdvance> begin(Server_Game *game)
@@ -4155,13 +4167,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 void finish(Server_Game *game, CombatAdvance &advance)
 {
     advance.phaseAfter = game->getActivePhase();
-    const Print print = printOf(game);
-    advance.coreAfter = print.core;
-    advance.flagsAfter = print.flags;
-    advance.ptAfter = print.pt;
-    advance.effectFlagsAfter = effectFlagsOf(game);
-    advance.combatAfter = digestOf(game->getCombat());
-    advance.historyAfter = game->getTurnHistory();
+    noteAfter(game, advance);
     advance.finished = true;
     if (!advance.blockedBy.isEmpty()) {
         return;
@@ -4223,6 +4229,35 @@ void noteExpired(Server_Game *game,
             work.removeAt(index);
         }
     }
+}
+
+bool canJoin(const ResolveRecord &deal, const ResolveRecord &deaths)
+{
+    if (deal.kind != ResolveRecord::CombatDamage || !deal.advance || !deal.advance->finished ||
+        !deal.advance->blockedBy.isEmpty() || !deaths.noSpell || !deaths.members.empty() ||
+        !deaths.endedEffects.empty()) {
+        return false;
+    }
+    // Only what the undo of a deal takes back the same way as the undo of the state-based actions.
+    return std::all_of(deaths.steps.cbegin(), deaths.steps.cend(),
+                       [](const ResolveUndoStep &step) { return step.kind == ResolveUndoStep::LeaveBattlefield; });
+}
+
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths)
+{
+    // As with a creature the damage itself killed: the undo puts it back into the combat once the card is back.
+    for (const ResolveUndoStep &step : deaths.steps) {
+        for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+            advance.combat.removeCard(snap.playerId, snap.cardId);
+            for (int i = int(advance.attacking.size()) - 1; i >= 0; --i) {
+                if (advance.attacking.at(i).playerId == snap.playerId &&
+                    advance.attacking.at(i).cardId == snap.cardId) {
+                    advance.attackingDied.append(advance.attacking.takeAt(i));
+                }
+            }
+        }
+    }
+    noteAfter(game, advance);
 }
 
 QString check(Server_Game *game, const CombatAdvance &advance)
@@ -4453,9 +4488,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
                 break;
             }
-            case ResolveUndoStep::Damage:
-                creaturedamage::undoDamageStep(game, step, ges);
+            case ResolveUndoStep::Damage: {
+                // A creature that died as the combat ended may have come back under a new id.
+                ResolveUndoStep damage = step;
+                damage.cardId = restored.value({step.playerId, step.cardId}, step.cardId);
+                creaturedamage::undoDamageStep(game, damage, ges);
                 break;
+            }
             case ResolveUndoStep::CardCounter: {
                 // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
                 Server_Player *p = findLivePlayer(game, step.playerId);
@@ -4568,6 +4607,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
     state.setDealtFirstStrike(dealtFirstStrike);
     undoslots::restore(game, record.tableSlots, ges);
     if (advance) {
+        for (const CombatAdvance::Flag &flag : advance->attackingDied) {
+            const int cardId = restored.value({flag.playerId, flag.cardId}, flag.cardId);
+            if (Server_Player *player = findLivePlayer(game, flag.playerId);
+                player && tableCard(game, flag.playerId, cardId)) {
+                setAttr(ges, player, cardId, AttrAttacking, "1");
+            }
+        }
         game->recomputeStatics(ges); // the effects that expired are back
     }
     combat::sendChanged(game, ges);

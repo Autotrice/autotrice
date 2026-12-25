@@ -105,6 +105,10 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"squirrel", "Name:Test Squirrel\nManaCost:G\nTypes:Creature Squirrel\nPT:1/1\n"},
+    {"martyr", "Name:Test Martyr\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+               "Execute$ TrigGain | TriggerDescription$ When CARDNAME dies, you gain 1 life.\n"
+               "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | "
                "Duration$ UntilEndOfCombat\n"},
@@ -467,50 +471,69 @@ TEST_F(CombatUndoAttackBonusTest, AttackerThatDiedComesBackWithItsBonus)
     EXPECT_EQ(giant->getDamage(), 3);
 }
 
-// 2 damage does not kill the attacking 3/3, but it is lethal for the 2/2 it is after combat. The server puts it into
-// the graveyard with the next command; until then the damage can be undone.
-TEST_F(CombatUndoAttackBonusTest, DamageThatIsLethalOnceTheBonusEndsUndoes)
+// 2 damage does not kill the attacking 3/3, but it is lethal for the 2/2 it is after combat (#3229): it dies as the
+// server moves on, and one undo takes back its death and the damage.
+TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsTheBonusEndsComesBackWithTheDamageUndone)
 {
     startGame();
     put(players[0], "Test Banner");
-    Server_Card *bear = put(players[0], "Test Bear");
-    attackAndBlock(bear, put(players[1], "Test Bear"));
-    ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
-    EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
-    ASSERT_EQ(undo(players[0]), Response::RespOk);
-    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), bear);
-    EXPECT_ATTACKING_AGAIN(bear, "3/3");
-    const Server_Card *blocker = onTableCalled(players[1], "Test Bear");
-    ASSERT_NE(blocker, nullptr);
-    EXPECT_EQ(blocker->getDamage(), 0);
+    attackAndBlock(put(players[0], "Test Bear"), put(players[1], "Test Bear"));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 2 damage, before any other command";
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+        EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        const Server_Card *bear = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(bear, nullptr);
+        EXPECT_ATTACKING_AGAIN(bear, "3/3");
+        const Server_Card *blocker = onTableCalled(players[1], "Test Bear");
+        ASSERT_NE(blocker, nullptr);
+        EXPECT_EQ(blocker->getDamage(), 0);
+        ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+        const CombatAttack attack = game->getCombat().getAttacks().first();
+        EXPECT_EQ(attack.attackerCardId, bear->getId());
+        EXPECT_EQ(attack.blockers, (QList<QPair<int, int>>{{players[1]->getPlayerId(), blocker->getId()}}));
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    }
 }
 
-// Once it has died of that, the step change can't be taken back exactly: refused, and nothing changes.
-TEST_F(CombatUndoAttackBonusTest, CreatureThatDiedAsTheBonusEndedRefuses)
+// Its "dies" trigger is offered with the death and withdrawn with it.
+TEST_F(CombatUndoAttackBonusTest, TriggerOfACreatureThatDiesAsTheBonusEndsIsWithdrawn)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    attackAndBlock(put(players[0], "Test Martyr"), put(players[1], "Test Bear"));
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(onTableCalled(players[0], "Test Martyr"), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the trigger";
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    const Server_Card *martyr = onTableCalled(players[0], "Test Martyr");
+    ASSERT_NE(martyr, nullptr);
+    EXPECT_ATTACKING_AGAIN(martyr, "3/3");
+}
+
+// What a player does afterwards is taken back first, then the damage and the death together.
+TEST_F(CombatUndoAttackBonusTest, NumbersTypedAfterSuchADeathAreTakenBackFirst)
 {
     startGame();
     put(players[0], "Test Banner");
     Server_Card *squirrel = put(players[0], "Test Squirrel");
     attackAndBlock(put(players[0], "Test Bear"), put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     const QString squirrelPt = squirrel->getPT();
-    ASSERT_EQ(edit(players[0], squirrel, "3/3"), Response::RespOk); // any command: the bear is found dead after it
-    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 2 damage";
-    ASSERT_EQ(undo(players[0]), Response::RespOk) << "its death is an undo step of its own";
+    ASSERT_EQ(edit(players[0], squirrel, "3/3"), Response::RespOk);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(squirrel->getPT(), squirrelPt);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "only the typed numbers so far";
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
-    EXPECT_EQ(squirrel->getPT(), "3/3");
-    ASSERT_EQ(undo(players[0]), Response::RespOk) << "and so are the typed numbers (#3230)";
-    EXPECT_EQ(squirrel->getPT(), squirrelPt);
-    const QString reason = refusedUndo(players[0]);
-    EXPECT_TRUE(reason.contains("history changed")) << "the death, not the typed numbers: " << reason.toStdString();
-    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), bear);
-    EXPECT_EQ(bear->getDamage(), 2);
-    EXPECT_EQ(bear->getPT(), "2/2");
-    EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
-    EXPECT_FALSE(game->getCombat().isActive());
+    EXPECT_ATTACKING_AGAIN(bear, "3/3");
 }
 
 TEST_F(CombatUndoAttackBonusTest, NumbersTypedBeforeTheDamageAreKept)

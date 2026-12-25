@@ -326,6 +326,7 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    QList<Flag> attackingDied; ///< those of them that died as the combat ended: their flag comes back with the card
     QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
@@ -351,6 +352,11 @@ void noteExpired(Server_Game *game,
                  CombatAdvance &advance,
                  const QList<int> &staticIds,
                  const QList<EndOfTurnBuff> &buffs);
+/// #3229: true when @p deaths, the state-based actions right after the hops, can become part of the damage record
+/// @p deal, so that one undo takes back both.
+bool canJoin(const ResolveRecord &deal, const ResolveRecord &deaths);
+/// After @p deaths joined the deal: the capture then describes the game after them.
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths);
 /// The reason the deal can't be undone after the hops (empty: it can). Changes nothing.
 QString check(Server_Game *game, const CombatAdvance &advance);
 /// Puts the game back as it was before the hops: phase, combat, attacking flags, expired effects.
