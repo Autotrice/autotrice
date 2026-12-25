@@ -203,7 +203,7 @@ public:
     static int idByName(const Server_Player *p, const QString &name)
     {
         for (const Server_Counter *counter : p->getCounters()) {
-            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
                 return counter->getId();
             }
         }

@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -3826,7 +3827,7 @@ rules::BoardView costBoard(Server_Game *game,
         QMap<QString, int> counters;
         for (const Server_Counter *counter : players.at(i)->getCounters()) {
             if (!isBookkeepingPlayerCounter(players.at(i), counter)) {
-                counters.insert(counter->getName().toLower(), counter->getCount());
+                counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
             }
         }
         board.playerStats[i].counters = counters;
