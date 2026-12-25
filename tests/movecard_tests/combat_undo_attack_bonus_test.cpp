@@ -1863,7 +1863,9 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainWhenItsEndStepIsUndoneInTheNextT
 //   effects + moments  Apart. An effect that ends changes both, so both are in that entry. A new effect or a moment
 //                      that ended nothing changes one, and the other is still right.
 //   effects + marks    Apart. Every command changes the marks, and a record undone since can have put effects back on a
-//                      new token, which the old list doesn't name. No mark names an effect.
+//                      new token, which the old list doesn't name. Two marks name an effect by its id (the offers it
+//                      made and the state trigger latches). Older marks only know ids given out before them, and every
+//                      command changes the marks, so an entry that takes ids back takes the marks back too.
 //   moments + marks    Apart. No mark names a moment.
 //   effects, moments   Together, when a change of turn or phase since has no entry of its own (a death in it has the
 //     + turn, phase    record). The turn goes back over that change, so what ended in it has to as well. When a record
