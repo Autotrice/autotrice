@@ -28,8 +28,9 @@ QStringList faceReasons(const QString &lines)
 
 QString watcher(const QString &validSa)
 {
-    return QStringLiteral("T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ %1 | TriggerZones$ Battlefield | "
-                          "Execute$ TrigDraw | ActivationLimit$ 1\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
+    return QStringLiteral(
+               "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ %1 | TriggerZones$ Battlefield | "
+               "Execute$ TrigDraw | ActivationLimit$ 1\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
         .arg(validSa);
 }
 

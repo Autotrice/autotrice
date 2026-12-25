@@ -333,7 +333,8 @@ bool Cost::hasLoyaltyCost() const
 
 bool isNinjutsuAbility(const ScriptAbility &line)
 {
-    return line.api == QLatin1String("ChangeZone") && line.param(QStringLiteral("Attacking")) == QLatin1String("True") &&
+    return line.api == QLatin1String("ChangeZone") &&
+           line.param(QStringLiteral("Attacking")) == QLatin1String("True") &&
            line.param(QStringLiteral("SpellDescription")) == QLatin1String("Ninjutsu");
 }
 
