@@ -122,10 +122,11 @@ TEST(T8425NewControllersAndTokenOwnersSpecTest, TokenWithPlayerTargetNamesTheTar
 {
     // Questing Phelddagrif: "Target opponent creates a 1/1 Hippo" (TokenOwner$ Opponent); Rootcast Apprenticeship:
     // "Target player creates a Squirrel" (no TokenOwner).
-    const QStringList opp = reasonsOf("Name:Test Hippo\nManaCost:1 G\nTypes:Creature Test\nPT:1/1\n"
-                                      "A:AB$ Pump | Cost$ G | Defined$ Self | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBToken\n"
-                                      "SVar:DBToken:DB$ Token | ValidTgts$ Opponent | TokenScript$ g_1_1_hippo | "
-                                      "TokenOwner$ Opponent\n");
+    const QStringList opp =
+        reasonsOf("Name:Test Hippo\nManaCost:1 G\nTypes:Creature Test\nPT:1/1\n"
+                  "A:AB$ Pump | Cost$ G | Defined$ Self | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBToken\n"
+                  "SVar:DBToken:DB$ Token | ValidTgts$ Opponent | TokenScript$ g_1_1_hippo | "
+                  "TokenOwner$ Opponent\n");
     EXPECT_TRUE(opp.isEmpty()) << joined(opp);
     const QStringList any = reasonsOf("Name:Test Squirrel\nManaCost:3 G\nTypes:Sorcery\n"
                                       "A:SP$ Token | ValidTgts$ Player | TokenScript$ g_1_1_squirrel\n");
