@@ -665,6 +665,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             if (own.countersKnown) {
                 board.sourceCounters = own.counters;
             }
+            board.turnHistory = serverrules::turnHistoryFor(player->getGame()); // this-turn counts (opponents attacked)
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
                 return refused(
                     result,

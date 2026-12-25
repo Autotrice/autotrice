@@ -3368,6 +3368,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerOpponentsAttackedCount:
             value = board.triggerOpponentsAttackedCount;
+            if (!value && board.turnHistory) {
+                // Outside an attack trigger (an activation gate during combat): the distinct opponents the viewer's
+                // creatures have attacked this turn.
+                int count = 0;
+                const auto byDefender = board.turnHistory->attackedOpponentsByPlayer.value(board.viewerId);
+                for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+                    count += (it.key() != board.viewerId && !it.value().isEmpty()) ? 1 : 0;
+                }
+                value = count;
+            }
             break;
         case Node::TriggerTargetPlayersCount:
             value = board.triggerTargetPlayersCount;
