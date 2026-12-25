@@ -2462,6 +2462,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             attacker.defenderId = event.defenderPlayerId;
             attacker.card = qMakePair(quintptr(card), card ? card->getZoneChanges() : event.subjectZoneChanges);
             attacker.facts = event.facts;
+            attacker.combat = history.combatsBegun;
             history.addAttacker(attacker);
             break;
         }
@@ -8527,6 +8528,26 @@ void Server_Game::noteRegenerated(QPair<quintptr, int> source)
     ++editTurnHistory().regeneratedThisTurn[source];
 }
 
+void Server_Game::noteAttackDeclared(const TriggerEvent &event)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+    if (!card) {
+        return;
+    }
+    // Declared again after an unconfirm, having left the combat in between: still the one attack.
+    const QPair<quintptr, int> key(quintptr(card), card->getZoneChanges());
+    for (const rules::TurnAttacker &known : rules->turnHistory->attackers) {
+        if (known.combat == rules->turnHistory->combatsBegun && known.card == key) {
+            return;
+        }
+    }
+    recordTurnHistory(event);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 void Server_Game::forgetDeclaredAttackers()
 {
     if (!automateCardEffects) {
@@ -8534,7 +8555,24 @@ void Server_Game::forgetDeclaredAttackers()
     }
     // The attackers of this combat were unconfirmed: a re-confirm offers their Attacks events again, so the count
     // starts over instead of adding a second time.
-    editTurnHistory().attackersByCombat.remove(rules->turnHistory->combatsBegun);
+    rules::TurnHistory &history = editTurnHistory();
+    history.attackersByCombat.remove(history.combatsBegun);
+    for (const CombatAttack &attack : getCombat().getAttacks()) {
+        Server_AbstractPlayer *player = getPlayers().value(attack.attackerPlayerId, nullptr);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (!card || attack.enteredAttacking) {
+            continue;
+        }
+        const QPair<quintptr, int> key(quintptr(card), card->getZoneChanges());
+        for (int i = int(history.attackers.size()) - 1; i >= 0; --i) {
+            const rules::TurnAttacker &known = history.attackers.at(i);
+            if (known.combat == history.combatsBegun && known.card == key) {
+                --history.attackersDeclared[known.controllerId];
+                history.attackers.removeAt(i);
+            }
+        }
+    }
     serverrules::invalidateActiveEvalCache(this);
 }
 

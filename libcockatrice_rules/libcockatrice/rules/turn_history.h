@@ -38,6 +38,7 @@ struct TurnAttacker
     int defenderId = -1;                ///< the attacked player, or the controller of the attacked planeswalker/battle
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
+    int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
 };
 
 /// A spell cast this turn.

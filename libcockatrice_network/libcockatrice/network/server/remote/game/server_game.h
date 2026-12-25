@@ -733,8 +733,12 @@ public:
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
+    /// Remembers the attacker of a confirmed declaration (an Attacks event) for the rest of the turn, once per combat
+    /// (`Count$AttackersDeclared`, `Count$CreaturesAttackedThisTurn`). It stays when the creature leaves.
+    void noteAttackDeclared(const TriggerEvent &event);
     /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
-    /// (a re-confirm offers the Attacks events again).
+    /// (a re-confirm offers the Attacks events again). The turn forgets those still attacking; one that left the
+    /// combat since can't be declared again and did attack.
     void forgetDeclaredAttackers();
     /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
     /// re-confirm replaces it, it never adds).
