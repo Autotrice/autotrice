@@ -34,6 +34,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
 #include "game/server_eval_cache.h"
+#include "game/server_exile_links.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
@@ -9704,7 +9705,8 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
     };
     for (const auto &ended : record.endedEffects) {
         EffectStatic entry = *ended.effect;
-        if (lapsedSince(entry, ended.nextMoment)) {
+        // With its host gone, a link would return the exiled card once more right after this undo.
+        if (lapsedSince(entry, ended.nextMoment) || (entry.exileLink && !exilelinks::hostStays(this, entry))) {
             continue;
         }
         for (const ResolveUndoStep &step : record.steps) {

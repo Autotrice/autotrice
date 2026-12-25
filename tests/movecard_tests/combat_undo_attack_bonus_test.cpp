@@ -1520,6 +1520,43 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver
     EXPECT_TRUE(effectRuns(lasting));
 }
 
+// A creature that dies as the turn ends had exiled a card until it leaves. A later check of the same change of turn
+// returns that card. Undoing the return leaves it in exile: the creature is still gone, so there is no link to restore.
+TEST_F(CombatUndoAttackBonusTest, ExiledCardStaysExiledWhenItsReturnAtTheTurnsEndIsUndone)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Bear");
+    Server_Card *exiled = put(players[1], "Test Squirrel", ZoneNames::EXILE);
+    EffectStatic link;
+    link.controllerId = players[0]->getPlayerId();
+    link.sourcePlayerId = players[0]->getPlayerId();
+    link.sourceCardId = host->getId();
+    link.sourceCard = host;
+    link.sourceZoneChanges = host->getZoneChanges();
+    link.exileLink = true;
+    link.remembers = true;
+    link.duration = serverrules::Duration::permanent();
+    link.remembered = {recordObject(exiled)};
+    const int linkId = game->addEffectStatic(link);
+    // This ends after the creature died, so the server checks the battlefield once more in the same change of turn.
+    addWatchingEffect(put(players[0], "Test Banner"), put(players[0], "Test Ogre"));
+    ASSERT_EQ(resolve(players[0], castOn(host, "Test Growth")), Response::RespOk);
+    EndOfTurnBuff shrink;
+    shrink.targetPlayerId = players[0]->getPlayerId();
+    shrink.targetCardId = host->getId();
+    shrink.addToughness = -3;
+    shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+    game->addEotBuffs({shrink});
+    ASSERT_TRUE(effectRuns(linkId));
+    game->nextTurn();
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_NE(onTableCalled(players[1], "Test Squirrel"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(onTableCalled(players[1], "Test Squirrel"), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_FALSE(effectRuns(linkId));
+}
+
 // An effect that ended with the creature it watched is over once its own time has come too.
 TEST_F(CombatUndoAttackBonusTest, EffectThatWouldHaveEndedSinceTheDeathStaysOver)
 {
