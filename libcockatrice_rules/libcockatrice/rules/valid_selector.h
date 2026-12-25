@@ -292,6 +292,13 @@ struct CardFacts
     /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
     bool topCreatureKnown = false;
     bool isTopCreatureOfZone = false;
+    /// `TopGraveyard<N>` (`TopGraveyard2`): how many cards sit above this one in its graveyard (0 is the top card);
+    /// negative when the card is not in a graveyard or the caller did not read it.
+    int graveyardDepth = -1;
+    /// `EquippedByTargeted`: the effect's targeted card is an Equipment attached to this card. Unknown unless the
+    /// caller that resolves the effect names its target.
+    bool equippedByTargetedKnown = false;
+    bool equippedByTargeted = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
