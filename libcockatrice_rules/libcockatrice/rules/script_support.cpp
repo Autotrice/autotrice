@@ -2092,8 +2092,13 @@ void checkParams(const ScriptAbility &ability,
         if (!token.attachedTo.isEmpty()) {
             // TOKEN-ATTACHED: the host must exist when the token is made.
             const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
-            if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
-                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+            if (token.attachedToPlayer) {
+                if (!definedPlayerSupported(token.attachedTo, triggerScope)) {
+                    reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
+                }
+            } else if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) &&
+                        !hasTarget) ||
+                       (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
             }
         }
@@ -4829,7 +4834,10 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
         }
-        flow.plain = flow.plain && plainBeforePause(api);
+        // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
+        // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
+        const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
+        flow.plain = flow.plain && (headCharm || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -5086,6 +5094,7 @@ void checkChain(const CardFace &face,
                 modeLink = stripModeCost(modeLink); // also drops the mode's Pawprint$
             }
             checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
+            flow.plain = flow.plain && modeFlow.plain;
             if (flow.hand.isEmpty()) {
                 flow.hand = modeFlow.hand;
             }
