@@ -679,6 +679,7 @@ DamageRedirect damageRedirect(Server_Game *game,
 /// `holder` is null when no line applies. `refusal` (already in the gap log) is set when the server can't tell what
 /// happens: several lines, a permanent victim, a preventing line while the damage can't be prevented, or another effect
 /// (prevention, protection, a shield, an amount line) also changes the damage. Nothing changes.
+/// The lines of the Effects in @p spent, which the caller used up already in this resolve, are not read.
 struct DamageBodyHit
 {
     Server_Card *holder = nullptr;
@@ -701,7 +702,8 @@ DamageBodyHit damageBody(Server_Game *game,
                          const Server_Player *victim,
                          const Server_Card *victimCard,
                          int amount,
-                         bool combat);
+                         bool combat,
+                         const QList<int> &spent = {});
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that

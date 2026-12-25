@@ -4573,7 +4573,8 @@ DamageBodyHit damageBody(Server_Game *game,
                          const Server_Player *victim,
                          const Server_Card *victimCard,
                          int amount,
-                         bool combat)
+                         bool combat,
+                         const QList<int> &spent)
 {
     DamageBodyHit out;
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
@@ -4631,6 +4632,9 @@ DamageBodyHit damageBody(Server_Game *game,
     // it remembers read by its source / target selectors. Only the lines this slice reads: a remembered selector, or
     // a body that sends the damage to what the Effect remembers.
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        if (spent.contains(entry.effectId)) {
+            continue; // a once-only Effect used up earlier in this resolve
+        }
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];

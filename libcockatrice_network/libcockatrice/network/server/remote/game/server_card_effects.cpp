@@ -8952,13 +8952,16 @@ QString runResolveSegment(SegmentContext &seg,
     // victim; the holder then takes it like any other damage to a permanent.
     // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
     // the card or player it names (what else changes it there was ruled out by damageRedirect).
-    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
-        if (redirect.effectId >= 0 && !retiredEffects.contains(redirect.effectId)) {
-            retiredEffects.append(redirect.effectId);
+    auto useUpEffect = [&](int effectId) {
+        if (effectId >= 0 && !retiredEffects.contains(effectId)) {
+            retiredEffects.append(effectId);
             Step retire{Step::Handler, {}, 0};
-            retire.effect = std::make_shared<RetireEffectEffect>(game, redirect.effectId);
+            retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
             steps.append(retire);
         }
+    };
+    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
+        useUpEffect(redirect.effectId);
         if (redirect.holder) {
             return damageCardDirect(redirect.holder, redirect.holderController, amount);
         }
@@ -8981,7 +8984,7 @@ QString runResolveSegment(SegmentContext &seg,
             bodyContext.svars = &face.svars;
             effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                 game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
-                permanent, amount, false, effectDamageSource);
+                permanent, amount, false, effectDamageSource, linkRetired());
             if (!body.refusal.isEmpty()) {
                 return body.refusal;
             }
@@ -8991,6 +8994,7 @@ QString runResolveSegment(SegmentContext &seg,
                     step.effect = effect;
                     steps.append(step);
                 }
+                useUpEffect(body.retireEffectId);
                 if (!body.updated) {
                     return QString(); // replaced: the damage is not dealt
                 }
@@ -12187,7 +12191,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            nullptr, hurtAmount, false, effectDamageSource);
+                            nullptr, hurtAmount, false, effectDamageSource, linkRetired());
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
@@ -12197,6 +12201,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 step.effect = effect;
                                 steps.append(step);
                             }
+                            useUpEffect(body.retireEffectId);
                             if (const int rest = hurtAmount - body.redirected; rest > 0) {
                                 const QString reason = applyPlayerDamage({p}, rest);
                                 if (!reason.isEmpty()) {
