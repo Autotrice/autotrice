@@ -1332,6 +1332,8 @@ public:
     /// checkUndo()'s read-only half of removeExtraPhase().
     bool extraPhaseStarted(int id) const;
     int getExtraPhaseQueueSize() const;
+    /// True once the postcombat main phase has been left this turn (an extra combat or main phase after it included).
+    bool hasMainTwoEndedThisTurn() const;
     /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. The next move
     /// into or past it uses a skip (a manual jump past it included). Returns the entry id, for undo.
     int addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span);

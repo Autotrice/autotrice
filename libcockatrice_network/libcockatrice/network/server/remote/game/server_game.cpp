@@ -4488,6 +4488,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         }
     }
     rules->endStepHandled = false;
+    rules->mainTwoEndedThisTurn = false;
     rules->offeredPhasesThisTurn = 0;
     rules->stopsNotifiedThisTurn = 0;
     if (!rules->extraPhaseQueue.isEmpty()) {
@@ -5271,6 +5272,11 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         emptyManaPools(this);
     }
     activePhase = newPhase;
+    if (turnChange) {
+        rules->mainTwoEndedThisTurn = false;
+    } else if (previousPhase == 9 && newPhase != 9) {
+        rules->mainTwoEndedThisTurn = true;
+    }
     // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
     // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
     // active, so the upkeep that ends is the outgoing one's.
@@ -8835,6 +8841,11 @@ QList<int> Server_Game::getExtraTurnQueue() const
 int Server_Game::getTurnsToSkip(int playerId) const
 {
     return rules->turnsToSkip.value(playerId, 0);
+}
+
+bool Server_Game::hasMainTwoEndedThisTurn() const
+{
+    return rules->mainTwoEndedThisTurn;
 }
 
 int Server_Game::getExtraPhaseQueueSize() const

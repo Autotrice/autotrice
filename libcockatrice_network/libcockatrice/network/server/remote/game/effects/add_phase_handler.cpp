@@ -176,7 +176,7 @@ public:
         // BeforeFirstPostCombatMainEnd$ True: past the second main phase (end step) it is too late to add the phase
         // after it, so the link does nothing.
         if (link.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() == QLatin1String("True") &&
-            ctx.game->getActivePhase() > 9) {
+            (ctx.game->hasMainTwoEndedThisTurn() || ctx.game->getActivePhase() > 9)) {
             return {};
         }
         int startPhase = -1;

@@ -273,3 +273,15 @@ TEST_F(T8782Test, UndoRemovesTheQueuedPhase)
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
+
+TEST_F(T8782Test, DoesNothingInExtraCombatAfterMainTwoEnded)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    game->setActivePhase(kMain2);
+    game->setActivePhase(kBeginCombat); // an extra combat after the first postcombat main phase ended
+    ASSERT_TRUE(game->hasMainTwoEndedThisTurn());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
