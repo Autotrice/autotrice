@@ -149,7 +149,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Artifact Alpha", "Test Aura Hotel", "Test Own Aura", "Test Aura India", "Forest"}) {
+    for (const char *name : {"Test Artifact Alpha", "Test Instant Charlie", "Test Aura Hotel", "Test Own Aura",
+                             "Test Aura India", "Forest"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -447,6 +448,36 @@ TEST_F(AttachMoveAuraTest, AnUnattachedAuraIsNotALegalTarget)
     EXPECT_EQ(aura->getParentCard(), nullptr);
 }
 
+TEST_F(AttachMoveAuraTest, EnchantmentAlterationOffersOnlyOtherCreaturesForAnAuraOnACreature)
+{
+    startGame();
+    Server_Card *hostA = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *hostB = put(players[0], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *enemy = put(players[1], "Test Creature Juliet", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura Hotel", ZoneNames::TABLE);
+    attachTo(aura, hostA);
+
+    Server_Card *spell = put(players[0], "Test Instant Charlie", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, aura), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const ServerInfo_Prompt ask = promptOf(ges);
+    ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(ask.options_size(), 2);
+    EXPECT_EQ(optionFor(ask, hostA), -1);  // the host it is on is not offered
+    EXPECT_EQ(optionFor(ask, forest), -1); // a land is not the type of a creature host
+    ASSERT_GE(optionFor(ask, hostB), 0);
+    ASSERT_GE(optionFor(ask, enemy), 0);
+    EXPECT_EQ(aura->getParentCard(), hostA);
+
+    GameEventStorage picked;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {static_cast<unsigned>(optionFor(ask, enemy))}, picked),
+              Response::RespOk);
+    EXPECT_EQ(aura->getParentCard(), enemy);
+}
+
 TEST_F(AttachMoveAuraTest, SupportCheckOfEveryCardWithAnAttachedToAttachLine)
 {
     const auto supported = [&](const QString &name) {
@@ -464,8 +495,9 @@ TEST_F(AttachMoveAuraTest, SupportCheckOfEveryCardWithAnAttachedToAttachLine)
     };
     EXPECT_TRUE(supported("Test Artifact Alpha"));
     EXPECT_TRUE(supported("Test Creature Bravo"));
-    // The server doesn't judge these clauses ("another permanent of that type", several Auras): manual.
-    EXPECT_FALSE(supported("Test Instant Charlie"));
+    // "Another permanent of the type of the Aura's host" is read by the Attach handler.
+    EXPECT_TRUE(supported("Test Instant Charlie"));
+    // The server doesn't judge these clauses (several Auras): manual.
     EXPECT_FALSE(supported("Test Sorcery Delta"));
     EXPECT_FALSE(supported("Test Creature Echo"));
     // "Same controller as the permanent the Aura is attached to" is read by the Attach handler.

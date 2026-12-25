@@ -48,12 +48,12 @@ TEST(SwflashSpecTest, EffectHostedCommandZoneFlashIsSupported)
         "Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Activated | Caster$ You | EffectZone$ Command"));
 }
 
-TEST(SwflashSpecTest, CommandZoneOnACardsOwnStaticStaysManual)
+TEST(SwflashSpecTest, CommandZoneOnACardsOwnStaticIsRead)
 {
-    EXPECT_FALSE(
+    // The server reads it while the card is in the command zone (a vanguard or scheme card, #3157).
+    EXPECT_TRUE(
         staticReasons("Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command")
             .isEmpty());
     EXPECT_TRUE(staticReasons("Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You").isEmpty());
-    // Other kinds don't gain the zone.
-    EXPECT_FALSE(staticReasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ Command").isEmpty());
+    EXPECT_TRUE(staticReasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | EffectZone$ Command").isEmpty());
 }

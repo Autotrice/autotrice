@@ -11,6 +11,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_trigger_offers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -94,6 +95,14 @@ const char *kWatcher =
     "TriggerZones$ Battlefield | Execute$ TrigPut | TriggerDescription$ Test\n"
     "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"
     "SVar:X:Count$CardPower\n";
+// Fires when a creature you control dies while its controller was dealt combat damage by two Pirates this turn.
+const char *kAvenger =
+    "Name:Test Avenger\nManaCost:1 B\nTypes:Creature Human\nPT:2/2\n"
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+    "Creature.YouCtrl+Other+ControlledBy "
+    "Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE2 | TriggerZones$ Battlefield | Execute$ TrigPut | "
+    "TriggerDescription$ Test\n"
+    "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n";
 const char *kBig = "Name:Test Big\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\n";
 const char *kSmall = "Name:Test Small\nManaCost:G\nTypes:Creature Beast\nPT:1/1\n";
 const char *kSame = "Name:Test Same\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n";
@@ -101,7 +110,7 @@ const char *kSame = "Name:Test Same\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Watcher", "Test Big", "Test Small", "Test Same"}) {
+    for (const char *name : {"Test Watcher", "Test Avenger", "Test Big", "Test Small", "Test Same"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -125,6 +134,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("watcher", kWatcher);
+        server.library.addScript("avenger", kAvenger);
         server.library.addScript("big", kBig);
         server.library.addScript("small", kSmall);
         server.library.addScript("same", kSame);
@@ -303,6 +313,32 @@ protected:
         return result;
     }
 
+    /// @p source dealt @p amount damage to player 0; combat or not.
+    void damagePlayer(Server_Card *source, const QStringList &types, int amount, bool combat)
+    {
+        TriggerEvent event;
+        event.subject = source;
+        event.kind = rules::TriggerSpec::Event::DamageDone;
+        event.damageToPlayer = true;
+        event.damagedPlayerId = players[0]->getPlayerId();
+        event.combatDamage = combat;
+        event.eventAmount = amount;
+        event.facts.typesKnown = true;
+        event.facts.types = types;
+        game->noteDamageTally(event);
+    }
+
+    /// Whether a creature dying now (Test Avenger watching) offers its trigger.
+    bool dyingOffersTrigger()
+    {
+        Server_Card *avenger = put(players[0], "Test Avenger", ZoneNames::TABLE);
+        Server_Card *big = put(players[0], "Test Big", ZoneNames::TABLE);
+        EXPECT_NE(avenger, nullptr);
+        EXPECT_NE(big, nullptr);
+        EXPECT_EQ(moveToGrave(big), Response::RespOk);
+        return !offers(players[0]).isEmpty();
+    }
+
     Response::ResponseCode undo()
     {
         Command_UndoResolve cmd;
@@ -371,4 +407,46 @@ TEST_F(HostStatXTest, AWatcherThatGrewIgnoresTheCreatureThatNowTiesIt)
     watcher->setCounter(watcher->counterIdForType(QStringLiteral("P1P1")), 2);
     ASSERT_EQ(moveToGrave(same), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>` counts creatures that actually dealt combat damage.
+TEST_F(HostStatXTest, DamagedControllerIgnoresNoncombatAndZeroDamage)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Small", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Same", ZoneNames::TABLE);
+    const QStringList pirate{"Creature", "Pirate"};
+    damagePlayer(a, pirate, 2, false);
+    damagePlayer(b, pirate, 0, true);
+    EXPECT_FALSE(dyingOffersTrigger());
+}
+
+TEST_F(HostStatXTest, DamagedControllerCountsOneSourceOnce)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Small", ZoneNames::TABLE);
+    // The same creature dealing combat damage twice (an extra combat phase) is still one creature.
+    damagePlayer(a, {"Creature", "Pirate"}, 1, true);
+    damagePlayer(a, {"Creature", "Pirate"}, 1, true);
+    EXPECT_FALSE(dyingOffersTrigger());
+}
+
+TEST_F(HostStatXTest, DamagedControllerIgnoresNonMatchingDamagers)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Small", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Same", ZoneNames::TABLE);
+    damagePlayer(a, {"Creature", "Elf"}, 2, true);
+    damagePlayer(b, {"Creature", "Elf"}, 2, true);
+    EXPECT_FALSE(dyingOffersTrigger());
+}
+
+TEST_F(HostStatXTest, DamagedControllerCountsPiratesThatDealtCombatDamage)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Small", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Same", ZoneNames::TABLE);
+    damagePlayer(a, {"Creature", "Pirate"}, 2, true);
+    damagePlayer(b, {"Creature", "Pirate"}, 3, true);
+    EXPECT_TRUE(dyingOffersTrigger());
 }

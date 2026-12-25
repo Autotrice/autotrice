@@ -128,6 +128,9 @@ const char *kScripts[][2] = {
     {"taptwo", "Name:Test Tap Two\nManaCost:5 U\nTypes:Instant\n"
                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ tapXType<2/Creature> | "
                "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"tapkinds", "Name:Test Tap Kinds\nManaCost:5 U\nTypes:Instant\n"
+                 "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
+                 "tapXType<1/Artifact;Creature/artifact or creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"mayhem", "Name:Test Mayhem\nManaCost:5 R\nTypes:Instant\nK:Mayhem:R\nA:SP$ Draw | NumCards$ 1\n"},
     // #2289: discard a card that shares a colour with the spell (a bare SharesColorWith names the spell itself).
     {"dischue",
@@ -141,7 +144,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit",
                              "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant", "Test Discard Two",
-                             "Test Tap", "Test Tap Two", "Test Mayhem", "Test Discard Hue"}) {
+                             "Test Tap", "Test Tap Two", "Test Tap Kinds", "Test Mayhem", "Test Discard Hue"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -655,6 +658,34 @@ TEST_F(AltCostDiscardTapTest, TapPaysWithASummoningSickCreatureAndUndoUntapsOnly
     EXPECT_FALSE(bear->getTapped());
     EXPECT_TRUE(ox->getTapped());
     EXPECT_EQ(pool(p, "g"), 1);
+}
+
+TEST_F(AltCostDiscardTapTest, TapOfEitherTypeOffersBothAndNothingElse)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    Server_Card *rock = put(p, "Test Rock");
+    Server_Card *land = put(p, "Forest");
+    ASSERT_TRUE(bear && rock && land);
+    CAST(spell, "Test Tap Kinds", p);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges, Pay{.alt = true}).response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 2);
+    int rockAt = -1;
+    for (int i = 0; i < 2; ++i) {
+        const int id = prompt->spec.options[i].cardId;
+        EXPECT_TRUE(id == bear->getId() || id == rock->getId());
+        rockAt = id == rock->getId() ? i : rockAt;
+    }
+    ASSERT_GE(rockAt, 0);
+    answer(p, rockAt);
+    EXPECT_TRUE(rock->getTapped());
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_FALSE(rock->getTapped());
 }
 
 TEST_F(AltCostDiscardTapTest, TapOfTheWrongTypeOrTooFewIsRefusedAndChangesNothing)

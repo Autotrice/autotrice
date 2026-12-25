@@ -349,15 +349,10 @@ public:
                                                  "resolve it by hand");
                         return -1;
                     }
-                    for (const QString &zoneName : zones) {
-                        Server_CardZone *selfZone = self->getZone();
-                        if (!selfZone || selfZone->getName() != zoneKey(zoneName)) {
-                            continue;
-                        }
-                        if (const QString why = tally(self, false); !why.isEmpty()) {
-                            *reason = why;
-                            return -1;
-                        }
+                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the battlefield.
+                    if (const QString why = tally(self, false); !why.isEmpty()) {
+                        *reason = why;
+                        return -1;
                     }
                 } else {
                     for (const QString &zoneName : zones) {

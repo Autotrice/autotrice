@@ -233,7 +233,7 @@ inline bool rsame(const rules::SpentProvenance &a, const rules::SpentProvenance 
            std::equal(std::begin(a.high), std::end(a.high), std::begin(b.high)) &&
            std::equal(std::begin(a.snowLow), std::end(a.snowLow), std::begin(b.snowLow)) &&
            std::equal(std::begin(a.snowHigh), std::end(a.snowHigh), std::begin(b.snowHigh)) &&
-           a.unknownHigh == b.unknownHigh;
+           a.unknownHigh == b.unknownHigh && a.phyrexianLife == b.phyrexianLife;
 }
 
 inline bool rsame(const rules::SpellFacts &a, const rules::SpellFacts &b)
@@ -392,17 +392,18 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourcePlayerId, b.preventSourcePlayerId) &&
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventSpent, b.preventSpent) && rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
-           rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.regenShield, b.regenShield) &&
-           rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) && rsame(a.regenFollowUpFace, b.regenFollowUpFace) &&
-           rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
+           rsame(a.exileIfLeaves, b.exileIfLeaves) && rsame(a.untapHeldCounter, b.untapHeldCounter) &&
+           rsame(a.regenShield, b.regenShield) && rsame(a.regenFollowUpSvar, b.regenFollowUpSvar) &&
+           rsame(a.regenFollowUpFace, b.regenFollowUpFace) && rsame(a.regenFollowUpCasterId, b.regenFollowUpCasterId) &&
            rsame(a.regenFollowUpSource, b.regenFollowUpSource) && rsame(a.setsPT, b.setsPT) &&
            rsame(a.setsPower, b.setsPower) && rsame(a.setsToughness, b.setsToughness) &&
            rsame(a.setPower, b.setPower) && rsame(a.setToughness, b.setToughness) && rsame(a.livePower, b.livePower) &&
            rsame(a.liveToughness, b.liveToughness) && rsame(a.liveCda, b.liveCda) &&
+           rsame(a.liveAddPowerExpr, b.liveAddPowerExpr) && rsame(a.liveAddToughnessExpr, b.liveAddToughnessExpr) &&
            rsame(a.livePowerExpr, b.livePowerExpr) && rsame(a.liveToughnessExpr, b.liveToughnessExpr) &&
            rsame(a.addTypes, b.addTypes) && rsame(a.removeCardTypes, b.removeCardTypes) &&
            rsame(a.removeSubTypes, b.removeSubTypes) && rsame(a.removeCreatureTypes, b.removeCreatureTypes) &&
@@ -556,13 +557,13 @@ struct RuleFields
         return std::tie(r.effectStatics, r.nextEffectId, r.nextTimestamp, r.eotBuffs, r.departedTriggerBuffs,
                         r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
                         r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
-                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.monarchId,
-                        r.initiativeId, r.pendingDesignations);
+                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
+                        r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {
         return std::tie(r.turnHistory, r.lastTurnHistory, r.historyAtCommandStart, r.turnHistoryEpoch,
-                        r.spellsCastThisTurn);
+                        r.spellsCastThisTurn, r.spellsCastThisGame);
     }
 };
 

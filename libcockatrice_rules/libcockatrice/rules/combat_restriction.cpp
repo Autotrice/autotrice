@@ -66,6 +66,12 @@ void extractCardTests(ScriptAbility &ability,
                 test.test = Test::ToughnessAbovePower;
             } else if (prop == QLatin1String("cmcEven")) {
                 test.test = Test::ManaValueEven;
+            } else if (prop == QLatin1String("IsGoaded")) {
+                test.test = Test::IsGoaded;
+            } else if (prop == QLatin1String("ControlledBy Opponent.castSpellThisTurn") ||
+                       prop == QLatin1String("ControlledBy You.castSpellThisTurn")) {
+                test.test = Test::ControllerCastSpell;
+                test.value = prop.mid(13, prop.indexOf(QLatin1Char('.')) - 13);
             } else if (forBlocker && prop == QLatin1String("noName")) {
                 test.test = Test::NoName;
             } else if (forBlocker && prop == QLatin1String("ControlledBy Player.isMonarch")) {
@@ -152,6 +158,82 @@ AttackRequirement AttackRequirement::parse(const ScriptAbility &ability)
     return result;
 }
 
+/// The NeedsCompanions sentences: `CARDNAME can't attack|block|attack or block alone.` and `CARDNAME can't
+/// attack|block unless <who> also|other attack|block.` (<who>: `at least two|three other creatures`, `a creature with
+/// greater power`, `a <color>[ or <color>] creature`). False for any other text.
+static bool parseCompanionSentence(const QString &text, CombatRestriction &result)
+{
+    using R = CombatRestriction;
+    static const QLatin1String prefix("CARDNAME can't ");
+    if (!text.startsWith(prefix) || !text.endsWith(QLatin1Char('.'))) {
+        return false;
+    }
+    QString rest = text.mid(prefix.size());
+    rest.chop(1);
+    R out;
+    out.kind = R::NeedsCompanions;
+    out.companionSelector = ValidSelector::parse(QStringLiteral("Creature"));
+    const auto setSides = [&out](const QString &verb) {
+        out.needsAttackCompanions = verb == QLatin1String("attack or block") || verb == QLatin1String("attack");
+        out.needsBlockCompanions = verb == QLatin1String("attack or block") || verb == QLatin1String("block");
+        return out.needsAttackCompanions || out.needsBlockCompanions;
+    };
+    if (rest.endsWith(QLatin1String(" alone"))) {
+        if (!setSides(rest.left(rest.size() - 6))) {
+            return false;
+        }
+    } else {
+        const int unless = rest.indexOf(QLatin1String(" unless "));
+        if (unless < 0) {
+            return false;
+        }
+        const QString verb = rest.left(unless);
+        if ((verb != QLatin1String("attack") && verb != QLatin1String("block")) || !setSides(verb)) {
+            return false;
+        }
+        const QString tail = rest.mid(unless + 8);
+        const QString doneS = verb + QLatin1Char('s');
+        if (tail == QLatin1String("at least two other creatures ") + verb) {
+            out.companionCount = 2;
+        } else if (tail == QLatin1String("at least three other creatures ") + verb) {
+            out.companionCount = 3;
+        } else if (tail == QLatin1String("a creature with greater power also ") + doneS) {
+            out.greaterPower = true;
+        } else if (tail.startsWith(QLatin1String("a ")) && tail.endsWith(QLatin1String(" creature also ") + doneS)) {
+            static const QSet<QString> colors = {"white", "blue", "black", "red", "green"};
+            const QString names = tail.mid(2, tail.size() - 2 - 15 - doneS.size());
+            QStringList parts;
+            for (const QString &color : names.split(QLatin1String(" or "))) {
+                if (!colors.contains(color)) {
+                    return false;
+                }
+                parts.append(QStringLiteral("Creature.") + color[0].toUpper() + color.mid(1));
+            }
+            out.companionSelector = ValidSelector::parse(parts.join(QLatin1Char(',')));
+        } else {
+            return false;
+        }
+    }
+    result.kind = out.kind;
+    result.needsAttackCompanions = out.needsAttackCompanions;
+    result.needsBlockCompanions = out.needsBlockCompanions;
+    result.companionCount = out.companionCount;
+    result.companionSelector = out.companionSelector;
+    result.greaterPower = out.greaterPower;
+    for (const QString &part : out.companionSelector.unsupported) {
+        result.reasons.append(QStringLiteral("selector:") + part);
+    }
+    return true;
+}
+
+bool CombatRestriction::isCompanionOrFilteredKeyword(const QString &keywordText)
+{
+    const QString text = keywordText.trimmed();
+    CombatRestriction probe;
+    return (text.startsWith(QLatin1String("MustBeBlockedByAll:")) && !text.section(QLatin1Char(':'), 1, 1).isEmpty()) ||
+           parseCompanionSentence(text, probe);
+}
+
 CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected)
 {
     CombatRestriction result;
@@ -176,6 +258,22 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
     } else if (text == QLatin1String("CARDNAME can only attack alone.")) {
         result.kind = OnlyAttackAlone;
         result.attacker = affected;
+    } else if (text.startsWith(QLatin1String("MustBeBlockedByAll:"))) {
+        // MustBeBlockedByAll:<valid>[:reminder]: only the creatures matching <valid> must block it.
+        const QString filter = text.section(QLatin1Char(':'), 1, 1).trimmed();
+        if (filter.isEmpty()) {
+            return result;
+        }
+        result.kind = AllMustBlock;
+        result.attacker = affected;
+        result.blocker = ValidSelector::parse(filter);
+        result.hasBlockerFilter = true;
+        for (const QString &part : result.blocker.unsupported) {
+            result.reasons.append(QStringLiteral("selector:") + part);
+        }
+    } else if (parseCompanionSentence(text, result)) {
+        result.attacker = affected;
+        result.blocker = affected;
     } else {
         return result;
     }

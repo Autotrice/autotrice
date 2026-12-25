@@ -1,3 +1,16 @@
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  cockatrice_add_test_pch(
+    cockatrice_pch_movecard_tests
+    HEADERS
+    "${CMAKE_SOURCE_DIR}/cmake/pch/movecard_test_pch.h"
+    LIBS
+    libcockatrice_network_server_remote
+    libcockatrice_rng
+    libcockatrice_server_dev
+    ${TEST_QT_MODULES}
+  )
+endif()
+
 include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
@@ -30,6 +43,21 @@ endforeach()
 add_library(movecard_rng_obj OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/movecard_rng.cpp)
 target_link_libraries(movecard_rng_obj PRIVATE libcockatrice_rng)
 set_target_properties(movecard_rng_obj PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
+# Its own program: it checks time limits, so it is compiled and run on its own (see cockatrice_add_test).
+cockatrice_add_test(
+  NAME
+  rules_recompute_perf_test
+  SOURCES
+  rules_recompute_perf_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
 
 cockatrice_add_grouped_tests(
   PREFIX

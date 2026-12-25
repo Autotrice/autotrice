@@ -111,6 +111,28 @@ DrawFromBottomStatic DrawFromBottomStatic::parse(const ScriptAbility &ability)
     return out;
 }
 
+CantBecomeMonarchStatic CantBecomeMonarchStatic::parse(const ScriptAbility &ability)
+{
+    CantBecomeMonarchStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        ability.api != QLatin1String("CantBecomeMonarch")) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> allowed = {"ValidPlayer"};
+    noteUnknownParams(ability, allowed, out.reasons);
+    const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
+    out.who = ValidSelector::parsePlayerWord(who);
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("valid:") + who);
+        out.who = ValidSelector::PlayerWord::Player;
+    }
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
 {
     CantSacrificeStatic out;
