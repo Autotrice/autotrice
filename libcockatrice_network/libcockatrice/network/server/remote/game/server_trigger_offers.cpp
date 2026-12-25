@@ -1384,6 +1384,14 @@ void offerTriggers(Server_Game *game,
         if (spell.card.cmcKnown) {
             board.sourceCard = spell.card;
         }
+        // t8-742: the number the watcher kept as it entered; none chosen leaves the value unknown.
+        if (source) {
+            board.chosenNumber = source->getChosenNumber();
+        }
+        if (xVar == QLatin1String("ChosenNumber") && !face.svars.contains(xVar)) {
+            spell.card.xValue = board.chosenNumber;
+            return;
+        }
         spell.card.xValue = rules::CountExpr::parseAmount(xVar, face.svars).evaluate(board);
     };
     for (int e = 0; e < events.size(); ++e) {

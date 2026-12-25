@@ -152,6 +152,29 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     if (keys.size() != 1) {
         return Response::RespContextError;
     }
+    // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
+    if (spec.numberChoice) {
+        bool numeric = false;
+        const int value = keys.first().toInt(&numeric);
+        if (!numeric || value < spec.number.min || value > spec.number.max) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
         rules::CopySpec branchSpec;
@@ -1117,6 +1140,22 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                     {QStringLiteral("p%1").arg(id), QString::fromStdString(p->getUserInfo()->name()), id});
             }
         }
+        return pending;
+    }
+    if (spec.numberChoice) {
+        if (!spec.number.unbounded && spec.number.min == spec.number.max) { // nothing to ask
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters with a choice");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::applyChosenNumber(card, controller, spec.number.min, spec.secretNumber, ges, record.steps);
+            game->pushResolveRecord(record);
+            settled = true;
+            return std::nullopt;
+        }
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), card->getName());
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();

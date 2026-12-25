@@ -172,6 +172,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
            same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.chosenName, b.chosenName) &&
            same(a.chosenMode, b.chosenMode) && same(a.chosenPlayerId, b.chosenPlayerId) &&
+           a.chosenNumber == b.chosenNumber && same(a.chosenNumberSecret, b.chosenNumberSecret) &&
            same(a.pairedWith, b.pairedWith) && same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
            same(a.imprintedCards, b.imprintedCards) && same(a.rememberedCards, b.rememberedCards) &&
            same(a.rememberedPlayers, b.rememberedPlayers) && same(a.rememberedKnown, b.rememberedKnown) &&
@@ -217,6 +218,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
            same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
+           same(a.offeredChosenNumber, b.offeredChosenNumber) &&
            same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }
 

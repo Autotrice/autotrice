@@ -3951,6 +3951,79 @@ QList<Server_Player *> ExpansionState::definedPlayers(const QString &defined)
     return result;
 }
 
+bool ExpansionState::takeUnlessMana(const PromptSpec &spec,
+                                    const rules::Cost &owedCost,
+                                    const QString &costText,
+                                    Server_Player *payer,
+                                    int question,
+                                    bool mayAskAgain,
+                                    QStringList &keys,
+                                    bool &paid)
+{
+    if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+        unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+    }
+    rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+    const rules::ManaConversion conversion = unlessConv(payer, library);
+    const auto spendNow = [&]() {
+        rules::ManaPool spend = unlessPayment(owedCost, pool, conversion);
+        if (spend.isEmpty()) {
+            // The plan left the choice open (several types could pay the generic part,
+            // or the announced X): take the fixed shards first, generic from what is left.
+            spend = unlessChosenSpend(owedCost, pool, conversion);
+        }
+        return spend;
+    };
+    // A "pay" the server can't take is not a dead end: ask again so they may tap mana first,
+    // or decline. #2351: the re-ask has its own answer keys, and every resolve re-plans from the
+    // stored answers with the pool as it is now. So the answers to earlier re-asks are taken
+    // first, in order, and only the last one counts: an old "pay" is never judged against mana
+    // tapped after it, and no re-ask answer is left over for a later question.
+    const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+    const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
+    PromptSpec retry = spec;
+    retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)}, {redecline, QStringLiteral("Don't pay")}};
+    const auto isRetryAnswer = [&](const QStringList *stored) {
+        return stored != nullptr && stored->size() == 1 && (stored->first() == repay || stored->first() == redecline);
+    };
+    // After an X question the answers are a pay then an amount: re-asking the pay alone would
+    // put the amount question out of step, so that case keeps the plain fallback below.
+    while (mayAskAgain && isRetryAnswer(prompts->peekNext())) {
+        keys.clear();
+        if (!ask(retry, keys)) {
+            return false;
+        }
+        paid = keys.first() == repay;
+    }
+    rules::ManaPool spend = paid ? spendNow() : rules::ManaPool{};
+    while (paid && mayAskAgain && spend.isEmpty() && owedCost.mana.manaValue() > 0) {
+        const bool shortPool =
+            rules::planPayment(owedCost, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
+        retry.text = shortPool ? QStringLiteral("Not enough mana is floating to pay %1; tap your mana first, "
+                                                "then pay again, or decline.")
+                                     .arg(costText)
+                               : QStringLiteral("The server can't pay %1 from the floating mana (it never pays "
+                                                "life or snow mana for you); tap mana that pays it, then pay "
+                                                "again, or decline.")
+                                     .arg(costText);
+        keys.clear();
+        if (!ask(retry, keys)) {
+            return false;
+        }
+        paid = keys.first() == repay;
+        spend = paid ? spendNow() : rules::ManaPool{};
+    }
+    if (!spend.isEmpty()) {
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            pool.at(i) -= spend.at(i);
+        }
+        unlessPayments.append({payer, spend});
+    } else if (owedCost.mana.manaValue() > 0) {
+        paid = false; // never run the effect when the mana was not taken
+    }
+    return true;
+}
+
 void ExpansionState::recordTriggeredSourceGap(const rules::UnlessSpec &unless, const Server_Player *payer) const
 {
     for (const rules::CostPart &each : unless.allParts()) {
@@ -4018,12 +4091,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     QHash<int, QList<Server_Player *>> &repeatPassPlayers = state.repeatPassPlayers;
     int &repeatGroups = state.repeatGroups;
     QList<std::shared_ptr<guardedeffect::BranchGate>> &branchGates = state.branchGates;
-    QList<std::pair<Server_Player *, rules::ManaPool>> &unlessPayments = state.unlessPayments;
     QMap<int, rules::ManaPool> &unlessPoolLeft = state.unlessPoolLeft;
     int &unlessQuestions = state.unlessQuestions;
     TempChooser &tempChooser = state.tempChooser;
     const auto ask = [&state](const PromptSpec &spec, QStringList &keys) { return state.ask(spec, keys); };
     const auto definedPlayers = [&state](const QString &defined) { return state.definedPlayers(defined); };
+    const auto takeUnlessMana = [&state](const PromptSpec &spec, const rules::Cost &owedCost, const QString &costText,
+                                         Server_Player *payer, int question, bool mayAskAgain, QStringList &keys,
+                                         bool &paid) {
+        return state.takeUnlessMana(spec, owedCost, costText, payer, question, mayAskAgain, keys, paid);
+    };
     const auto recordTriggeredSourceGap = [&state](const rules::UnlessSpec &unless, const Server_Player *payer) {
         state.recordTriggeredSourceGap(unless, payer);
     };
@@ -6547,69 +6624,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 paid = keys.first() == QLatin1String("pay");
                 if (paid && !owedFree) {
-                    if (!unlessPoolLeft.contains(payer->getPlayerId())) {
-                        unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
-                    }
-                    rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                    const rules::ManaConversion conversion = unlessConv(payer, library);
-                    const auto spendNow = [&]() {
-                        rules::ManaPool spend = unlessPayment(owedCost, pool, conversion);
-                        if (spend.isEmpty()) {
-                            // The plan left the choice open (several types could pay the generic part,
-                            // or the announced X): take the fixed shards first, generic from what is left.
-                            spend = unlessChosenSpend(owedCost, pool, conversion);
-                        }
-                        return spend;
-                    };
-                    // A "pay" the server can't take is not a dead end: ask again so they may tap mana first,
-                    // or decline. #2351: the re-ask has its own answer keys, and every resolve re-plans from the
-                    // stored answers with the pool as it is now. So the answers to earlier re-asks are taken
-                    // first, in order, and only the last one counts: an old "pay" is never judged against mana
-                    // tapped after it, and no re-ask answer is left over for a later question.
-                    const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
-                    const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
-                    PromptSpec retry = spec;
-                    retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)},
-                                     {redecline, QStringLiteral("Don't pay")}};
-                    const auto isRetryAnswer = [&](const QStringList *stored) {
-                        return stored != nullptr && stored->size() == 1 &&
-                               (stored->first() == repay || stored->first() == redecline);
-                    };
-                    // After an X question the answers are a pay then an amount: re-asking the pay alone would
-                    // put the amount question out of step, so that case keeps the plain fallback below.
-                    while (!askedBefore && isRetryAnswer(prompts.peekNext())) {
-                        keys.clear();
-                        if (!ask(retry, keys)) {
-                            return;
-                        }
-                        paid = keys.first() == repay;
-                    }
-                    rules::ManaPool spend = paid ? spendNow() : rules::ManaPool{};
-                    while (paid && !askedBefore && spend.isEmpty() && owedCost.mana.manaValue() > 0) {
-                        const bool shortPool = rules::planPayment(owedCost, pool, 0, {}, conversion).status ==
-                                               rules::PaymentPlan::Insufficient;
-                        retry.text =
-                            shortPool ? QStringLiteral("Not enough mana is floating to pay %1; tap your mana first, "
-                                                       "then pay again, or decline.")
-                                            .arg(costText)
-                                      : QStringLiteral("The server can't pay %1 from the floating mana (it never pays "
-                                                       "life or snow mana for you); tap mana that pays it, then pay "
-                                                       "again, or decline.")
-                                            .arg(costText);
-                        keys.clear();
-                        if (!ask(retry, keys)) {
-                            return;
-                        }
-                        paid = keys.first() == repay;
-                        spend = paid ? spendNow() : rules::ManaPool{};
-                    }
-                    if (!spend.isEmpty()) {
-                        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                            pool.at(i) -= spend.at(i);
-                        }
-                        unlessPayments.append({payer, spend});
-                    } else if (owedCost.mana.manaValue() > 0) {
-                        paid = false; // never run the effect when the mana was not taken
+                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore, keys, paid)) {
+                        return;
                     }
                 }
                 if (paid) {
@@ -6901,6 +6917,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // VOTE-PLAYER: votes per player id (playerVote), this plan pass
     // VOTE-PLAYER: a VotePlayer$ vote ran (maybe 0 votes)
     QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
+    bool castRemembersPlayers = false;  // the spell's cast trigger stored its players (maybe none)
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
     // The number a resolved Effect stamped with `SetChosenNumber$`: an Effect's own trigger reads it back as
@@ -7250,7 +7267,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
+        // A spell's own cast trigger is offered with no source card (the spell is judged as a cardless watcher).
+        // Its Bookkeeping link keeps players on that spell.
+        if (!sourcePermanent && firstLink.api == QLatin1String("Bookkeeping")) {
+            const int offered = card->getOfferedTrigger();
+            if (offered >= 0 && offered < face.triggers.size() &&
+                rules::cachedTriggerSpec(face, face.triggers[offered]).event == rules::TriggerSpec::Event::SpellCast &&
+                face.triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                sourcePermanent = card->getOfferedEventSpell();
+            }
+        }
     } else {
+        // A spell's `Static$ True` cast trigger kept players on the card (a move clears them): the spell's own
+        // links read them as `Remembered` / `RememberedPlayerCtrl`.
+        if (card->isRememberedKnown()) {
+            delayedPlayers = card->getRememberedPlayers();
+            castRemembersPlayers = true;
+        }
         int spell = -1;
         for (int i = 0; i < face.abilities.size(); ++i) {
             if (face.abilities[i].kind == QLatin1String("SP")) {
@@ -7446,7 +7479,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         expansion.unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> &unlessPoolLeft =
         expansion.unlessPoolLeft; // payer id -> pool after the payments planned so far
-    // #2351: unless questions reached so far, in plan order (names their re-ask answers)
+    int &unlessQuestions =
+        expansion.unlessQuestions; // #2351: unless questions reached so far, in plan order (names their re-ask answers)
+    const auto takeUnlessMana = [&expansion](const PromptSpec &spec, const rules::Cost &owedCost,
+                                             const QString &costText, Server_Player *payer, int question,
+                                             bool mayAskAgain, QStringList &keys, bool &paid) {
+        return expansion.takeUnlessMana(spec, owedCost, costText, payer, question, mayAskAgain, keys, paid);
+    };
     const auto ask = [&expansion](const PromptSpec &spec, QStringList &keys) { return expansion.ask(spec, keys); };
     // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
     int readAheadChapter = 0; // 1-based, 0 when this is not a read ahead offer
@@ -8582,6 +8621,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!payer) {
             return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
         }
+        const int question = unlessQuestions++;
         bool paid = false;
         if (!payer->getConceded()) {
             EffectPlanContext unlessContext;
@@ -8660,6 +8700,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
             paid = keys.first() == QLatin1String("pay");
+            // The mana first: a payer who can't pay it all pays none of the other parts.
+            if (paid && !owedFree && !takeUnlessMana(spec, owedCost, costText, payer, question, true, keys, paid)) {
+                return prompts.refusal;
+            }
             if (paid && unless.hasPart) {
                 // L1c: the targeted payer's own sacrifices, picked by them, run as links after the planned ones so
                 // the whole cost undoes with the effect.
@@ -8667,19 +8711,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     skippedTargetedBefore.append(false);
                     linkGates.append(payment);
                     supportedLinks.append(payment);
-                }
-            }
-            if (paid && !owedFree) {
-                if (!unlessPoolLeft.contains(payer->getPlayerId())) {
-                    unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
-                }
-                rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
-                if (!spend.isEmpty()) {
-                    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                        pool.at(i) -= spend.at(i);
-                    }
-                    unlessPayments.append({payer, spend});
                 }
             }
         }
@@ -8807,7 +8838,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             seg.remembered.players.append(p);
         }
     }
-    seg.remembered.playersProduced = !delayedPlayers.isEmpty();
+    seg.remembered.playersProduced = !delayedPlayers.isEmpty() || castRemembersPlayers;
     // The players a ChoosePlayer link with RememberChosen$ picked while the chain expanded.
     for (Server_Player *p : std::as_const(expansionRemembered.players)) {
         if (!seg.remembered.players.contains(p)) {
@@ -10247,6 +10278,11 @@ QString runResolveSegment(SegmentContext &seg,
     // T8-384: a Cleanup that ends a Branch arm is applied once the arms are planned (see armCleanups).
     QList<rules::ScriptAbility> armCleanups;
     const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
+        // T8-675: a spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
+        if (cleanup.param(QStringLiteral("EmptyRemembered")) == QLatin1String("True") && !sourcePermanent &&
+            !remembered.produced) {
+            remembered.cleared = true;
+        }
         if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
@@ -11151,9 +11187,11 @@ QString runResolveSegment(SegmentContext &seg,
             }
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
+            bool boardPlayers = false; // players a board property names, judged now (`Opponent.IsCorrupted`)
             if (!remember.isEmpty()) {
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
-                if (who.usesTriggered()) {
+                boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
+                if (who.usesTriggered() || boardPlayers) {
                     if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
                         !reason.isEmpty()) {
                         return reason;
@@ -11247,13 +11285,21 @@ QString runResolveSegment(SegmentContext &seg,
             // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
             QList<Server_Card *> forgotten;
             QList<Server_Player *> forgottenPlayers;
-            bool forgetImprinted = false;
             bool forgetChosen = false;
             if (!forget.isEmpty()) {
                 const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
                 if (spec.kind == rules::DefinedSpec::Imprinted) {
-                    forgetImprinted = true;
+                    // T8-675: the imprinted cards are forgotten; they stay imprinted (Forge's removeRemembered), so a
+                    // later `sharesCardTypeWith Imprinted` still reads them.
+                    forgotten = remembered.imprinted;
+                    if (sourcePermanent) {
+                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                            if (!forgotten.contains(each)) {
+                                forgotten.append(each);
+                            }
+                        }
+                    }
                 } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
                     forgetChosen = true;
                 } else if (who.usesTriggered()) {
@@ -11286,7 +11332,10 @@ QString runResolveSegment(SegmentContext &seg,
                  // A conspiracy or commander in the command zone keeps memory too (Hold the
                  // Perimeter remembers each player's first upkeep). Only players: a card
                  // remembered there has no battlefield lifetime to be dropped by.
-                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()));
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()) ||
+                 // A spell keeps the players its own cast trigger named until it resolves. An empty set is
+                 // kept too: it says no player qualified when the spell was cast.
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
             if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
@@ -11316,14 +11365,6 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
                 steps.append(step);
                 ++supportedEffects;
-            }
-            if (holdsSource && forgetImprinted && !remembered.imprinted.isEmpty()) {
-                Step step{Step::Handler, {}, 0};
-                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, remembered.imprinted, false,
-                                                                effecthandlers::RememberMode::Remove);
-                steps.append(step);
-                ++supportedEffects;
-                remembered.imprinted.clear();
             }
             if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
                 Step step{Step::Handler, {}, 0};
@@ -12476,6 +12517,11 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
+                    // `Creature.ChosenCard` / `nonChosenCard`: the picks an earlier ChooseCard of this resolve planned.
+                    if (remembered.chosenProduced) {
+                        facts.chosenCardKnown = true;
+                        facts.isChosenCard = remembered.chosen.contains(permanent);
+                    }
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
                     // W16-REMEMBER-TOKENS: a token the plan will make is not on the battlefield yet, so it can't be

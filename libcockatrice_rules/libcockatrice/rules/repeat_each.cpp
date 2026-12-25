@@ -962,6 +962,11 @@ bool remembersOnlyBy(const QList<ScriptAbility> &earlier, const QSet<QString> &p
                 value.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
+            // Forgetting the imprinted cards only narrows the set (Creeping Dread drops its controller's discard).
+            if (link.api == QLatin1String("Bookkeeping") && key == QLatin1String("ForgetObjects") &&
+                value.trimmed() == QLatin1String("Imprinted")) {
+                continue;
+            }
             if (!producers.contains(link.api + QLatin1Char('.') + key)) {
                 return false;
             }

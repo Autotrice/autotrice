@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -145,7 +146,15 @@ struct ChooseCardSpec
     /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
     /// graveyard), and the targets themselves are the choice, taken without asking again.
     bool targetZoneChoice = false;
-    QStringList reasons;     ///< why the choice can't be automated; empty when it can
+    /// `ControlAndNot$ True`: each chooser takes one of their own candidates and one of another player's.
+    bool controlAndNot = false;
+    /// `EachDifferentPower$ True`: one candidate of every power among them.
+    bool eachDifferentPower = false;
+    /// `WithDifferentPowers$ True`: the cards chosen together have different powers.
+    bool differentPowers = false;
+    /// `WithTotalPower$ N`: any number of the chooser's creatures whose total power is at most N.
+    std::optional<int> maxTotalPower;
+    QStringList reasons; ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
@@ -307,6 +316,12 @@ struct EtbChooseSpec
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
     bool playerChoice = false;
     bool opponentsOnly = false;
+    /// `DB$ ChooseNumber | Defined$ You`: the controller names a number as the permanent enters and it keeps it
+    /// (`Count$ChosenNumber`, `cmcEQChosen`); @ref number holds the bounds, @ref secretNumber means it is not
+    /// published (`KeepSecret$ True`). Only a fully readable line is present: any other stays an unknown keyword.
+    bool numberChoice = false;
+    bool secretNumber = false;
+    ChooseNumberSpec number;
     /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
     [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 

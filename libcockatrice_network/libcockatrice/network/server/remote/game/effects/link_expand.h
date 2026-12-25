@@ -111,6 +111,17 @@ struct ExpansionState
 
     /// Asks @p spec; false (and halted) when there is no stored answer.
     bool ask(const PromptSpec &spec, QStringList &keys);
+    /// Takes the mana of an accepted UnlessCost$ from @p payer's pool. With @p mayAskAgain, a "pay" the pool can't
+    /// cover is asked again, so they may tap mana first or decline; @p paid ends up false when no mana was taken.
+    /// Returns false while a question is open.
+    bool takeUnlessMana(const PromptSpec &spec,
+                        const rules::Cost &owedCost,
+                        const QString &costText,
+                        Server_Player *payer,
+                        int question,
+                        bool mayAskAgain,
+                        QStringList &keys,
+                        bool &paid);
     /// The players a `Defined$` value names, read with the planning state.
     QList<Server_Player *> definedPlayers(const QString &defined);
     /// Records why a trigger cost that needs the trigger's own source can't be paid.
