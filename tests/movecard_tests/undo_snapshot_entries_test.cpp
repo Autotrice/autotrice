@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
@@ -710,6 +711,36 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfAnArrowAimsTheOtherOneAtTheTokenOfTheSameP
         aims += arrow->getStartCard() == waiting && arrow->getTargetItem() == table->getCards().first() ? 1 : 0;
     }
     EXPECT_EQ(aims, 1);
+}
+
+/// #3671: the entry of a tap keeps what the token was before, and an earlier undo made the token again.
+TEST_F(UndoSnapshotEntriesTest, UndoOfATapUntapsTheTokenAnEarlierUndoMadeAgain)
+{
+    Server_Player *p = active();
+    Server_Card *slay = put(p, "Test Slay", ZoneNames::STACK);
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    ASSERT_EQ(table->getCards().size(), 1);
+    const int tokenId = table->getCards().first()->getId();
+    ASSERT_EQ(run(p, aimCommand(p, slay, table->getCards().first())), Response::RespOk);
+    GameCommand tap;
+    auto *attr = tap.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(tokenId);
+    attr->set_attribute(AttrTapped);
+    attr->set_attr_value("1");
+    ASSERT_EQ(run(p, tap), Response::RespOk);
+    ASSERT_TRUE(table->getCards().first()->getTapped());
+    ASSERT_EQ(run(p, resolveCommand(slay)), Response::RespOk);
+    ASSERT_TRUE(table->getCards().isEmpty());
+
+    ASSERT_EQ(undo(p), Response::RespOk) << "the spell";
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *token = table->getCards().first();
+    ASSERT_TRUE(token->getTapped());
+    ASSERT_EQ(undo(p), Response::RespOk) << "the tap";
+    ASSERT_EQ(table->getCards(), QList<Server_Card *>{token});
+    EXPECT_FALSE(token->getTapped());
 }
 
 } // namespace
