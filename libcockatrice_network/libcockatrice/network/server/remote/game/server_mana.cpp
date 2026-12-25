@@ -190,6 +190,16 @@ int activationIndexOf(const rules::ManaAbility &ability)
     return ok ? index : -1;
 }
 
+/// The mana letter of a source's chosen colour ("Green" -> "G"); empty when it is not exactly one colour.
+QString chosenColorLetters(const QString &stored)
+{
+    static const QHash<QString, QChar> byName = {
+        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+    const QString text = stored.trimmed();
+    const QChar letter = byName.value(text.left(1).toUpper() + text.mid(1).toLower(), QChar());
+    return letter.isNull() ? QString() : QString(letter);
+}
+
 QString counterNameFor(QChar letter)
 {
     switch (letter.toLatin1()) {
@@ -3088,6 +3098,29 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             source.produces = options;
             if (source.produces.isEmpty()) {
                 continue;
+            }
+            if (purpose && purpose->limitMana) {
+                // ManaRestriction$ ChosenColor on the ability being paid: only that colour is tapped.
+                if (!source.choose) {
+                    bool allowed = true;
+                    for (const QChar letter : source.produces) {
+                        allowed = allowed && purpose->onlyMana.contains(letter);
+                    }
+                    if (!allowed) {
+                        continue;
+                    }
+                } else {
+                    QString kept;
+                    for (const QChar letter : source.produces) {
+                        if (purpose->onlyMana.contains(letter)) {
+                            kept += letter;
+                        }
+                    }
+                    source.produces = kept;
+                    if (kept.isEmpty()) {
+                        continue;
+                    }
+                }
             }
             if (source.choose && source.produces.size() == 1) {
                 source.choose = false;
@@ -7107,6 +7140,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 purpose.facts = serverrules::factsOf(*library, abilitySource, true);
                 purpose.onBattlefield =
                     abilitySource->getZone() && abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                // DRAW-MANA-RESTRICTION: `ManaRestriction$ ChosenColor` limits the payment to the source's chosen colour.
+                if (spellAbility.param(QStringLiteral("ManaRestriction")).trimmed() == QLatin1String("ChosenColor")) {
+                    purpose.limitMana = true;
+                    purpose.onlyMana = chosenColorLetters(abilitySource->getChosenColor());
+                }
             }
         } else {
             purpose.kind = rules::SpendPurpose::Spell;
@@ -7238,6 +7276,24 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 "some floating mana is not spent here: the spell may use only mana from certain sources");
         }
     }
+    // DRAW-MANA-RESTRICTION: only mana of the chosen colour may pay this activation.
+    if (purpose.limitMana) {
+        hasSourceRules = true;
+        bool refusedSome = false;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (purpose.onlyMana.contains(rules::ManaPool::letter(i))) {
+                continue;
+            }
+            refusedSome = refusedSome || pool.at(i) > 0;
+            sourceAllowed.at(i) = 0;
+            sure.at(i) = 0;
+            possible.at(i) = 0;
+        }
+        if (refusedSome) {
+            result.issues << QStringLiteral("some floating mana is not spent here: the ability may be paid only with "
+                                            "mana of its chosen colour");
+        }
+    }
     // F4-S4: the floating restricted mana this payment may not use, for a client that can show it.
     auto fillRestricted = [&]() {
         if (!request.understandsRefusal) {
@@ -7360,6 +7416,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         if (checked.status == ManaTapResult::Refused) {
             return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
+        }
+        if (!pickTap && checked.status == ManaTapResult::Done && purpose.limitMana) {
+            for (const QChar letter : checked.produced) {
+                if (!purpose.onlyMana.contains(letter)) {
+                    return refusedPayment(result, QStringLiteral("%1: this ability can be paid only with mana of its "
+                                                                 "chosen colour")
+                                                      .arg(source->getName()));
+                }
+            }
         }
         if (!pickTap && checked.status == ManaTapResult::Done && !purpose.sourceRules.isEmpty()) {
             // ManaRestriction on the spell being paid: mana from a source a rule doesn't allow can't pay for it.
