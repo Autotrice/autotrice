@@ -898,6 +898,24 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // t8-638: "as this enters, pay any amount of life" keeps the amount in an SVar (`StoreSVar`) that the card's other
+    // lines read. The permanent holds it as its chosen number, so the SVar reads that. Only for a face that names no
+    // number of its own.
+    for (CardFace &face : script.faces) {
+        if (text.contains(QLatin1String("ChooseNumber")) || text.contains(QLatin1String("ChosenNumber"))) {
+            break;
+        }
+        for (const ScriptAbility &line : std::as_const(face.replacements)) {
+            const ScriptAbility body =
+                ScriptAbility::parse(face.svars.value(line.param(QStringLiteral("ReplaceWith")).trimmed()));
+            const QString stored = body.param(QStringLiteral("SVar")).trimmed();
+            if (line.api == QLatin1String("Moved") && body.api == QLatin1String("StoreSVar") &&
+                body.param(QStringLiteral("Cost")).trimmed() == QLatin1String("Mandatory PayLife<X>") &&
+                face.svars.value(stored).trimmed() == QLatin1String("Number$0")) {
+                face.svars.insert(stored, QStringLiteral("Count$ChosenNumber"));
+            }
+        }
+    }
     // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
     // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
     // on).
