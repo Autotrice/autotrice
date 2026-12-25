@@ -76,6 +76,7 @@ struct CountExpr::Node
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
         TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
+        UnrecordedCount,          ///< a count form the server records nothing for yet: always unknown (manual)
         TriggeredSpellKicked,     ///< TriggeredCard$TimesKicked: times the kicker was paid on the triggering spell
         TriggeredSpellReplicated, ///< TriggeredCard$TimesReplicated: times Replicate was paid on the triggering spell
         PromisedGift,
@@ -3290,6 +3291,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellManaColors;
             }
             break;
+        case Node::UnrecordedCount:
+            break; // nothing records the number, so it is never guessed: the amount stays manual
         case Node::TriggeredSpellKicked:
             if (board.triggeredSpellKicked) {
                 value = *board.triggeredSpellKicked;
@@ -4427,6 +4430,31 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
             return node;
         }
+        if (prop == QLatin1String("ChromaSource") || prop.startsWith(QLatin1String("ChromaSource."))) {
+            // `TriggeredCard$ChromaSource.Blue`: the symbols of one colour in the triggering card's mana cost.
+            node->kind = Node::ListProp;
+            node->listName = QStringLiteral("TriggeredCard");
+            return parseCardProp(prop, *node, reasons) ? node : nullptr;
+        }
+        if (prop == QLatin1String("NumTimesChoseMode")) {
+            // The modes chosen for the triggering spell: the server records none, so the amount reads as unknown.
+            node->kind = Node::UnrecordedCount;
+            node->triggeredSpell = true;
+            return node;
+        }
+        if (prop.startsWith(QLatin1String("AttachedTo Aura"))) {
+            // The Auras that were on the dying creature (`AttachedTo Aura.YouCtrl`): attachments as it left are not
+            // recorded, so the amount reads as unknown. The selector is still checked.
+            const QString rest = prop.mid(15).section(QLatin1Char('.'), 0, -1);
+            Node probe;
+            QStringList sub;
+            if (!rest.isEmpty() && !parseCountSelector(QStringLiteral("Aura") + rest, false, probe, sub)) {
+                reasons.append(sub);
+                return nullptr;
+            }
+            node->kind = Node::UnrecordedCount;
+            return node;
+        }
         if (!known.contains(prop)) {
             reasons.append(QStringLiteral("count:TriggeredCard$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
             return nullptr;
@@ -4464,6 +4492,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listProp = QStringLiteral("CardManaCost");
             node->triggeredSpell = true;
             node->triggeredAbilityCost = true;
+            return node;
+        }
+        if (prop == QLatin1String("NumTimesChoseMode")) {
+            // The modes chosen for the triggering spell (Riku of Many Paths): the server records none, so the amount
+            // reads as unknown.
+            node->kind = Node::UnrecordedCount;
+            node->triggeredSpell = true;
             return node;
         }
         // The rest of the triggering spell's card facts (`TriggeredSpellAbility$CardPower`).
@@ -4829,6 +4864,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // The other numbers of the targeted card's controller: its counters, its land cards in the graveyard, speed.
         node->kind = Node::TargetedControllerZone;
         node->listProp = head.section(QLatin1Char('$'), 1);
+        return node;
+    }
+    if (head == QLatin1String("TargetedPlayer$Amount")) {
+        // How many players the ability targets (Hollow Marauder's any-number target): not recorded, so unknown.
+        node->kind = Node::UnrecordedCount;
         return node;
     }
     if (head == QLatin1String("TargetedPlayer$LifeTotal")) {
