@@ -2024,7 +2024,7 @@ struct BorrowedCast
     int cardIdBefore = -1;
     const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
     int position = 0;
-    bool faceDown = false; ///< it was exiled face down, and lies so again if the cast is taken back
+    bool faceDown = false;       ///< it was exiled face down, and lies so again if the cast is taken back
     int castsBefore = 0;         ///< entries in this turn's cast history before the cast
     bool land = false;           ///< a land played onto the battlefield, not a spell cast
     int landPlaysBefore = 0;     ///< the player's land plays this turn before a land play

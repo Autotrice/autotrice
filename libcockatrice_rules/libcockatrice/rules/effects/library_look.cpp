@@ -395,8 +395,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // exiled them. Only words the server resolves to one player are read; an exiler needs something to exile.
     static const QSet<QString> onePlayer = {"You", "Targeted", "TargetedPlayer", "TriggeredSourceController",
                                             "TriggeredTarget"};
-    for (const auto &[key, valid] : {std::pair{QStringLiteral("ForceReveal"), true},
-                                     std::pair{QStringLiteral("DefinedExiler"), toExile}}) {
+    for (const auto &[key, valid] :
+         {std::pair{QStringLiteral("ForceReveal"), true}, std::pair{QStringLiteral("DefinedExiler"), toExile}}) {
         if (ability.has(key) && (!valid || !onePlayer.contains(ability.param(key).trimmed()))) {
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
