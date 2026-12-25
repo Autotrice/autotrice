@@ -850,9 +850,6 @@ private:
         return p.w + p.u + p.b + p.r + p.g + p.c;
     }
 
-    /// The full game state as diffable lines: every card of every zone (ServerInfo_Card is the same view the
-    /// reconnect snapshot serialises), player counters, the mana pool, and the omniscient snapshot minus its player list
-    /// (stack order, combat, prompt, statics, phase). Library order is kept apart: a shuffle is not undoable.
     /// An undo history entry as far as the check for a pushed-out resolve needs it.
     struct HistoryEntry
     {
@@ -861,6 +858,9 @@ private:
         bool resolve; ///< a spell, combat damage or a state-based action: what "last resolve" can name
         QString label;
     };
+    /// The full game state as diffable lines: every card of every zone (ServerInfo_Card is the same view the
+    /// reconnect snapshot serialises), player counters, the mana pool, and the omniscient snapshot minus its player list
+    /// (stack order, combat, prompt, statics, phase). Library order is kept apart: a shuffle is not undoable.
     struct Dump
     {
         QStringList lines;
