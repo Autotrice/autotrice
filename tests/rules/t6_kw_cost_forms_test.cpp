@@ -2,7 +2,7 @@
 // ReduceCost), Crew, Saddle, Outlast, Ward non-mana, Morph/Disguise non-mana and
 // Mobilize X - is read by the same shape parsers the printed `K:` line uses. The keyword is shown on the card;
 // the mechanic behind it stays with the players (KCOV). Scripts are made-up cards shaped like the Forge corpus.
-// A granted Cumulative upkeep stays manual: only the printed keyword is expanded into its upkeep trigger (#2459).
+// A granted Cumulative upkeep is turned into a grant of its upkeep trigger by the script parser (#3499).
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
