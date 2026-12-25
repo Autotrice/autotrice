@@ -69,7 +69,7 @@ struct CountExpr::Node
         ChosenNumber,
         TimesKicked,
         TimesCostRepeated, ///< Count$TimesCostRepeated: times a RepeatedCost was paid (not a kick)
-        TimesMutated, ///< Count$TimesMutated: cards merged into the source permanent
+        TimesMutated,      ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
@@ -286,6 +286,9 @@ struct CountExpr::Node
     /// ListProp: a filter from the list's Defined form (`Remembered.Creature$CardPower`): only matching cards count.
     ValidSelector listFilter;
     bool hasListFilter = false;
+    /// ListProp `Valid`: `SharesColorWithOther Remembered` (Grindstone): a card counts only when another card of the
+    /// same list shares a colour with it.
+    bool sharesColorWithOther = false;
     /// ListProp: `Count$RememberedSize` counts the remembered players too (Forge keeps them in the set; Mind Bomb's
     /// `Minus.1` takes the iteration player off). `Remembered$Amount` stays cards-only (Dark Deal's script says so).
     bool countsRememberedPlayers = false;
@@ -501,6 +504,26 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             const Match m = node.selector.matches(card);
             if (m == Match::Unknown) {
                 return std::nullopt;
+            }
+            if (m == Match::Yes && node.sharesColorWithOther) {
+                // another card of the list (not this one) must share a colour; every card's colours must be known
+                if (!card.colorsKnown) {
+                    return std::nullopt;
+                }
+                bool shares = false;
+                for (const CardFacts &other : cards) {
+                    if (&other == &card) {
+                        continue;
+                    }
+                    if (!other.colorsKnown) {
+                        return std::nullopt;
+                    }
+                    for (const QString &color : card.colors) {
+                        shares = shares || other.colors.contains(color);
+                    }
+                }
+                total += shares ? 1 : 0;
+                continue;
             }
             total += m == Match::Yes ? 1 : 0;
             continue;
@@ -2268,8 +2291,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 // CardPower and GreatestCardPower read only the attackers this trigger matched (Witch-king,
                 // Sky Scourge; Aloy, Savior of Meridian). Valid and other properties read the declaration's
                 // attackers (already filtered by AttackedTarget$).
-                const bool matchedOnly = node.listProp == QLatin1String("CardPower") ||
-                                         node.listProp == QLatin1String("GreatestCardPower");
+                const bool matchedOnly =
+                    node.listProp == QLatin1String("CardPower") || node.listProp == QLatin1String("GreatestCardPower");
                 const std::optional<QList<CardFacts>> &attackers =
                     matchedOnly ? board.triggeredMatchedAttackers : board.triggeredAttackers;
                 if (attackers) {
@@ -3669,6 +3692,15 @@ bool parseCardProp(const QString &prop,
             selector = selector.left(dollar).trimmed();
         }
         node.listProp = QStringLiteral("Valid");
+        if (node.listName == QLatin1String("Remembered")) {
+            // `SharesColorWithOther Remembered` compares the card with the rest of the list, which a selector can't
+            // see: it is read here, after the rest of the selector.
+            static const QRegularExpression otherColor(QStringLiteral("[.+]SharesColorWithOther Remembered"));
+            if (selector.contains(otherColor)) {
+                selector.remove(otherColor);
+                node.sharesColorWithOther = true;
+            }
+        }
         QStringList sub;
         if (!parseCountSelector(selector, false, node, sub, svars, depth)) {
             reasons.append(sub);
