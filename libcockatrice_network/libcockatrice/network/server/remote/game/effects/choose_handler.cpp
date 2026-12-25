@@ -173,6 +173,27 @@ private:
     QString name;
 };
 
+/// A ChooseNumber that nothing in its chain reads: the number is kept on the source permanent (undone as one unit)
+/// for its statics' `Count$ChosenNumber`.
+class KeepChosenNumberEffect : public PlannedEffect
+{
+public:
+    KeepChosenNumberEffect(Server_Card *_card, Server_Player *_controller, int _value)
+        : card(_card), controller(_controller), value(_value)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        effecthandlers::applyChosenNumber(card, controller, value, false, ges, undoSteps);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+    int value;
+};
+
 class ChooseEffect : public PlannedEffect
 {
 public:
@@ -669,6 +690,14 @@ public:
             link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
             ctx.remembered->amount = value;
             ctx.remembered->produced = true;
+        }
+        if (rules::ChooseNumberSpec::keptOnSource(link, svars)) {
+            // Nothing later in the chain reads the number: the source permanent keeps it for its statics.
+            if (!ctx.sourcePermanent) {
+                return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
+            }
+            out.effects.append(std::make_shared<KeepChosenNumberEffect>(ctx.sourcePermanent, ctx.caster, value));
+            return {};
         }
         out.counts = false; // a choice alone changes nothing on the board
         return {};

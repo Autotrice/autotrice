@@ -226,6 +226,10 @@ struct ChooseNumberSpec
     /// With @p svars (the face's SVars) a bound that is not an integer is accepted when the expression is one the
     /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
     static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
+    /// A chain-ending, non-random, non-secret `DB$ ChooseNumber` whose number is read by `Count$ChosenNumber` on the
+    /// face rather than by a later link (Shapeshifter's upkeep choice): the server keeps it on the source permanent
+    /// for statics to read, as the enters-the-battlefield choice does.
+    static bool keptOnSource(const ScriptAbility &link, const QMap<QString, QString> *svars);
 };
 
 /// SECRET-NUMBERS: @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
