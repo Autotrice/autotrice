@@ -483,15 +483,19 @@ TEST_F(RedirectInPlaceTest, UndoIsRefusedOnceACardHasLeftTheLibrary)
     EXPECT_EQ(snapshot(), after);
 }
 
-/// A stolen card gets a new id on its way to its owner's library: undo has to know that one.
+/// A stolen card gets a new id on its way to its owner's library: undo has to know that one. Both players start with
+/// equal ids, so another card is stolen first: else the new id would happen to be the old one.
 TEST_F(RedirectInPlaceTest, AStolenCardPutIntoItsOwnersLibraryComesBack)
 {
     startGame();
+    ASSERT_NO_FATAL_FAILURE(cast("Test Steal", put(players[1], "Test Zombie", ZoneNames::TABLE)));
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NO_FATAL_FAILURE(cast("Test Steal", bear));
-    ASSERT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    const int stolenId = bear->getId();
     ASSERT_NO_FATAL_FAILURE(cast("Test Tuck", bear));
-    EXPECT_TRUE(names(players[0], ZoneNames::TABLE).isEmpty());
+    EXPECT_NE(bear->getId(), stolenId);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Zombie"});
     EXPECT_EQ(names(players[1], ZoneNames::DECK).value(0), QString("Test Bear"));
     ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
 }
@@ -500,13 +504,16 @@ TEST_F(RedirectInPlaceTest, AStolenCardPutIntoItsOwnersLibraryComesBack)
 TEST_F(RedirectInPlaceTest, AStolenCardTheEndStepPutsIntoItsOwnersLibraryComesBack)
 {
     startGame();
+    ASSERT_NO_FATAL_FAILURE(cast("Test Steal", put(players[1], "Test Bear", ZoneNames::TABLE)));
     Server_Card *zombie = put(players[1], "Test Zombie", ZoneNames::TABLE);
     ASSERT_NO_FATAL_FAILURE(cast("Test Steal", zombie));
     ASSERT_NO_FATAL_FAILURE(cast("Test Doom", zombie));
-    ASSERT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Zombie"});
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Zombie"), 1);
     before = snapshot();
+    const int stolenId = zombie->getId();
     game->setActivePhase(10); // the end step
-    EXPECT_TRUE(names(players[0], ZoneNames::TABLE).isEmpty());
+    EXPECT_NE(zombie->getId(), stolenId);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
     EXPECT_EQ(names(players[1], ZoneNames::DECK).value(0), QString("Test Zombie"));
     ASSERT_NO_FATAL_FAILURE(undoRestoresEverything());
 }
