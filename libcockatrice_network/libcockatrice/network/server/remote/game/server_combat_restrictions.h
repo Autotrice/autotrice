@@ -72,7 +72,30 @@ int declarationController(Server_Game *game, const rules::CardScriptLibrary &lib
 bool combatIgnoresDefender(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *attacker,
-                           int attackerPlayerId);
+                           int attackerPlayerId,
+                           int defenderPlayerId = -1);
+
+/// Whether a `Mode$ CanAttackIfHaste` static lets summoning-sick @p attacker attack @p defenderPlayerId (-1: unknown,
+/// so a static that names opponents does not count).
+bool combatAttacksAsThoughHaste(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *attacker,
+                                int attackerPlayerId,
+                                int defenderPlayerId);
+
+/// Whether a `Mode$ BlockTapped` static lets tapped @p blocker block.
+bool combatBlocksAsThoughUntapped(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *blocker,
+                                  int blockerPlayerId);
+
+/// Whether a `Mode$ CanBlockIfReach` static lets @p blocker block flying @p attacker.
+bool combatBlocksAsThoughReach(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *attacker,
+                               int attackerPlayerId,
+                               const Server_Card *blocker,
+                               int blockerPlayerId);
 
 /// Whether a `Mode$ CombatDamageToughness` static (printed or from an Effect) makes @p card, controlled by
 /// @p playerId, assign combat damage equal to its toughness rather than its power.

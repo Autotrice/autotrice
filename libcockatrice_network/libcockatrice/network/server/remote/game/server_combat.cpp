@@ -895,7 +895,7 @@ QString declareAttacker(Server_Game *game,
             return QStringLiteral("%1 is not a creature").arg(name);
         }
         if (hasKeyword(library, card, QStringLiteral("Defender")) &&
-            !combatIgnoresDefender(game, library, card, playerId)) {
+            !combatIgnoresDefender(game, library, card, playerId, cmd.defender_player_id())) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
@@ -987,7 +987,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
         // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
         // stays playable.
-        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste")) &&
+            !combatAttacksAsThoughHaste(game, library, card, attack.attackerPlayerId, attack.defenderPlayerId)) {
             issues.append({attack.attackerPlayerId, attack.attackerCardId,
                            QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
         }
@@ -1189,7 +1190,7 @@ QString declareBlocker(Server_Game *game,
         if (!serverrules::exists(card)) {
             return QStringLiteral("%1 is phased out").arg(name);
         }
-        if (card->getTapped()) {
+        if (card->getTapped() && !combatBlocksAsThoughUntapped(game, library, card, playerId)) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
         QStringList types;
@@ -1212,7 +1213,8 @@ QString declareBlocker(Server_Game *game,
         }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) &&
-            !hasKeyword(library, card, QStringLiteral("Reach"))) {
+            !hasKeyword(library, card, QStringLiteral("Reach")) &&
+            !combatBlocksAsThoughReach(game, library, attacker, attack->attackerPlayerId, card, playerId)) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
         }
         // ILLEGAL-BLOCKS: a static can't block / can't be blocked by, shadow, landwalk: refused only when certain.
@@ -2003,8 +2005,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         int toughness = 0;
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal((deathtouch && amount > 0) ||
-                      (toughnessKnown && amount > 0 &&
-                       target->getDamage() + amount >= toughness));
+                      (toughnessKnown && amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
