@@ -11,6 +11,9 @@
 namespace effectsupport
 {
 
+/// Asks a resolving player a question; false while it is unanswered.
+using TokenAsk = std::function<bool(const PromptSpec &, QStringList &)>;
+
 /// What @p count tokens with @p facts (what one token will be) become when created under @p owner, after every
 /// TokenAmountLine (a permanent's, or an Effect's). Lines multiply, so their order never changes the result (a doubling
 /// and a tripling make six whichever the owner chooses first). Returns false, with @p reason set, when a line can't be
@@ -33,11 +36,14 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 /// (`Amount$`, or "that many" of the matching tokens when omitted). When one order gives at least as many of each kind
 /// as every other it is used; otherwise (MTG 616.1: the creating player picks) the effect stays manual. @p plan.total
 /// is kept to the whole resolve: the 100 token cap applies to the best order's amounts. Returns the reason the plan
-/// can't be applied, or empty.
+/// can't be applied, or empty. A "you may" line (`Optional$`) that applies is put to @p owner through @p ask;
+/// without @p ask it refuses. @p pending is set when the question is still open: the caller stops there.
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,
-                               TokenPlan &plan);
+                               TokenPlan &plan,
+                               const TokenAsk &ask = {},
+                               bool *pending = nullptr);
 
 } // namespace effectsupport
 

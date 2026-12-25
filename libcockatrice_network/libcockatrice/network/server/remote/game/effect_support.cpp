@@ -738,6 +738,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
+            if (ctx.targetedPlayersUnion) {
+                facts.controlledByTarget =
+                    std::any_of(ctx.targets.begin(), ctx.targets.end(),
+                                [player](const EffectTarget &each) { return each.player == player; });
+            }
             // #2452: the targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
             // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
             facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;

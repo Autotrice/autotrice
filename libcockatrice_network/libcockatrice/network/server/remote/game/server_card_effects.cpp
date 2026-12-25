@@ -6511,8 +6511,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     // S3a1: a life cost per counter (`PayLife<N>`) is owed once for each counter; none owes
                     // nothing.
                     const QString where = unless.part.description.section(QLatin1Char('/'), 0, 0);
-                    if (unless.part.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
-                        where != QLatin1String("CARDNAME")) {
+                    if (unless.part.kind == QLatin1String("GainControl") ||
+                        (unless.part.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
+                         where != QLatin1String("CARDNAME"))) {
                         // t8-644: each counter is its own pick of a permanent (paymentLinks repeats them).
                         unless.repeatPayments = perCounterTimes;
                     } else {
@@ -6707,6 +6708,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // id, the one form every payment link reads, so they pick and pay only their own cards (#2783).
                 const int named = unless.payer == rules::UnlessSpec::Payer::You ? -1 : paidBy;
                 for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
+                    if (payment.api == QLatin1String("FlipCoin")) {
+                        // t8-319: a coin flipped as payment is rolled and announced like any flip, now.
+                        expandLink(state, payment, depth + 1);
+                        if (halted) {
+                            return;
+                        }
+                        continue;
+                    }
                     chain.append(payment);
                 }
             }
@@ -11912,7 +11921,10 @@ QString runResolveSegment(SegmentContext &seg,
                     handlerContext);
             }
         }
-        if (targeted && allTargets.size() > 1 && !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
+        const bool countsTargetedPlayers =
+            handlerContext.svars && rules::tokenCountsTargetedPlayers(link, *handlerContext.svars);
+        if (targeted && allTargets.size() > 1 && !countsTargetedPlayers &&
+            !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
                 .arg(api)
                 .arg(allTargets.size());
@@ -13993,11 +14005,14 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = true;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link, handlerContext.svars))) {
+        } else if (api == QLatin1String("Token") &&
+                   (!targeted || countsTargetedPlayers || tokenOwnerReadsTarget(link, handlerContext.svars))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext, true);
+            EffectPlanContext tokenContext = handlerContext;
+            tokenContext.targetedPlayersUnion = countsTargetedPlayers;
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &tokenContext, true);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -14101,10 +14116,11 @@ QString runResolveSegment(SegmentContext &seg,
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
                 // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
-                if (const QString reason = effectsupport::applyTokenReplacements(library, handlerContext.players,
-                                                                                 tokenOwner, perOwnerPlan);
+                bool askingToken = false;
+                if (const QString reason = effectsupport::applyTokenReplacements(
+                        library, handlerContext.players, tokenOwner, perOwnerPlan, handlerContext.ask, &askingToken);
                     !reason.isEmpty()) {
-                    return reason;
+                    return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
                 runningTotal = perOwnerPlan.total;
                 for (const auto &made : perOwnerPlan.tokens) {
@@ -14127,8 +14143,18 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
                 step.tapped = perOwnerPlan.tapped;
-                if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && perOwnerPlan.total > 0 &&
-                    game->getActivePlayer() == tokenOwner->getPlayerId() &&
+                // Rule 506.3a: only creatures can attack. After replacements the tokens may be noncreature (Flitwing's
+                // Clues for the Cats that would have entered attacking): they are still created, never put in combat.
+                bool anyCreatureToken = false;
+                for (const auto &made : perOwnerPlan.tokens) {
+                    const auto tokScript = library.findToken(made.first);
+                    anyCreatureToken =
+                        anyCreatureToken ||
+                        (made.second > 0 && tokScript && !tokScript->faces.isEmpty() &&
+                         tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")));
+                }
+                if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && anyCreatureToken &&
+                    perOwnerPlan.total > 0 && game->getActivePlayer() == tokenOwner->getPlayerId() &&
                     game->getActivePhase() >= combat::FIRST_PHASE && game->getActivePhase() <= combat::LAST_PHASE &&
                     game->getCombat().isActive()) {
                     // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
@@ -15453,7 +15479,7 @@ QString runResolveSegment(SegmentContext &seg,
                             duty.source = nameOf(card);
                             game->addEndStepDuty(duty);
                         }
-                        if (step.attackIn) {
+                        if (step.attackIn && tokenTypes.split(QLatin1Char(' ')).contains(QStringLiteral("Creature"))) {
                             const QString defenderName =
                                 combat::enterAttacking(game, ges, owner, token, step.attackPlayerId, step.attackCardId);
                             if (!defenderName.isEmpty()) {
