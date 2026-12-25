@@ -5856,8 +5856,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         const bool inOwnDrawStep = ownTurn && phase == 2;
                         const bool ownCardPending = inOwnDrawStep && drawn == 0; // the step's own card is next
                         // In the draw step the history may not tell which card is the step's own (a nested draw).
-                        const bool uncertain = inOwnDrawStep && ctx.assumeUnknownDrawStep;
-                        const bool extraNow = drawn <= spared && !ownCardPending;
+                        // After the draw step, one earlier draw may be the step's card or an earlier cantrip (the step
+                        // may have drawn nothing: first turn on the play, a skipped draw); the history cannot say.
+                        const bool afterStepAmbiguous = ownTurn && phase > 2 && drawn == 1;
+                        const bool uncertain = (inOwnDrawStep && ctx.assumeUnknownDrawStep) || afterStepAmbiguous;
+                        const bool extraNow = drawn <= spared && !ownCardPending && !afterStepAmbiguous;
                         // Cards after the first of a multi-card draw (or after the draw step's own card) are extra
                         // draws too: the plan cannot tell which one is replaced, so it is left to the player.
                         const bool laterCardsExtra = count > 1 && (extraNow || ownCardPending);

@@ -186,7 +186,6 @@ class DrawReplaceTest : public ::testing::Test
 {
 protected:
     static constexpr int kDrawStep = 2;
-    static constexpr int kMainPhase = 3;
     static constexpr int kMain1 = 3;
     static constexpr int kEndStep = 10;
 
@@ -805,7 +804,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawOfTheTurnDrawsFourOnce)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kMainPhase);
+    game->setActivePhase(kMain1);
     Server_Card *first = put(players[0], "Test Cantrip", ZoneNames::STACK);
     Server_Card *second = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
@@ -829,7 +828,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawRefusesAMultiCardDraw)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kMainPhase);
+    game->setActivePhase(kMain1);
     Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -855,7 +854,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawWithADoublerSpendsTheLineOnTheFirstSubDraw
     startGame();
     put(players[0], "Test Firstextra");
     put(players[0], "Test Reflection");
-    game->setActivePhase(kMainPhase);
+    game->setActivePhase(kMain1);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -863,6 +862,26 @@ TEST_F(DrawReplaceTest, FirstExtraDrawWithADoublerSpendsTheLineOnTheFirstSubDraw
     // Doubler first: 2 draws, only the first is the extra one (4 + 1 = 5). Draw four first: each of the 4 doubled
     // (8). The drawing player picks the order, so the better one is used; the line is never spent twice (4 + 4).
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 8);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawAfterTheDrawStepWithOneEarlierDrawIsNotGuessed)
+{
+    startGame();
+    game->setActivePhase(kMain1);
+    Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], early, ges), Response::RespOk);
+    }
+    put(players[0], "Test Firstextra");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    // One earlier draw may be the draw step's card or a cantrip: never turned into draw four on a guess.
+    const Response::ResponseCode rc = resolve(players[0], spell, ges);
+    if (rc == Response::RespOk) {
+        EXPECT_LE(size(players[0], ZoneNames::HAND), handBefore + 1);
+    }
 }
 
 TEST_F(DrawReplaceTest, FirstExtraDrawSparesTheDrawStepCard)
