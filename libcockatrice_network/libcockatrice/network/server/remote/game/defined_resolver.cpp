@@ -936,7 +936,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
                 if (namedTarget) {
                     facts.equippedByTargetedKnown = true;
-                    facts.equippedByTargeted = card->getAttachedCards().contains(const_cast<Server_Card *>(namedTarget));
+                    facts.equippedByTargeted =
+                        card->getAttachedCards().contains(const_cast<Server_Card *>(namedTarget));
                 }
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
