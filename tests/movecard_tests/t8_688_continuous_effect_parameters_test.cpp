@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -97,6 +98,20 @@ const char *kScripts[][2] = {
     {"spore", "Name:Test SporeGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
               "AddAbility$ Make\nSVar:Make:AB$ Token | Cost$ SubCounter<2/SPORE> | TokenScript$ g_1_1_saproling | "
               "TokenOwner$ You\n"},
+    // A grant whose cost also sacrifices the receiver (refused with a granted self-cost).
+    {"sacspore",
+     "Name:Test SacSporeGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+     "AddAbility$ MakeSac\nSVar:MakeSac:AB$ Token | Cost$ SubCounter<2/SPORE> Sac<1/CARDNAME> | "
+     "TokenScript$ g_1_1_saproling | TokenOwner$ You\n"},
+    {"sacuntap",
+     "Name:Test SacUntapGrant\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+     "AddAbility$ UntapSac\nSVar:UntapSac:AB$ Token | Cost$ Q Sac<1/CARDNAME> | "
+     "TokenScript$ g_1_1_saproling | TokenOwner$ You\n"},
+    // A creature that says so when it taps or gets a counter.
+    {"watcher", "Name:Test Watcher\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "T:Mode$ CounterAddedOnce | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // Umbral Mantle.
     {"mantle", "Name:Test Mantle\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:0\nS:Mode$ Continuous | "
                "AffectedDefined$ Equipped | AddAbility$ Untap\nSVar:Untap:AB$ Pump | Cost$ 3 Q | NumAtt$ +2 | "
@@ -106,7 +121,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test SporeGrant", "Test Mantle"}) {
+    for (const char *name :
+         {"Test Bear", "Test SporeGrant", "Test Mantle", "Test SacSporeGrant", "Test SacUntapGrant", "Test Watcher"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -275,6 +291,18 @@ protected:
         return players[0]->cmdUndoMana(undo, rc, ges);
     }
 
+    /// Cards on @p player's stack that are not the granted ability itself: triggers an event put there.
+    static int triggersOnStack(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *c : zone(player, ZoneNames::STACK)->getCards()) {
+            if (!(c->isOfferedAbility() && c->getOfferedAbility() == rules::kGrantedAbilityOffer)) {
+                ++n;
+            }
+        }
+        return n;
+    }
+
     static bool stackEmpty(Server_Player *player)
     {
         return zone(player, ZoneNames::STACK)->getCards().isEmpty();
@@ -346,6 +374,60 @@ TEST_F(ContinuousEffectParametersTest, GrantedUntapCostNeedsATappedCreatureThatI
     EXPECT_TRUE(bear->getTapped());
     EXPECT_EQ(manaOf(players[0], 'G'), 3);
     EXPECT_TRUE(stackEmpty(players[0]));
+}
+
+TEST_F(ContinuousEffectParametersTest, UndoOfAGrantedCostRaisesNoTapOrCounterTriggers)
+{
+    startGame();
+    const Server_Card *spore = put(players[0], "Test SporeGrant");
+    const Server_Card *mantle = put(players[0], "Test Mantle");
+    Server_Card *watcher = put(players[0], "Test Watcher");
+    attachTo(const_cast<Server_Card *>(mantle), watcher);
+    watcher->setSummoningSick(false);
+    const int sporeId = watcher->counterIdForType(QStringLiteral("SPORE"));
+    watcher->setCounter(sporeId, 3);
+    const int life = players[0]->getLifeTotal();
+
+    // The counter payment: undoing it puts the counters back, which is not "a counter was put on it".
+    ASSERT_EQ(activate(watcher, spore, "Make", true), Response::RespOk);
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    EXPECT_EQ(watcher->getCounter(sporeId), 3);
+    EXPECT_EQ(triggersOnStack(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+
+    // The untap payment: undoing it taps the creature again, which is not "it became tapped".
+    watcher->setTapped(true);
+    addMana(players[0], 'G', 3);
+    ASSERT_EQ(activate(watcher, mantle, "Untap", true), Response::RespOk);
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    EXPECT_TRUE(watcher->getTapped());
+    EXPECT_EQ(triggersOnStack(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
+TEST_F(ContinuousEffectParametersTest, GrantedSelfCostWithSacrificeOfTheSourceIsRefusedBeforeAnythingChanges)
+{
+    for (const char *grant : {"Test SacSporeGrant", "Test SacUntapGrant"}) {
+        SCOPED_TRACE(grant);
+        const bool untap = qstrcmp(grant, "Test SacUntapGrant") == 0;
+        for (const bool pay : {true, false}) {
+            SCOPED_TRACE(pay);
+            delete game;
+            startGame();
+            const Server_Card *grantor = put(players[0], grant);
+            Server_Card *bear = put(players[0], "Test Bear");
+            bear->setSummoningSick(false);
+            const int spore = bear->counterIdForType(QStringLiteral("SPORE"));
+            bear->setCounter(spore, 3);
+            bear->setTapped(true);
+            EXPECT_NE(activate(bear, grantor, untap ? "UntapSac" : "MakeSac", pay), Response::RespOk);
+            EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+            EXPECT_TRUE(bear->getTapped());
+            EXPECT_EQ(bear->getCounter(spore), 3);
+            EXPECT_TRUE(stackEmpty(players[0]));
+            EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+        }
+    }
 }
 
 TEST_F(ContinuousEffectParametersTest, RealForgeScriptsNoLongerVetoTheGrant)

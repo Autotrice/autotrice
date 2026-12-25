@@ -3748,10 +3748,10 @@ QString ManaTapper::undo(
         if (Server_Card *source = table->getCard(record.selfCostSourceId)) {
             if (record.selfCounterRemoved > 0) {
                 mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, record.selfCounterType,
-                                               record.selfCounterBefore);
+                                               record.selfCounterBefore, nullptr, false);
             }
             if (record.selfUntapped) {
-                mutators::setCardTapped(player, ges, source, true, true);
+                mutators::setCardTapped(player, ges, source, true, false);
             }
         }
     }
@@ -5692,6 +5692,15 @@ QString grantedSelfCostRefusal(Server_Game *game,
     const rules::Cost rest = cost.withoutGrantPaid();
     if (rest.untap == cost.untap && rest.parts.size() == cost.parts.size()) {
         return {};
+    }
+    // The sacrifice of the source can't be ordered against paying {Q} or removing its counters, nor undone with them
+    // (CR 602.2b, 118.12): that combination is not supported, and nothing is paid.
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Sac") && part.targetsSelf()) {
+            return QStringLiteral("a granted cost that sacrifices %1 and also pays {Q} or removes its counters is not "
+                                  "supported")
+                .arg(source ? source->getName() : QStringLiteral("the permanent"));
+        }
     }
     const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
     if (!source || !table || source->getZone() != table) {
