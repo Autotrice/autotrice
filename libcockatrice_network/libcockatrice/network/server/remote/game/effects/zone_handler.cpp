@@ -316,7 +316,7 @@ public:
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
-        if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+        if (!snap.wasToken) { // for a library too: a stolen card gets a new id on the way, and undo looks for it
             snap.movedCardId = card->getId();
         }
         undoSteps.append(undoStep);
@@ -4490,9 +4490,9 @@ private:
                 return manual;
             }
             // A card an earlier link of this cost already exiles can't be exiled again.
-            if (ctx.isLeaving) {
+            if (ctx.isExiledFromGrave) {
                 candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                                [&](const Server_Card *card) { return ctx.isLeaving(card); }),
+                                                [&](const Server_Card *card) { return ctx.isExiledFromGrave(card); }),
                                  candidates.end());
             }
             // A card whose mana value can't be read is left out of the pick; known cards that already reach N still
@@ -5474,10 +5474,11 @@ private:
                 return reason;
             }
             // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
-            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again.
-            if (ctx.markLeaving && origin == QLatin1String(ZoneNames::GRAVE) &&
+            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again. It isn't marked as
+            // leaving: a later link may still use the exiled card.
+            if (ctx.markExiledFromGrave && origin == QLatin1String(ZoneNames::GRAVE) &&
                 destination == QLatin1String(ZoneNames::EXILE)) {
-                ctx.markLeaving(card, destination);
+                ctx.markExiledFromGrave(card);
             }
             auto leave = std::make_shared<LeaveRememberedEffect>(
                 ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
@@ -5696,9 +5697,9 @@ private:
         }
         // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
         // (`ExileAnyGrave<1/Card.TriggeredNewCard>` then a CollectEvidence pick), which must not count or pick it
-        // again.
-        if (ctx.markLeaving && destination == QLatin1String(ZoneNames::EXILE)) {
-            ctx.markLeaving(card, destination);
+        // again. It isn't marked as leaving: a later link may still use the exiled card (Dimir Doppelganger).
+        if (ctx.markExiledFromGrave && destination == QLatin1String(ZoneNames::EXILE)) {
+            ctx.markExiledFromGrave(card);
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,

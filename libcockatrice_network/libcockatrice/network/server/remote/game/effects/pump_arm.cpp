@@ -584,6 +584,11 @@ QString planPumpArm(PlanArmContext &arm,
         } else if (targeted) {
             acting.append(target.player);
         }
+        // The card an earlier link of the chain targeted (`EquippedByTargeted` reads it).
+        Server_Card *namedTarget = handlerContext.targetCard;
+        if (!namedTarget && handlerContext.chainTargets.size() == 1) {
+            namedTarget = handlerContext.chainTargets.first().card;
+        }
         for (Server_Player *p : players) {
             if (!acting.isEmpty() && !acting.contains(p)) {
                 continue; // "creatures that player controls"
@@ -594,6 +599,11 @@ QString planPumpArm(PlanArmContext &arm,
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (namedTarget) {
+                        // `EquippedByTargeted`: the targeted Equipment is attached to this card.
+                        facts.equippedByTargetedKnown = true;
+                        facts.equippedByTargeted = each->getAttachedCards().contains(namedTarget);
+                    }
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
                     // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).

@@ -957,6 +957,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
+                // effect's one targeted card is an Equipment attached to this card.
+                const Server_Card *namedTarget = ctx.targetCard;
+                if (!namedTarget && ctx.chainTargets.size() == 1) {
+                    namedTarget = ctx.chainTargets.first().card;
+                }
+                if (namedTarget) {
+                    facts.equippedByTargetedKnown = true;
+                    facts.equippedByTargeted =
+                        card->getAttachedCards().contains(const_cast<Server_Card *>(namedTarget));
+                }
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
