@@ -688,6 +688,48 @@ static bool actorParamSupported(const ScriptAbility &ability,
         spec.kind == PlayerSpec::Kind::RememberedPlayers || isRememberedPlayer(who)) {
         return false;
     }
+    // PLACER: the placement is attributed to one player, so a form that can name several players (or none), a set a
+    // chain produced, or the caster plus another player stays manual here instead of being refused when the card is
+    // played.
+    if (key == QLatin1String("Placer")) {
+        switch (spec.kind) {
+            case PlayerSpec::Kind::TargetedAndYou:
+            case PlayerSpec::Kind::ChosenAndYou:
+            case PlayerSpec::Kind::NotTargetedPlayer:
+            case PlayerSpec::Kind::NonTargetedController:
+            case PlayerSpec::Kind::OpponentOf:
+            case PlayerSpec::Kind::Combined:
+            case PlayerSpec::Kind::TriggeredTargets:
+            case PlayerSpec::Kind::TriggeredCardOpponent:
+            case PlayerSpec::Kind::NonTriggeredCardController:
+            case PlayerSpec::Kind::NonTriggeredCardOwner:
+            case PlayerSpec::Kind::OppNonTriggeredTarget:
+            case PlayerSpec::Kind::IsRemembered:
+            case PlayerSpec::Kind::RememberedOwner:
+            case PlayerSpec::Kind::RememberedController:
+            case PlayerSpec::Kind::ImprintedController:
+            case PlayerSpec::Kind::ImprintedOwner:
+            case PlayerSpec::Kind::ChosenCardController:
+            case PlayerSpec::Kind::HighestLife:
+            case PlayerSpec::Kind::LostLifeThisTurn:
+            case PlayerSpec::Kind::TappedLandForManaThisTurn:
+            case PlayerSpec::Kind::AttackedBySourceThisTurn:
+            case PlayerSpec::Kind::LifeEquals:
+            case PlayerSpec::Kind::MoreLandsThanYou:
+            case PlayerSpec::Kind::MoreLifeThanYou:
+            case PlayerSpec::Kind::IsCorrupted:
+            case PlayerSpec::Kind::AtMaxSpeed:
+            case PlayerSpec::Kind::NotAtMaxSpeed:
+            case PlayerSpec::Kind::ControlsCreature:
+            case PlayerSpec::Kind::ControlsPermanent:
+            case PlayerSpec::Kind::MostOfType:
+            case PlayerSpec::Kind::MostCardsInHand:
+            case PlayerSpec::Kind::HandCount:
+                return false;
+            default:
+                break;
+        }
+    }
     if (definedPlayerSupported(who, triggerScope)) {
         return true;
     }
