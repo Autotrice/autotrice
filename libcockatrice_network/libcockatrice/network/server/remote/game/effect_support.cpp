@@ -264,6 +264,11 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
     plan.rememberSource = effect.rememberSource;
+    if ((effect.chosenType || effect.chosenColor) && !countersHandled) {
+        return QStringLiteral("Token of the chosen type or colour is not resolved by this action yet");
+    }
+    plan.chosenType = effect.chosenType;
+    plan.chosenColor = effect.chosenColor;
     plan.pumpKeywords = effect.pumpKeywords;
     plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     // TOKEN-COUNTERS: only the resolver's own Token step puts counters on the tokens it makes; every other maker

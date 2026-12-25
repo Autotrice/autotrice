@@ -59,6 +59,10 @@ struct TokenEffect
     /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
     /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.
     bool rememberSource = false;
+    /// `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor`: each new token is the creature type / colour the source
+    /// permanent chose (ChooseType / ChooseColor as it entered). The server reads the choice when the token is made.
+    bool chosenType = false;
+    bool chosenColor = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
