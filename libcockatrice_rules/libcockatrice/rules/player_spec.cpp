@@ -451,8 +451,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.rememberedId = rememberedPlayerId(f);
     } else if (f == QLatin1String("Remembered")) {
         spec.kind = K::RememberedPlayers;
-    } else if (f == QLatin1String("You") || f == QLatin1String("Caster")) {
-        // `Caster` is the player who cast the spell: the effect's controller, same as "you".
+    } else if (f == QLatin1String("You")) {
         spec.kind = K::You;
     } else if (f == QLatin1String("Player")) {
         spec.kind = K::Each;
