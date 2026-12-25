@@ -6840,6 +6840,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(unless.unsupported);
         return reasons;
     }
+    // t8-721: an `Announce$` count is read only when the trigger's own cost is the announced repeat of a mana part.
+    if (withUnless.has(QStringLiteral("Announce")) && withUnless.has(QStringLiteral("UnlessTriggerCost")) &&
+        !unless.manaTimes) {
+        reasons.append(QStringLiteral("param:%1.Announce").arg(withUnless.api));
+        return reasons;
+    }
     if (unless.present && svars) {
         // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.

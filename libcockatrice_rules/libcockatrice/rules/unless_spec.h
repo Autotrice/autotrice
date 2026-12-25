@@ -83,6 +83,11 @@ struct UnlessSpec
     /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
     /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
     bool manaX = false;
+    /// t8-721: the trigger root cost repeats a mana part `Mana<..\NumTimes>` and the link says `Announce$ NumTimes`:
+    /// the payer announces the count (0 up to timesMax) when asked, the server records it as the paid X and prices the
+    /// unit cost in `cost` that many times. @c timesMax is `AnnounceMax$` (-1 for none).
+    bool manaTimes = false;
+    int timesMax = -1;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;

@@ -494,6 +494,13 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             // X prompt above; price the mana with it.
             cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
         }
+        if (unless.manaTimes) {
+            // t8-721: `Mana<..\NumTimes>` with `Announce$ NumTimes`: the announced count is stored as the paid X by
+            // the prompt above; the unit cost is owed that many times (none when the payer announced zero).
+            const int announced = ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0;
+            cost = rules::Cost().plus(unless.cost, announced);
+            free = announced <= 0;
+        }
         // t8-318: `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
         // the card that bears the cost.
         bool ownManaCost = false;
@@ -6824,6 +6831,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             capacity = qMin(capacity, low);
                         }
+                        if (unless.manaTimes) {
+                            // t8-721: the announced count is bounded by what the pool can pay for that many units
+                            // (and by `AnnounceMax$`), chosen the way the payment below chooses.
+                            const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                            int low = 0;
+                            int high = unless.timesMax >= 0 ? unless.timesMax : pool.total();
+                            while (low < high) {
+                                const int middle = (low + high + 1) / 2;
+                                if (!unlessChosenSpend(rules::Cost().plus(unless.cost, middle), pool,
+                                                       unlessConv(payer, library))
+                                         .isEmpty()) {
+                                    low = middle;
+                                } else {
+                                    high = middle - 1;
+                                }
+                            }
+                            capacity = qMin(capacity, low);
+                        }
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                         bool othersPayable =
                             unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
@@ -6856,7 +6881,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 number.min = unless.mandatory ? 1 : 0;
                                 number.max = capacity;
                                 number.text =
-                                    QStringLiteral("Choose X for %1 (at most %2)").arg(nameOf(card)).arg(capacity);
+                                    unless.manaTimes
+                                        ? QStringLiteral("Choose how many times to pay %1 for %2 (at most %3)")
+                                              .arg(raw, nameOf(card))
+                                              .arg(capacity)
+                                        : QStringLiteral("Choose X for %1 (at most %2)")
+                                              .arg(nameOf(card))
+                                              .arg(capacity);
                                 PromptOption option;
                                 option.key = QStringLiteral("x");
                                 option.label = QStringLiteral("X");
