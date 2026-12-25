@@ -6293,15 +6293,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             return;
                         }
                         QString why = arrowCountReason(prev, earlyMin, earlyMax, earlyArrows.size());
-                        if (why.isEmpty() && copyTargetCtrl && earlyArrows.isEmpty() &&
-                            (card->isOfferedTrigger() || charmModeChosen)) {
-                            // A trigger or a chosen mode picks its targets later, when it has no arrow (pickContext):
-                            // no arrow doesn't mean that nobody is targeted (Parnesse), and who copies is asked now.
-                            why =
-                                QStringLiteral("draw an arrow to the target first; with no target, resolve it by hand");
-                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api,
-                                              why, QStringLiteral("resolve"));
-                        }
                         QList<Target> earlyTargets;
                         if (why.isEmpty()) {
                             QStringList earlyDropped;
