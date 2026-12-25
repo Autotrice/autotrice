@@ -16605,6 +16605,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     for (const RestoredArrow &each : restoredArrows) {
         redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
+    game->restoreEndedEffects(record);
 
     return {};
 }

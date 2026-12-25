@@ -3090,6 +3090,11 @@ bool Server_Game::delayedOfferPending(int effectId) const
     return false;
 }
 
+namespace
+{
+int lastRecordIndex(const QList<ResolveRecord> &history);
+}
+
 void Server_Game::pruneEffectStatics()
 {
     const rules::CardScriptLibrary *library =
@@ -3143,6 +3148,10 @@ void Server_Game::pruneEffectStatics()
                 continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
             }
             if (entry.exileOnMoved) {
+                const int last = undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
+                if (last >= 0) {
+                    rules->resolveHistory[last].endedEffects.push_back(std::make_shared<const EffectStatic>(entry));
+                }
                 rules->effectStatics.removeAt(i);
                 ended = true;
                 break;
@@ -8810,6 +8819,35 @@ int Server_Game::getStopsNotifiedThisTurn() const
 void Server_Game::insertEffectStaticAt(int index, const EffectStatic &entry)
 {
     rules->effectStatics.insert(qBound(0, index, int(rules->effectStatics.size())), entry);
+}
+
+void Server_Game::restoreEndedEffects(const ResolveRecord &record)
+{
+    for (const auto &ended : record.endedEffects) {
+        EffectStatic entry = *ended;
+        bool whole = true;
+        for (RememberedObject &object : entry.remembered) {
+            if (serverrules::rememberedObjectPresent(this, object)) {
+                continue;
+            }
+            // The card came back to the zone it was watched in, with a new zone-change count.
+            const Server_Card *card = serverrules::rememberedCard(this, object);
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (!zone || zone->getName() != object.zone) {
+                whole = false;
+                break;
+            }
+            object.cardId = card->getId();
+            if (object.zoneChanges >= 0) {
+                object.zoneChanges = card->getZoneChanges();
+            }
+        }
+        const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                                         [&entry](const EffectStatic &other) { return other.id == entry.id; });
+        if (whole && !running) {
+            rules->effectStatics.append(entry);
+        }
+    }
 }
 
 void Server_Game::insertEotBuffAt(int index, const EndOfTurnBuff &buff)

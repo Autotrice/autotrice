@@ -1259,6 +1259,8 @@ public:
     QString stepBookkeepingDigest() const;
     /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
     void insertEffectStaticAt(int index, const EffectStatic &entry);
+    /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it back.
+    void restoreEndedEffects(const ResolveRecord &record);
     void insertEotBuffAt(int index, const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
