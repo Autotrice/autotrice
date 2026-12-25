@@ -93,6 +93,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cast_through_source_test
   cast_trigger_pay_test
+  castable_reason_test
   cda_condition_test
   change_targets_test
   change_zone_forget_targets_test

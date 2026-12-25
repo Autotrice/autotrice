@@ -537,6 +537,118 @@ void addEffectPermissions(Server_Game *game,
     }
 }
 
+/// CASTABLE-REASON: the casts from the player's own exile and graveyard that a keyword or a mark on the card allows
+/// right now, by the same reads the payment prices them with (server_mana.cpp). Listed for the client only: they are
+/// not in playPermissionsOf, which also drives spend offers and the Aftermath check. A card that already has a
+/// permission is skipped, so its own reason stays.
+void addKeywordCasts(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     int playerId,
+                     const QList<PlayPermission> &have,
+                     QList<PlayPermission> &out)
+{
+    Server_AbstractPlayer *player = game->getPlayer(playerId);
+    if (!player) {
+        return;
+    }
+    const auto listed = [&](const QString &zone, int cardId) {
+        const auto same = [&](const PlayPermission &p) {
+            return p.cardPlayerId == playerId && p.zone == zone && p.cardId == cardId;
+        };
+        return std::any_of(have.cbegin(), have.cend(), same) || std::any_of(out.cbegin(), out.cend(), same);
+    };
+    const auto add = [&](const QString &zone, const Server_Card *card, PlayReason reason) {
+        PlayPermission p;
+        p.playerId = playerId;
+        p.cardPlayerId = playerId;
+        p.zone = zone;
+        p.cardId = card->getId();
+        p.sourcePlayerId = -1;
+        p.sourceCardId = -1;
+        p.duration = PlayDuration::WhileSource;
+        p.reason = reason;
+        out.append(p);
+    };
+    const auto faceFor = [&](const Server_Card *card) -> const rules::CardFace * {
+        const FaceChoice choice = chooseFace(library, card);
+        return choice ? &choice.script->faces[choice.face] : nullptr;
+    };
+    // Whether the pick of a graveyard keyword can be paid from the zone @p from: @p exclude is not counted.
+    const auto pickAvailable = [&](const rules::AltCostPick &pick, const QString &from, const Server_Card *exclude) {
+        const Server_CardZone *zone = player->getZones().value(from, nullptr);
+        int found = 0;
+        for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+            if (c != exclude && pick.accepts(factsOf(library, c, true))) {
+                ++found;
+            }
+        }
+        return found >= pick.count;
+    };
+
+    if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr)) {
+        const bool myMain = game->getActivePlayer() == playerId &&
+                            (game->getActivePhase() == 3 || game->getActivePhase() == 9) &&
+                            game->getStackOrder().isEmpty();
+        for (const Server_Card *card : exile->getCards()) {
+            if (listed(ZoneNames::EXILE, card->getId())) {
+                continue;
+            }
+            if (card->getAnnotation() == QLatin1String("On an adventure")) {
+                add(ZoneNames::EXILE, card, PlayReason::Adventure);
+            } else if (card->getForetoldEpoch() >= 0 && card->getForetoldEpoch() < game->getTurnEpoch()) {
+                // CR 702.143a: not in the turn it was foretold; a granted foretell cost counts like the keyword.
+                const rules::CardFace *face = faceFor(card);
+                if ((face && rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Foretell).kind !=
+                                 rules::AltCastSpec::None) ||
+                    !card->getForetoldGrantedCost().isEmpty()) {
+                    add(ZoneNames::EXILE, card, PlayReason::Foretell);
+                }
+            } else if (card->getPlottedEpoch() >= 0 && card->getPlottedEpoch() < game->getTurnEpoch() && myMain) {
+                // CR 702.170d: a later turn, in the owner's main phase with an empty stack.
+                add(ZoneNames::EXILE, card, PlayReason::Plot);
+            }
+        }
+    }
+
+    if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr)) {
+        using Alt = rules::AltCastSpec;
+        for (const Server_Card *card : grave->getCards()) {
+            const rules::CardFace *face = listed(ZoneNames::GRAVE, card->getId()) ? nullptr : faceFor(card);
+            if (!face) {
+                continue;
+            }
+            const auto printed = [&](Alt::Kind kind) { return Alt::firstSupported(*face, kind); };
+            const auto granted = [&](Alt::Kind kind) { return grantedGraveyardAltOf(game, library, card, kind); };
+            const auto has = [](const Alt &alt) { return alt.kind != Alt::None; };
+            rules::AltCostPick pick;
+            if (has(printed(Alt::Flashback))) {
+                add(ZoneNames::GRAVE, card, PlayReason::Flashback);
+            } else if (const Alt escape = has(printed(Alt::Escape)) ? printed(Alt::Escape) : granted(Alt::Escape);
+                       has(escape)) {
+                // The other cards the cost exiles must be there (CR 702.138).
+                if (rules::escapeExilePick(escape, pick) && pickAvailable(pick, ZoneNames::GRAVE, card)) {
+                    add(ZoneNames::GRAVE, card, PlayReason::Escape);
+                }
+            } else if (const Alt jump =
+                           has(printed(Alt::JumpStart)) ? printed(Alt::JumpStart) : granted(Alt::JumpStart);
+                       has(jump)) {
+                if (rules::graveyardKeywordPick(jump, pick) && pickAvailable(pick, ZoneNames::HAND, nullptr)) {
+                    add(ZoneNames::GRAVE, card, PlayReason::JumpStart);
+                }
+            } else if (const Alt retrace = printed(Alt::Retrace); has(retrace)) {
+                if (rules::graveyardKeywordPick(retrace, pick) && pickAvailable(pick, ZoneNames::HAND, nullptr)) {
+                    add(ZoneNames::GRAVE, card, PlayReason::Retrace);
+                }
+            } else if (has(printed(Alt::Harmonize)) || has(granted(Alt::Harmonize))) {
+                add(ZoneNames::GRAVE, card, PlayReason::Harmonize);
+            } else if (has(printed(Alt::Mayhem)) && game->getTurnHistory() &&
+                       game->getTurnHistory()->wasDiscarded(quintptr(card))) {
+                add(ZoneNames::GRAVE, card, PlayReason::Mayhem);
+            }
+        }
+    }
+}
+
 ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
 {
     ServerInfo_PlayState state;
@@ -544,7 +656,13 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
     state.set_lands_played(history ? history->landPlays.value(playerId, 0) : 0);
     state.set_max_land_plays(maxLandPlays(game, playerId));
     QSet<QString> listed; // a card in two limited groups is still listed once
-    for (const PlayPermission &p : playPermissionsOf(game, library, playerId)) {
+    QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
+    if (game->getAutomateCardEffects()) {
+        QList<PlayPermission> keyword;
+        addKeywordCasts(game, library, playerId, permissions, keyword);
+        permissions.append(keyword);
+    }
+    for (const PlayPermission &p : permissions) {
         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
                                 .arg(p.cardPlayerId)
                                 .arg(p.zone)
@@ -562,6 +680,7 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
         out->set_source_player_id(p.sourcePlayerId);
         out->set_source_card_id(p.sourceCardId);
         out->set_duration(static_cast<ServerInfo_PlayPermission::Duration>(p.duration));
+        out->set_reason(static_cast<ServerInfo_PlayPermission::Reason>(p.reason));
     }
     return state;
 }

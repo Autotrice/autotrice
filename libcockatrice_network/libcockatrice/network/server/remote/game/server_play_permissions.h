@@ -55,6 +55,26 @@ enum class PlayDuration
     UntilEndOfCombatOfYourNextTurn = 6,
 };
 
+/// Why a card may be cast or played from where it is; the values match ServerInfo_PlayPermission::Reason.
+enum class PlayReason
+{
+    MayPlayEffect = 1, ///< a MayPlay static of a permanent or of an effect in force
+    Impulse = 2,       ///< a stored grant ("you may play that card this turn")
+    Flashback = 3,
+    Escape = 4,
+    Retrace = 5,
+    JumpStart = 6,
+    Disturb = 7, ///< reserved: not cast from the graveyard by the server yet
+    Foretell = 8,
+    Warp = 9, ///< reserved: the server does not track warp
+    Adventure = 10,
+    Plot = 11,
+    Suspend = 12, ///< reserved: a suspended card is cast by a trigger
+    Harmonize = 13,
+    Mayhem = 14,
+    Other = 15,
+};
+
 /// What a stored grant's static asks of the table each time the permissions are listed ("if you control a Wizard"). The
 /// grant itself stays stored while the gate fails.
 struct PlayGate
@@ -74,6 +94,7 @@ struct PlayPermission
     int sourceCardId = -1; ///< -1: no source card
     QString sourceZone;    ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
+    PlayReason reason = PlayReason::MayPlayEffect; ///< sent to clients; stored grants set their own
     int epoch = 0;                ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
     bool started = false;         ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
     int limitGroup = 0;           ///< MayPlayLimit$ N: grants sharing a group allow N plays between them; 0: unlimited

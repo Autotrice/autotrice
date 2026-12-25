@@ -12,6 +12,39 @@ message ServerInfo_PlayPermission {
         WHILE_SOURCE = 3;
         // Until the end of the permitted player's next turn (impulse draw: "until the end of your next turn").
         UNTIL_END_OF_YOUR_NEXT_TURN = 4;
+        // Until the permitted player's next end step begins.
+        UNTIL_YOUR_NEXT_END_STEP = 5;
+        // Until the end of combat in the permitted player's next turn.
+        UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN = 6;
+    }
+
+    // Why the card may be cast or played from where it is. Only what the server's cast command would accept is listed;
+    // a client that does not know a value should treat it like OTHER.
+    enum Reason {
+        // A static "you may play ... from" ability of a permanent or an effect that is still in force.
+        MAY_PLAY_EFFECT = 1;
+        // A stored grant: an effect exiled the card and said you may play it ("impulse draw").
+        IMPULSE = 2;
+        FLASHBACK = 3;
+        ESCAPE = 4;
+        RETRACE = 5;
+        JUMP_START = 6;
+        // Reserved: the server does not cast disturb from the graveyard yet.
+        DISTURB = 7;
+        // Foretold in an earlier turn.
+        FORETELL = 8;
+        // Reserved: the server does not track warp yet.
+        WARP = 9;
+        // Exiled "on an adventure": the creature half may be cast from exile.
+        ADVENTURE = 10;
+        // Plotted in an earlier turn, cast in the owner's main phase with an empty stack.
+        PLOT = 11;
+        // Reserved: a suspended card is cast by a trigger, not a permission.
+        SUSPEND = 12;
+        HARMONIZE = 13;
+        // Discarded this turn.
+        MAYHEM = 14;
+        OTHER = 15;
     }
 
     // The player whose zone holds the card, and the zone name (graveyard, rfg, deck).
@@ -22,6 +55,8 @@ message ServerInfo_PlayPermission {
     optional sint32 source_player_id = 4 [default = -1];
     optional sint32 source_card_id = 5 [default = -1];
     optional Duration duration = 6;
+    // Why it may be cast or played. Absent from an older server.
+    optional Reason reason = 7;
 }
 
 // What a player may play beyond the usual (PLAY-PERMISSION). Sent in ServerInfo_PlayerProperties.play_state and replaced
