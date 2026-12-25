@@ -18,6 +18,7 @@
 #include "effects/vote_expand.h"
 #include "resolve_pause.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -7985,6 +7986,25 @@ QString runResolveSegment(SegmentContext &seg,
 {
     Server_Game *game = seg.game;
     Server_Player *caster = seg.caster;
+    // EXILED-BY-YOU: a card this resolve moves into exile is recorded as exiled by the effect's controller.
+    struct ResolvingScope
+    {
+        Server_Game *game;
+        int previous;
+        ResolvingScope(Server_Game *_game, int playerId)
+            : game(_game), previous(_game ? _game->getResolvingControllerId() : -1)
+        {
+            if (game) {
+                game->setResolvingControllerId(playerId);
+            }
+        }
+        ~ResolvingScope()
+        {
+            if (game) {
+                game->setResolvingControllerId(previous);
+            }
+        }
+    } resolvingScope(game, caster ? caster->getPlayerId() : -1);
     const rules::CardScriptLibrary &library = seg.library;
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
@@ -12059,6 +12079,13 @@ QString runResolveSegment(SegmentContext &seg,
                 ++supportedEffects;
                 continue;
             }
+            if (api == QLatin1String("RemoveCounter")) {
+                if (const QString reason =
+                        effectsupport::stunRemovalRefusal(game, library, players, link, nameOf(card));
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
             // AUX-PLAYER-TARGET: a player named by ValidTgts$ is an actor (an X count, a chooser), not a counter
             // subject: Defined$ names the permanents the counters go on.
@@ -13612,6 +13639,10 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
                 const int previous = game->getDesignationHolder(step.designation);
+                if (step.designation == int(Command_SetDesignation::MONARCH) &&
+                    !serverrules::canBecomeMonarch(holder)) {
+                    break; // a CantBecomeMonarch static names them: the designation stays where it is
+                }
                 if (previous != holder->getPlayerId()) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::Designation;
