@@ -100,6 +100,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Multikicker;
     } else if (name == QLatin1String("RepeatedCost")) {
         spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
+    } else if (name == QLatin1String("AnnouncedCost")) {
+        spec.kind = AnnouncedCost;
     } else if (name == QLatin1String("Squad")) {
         spec.kind =
             Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
@@ -212,6 +214,10 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
     if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
+    }
+
+    if (spec.kind == AnnouncedCost && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("announcedcost:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
@@ -556,6 +562,18 @@ ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
     return result;
 }
 
+bool hasOwnCollectEvidenceCost(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (s.api == QLatin1String("OptionalCost") &&
+            s.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            s.param(QStringLiteral("Cost")).trimmed().startsWith(QLatin1String("CollectEvidence<"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool readsOptionalCostPaid(const CardFace &face)
 {
     bool ownCost = false;
@@ -577,8 +595,9 @@ bool readsOptionalCostPaid(const CardFace &face)
             }
         }
     }
+    const bool evidence = hasOwnCollectEvidenceCost(face);
     for (const QString &svar : face.svars) {
-        if (reads(svar)) {
+        if (reads(svar) || (evidence && svar.trimmed() == QLatin1String("Collected$Amount"))) {
             return true;
         }
     }
@@ -593,7 +612,7 @@ bool readsBargainedState(const CardFace &face)
     }
     const auto reads = [](const QString &text) {
         return text.contains(QLatin1String("Condition$ Bargain")) || text.contains(QLatin1String("Bargained")) ||
-               text.contains(QLatin1String("+bargained"));
+               text.contains(QLatin1String("Count$Bargain.")) || text.contains(QLatin1String("+bargained"));
     };
     for (const ScriptAbility &a : face.abilities) {
         for (const auto &pair : a.params) {

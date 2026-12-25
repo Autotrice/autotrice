@@ -66,6 +66,13 @@ public:
     [[nodiscard]] Match matches(const SpellFacts &spell) const;
     /// Each comma alternative judged on its own, in order (`ActivatorThisTurnCastEach$` counts them separately).
     [[nodiscard]] QList<Match> matchesEach(const SpellFacts &spell) const;
+    /// Some alternative asks what the spell targets (`IsTargeting ...`): judged on the target event, like
+    /// `TargetsValid$`, while a plain alternative beside it is judged at the cast.
+    [[nodiscard]] bool usesTargeting() const;
+    /// Only the alternatives that do not ask for targets (the cast-event alternatives).
+    [[nodiscard]] Match matchesNonTargeting(const SpellFacts &spell) const;
+    /// Only the alternatives that ask for targets (`Spell.IsTargeting <selector>`).
+    [[nodiscard]] Match matchesTargeting(const SpellFacts &spell) const;
     /// Some alternative asks for a spell cast through the watcher's own permission (`MayPlaySource`).
     [[nodiscard]] bool usesSource() const;
     /// Some alternative tests a stat against an SVar (`Card.cmcEQX`): the caller must bind the value before
@@ -84,9 +91,12 @@ private:
     {
         ValidSelector selector;
         QStringList colorProps;
+        /// `Spell.IsTargeting <selector>`: this alternative asks what the spell targets.
+        bool targeting = false;
         bool throughSource =
             false; ///< `CastSa Spell.MayPlaySource` / `MayPlaySource`: judged by SpellFacts::throughSource
     };
+    static Match matchAlternative(const Alternative &alt, const SpellFacts &spell);
     QList<Alternative> alternatives;
 };
 
@@ -126,6 +136,14 @@ private:
 /// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. Anything the server cannot
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
+
+/// Whether mana provenance prop @p prop (`ManaFromTreasure`, `ManaFromCreature_2`, `ManaFromCard.StrictlySelf`)
+/// holds for @p spent. @p hostKnown/@p hostId/@p hostZoneChanges name the watcher's own permanent for `StrictlySelf`.
+[[nodiscard]] Match manaFromPropMatches(const QString &prop,
+                                        const SpentProvenance &spent,
+                                        bool hostKnown = false,
+                                        int hostId = -1,
+                                        int hostZoneChanges = 0);
 
 /// One `ValidSA$` alternative of the activated-ability kind (`Activated[.<props>]` / `SpellAbility[.<props>]`): the
 /// activation kind, whether mana abilities count, the tap cost, the extra cost kinds and who controls the ability.

@@ -114,6 +114,15 @@ const char *kScripts[][2] = {
                "SVar:TrigBack:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | TgtZone$ Graveyard | "
                "ValidTgts$ Card.nonLand+OwnedBy Spawner>TriggeredDefendingPlayer\n"
                "SVar:X:TriggerCount$DamageAmount\n"},
+    // Memory Vampire's real shape: the reflexive trigger casts the target with Play.
+    {"caster", "Name:Test Caster\nManaCost:4 U B\nTypes:Creature Vampire\nPT:2/2\n"
+               "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+               "Execute$ TrigMill | TriggerZones$ Battlefield\n"
+               "SVar:TrigMill:DB$ Mill | Defined$ You | NumCards$ X | SubAbility$ TrigImm\n"
+               "SVar:TrigImm:DB$ ImmediateTrigger | Execute$ TrigCast\n"
+               "SVar:TrigCast:DB$ Play | ValidTgts$ Card.nonLand+OwnedBy Spawner>TriggeredDefendingPlayer | "
+               "TgtZone$ Graveyard | ValidSA$ Spell | WithoutManaCost$ True\n"
+               "SVar:X:TriggerCount$DamageAmount\n"},
     {"lefty", "Name:Test Lefty\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
               "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigKill\n"
               "SVar:TrigKill:DB$ Destroy | ValidTgts$ Creature.ControlledBy NextOpponentToYourLeft\n"},
@@ -127,6 +136,7 @@ std::string makeDeck()
     deck.addCard("Test Vampire", "main");
     deck.addCard("Test Miller", "main");
     deck.addCard("Test Lefty", "main");
+    deck.addCard("Test Caster", "main");
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -368,6 +378,35 @@ TEST_F(VampireRuntimeTest, TheReflexiveTriggerBehindAMillStillNamesTheDamagedPla
     aim(players[0], reflexive, theirs);
     ASSERT_EQ(resolveCmd(players[0], reflexive), Response::RespOk);
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_EQ(bystander->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+// Memory Vampire's Play form: the damaged player's nonland graveyard card is a legal target and is cast; another
+// player's graveyard card is not.
+TEST_F(VampireRuntimeTest, PlayTargetsTheDamagedPlayersGraveyardCard)
+{
+    startGame();
+    Server_Card *theirs = place(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bystander = place(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *reflexive = hitAndSpawn(2, QStringLiteral("Test Caster"));
+    ASSERT_NE(reflexive, nullptr);
+    EXPECT_EQ(reflexive->getOfferedTrigger(), rules::kImmediateTriggerOffer);
+    aim(players[0], reflexive, bystander);
+    resolveCmd(players[0], reflexive);
+    EXPECT_EQ(bystander->getZone()->getName(), QString(ZoneNames::GRAVE)) << "another player's card is not legal";
+    EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(VampireRuntimeTest, PlayCastsTheDamagedPlayersGraveyardCard)
+{
+    startGame();
+    Server_Card *theirs = place(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bystander = place(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *reflexive = hitAndSpawn(2, QStringLiteral("Test Caster"));
+    ASSERT_NE(reflexive, nullptr);
+    aim(players[0], reflexive, theirs);
+    ASSERT_EQ(resolveCmd(players[0], reflexive), Response::RespOk);
+    EXPECT_NE(theirs->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the target was cast out of the graveyard";
     EXPECT_EQ(bystander->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 

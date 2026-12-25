@@ -63,6 +63,11 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// Scry events: cards put on the bottom of the library (TriggerCount$ScryBottom); -1 when not applicable.
+    int scryBottom = -1;
+    /// Die triggers: the highest result of the roll (TriggerCountMax$Result). Z: n/a (on the offer token); R: no; U:
+    /// yes (whole record).
+    int rollHighest = -1;
     /// ImmediateTrigger RememberSVarAmount$: the number the SVar held, read by the reflex chain as a remembered
     /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
     /// TriggerAmount$ fills (TriggerCount$Amount).
@@ -462,6 +467,10 @@ struct CardRulesState
     /// 17b: the `K:AlternateAdditionalCost` option the caster chose at cast (index into
     /// rules::ExtraCostChoice::options), asked with the modes; -1 when not chosen. Z, R, U as castModes.
     int extraCostChoice = -1;
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST (CR 601.2b): the number (-1: not asked) and the additional-cost counts the
+    /// caster announced while casting. Z, R, U as castModes.
+    int announcedNumber = -1;
+    QList<int> announcedCounts;
     /// SPLICE (CR 702.46), server-only: the ids of the cards spliced onto this spell at cast, and whether the offer
     /// was answered (an empty list is a real "no splice"). The cards stay in hand. Z: as castModes; R: no (the
     /// annotation names them); U: yes (whole-struct snapshot; the cards never move, so undoing the cast restores it).
@@ -712,6 +721,10 @@ struct CardRulesState
     /// ability is taken back. Z: cleared when the token leaves the stack other than by resolving; U: yes.
     QString exhaustKey;
     int exhaustSourceZoneChanges = 0;
+    /// LKI (CR 113.7a): on an ability or trigger token, the source's zoneChanges when the token was put on the stack,
+    /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
+    /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
+    int offeredSourceZoneChanges = -1;
     /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
     /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
     /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
@@ -1017,6 +1030,15 @@ public:
     {
         return rules.zoneChanges;
     }
+    /// The source's zoneChanges when this ability/trigger token was put on the stack; -1 when unknown.
+    int getOfferedSourceZoneChanges() const
+    {
+        return rules.offeredSourceZoneChanges;
+    }
+    void setOfferedSourceZoneChanges(int n)
+    {
+        rules.offeredSourceZoneChanges = n;
+    }
     quint64 getStackStamp() const
     {
         return rules.stackStamp;
@@ -1240,6 +1262,23 @@ public:
     void setExtraCostChoice(int index)
     {
         rules.extraCostChoice = index;
+    }
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: see CardRulesState::announcedNumber.
+    int getAnnouncedNumber() const
+    {
+        return rules.announcedNumber;
+    }
+    void setAnnouncedNumber(int value)
+    {
+        rules.announcedNumber = value;
+    }
+    const QList<int> &getAnnouncedCounts() const
+    {
+        return rules.announcedCounts;
+    }
+    void setAnnouncedCounts(const QList<int> &counts)
+    {
+        rules.announcedCounts = counts;
     }
     /// SPLICE: the cards spliced onto this spell at cast (empty: none), and whether the offer was answered.
     const QList<int> &getSplicedCardIds() const
@@ -2206,10 +2245,15 @@ public:
     {
         return offeredAbility;
     }
-    void setOfferedAbility(int index, Server_Card *source)
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
+    /// (LKI, CR 400.7) stays, instead of the source's count now.
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredAbility = index;
         offeredTriggerSource = source;
+        if (!keepZoneChanges) {
+            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     int getOfferedTrigger() const
@@ -2304,6 +2348,7 @@ public:
         const OfferedMember next = offeredQueue.takeFirst();
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
+        rules.offeredSourceZoneChanges = -1;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
         offeredChosenPlayerId = next.chosenPlayerId;
@@ -2315,6 +2360,7 @@ public:
         offeredQueue.prepend(currentOfferedMember());
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
+        rules.offeredSourceZoneChanges = -1;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
         offeredChosenPlayerId = member.chosenPlayerId;
@@ -2398,6 +2444,14 @@ public:
     {
         offeredEvent.amount = amount;
     }
+    int getOfferedEventScryBottom() const
+    {
+        return offeredEvent.scryBottom;
+    }
+    void setOfferedEventScryBottom(int bottom)
+    {
+        offeredEvent.scryBottom = bottom;
+    }
     /// ImmediateTrigger RememberSVarAmount$: the carried remembered number (-1 when none).
     int getOfferedEventRememberedAmount() const
     {
@@ -2436,10 +2490,15 @@ public:
     {
         offeredEvent.sourceSa = card;
     }
-    void setOfferedTrigger(int index, Server_Card *source)
+    /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
+    /// (LKI, CR 400.7) stays, instead of the source's count now.
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
     {
         offeredTrigger = index;
         offeredTriggerSource = source;
+        if (!keepZoneChanges) {
+            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        }
         offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
     }
     const QString &getActiveFace() const

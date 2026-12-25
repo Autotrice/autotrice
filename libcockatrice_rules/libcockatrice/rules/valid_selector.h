@@ -221,6 +221,7 @@ struct CardFacts
     bool modifiedKnown = false;
     bool modified = false;
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
+    bool attachedToSource = false; ///< this card is attached to the source (`AttachedHere`; board facts only)
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
     QList<quintptr> attachedBy;
@@ -543,6 +544,13 @@ struct CardFacts
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property

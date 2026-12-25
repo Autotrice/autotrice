@@ -495,6 +495,14 @@ ValidSelector counterShieldSelector(const ScriptAbility &line)
                                               : spec.counterGrant.spells.first();
 }
 
+/// The remembered pair `Card.IsRemembered,Player.IsRemembered`: the one card or player the Effect remembered.
+static bool namesRememberedCardOrPlayer(const QString &validTarget)
+{
+    QStringList parts = validTarget.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    parts.sort();
+    return parts == QStringList{QStringLiteral("Card.IsRemembered"), QStringLiteral("Player.IsRemembered")};
+}
+
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars)
 {
     EffectReplacementLine out;
@@ -595,6 +603,18 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidPlayer"); });
         out.line.params.append({QStringLiteral("ActiveZones"), QStringLiteral("Battlefield")}); // the reader's shape
         out.playerRemembered = true;
+    }
+    // "Prevent the next N damage that would be dealt to any target by a source of your choice" (Healing Grace): the
+    // shield sits on the one card or player the link remembers, so the line is read without its victim filter.
+    if (out.line.api == QLatin1String("DamageDone") &&
+        out.line.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard")) &&
+        namesRememberedCardOrPlayer(out.line.param(QStringLiteral("ValidTarget"))) &&
+        ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed())).api ==
+            QLatin1String("ReplaceDamage")) {
+        out.line.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidTarget"); });
+        out.line.params.append({QStringLiteral("ShieldsRemembered"), QStringLiteral("True")});
+        out.targetRemembered = true;
     }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
@@ -1654,7 +1674,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const DefinedSpec remembered = DefinedSpec::parse(part.form);
-            if (!part.supported || remembered.kind == DefinedSpec::ValidGraveyard ||
+            // `TargetedSource` with a card target on this link was read as `Targeted` above; one left here has no
+            // target to take the source of.
+            if (!part.supported || remembered.targetedSource || remembered.kind == DefinedSpec::ValidGraveyard ||
                 remembered.kind == DefinedSpec::DiscardedCards) {
                 spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
             } else {
@@ -1692,11 +1714,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (rememberedTarget.players != TargetSpec::None && !remembersTargetedPlayer) {
             // M2-1: `ValidTgts$ Any` remembers whichever was targeted, a card or a player (the server reads which at
-            // resolve time). A card-leaves-zone follow-up (ExileOnMoved/ForgetOnMoved) can't mean a player.
+            // resolve time). ForgetOnMoved$ only ever drops a remembered card, so it reads either way;
+            // ExileOnMoved$ would end the effect with the card, which can't mean a player.
             const bool cardOrPlayer = spec.rememberObjects == QLatin1String("Targeted") && rememberedTarget.hasCards &&
                                       rememberedTarget.unsupported.isEmpty() &&
-                                      !link.has(QStringLiteral("ExileOnMoved")) &&
-                                      !link.has(QStringLiteral("ForgetOnMoved"));
+                                      !link.has(QStringLiteral("ExileOnMoved"));
             if (!cardOrPlayer) {
                 spec.reasons.append(QStringLiteral("valid:Player"));
             }
@@ -2170,6 +2192,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         CardFace scratch;
         scratch.svars = svars;
         bool chosenShield = false;
+        bool amountShield = false;
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
         }
@@ -2323,12 +2346,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             spec.replacements.append(name);
             chosenShield = chosenShield || parsed.prevention.chosenSource;
+            amountShield = amountShield || parsed.prevention.shieldAmount > 0;
         }
         // CHOOSESOURCE-PREVENT: such a line becomes a shield, not a stored replacement: it can't share the link with
         // anything else, and it lasts the turn (the shield is an end-of-turn buff).
+        // An amount shield sits on the one target the link remembers; any other shield remembers nothing new.
+        const QString kept = link.param(QStringLiteral("RememberObjects")).trimmed();
         const bool rememberObjectsOk =
-            !link.has(QStringLiteral("RememberObjects")) ||
-            link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
+            amountShield ? kept == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts"))
+                         : !link.has(QStringLiteral("RememberObjects")) || kept == QLatin1String("Remembered");
         if (chosenShield &&
             (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
              link.has(QStringLiteral("Triggers")) || !rememberObjectsOk || link.has(QStringLiteral("Duration")))) {
@@ -2790,8 +2816,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // permanent parts (a mixed `You,Creature.YouCtrl`) keep their own reasons.
                 grantReasons.removeAll(QStringLiteral("valid:You"));
                 grantReasons.removeAll(QStringLiteral("valid:Player"));
-                grantReasons.removeIf(
-                    [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
+                grantReasons.removeIf([](const QString &why) {
+                    return why.startsWith(QLatin1String("keyword:Protection:")) ||
+                           why == QLatin1String("keyword:Protection from everything");
+                });
             }
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));

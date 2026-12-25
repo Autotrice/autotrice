@@ -1141,7 +1141,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return manual;
         }
     } else if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
-                spec.destination != Zone::Graveyard) ||
+                spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
                !spec.changeType.isEmpty() || spec.hasLibraryPosition) {
         return manual;
     }

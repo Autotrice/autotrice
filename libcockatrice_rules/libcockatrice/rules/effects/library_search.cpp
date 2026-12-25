@@ -589,7 +589,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
-        destination != QLatin1String("Graveyard")) {
+        destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();

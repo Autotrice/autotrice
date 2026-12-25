@@ -140,7 +140,8 @@ struct Parser
                                                 "WithCountersType",
                                                 "WithCountersAmount",
                                                 "AtEOTTrig",
-                                                "AtEOTCondition"};
+                                                "AtEOTCondition",
+                                                "MustAttackPlayer"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
                                             "AddTypes",         "SetPower",        "SetToughness",
                                             "AddKeywords",      "NonLegendary",    "SetColor",
@@ -779,6 +780,24 @@ struct Parser
                 }
             } else {
                 boolFlag(key, value, spec.attacking);
+            }
+        } else if (key == QLatin1String("MustAttackPlayer")) {
+            // Only the player a RepeatEach pass is on: repeat_each.cpp rewrites `Remembered` to `RepeatEachPlayer`
+            // and instantiate() appends the player's id. Anything else (a bare `Remembered` outside a pass) is manual.
+            if (!value.startsWith(QLatin1String("RepeatEachPlayer"))) {
+                refuse(QStringLiteral("value:%1.MustAttackPlayer").arg(api));
+            } else {
+                spec.mustAttackPlayer = true;
+                const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                if (colon >= 0) {
+                    bool ok = false;
+                    const int id = value.mid(colon + 1).toInt(&ok);
+                    if (!ok) {
+                        refuse(QStringLiteral("value:%1.MustAttackPlayer").arg(api));
+                    } else {
+                        spec.mustAttackPlayerId = id;
+                    }
+                }
             }
         } else if (key == QLatin1String("TokenBlocking")) {
             // The card the new tokens block, as a card reference (`Imprinted` for Mirror Match's pass attacker).
