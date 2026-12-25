@@ -116,6 +116,10 @@ struct RememberedCards
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// How many tokens each pending group makes once the token replacements (Doubling Season) ran, and whether they
+    /// enter with counters. Missing for a group a handler other than Token filed.
+    QMap<int, int> tokenGroupCounts;
+    QSet<int> tokenGroupsWithCounters;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
     /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.

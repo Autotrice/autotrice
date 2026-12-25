@@ -43,22 +43,29 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, PlayDefinedImprintedIsTheIterationCard)
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
 
-TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenStaysManual)
+TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenNeedsThePassesTokenLink)
 {
-    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. The
-    // whole chain is planned before it runs, so the remembered token group is still pending when Fight reads
-    // `Remembered` and the server refuses it (defined_resolver); the form stays manual until a fight can wait for
-    // the tokens to exist.
-    const FaceSupport support =
+    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. Since
+    // t8-607 the Fight step binds that token when it runs; without a Token link that remembers one token in the same
+    // pass the form stays manual.
+    const FaceSupport ok =
         check(QStringLiteral("RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "
                              "RepeatSubAbility$ DBToken"),
               QStringLiteral("SVar:DBToken:DB$ Token | TokenScript$ g_4_4_phyrexian_beast | TokenOwner$ You | "
                              "RememberTokens$ True | SubAbility$ DBFight\n"
                              "SVar:DBFight:DB$ Fight | Defined$ Imprinted & Remembered\n"));
-    ASSERT_EQ(support.abilities.size(), 1);
-    EXPECT_FALSE(support.abilities[0].supported);
-    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("repeat:Fight.Defined")))
-        << reasonsOf(support).toStdString();
+    ASSERT_EQ(ok.abilities.size(), 1);
+    EXPECT_TRUE(ok.abilities[0].supported) << reasonsOf(ok).toStdString();
+    const FaceSupport manual =
+        check(QStringLiteral("RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "
+                             "RepeatSubAbility$ DBToken"),
+              QStringLiteral("SVar:DBToken:DB$ Token | TokenScript$ g_4_4_phyrexian_beast | TokenOwner$ You | "
+                             "SubAbility$ DBFight\n"
+                             "SVar:DBFight:DB$ Fight | Defined$ Imprinted & Remembered\n"));
+    ASSERT_EQ(manual.abilities.size(), 1);
+    EXPECT_FALSE(manual.abilities[0].supported);
+    EXPECT_TRUE(manual.abilities[0].reasons.contains(QStringLiteral("repeat:Fight.Defined")))
+        << reasonsOf(manual).toStdString();
 }
 
 TEST(T8_389ForEachLoopBodiesDefinedP2, LoseLifeDefinedRememberedOwnerIsTheIterationCardOwner)

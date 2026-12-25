@@ -13724,6 +13724,14 @@ QString runResolveSegment(SegmentContext &seg,
                 step.tokenChosenColor = chosenTokenColor;
                 if (perOwnerPlan.rememberTokens) {
                     remembered.pendingTokenGroups.append(step.tokenGroup);
+                    int groupCount = 0;
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        groupCount += made.second;
+                    }
+                    remembered.tokenGroupCounts.insert(step.tokenGroup, groupCount);
+                    if (perOwnerPlan.counterAmount > 0 && !perOwnerPlan.counterType.isEmpty()) {
+                        remembered.tokenGroupsWithCounters.insert(step.tokenGroup);
+                    }
                 }
                 step.tapped = perOwnerPlan.tapped;
                 if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && perOwnerPlan.total > 0 &&

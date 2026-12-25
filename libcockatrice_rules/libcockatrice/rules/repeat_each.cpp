@@ -116,6 +116,28 @@ bool isRememberedCardForm(const QString &value)
            v.startsWith(QLatin1String("Remembered."));
 }
 
+/// `Defined$ Imprinted & Remembered` on a Fight in a UseImprinted card pass, after an earlier link of the same pass
+/// that makes exactly one token and remembers it: the pass's card fights that pass's token.
+bool fightsPassTokenWithImprinted(const QString &defined, const QList<ScriptAbility> &earlier)
+{
+    QStringList pieces = defined.split(QStringLiteral(" & "));
+    for (QString &piece : pieces) {
+        piece = piece.trimmed();
+    }
+    pieces.sort();
+    if (pieces != QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")}) {
+        return false;
+    }
+    for (const ScriptAbility &link : earlier) {
+        if (link.api == QLatin1String("Token") &&
+            link.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True")) {
+            const QString amount = link.param(QStringLiteral("TokenAmount")).trimmed();
+            return amount.isEmpty() || amount == QLatin1String("1");
+        }
+    }
+    return false;
+}
+
 /// An `Imprinted` word naming the iteration card under `UseImprinted$ True`: Forge imprints the iteration card, so
 /// `AttachedTo$ Imprinted` / `Object$ Imprinted` find it while the pass runs, and `Remembered` keeps its real set.
 bool isImprintedCardForm(const QString &value)
@@ -1414,9 +1436,15 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 const QString trimmed = value.trimmed();
                 const bool controllerForm = trimmed == QLatin1String("RememberedController") ||
                                             (plan.useImprinted && trimmed == QLatin1String("ImprintedController"));
-                if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
-                     (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner") && plan.useImprinted)) &&
-                    controllerForm) {
+                if (plan.useImprinted && sub.api == QLatin1String("Fight") && key == QLatin1String("Defined") &&
+                    fightsPassTokenWithImprinted(trimmed, plan.chain)) {
+                    // Ezuri's Predation: the pass's creature fights the one token this pass's Token link made. The
+                    // token does not exist while the chain is planned, so the Fight handler plans the card's side
+                    // and binds the token when the step runs. The link stays as written for it.
+                } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
+                            (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner") &&
+                             plan.useImprinted)) &&
+                           controllerForm) {
                     value = QString::fromLatin1(kRememberedController);
                 } else if (namesIterationPlayer(key) &&
                            (isRememberedPlayerForm(trimmed) ||
