@@ -149,8 +149,8 @@ struct Parser
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
-            "Amount",         "MayChooseTarget",      "TargetType", "NonLegendary", "RememberNewCard",
-            "RememberCopies", "TargetValidTargeting", "AddTypes",   "SetPower",     "SetToughness",
+            "Amount",         "MayChooseTarget",      "TargetType",   "NonLegendary", "RememberNewCard",
+            "RememberCopies", "TargetValidTargeting", "AddTypes",     "SetPower",     "SetToughness",
             "SetColor",       "CopyForEachCanTarget", "DefinedTarget"};
         if (common.contains(key)) {
             return true;

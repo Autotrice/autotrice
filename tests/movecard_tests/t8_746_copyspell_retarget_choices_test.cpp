@@ -166,12 +166,14 @@ const char *kScripts[][2] = {
     {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
                "S:Mode$ CantTarget | ValidTarget$ Creature.Self | ValidSA$ Spell | Description$ Cant be targeted.\n"},
     {"ivy", "Name:Test Ivy\nManaCost:G U\nTypes:Legendary Creature Faerie Rogue\nPT:2/1\n"
-            "T:Mode$ SpellCast | TriggerZones$ Battlefield | IsSingleTarget$ True | TargetsValid$ Creature.Other+inZoneBattlefield | "
+            "T:Mode$ SpellCast | TriggerZones$ Battlefield | IsSingleTarget$ True | TargetsValid$ "
+            "Creature.Other+inZoneBattlefield | "
             "Execute$ TrigCopyTarget | OptionalDecider$ You\n"
             "SVar:TrigCopyTarget:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self\n"},
-    {"ivyplain", "Name:Test Ivy Plain\nManaCost:G U\nTypes:Creature Faerie\nPT:2/1\n"
-            "T:Mode$ SpellCast | TriggerZones$ Battlefield | Execute$ TrigCopyTarget\n"
-            "SVar:TrigCopyTarget:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted\n"},
+    {"ivyplain",
+     "Name:Test Ivy Plain\nManaCost:G U\nTypes:Creature Faerie\nPT:2/1\n"
+     "T:Mode$ SpellCast | TriggerZones$ Battlefield | Execute$ TrigCopyTarget\n"
+     "SVar:TrigCopyTarget:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
@@ -183,10 +185,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
-          "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear",
-          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden", "Test Bolt", "Test Ivy", "Test Ivy Plain"}) {
+    for (const char *name : {"Test Bolt",      "Test Twin",     "Test Twin Instant", "Test Twin Instant", "Test Rite",
+                             "Test Twin Ctrl", "Test Mimic",    "Test Spirit Mimic", "Test Echo",         "Test Gainer",
+                             "Test Resonator", "Test Herald",   "Test Bear",         "Test Bear",         "Test Bear",
+                             "Test Fork",      "Test Chorus",   "Test Growth",       "Test Warden",       "Test Bolt",
+                             "Test Ivy",       "Test Ivy Plain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -503,8 +506,7 @@ TEST_F(CopySpellTest, DefinedTargetSelfIsSupportedAndOtherFormsStayManual)
     const auto reasons = [](const char *line) {
         return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
     };
-    EXPECT_TRUE(
-        reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Targeted")
                     .contains("param:CopySpellAbility.DefinedTarget"));
     EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ You | "
