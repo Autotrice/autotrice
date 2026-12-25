@@ -44,6 +44,8 @@ namespace
 const QString kFamily = QStringLiteral("SetState");
 
 // Undo data of a TurnFaceDown step. A step without kTurnedDown is a change of the active face.
+const QString kTurnUpStage = QStringLiteral("TurnUpStage");
+const QString kTurnUpCtrl = QStringLiteral("TurnUpCtrl");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
@@ -610,7 +612,18 @@ public:
             return QStringLiteral("this change of state is done by hand");
         }
         QList<EffectTarget> subjects;
-        if (!spec.choices.isEmpty()) {
+        // The second half of a revealed optional turn-up: the card was shown by the first half, the caster is asked
+        // now.
+        const bool staged = link.has(kTurnUpStage);
+        if (staged) {
+            Server_Player *owner = findLivePlayer(ctx.game, link.param(kTurnUpCtrl).toInt());
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(link.param(kTurnUpStage).toInt()) : nullptr;
+            if (!card || !card->getFaceDown()) {
+                return {}; // gone or already face up: nothing left to turn up
+            }
+            subjects.append({nullptr, card, owner});
+        } else if (!spec.choices.isEmpty()) {
             // SETSTATE-CHOICES: the caster picks the face-down permanent; the turn-up checks below still apply.
             EffectTarget picked;
             if (const QString reason = planChoicesTurnUp(link, spec, ctx, picked); !reason.isEmpty()) {
@@ -707,6 +720,7 @@ public:
                     facts.typesKnown = true;
                     facts.types = printed->types.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
                     facts.youControl = controller == ctx.caster;
+                    facts.changeling = printed->keywords.contains(QStringLiteral("Changeling"));
                     const rules::Match m = spec.newFaceSelector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; turn it over by hand")
@@ -714,7 +728,8 @@ public:
                     }
                     turnsUp = m == rules::Match::Yes;
                 }
-                if (turnsUp && spec.optional && (spec.revealFirst || !spec.validNewFace.isEmpty())) {
+                if (turnsUp && spec.optional && (staged || !spec.revealFirst) &&
+                    (staged || !spec.validNewFace.isEmpty())) {
                     if (!ctx.caster || !ctx.ask) {
                         return QStringLiteral("can't ask whether to turn %1 face up; do it by hand").arg(nameOf(card));
                     }
@@ -732,6 +747,28 @@ public:
                 }
                 if (spec.revealFirst) {
                     planned.append(std::make_shared<RevealCardEffect>(controller, card));
+                    if (turnsUp && spec.optional) {
+                        // The caster decides after seeing the card: the resolver pauses between the reveal and this
+                        // link, which then asks and turns it up.
+                        if (subjects.size() != 1 || !ctx.caster || !ctx.ask) {
+                            planned.clear();
+                            return QStringLiteral(
+                                       "can't ask whether to turn %1 face up after showing it; do it by hand")
+                                .arg(nameOf(card));
+                        }
+                        out.continuation =
+                            QStringLiteral("DB$ SetState | Mode$ TurnFaceUp | Optional$ True | "
+                                           "ValidNewFace$ %1 | %2$ %3 | %4$ %5")
+                                .arg(spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace,
+                                     kTurnUpStage)
+                                .arg(card->getId())
+                                .arg(kTurnUpCtrl)
+                                .arg(controller->getPlayerId());
+                        out.continuationRefusal = QStringLiteral("this chain can't stop to ask whether to turn %1 face "
+                                                                 "up after showing it; do it by hand")
+                                                      .arg(nameOf(card));
+                        return {};
+                    }
                 }
                 if (turnsUp) {
                     planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));

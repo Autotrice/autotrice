@@ -101,7 +101,8 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
     } else if (out.modeText == QLatin1String("Unspecialize")) {
         out.mode = Unspecialize;
     } else {
-        out.reasons.append(QStringLiteral("mode:") + (out.modeText.isEmpty() ? QStringLiteral("missing") : out.modeText));
+        out.reasons.append(QStringLiteral("mode:") +
+                           (out.modeText.isEmpty() ? QStringLiteral("missing") : out.modeText));
     }
 
     out.defined = line.param(QStringLiteral("Defined")).trimmed();
@@ -173,7 +174,9 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                                           "NewState",
                                           "Mandatory",
                                           "RevealFirst",
-                                          "ValidNewFace"};
+                                          "ValidNewFace",
+                                          "TurnUpStage",
+                                          "TurnUpCtrl"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
@@ -191,7 +194,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
             }
         } else if (key == QLatin1String("RevealFirst")) {
             // Only turning a permanent face up reads it; `False` is the absent default but stays manual (unread).
-            out.revealFirst = value == QLatin1String("True");
+            out.revealFirst = isTrue(value);
             if (!out.revealFirst || out.mode != TurnFaceUp) {
                 out.reasons.append(QStringLiteral("param:SetState.RevealFirst"));
             }

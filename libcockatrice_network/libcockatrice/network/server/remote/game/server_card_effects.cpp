@@ -6305,9 +6305,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            }
                            QList<Target> bidTargets;
                            QStringList bidDropped;
-                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
-                                                                  bidArrows, bidTargets, bidDropped,
-                                                                  targetZonesOf(link), true);
+                           const QString bidWhy =
+                               readLinkTargets(library, caster, card, sourcePermanent, link, bidArrows, bidTargets,
+                                               bidDropped, targetZonesOf(link), true);
                            return bidWhy.isEmpty() && bidTargets.isEmpty();
                        }(),
                        halted, prompts.refusal)) {
@@ -10487,6 +10487,8 @@ QString runResolveSegment(SegmentContext &seg,
             } else if (api == QLatin1String("Connive") && link.has(QStringLiteral("ConniveStage"))) {
                 shouldPause =
                     true; // CY3: the discard half of a connive whose draw was replaced, asked on the live hand
+            } else if (api == QLatin1String("SetState") && link.has(QStringLiteral("TurnUpStage"))) {
+                shouldPause = true; // the revealed card is shown before the caster is asked to turn it up
             } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
                        rules::pausedPick(link, &face.svars)) {
                 if (api == QLatin1String("Discard")) {

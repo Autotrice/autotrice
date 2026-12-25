@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -50,6 +51,8 @@ public:
     }
 };
 
+int gRevealEvents = 0;
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -71,8 +74,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_RevealCards::ext)) {
+                ++gRevealEvents;
+            }
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -133,6 +141,7 @@ protected:
 
     void SetUp() override
     {
+        gRevealEvents = 0;
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
@@ -348,11 +357,40 @@ TEST_F(RevealFaceTest, TheOptionalTurnUpWaitsForTheAnswer)
     Server_Card *wall = faceDownWall(p);
     ASSERT_EQ(castAt(p, "Test Peek May", wall), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
+    // The card is shown before the caster is asked whether to turn it up.
+    EXPECT_GE(gRevealEvents, 1);
     EXPECT_TRUE(wall->getFaceDown());
     answer(p, 0); // yes
     EXPECT_FALSE(wall->getFaceDown());
     ASSERT_EQ(send(p, Command_UndoResolve()), Response::RespOk);
     EXPECT_TRUE(wall->getFaceDown());
+}
+
+TEST_F(RevealFaceTest, AnOpponentsFaceDownCreatureIsRevealedThenAskedAboutByTheCaster)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *wall = faceDownWall(players[1]);
+    ASSERT_EQ(castAt(p, "Test Peek May", wall), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, p->getPlayerId());
+    EXPECT_GE(gRevealEvents, 1);
+    EXPECT_TRUE(wall->getFaceDown());
+    answer(p, 0);
+    EXPECT_FALSE(wall->getFaceDown());
+    ASSERT_EQ(send(p, Command_UndoResolve()), Response::RespOk);
+    EXPECT_TRUE(wall->getFaceDown());
+}
+
+TEST_F(RevealFaceTest, ANonCreatureIsRevealedButNeverAsked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *relic = faceDownWall(p, "Test Relic");
+    ASSERT_EQ(castAt(p, "Test Peek May", relic), Response::RespOk);
+    EXPECT_GE(gRevealEvents, 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(relic->getFaceDown());
 }
 
 TEST_F(RevealFaceTest, DecliningTheOptionalTurnUpLeavesItFaceDown)
