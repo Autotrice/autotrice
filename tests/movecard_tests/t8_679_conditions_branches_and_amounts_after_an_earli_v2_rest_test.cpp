@@ -368,7 +368,6 @@ protected:
     Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
     ASSERT_NE(spell, nullptr)
 
-
 TEST_F(BranchTest, TargetNotDealtNoncombatDamageTakesTheFalseSide)
 {
     startGame();

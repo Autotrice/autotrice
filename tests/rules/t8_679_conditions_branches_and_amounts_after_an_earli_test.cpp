@@ -64,14 +64,13 @@ TEST(T8679AmountsAfterAnEarlierEffect, AHandlerRoutedPutCounterStaysManual)
 
 namespace
 {
-const char *kSigil =
-    "Name:S\nManaCost:1 B\nTypes:Sorcery\n"
-    "A:SP$ Branch | ValidTgts$ Creature,Planeswalker | TgtPrompt$ Choose | BranchConditionSVar$ X | "
-    "TrueSubAbility$ Damage3 | FalseSubAbility$ Damage1\n"
-    "SVar:Damage3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3 | SubAbility$ DBGain3Life\n"
-    "SVar:Damage1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1 | SubAbility$ DBGain1Life\n"
-    "SVar:DBGain3Life:DB$ GainLife | LifeAmount$ 3\nSVar:DBGain1Life:DB$ GainLife | LifeAmount$ 1\n"
-    "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n";
+const char *kSigil = "Name:S\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ Branch | ValidTgts$ Creature,Planeswalker | TgtPrompt$ Choose | BranchConditionSVar$ X | "
+                     "TrueSubAbility$ Damage3 | FalseSubAbility$ Damage1\n"
+                     "SVar:Damage3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3 | SubAbility$ DBGain3Life\n"
+                     "SVar:Damage1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1 | SubAbility$ DBGain1Life\n"
+                     "SVar:DBGain3Life:DB$ GainLife | LifeAmount$ 3\nSVar:DBGain1Life:DB$ GainLife | LifeAmount$ 1\n"
+                     "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n";
 } // namespace
 
 TEST(T8679AmountsAfterAnEarlierEffect, ATargetDealtNoncombatDamageThisTurnBranchIsRead)
