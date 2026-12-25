@@ -459,6 +459,10 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// `dealtDamageToYouThisTurn`: the card dealt damage to the resolving player this turn, from the turn history's
+    /// damage events. Known is false where the history is truncated or no resolving player is named.
+    bool dealtDamageToYouKnown = false;
+    bool dealtDamageToYou = false;
     /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
