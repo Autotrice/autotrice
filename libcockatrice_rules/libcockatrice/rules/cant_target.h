@@ -150,17 +150,53 @@ struct PlayerKeywordStatic
     bool everything = false;
     /// `Protection:<selector>:<text>` qualities the server can judge, as selectors a source is matched against.
     QList<ValidSelector> protections;
+    /// `Protection:ChosenType`: protection from the type the static's host chose (Serra's Emissary).
+    bool chosenTypeProtection = false;
     StaticCondition condition;
     QStringList reasons;
 
     [[nodiscard]] bool supported() const
     {
-        return present && reasons.isEmpty() && (hexproof || shroud || everything || !protections.isEmpty());
+        return present && reasons.isEmpty() &&
+               (hexproof || shroud || everything || chosenTypeProtection || !protections.isEmpty());
     }
     static PlayerKeywordStatic parse(const ScriptAbility &ability);
     /// `Affected$` without its bare `You` parts: the permanent selectors a mixed `You,Creature.YouCtrl` line also
     /// names.
     static QString permanentPartsOf(const QString &affected);
+};
+
+/**
+ * SEARCH-RESTRICT: `S:Mode$ Continuous | Affected$ Player|Opponent|Player.Opponent|You | AddKeyword$ <keyword>` that
+ * changes how the affected players may search libraries: `CantSearchLibrary`, `LimitSearchLibrary` (only the top four
+ * cards), or "Spells and abilities you control can't cause you to search your library." The server reads it when it
+ * plans a library search. Any other param or affected player is a reason.
+ */
+struct LibrarySearchStatic
+{
+    enum class Kind
+    {
+        CantSearch,
+        TopFourOnly,
+        OwnCauseCantSearch,
+    };
+    static constexpr int topLimit = 4;
+
+    bool present = false;
+    Kind kind = Kind::CantSearch;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< relative to the static's controller
+    QStringList reasons;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static LibrarySearchStatic parse(const ScriptAbility &ability);
 };
 
 /**
