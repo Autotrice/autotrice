@@ -135,6 +135,9 @@ struct BoardView
     /// The number of colours of mana spent on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$Converge`, as Converge counts them); unset when the server cannot read the cast.
     std::optional<int> triggeredSpellManaColors;
+    /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
+    /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellReplicated;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).

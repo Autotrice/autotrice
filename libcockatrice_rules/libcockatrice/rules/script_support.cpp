@@ -7965,6 +7965,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
             // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Replicate")) {
+            // REPLICATE: CardScript::parse writes the copy trigger; the optional cost is paid with the cast
+            // (CostPayer). A cost the payment can't plan (not a plain mana cost) stays manual.
+            entry.recognised = true;
+            const AltCastSpec replicate = AltCastSpec::parse(line.trimmed());
+            if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
+            }
         } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
             // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
             // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
