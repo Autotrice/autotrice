@@ -1,6 +1,7 @@
 /** @file counter_pick_test.cpp
  *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter (CNT-S5): the support check, the counter-kind
- *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards.
+ *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards,
+ *         apart from Lavabrink Floodgates' real one.
  *  @ingroup Tests
  */
 
@@ -34,6 +35,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -128,6 +130,23 @@ const char *kScripts[][2] = {
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Lavabrink Floodgates' Forge script, verbatim apart from the AI/deck hints.
+    {"floodgates",
+     "Name:Lavabrink Floodgates\nManaCost:3 R\nTypes:Artifact\n"
+     "A:AB$ Mana | Cost$ T | Produced$ R R | SpellDescription$ Add {R}{R}.\n"
+     "T:Mode$ Phase | Phase$ Upkeep | TriggerZones$ Battlefield | Execute$ TrigDoom | TriggerDescription$ At the "
+     "beginning of each player's upkeep, that player may put a doom counter on CARDNAME or remove a doom counter from "
+     "it. Then if it has three or more doom counters on it, sacrifice CARDNAME. When you do, it deals 6 damage to each "
+     "creature.\n"
+     "SVar:TrigDoom:DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | CounterType$ DOOM | "
+     "CounterNum$ 1 | Optional$ True | SubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionPresent$ Card.Self+counters_GE3_DOOM | RememberSacrificed$ "
+     "True | SubAbility$ DBTrigger\n"
+     "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ TrigDamage | RememberObjects$ RememberedCard | ConditionDefined$ "
+     "Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup | TriggerDescription$ When you do, it deals 6 damage "
+     "to each creature.\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:TrigDamage:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6\n"},
 };
 
 std::string makeDeck()
@@ -135,7 +154,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
                                   "Test Toggle", "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two",
-                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler"}) {
+                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler",
+                                  "Lavabrink Floodgates"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -613,6 +633,85 @@ TEST_F(CounterPickTest, OptionalAddOrRemoveSkipsWhenTheTriggeredPlayerHasLeftBut
     EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u);
     EXPECT_EQ(countOf(gate, "oil"), 2);
     EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+}
+
+// Lavabrink Floodgates (real script): on an opponent's upkeep that player puts the third doom counter on, the
+// Floodgates is sacrificed, and the "when you do" trigger deals 6 damage to each creature.
+TEST_F(CounterPickTest, LavabrinkFloodgatesThirdDoomCounterSacrificesAndDealsSixToEachCreature)
+{
+    startGame();
+    Server_Card *gates = put(players[0], "Lavabrink Floodgates", ZoneNames::TABLE);
+    ASSERT_NE(gates, nullptr);
+    const int gatesId = gates->getId();
+    setCounter(players[0], gates, "doom", 2);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    auto bearsOnTable = [&](Server_Player *who) {
+        int n = 0;
+        for (const Server_Card *c : zone(who, ZoneNames::TABLE)->getCards()) {
+            n += c->getName() == QLatin1String("Test Bear") ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(bearsOnTable(players[0]), 1);
+    ASSERT_EQ(bearsOnTable(players[1]), 1);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    EXPECT_NE(
+        QString::fromStdString(ask.prompt().text()).indexOf(QLatin1String("doom counter on Lavabrink Floodgates")), -1)
+        << ask.prompt().text();
+    GameEventStorage notMine;
+    EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, notMine), Response::RespOk);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, yes), Response::RespOk);
+    const Event_PromptRequest modeAsk = requestOf(yes);
+    ASSERT_EQ(modeAsk.prompt().options_size(), 2);
+    GameEventStorage put3;
+    ASSERT_EQ(answer(players[1], modeAsk.prompt().prompt_id(), {0}, put3), Response::RespOk)
+        << refusalOf(put3).toStdString();
+
+    // Three doom counters: the Floodgates is sacrificed, and the reflexive trigger waits on its controller's stack.
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(gatesId), nullptr);
+    Server_Card *reflexive = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            reflexive = c;
+        }
+    }
+    ASSERT_NE(reflexive, nullptr);
+    GameEventStorage damage;
+    ASSERT_EQ(resolve(players[0], reflexive, damage), Response::RespOk) << refusalOf(damage).toStdString();
+    EXPECT_EQ(bearsOnTable(players[0]), 0);
+    EXPECT_EQ(bearsOnTable(players[1]), 0);
+}
+
+// Lavabrink Floodgates: removing a doom counter leaves it below three, so nothing is sacrificed and no damage follows.
+TEST_F(CounterPickTest, LavabrinkFloodgatesRemovingADoomCounterKeepsIt)
+{
+    startGame();
+    Server_Card *gates = put(players[0], "Lavabrink Floodgates", ZoneNames::TABLE);
+    ASSERT_NE(gates, nullptr);
+    setCounter(players[0], gates, "doom", 2);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[1], requestOf(ges).prompt().prompt_id(), {0}, yes), Response::RespOk);
+    GameEventStorage removed;
+    ASSERT_EQ(answer(players[1], requestOf(yes).prompt().prompt_id(), {1}, removed), Response::RespOk);
+    EXPECT_EQ(countOf(gates, "doom"), 1);
+    EXPECT_EQ(gates->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
 TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKindAndUndoes)
