@@ -247,6 +247,20 @@ namespace
 
 /// check() with @p earlier links counted as having run before the gate is read: all of them at planning, none when a
 /// guard reads the board as its step is reached (the earlier links have then really run).
+/// True when the chain up to @p index has one targeting link and it says `TargetMin$ 0` ("up to one target").
+bool optionalTargetOnly(const QList<rules::ScriptAbility> &links, int index)
+{
+    int targeting = 0;
+    bool optional = false;
+    for (int i = 0; i < index && i < links.size(); ++i) {
+        if (links.at(i).has(QStringLiteral("ValidTgts"))) {
+            ++targeting;
+            optional = links.at(i).param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+        }
+    }
+    return targeting == 1 && optional && !links.at(index).has(QStringLiteral("ValidTgts"));
+}
+
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
@@ -425,6 +439,24 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
         gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
+    }
+    // CR 608.2b: an earlier "up to one" target that was not chosen leaves `Targeted` empty, so the gate counts 0.
+    if (gate.hasPresence && !gate.onBattlefield && gate.zone.isEmpty() && !gate.parentTarget &&
+        gate.defined.kind == rules::DefinedSpec::Kind::Targeted && ctx.targets.isEmpty() && !ctx.targetCard &&
+        !ctx.targetPlayer && optionalTargetOnly(links, index)) {
+        const auto holds = [&](const rules::ConditionCompare &compare) -> std::optional<bool> {
+            int right = compare.value;
+            if (!compare.operandSVar.isEmpty() && !effectsupport::evalAmount(compare.operandSVar, ctx, &right)) {
+                return std::nullopt;
+            }
+            return compare.test(0, right);
+        };
+        const std::optional<bool> first = holds(gate.compare);
+        const std::optional<bool> second = gate.hasSecondPresence ? holds(gate.compare2) : std::optional<bool>(true);
+        if (!first || !second) {
+            return manual;
+        }
+        return *first && *second ? QString() : skip();
     }
     // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
     // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
@@ -778,6 +810,17 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 return reason;
             }
             for (const Server_Card *card : cards) {
+                const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+                if (ctx.targetLastKnown && !gate.parentTarget &&
+                    gate.defined.kind == rules::DefinedSpec::Kind::Targeted && cards.size() == 1 && offTable) {
+                    // CR 608.2h: the target left the battlefield after the plan: judge what it last was there.
+                    const rules::Match m = sel.matches(*ctx.targetLastKnown);
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                    continue;
+                }
                 if (!tally(sel, card, remembered, into)) {
                     return manual;
                 }
@@ -895,7 +938,15 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
                              : 0;
                 writes.add(links.at(i));
             }
-            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+            // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the
+            // guard reads that record once an earlier link has moved it (gateReader, lastKnownTarget).
+            const Server_Card *lone = ctx.targets.size() == 1 ? ctx.targets.first().card : ctx.targetCard;
+            const bool recordable =
+                ctx.targetLastKnown ||
+                (lone && ctx.library && !lone->getFaceDown() && lone->getZone() &&
+                 lone->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !gate.parentTarget);
+            if (targeting > 1 ||
+                (!moveStable && writes.mayRemoveFromBattlefield() && (!recordable || writes.alteredBeforeRemoval))) {
                 return manual;
             }
         }

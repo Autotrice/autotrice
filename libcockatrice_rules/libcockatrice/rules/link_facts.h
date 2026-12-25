@@ -122,6 +122,9 @@ struct Writes
     Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
     int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
     bool any = false;    ///< some earlier link did something
+    /// CR 608.2h: a link wrote something before any link could take a permanent off the battlefield, so target facts
+    /// recorded when the chain was planned may no longer be what the target last was.
+    bool alteredBeforeRemoval = false;
 
     /// APIs that write nothing a condition can read.
     static bool isNeutral(const QString &api)
@@ -243,6 +246,7 @@ struct Writes
         others.add(other.others);
         targetLinks = qMax(targetLinks, other.targetLinks); // a sub-flow starts as a copy of this one
         any = any || other.any;
+        alteredBeforeRemoval = alteredBeforeRemoval || other.alteredBeforeRemoval;
     }
 
     /// True when a link with these writes may take a permanent off the battlefield, so a later read of the chain's
@@ -262,6 +266,16 @@ struct Writes
     }
 
     void add(const ScriptAbility &link)
+    {
+        const bool removedBefore = mayRemoveFromBattlefield();
+        addFacts(link);
+        if (!isNeutral(link.api) && !removedBefore && !mayRemoveFromBattlefield()) {
+            alteredBeforeRemoval = true;
+        }
+    }
+
+    /// The write table behind add().
+    void addFacts(const ScriptAbility &link)
     {
         const QString &api = link.api;
         if (isNeutral(api)) {
