@@ -925,6 +925,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   train_t8_672_make_card_effects_test
+  t8_679_conditions_branches_and_amounts_after_an_earli_v2_rest_test
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test

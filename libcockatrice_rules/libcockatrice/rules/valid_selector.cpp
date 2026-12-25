@@ -2851,7 +2851,7 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "wasDealtNonCombatDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
         "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
         "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
         "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
@@ -4044,6 +4044,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             }
         } else if (prop == QLatin1String("equalPT")) {
             m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasDealtNonCombatDamageThisTurn")) {
+            // Noncombat damage dealt to it this turn, from the turn history's damage events (not marked damage).
+            m = !card.wasDealtNonCombatDamageKnown ? Match::Unknown : card.wasDealtNonCombatDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn") ||
