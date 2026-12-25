@@ -261,21 +261,6 @@ protected:
     }
 };
 
-/// A spell of @p name on player 0's stack aimed at @p target, resolved. Returns the response.
-static Response::ResponseCode aim(Server_Player *player, Server_Card *spell, Server_Card *target)
-{
-    Command_CreateArrow cmd;
-    cmd.set_start_player_id(player->getPlayerId());
-    cmd.set_start_zone(ZoneNames::STACK);
-    cmd.set_start_card_id(spell->getId());
-    cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-    cmd.set_target_zone(target->getZone()->getName().toStdString());
-    cmd.set_target_card_id(target->getId());
-    ResponseContainer rc(0);
-    GameEventStorage ges;
-    return player->cmdCreateArrow(cmd, rc, ges);
-}
-
 static bool supported(const char *line)
 {
     return rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty();
@@ -286,6 +271,31 @@ TEST(T8733Support, GoadNoLonger)
     EXPECT_TRUE(supported("DB$ Goad | NoLonger$ True | Defined$ Valid Creature.YouCtrl"));
     EXPECT_FALSE(supported("DB$ Goad | NoLonger$ Yes | Defined$ Valid Creature.YouCtrl"));
     EXPECT_FALSE(supported("DB$ Goad | NoLonger$ True | Defined$ Valid Creature.YouCtrl | Duration$ Permanent"));
+}
+
+TEST(T8733Support, InvestigateForEachGoadedCreature)
+{
+    const QMap<QString, QString> svars;
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ Investigate | Num$ Count$Valid Creature.IsGoaded+YouCtrl"),
+                    false, &svars)
+                    .isEmpty());
+}
+
+TEST(T8733Support, SereneSleuthIsFullySupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:Serene Sleuth\nManaCost:1 W\nTypes:Creature Human Detective\nPT:2/2\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+        "TrigInvestigate\nSVar:TrigInvestigate:DB$ Investigate\n"
+        "T:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | Execute$ TrigInvestigateEach | TriggerZones$ "
+        "Battlefield\n"
+        "SVar:TrigInvestigateEach:DB$ Investigate | Num$ Count$Valid Creature.IsGoaded+YouCtrl | SubAbility$ "
+        "DBNoGoad\nSVar:DBNoGoad:DB$ Goad | NoLonger$ True | Defined$ Valid Creature.YouCtrl\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << " " << ability.reasons.join(",").toStdString();
+    }
 }
 
 TEST_F(T8733Test, NoLongerEndsEveryGoadAndUndoRestoresThem)
@@ -305,6 +315,23 @@ TEST_F(T8733Test, NoLongerEndsEveryGoadAndUndoRestoresThem)
     }
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_NE(undo(), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no goad may come back for a card that left";
 }
 
 } // namespace
