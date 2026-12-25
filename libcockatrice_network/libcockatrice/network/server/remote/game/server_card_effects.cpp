@@ -88,6 +88,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>

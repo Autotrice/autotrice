@@ -11,6 +11,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
