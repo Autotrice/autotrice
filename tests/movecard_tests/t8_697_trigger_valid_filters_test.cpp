@@ -215,18 +215,17 @@ protected:
 };
 } // namespace
 
-// The chosen number is not kept on the permanent, so a stat test against it stays manual (never silently unoffered).
+// A number not named as the permanent enters is not kept on it, so a stat test against it stays manual.
 TEST(TriggerValidFilters, SpellStatsAgainstChosenNumberStayManual)
 {
     const QStringList r = reasonsOf(
-        "K:ETBReplacement:Other:ChooseNum\n"
+        "A:AB$ ChooseNumber | Cost$ T | Min$ 1\n"
         "T:Mode$ SpellCast | ValidCard$ Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX | ValidActivatingPlayer$ "
         "You | TriggerZones$ Battlefield | Execute$ TrigAnim\n"
-        "SVar:ChooseNum:DB$ ChooseNumber | Min$ 1\n"
         "SVar:TrigAnim:DB$ Animate | ValidTgts$ Artifact,Creature | Types$ Artifact,Creature | Power$ X | "
         "Toughness$ X\n"
         "SVar:X:Count$ChosenNumber");
-    EXPECT_EQ(r.join(",").toStdString(), "trigger-valid:Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX");
+    EXPECT_EQ(r.join(",").toStdString(), "choosenumber:unused,trigger-valid:Card.powerEQX,Card.toughnessEQX,Card.baseLoyaltyEQX");
 }
 
 TEST(TriggerValidFilters, SpellStatsAgainstBoardCountStillTrigger)

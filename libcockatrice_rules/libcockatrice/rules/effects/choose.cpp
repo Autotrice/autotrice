@@ -747,6 +747,37 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         return out;
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
+        static const QSet<QString> allowed = {
+            QStringLiteral("Defined"),    QStringLiteral("Min"),        QStringLiteral("Max"),
+            QStringLiteral("ListTitle"),  QStringLiteral("Secretly"),   QStringLiteral("KeepSecret"),
+            QStringLiteral("AILogic"),    QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        const auto flag = [&](const char *name) {
+            return link.param(QLatin1String(name)).trimmed() == QLatin1String("True");
+        };
+        // A secretly chosen number that would be revealed afterwards has no reveal step here.
+        if (parts.size() != 3 || (link.has(QStringLiteral("Secretly")) && !(flag("Secretly") && flag("KeepSecret"))) ||
+            (link.has(QStringLiteral("KeepSecret")) && !flag("KeepSecret")) ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
+        if (!number.reasons.isEmpty()) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.numberChoice = true;
+        out.secretNumber = flag("KeepSecret");
+        out.number = number;
+        return out;
+    }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
          link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {

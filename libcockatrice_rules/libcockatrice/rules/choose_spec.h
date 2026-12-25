@@ -307,6 +307,12 @@ struct EtbChooseSpec
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
     bool playerChoice = false;
     bool opponentsOnly = false;
+    /// `DB$ ChooseNumber | Defined$ You`: the controller names a number as the permanent enters and it keeps it
+    /// (`Count$ChosenNumber`, `cmcEQChosen`); @ref number holds the bounds, @ref secretNumber means it is not
+    /// published (`KeepSecret$ True`). Only a fully readable line is present: any other stays an unknown keyword.
+    bool numberChoice = false;
+    bool secretNumber = false;
+    ChooseNumberSpec number;
     /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
     [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 

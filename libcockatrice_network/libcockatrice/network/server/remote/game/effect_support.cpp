@@ -1540,6 +1540,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.remembered && ctx.remembered->chosenNumber) {
         board.chosenNumber = ctx.remembered->chosenNumber;
+    } else if (ctx.sourcePermanent && ctx.sourcePermanent->getChosenNumber()) {
+        board.chosenNumber = ctx.sourcePermanent->getChosenNumber(); // t8-742: named as it entered
     }
     // The players "Remembered" names, for `PlayerCountRemembered$<prop>`: the ones an earlier Discard of this
     // resolve remembered, else the ones the source permanent stored.

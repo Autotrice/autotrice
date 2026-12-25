@@ -4585,6 +4585,29 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.numberChoice) {
+                            int value = spec.number.min;
+                            if (spec.number.unbounded || spec.number.min != spec.number.max) {
+                                const PromptSpec pspec = effecthandlers::enterNumberPrompt(
+                                    spec, controller->getPlayerId(), cardLabel);
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                bool numeric = false;
+                                value = keys.value(0).toInt(&numeric);
+                                if (!numeric || value < spec.number.min || value > spec.number.max) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            plan.chosenNumber = value;
+                            plan.chosenNumberSecret = spec.secretNumber;
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         const QStringList creatureTypes = library.creatureTypes();
                         const QStringList landTypes = library.landTypes();
                         const rules::ChooseSpec choose =
@@ -4902,7 +4925,11 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
-        if (plan.chosenPlayerId >= 0) {
+        if (plan.chosenNumber) {
+        effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
+                                          undoSteps);
+    }
+    if (plan.chosenPlayerId >= 0) {
             effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
         }
         if (!plan.chosenBranch.isEmpty()) {

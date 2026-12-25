@@ -235,6 +235,9 @@ public:
             if (!original->getChosenName().isEmpty()) {
                 copy->setChosenName(original->getChosenName());
             }
+            if (original->getChosenNumber()) {
+                copy->setChosenNumber(original->getChosenNumber(), original->getChosenNumberSecret());
+            }
             if (!original->getChosenNames().isEmpty()) {
                 copy->setChosenNames(original->getChosenNames());
             }

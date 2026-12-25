@@ -339,6 +339,11 @@ struct CardRulesState
     /// them from its options. The last one is also in @ref chosenName. Z: any reset except onto the stack; R: no;
     /// U: yes (the Choose undo step restores the list).
     QStringList chosenNames;
+    /// t8-742: the number chosen for this permanent as it entered (`cmcEQChosen`, `Count$ChosenNumber`). A secret
+    /// one is left out of the summary. Z: any reset except onto the stack; R: chosen (summary, unless secret);
+    /// U: yes (the Choose undo step restores it).
+    std::optional<int> chosenNumber;
+    bool chosenNumberSecret = false;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -1973,6 +1978,19 @@ public:
     void setChosenColor(const QString &value)
     {
         rules.chosenColor = value;
+    }
+    std::optional<int> getChosenNumber() const
+    {
+        return rules.chosenNumber;
+    }
+    bool getChosenNumberSecret() const
+    {
+        return rules.chosenNumberSecret;
+    }
+    void setChosenNumber(std::optional<int> value, bool secret)
+    {
+        rules.chosenNumber = value;
+        rules.chosenNumberSecret = secret;
     }
     const QString &getChosenName() const
     {
