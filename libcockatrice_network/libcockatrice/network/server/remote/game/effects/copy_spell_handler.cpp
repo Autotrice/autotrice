@@ -212,6 +212,7 @@ public:
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());
+            copy->setPrototyped(original->isPrototyped());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
             copy->setOverloaded(original->isOverloaded());

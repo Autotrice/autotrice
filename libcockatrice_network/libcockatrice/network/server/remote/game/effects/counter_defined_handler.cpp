@@ -399,6 +399,7 @@ public:
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
                link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
                link.has(QStringLiteral("RandomType")) ||
+               link.has(QStringLiteral("CounterNumPerDefined")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -816,8 +817,12 @@ public:
                                                 : QStringLiteral("CounterNum");
         const bool fromSource = link.has(QStringLiteral("EachFromSource"));
         const bool eachExisting = link.param(QStringLiteral("EachExistingCounter")).trimmed() == QLatin1String("True");
+        // CounterNumPerDefined$: every subject has its own amount, worked out with that subject as the source.
+        const bool perDefined = link.has(QStringLiteral("CounterNumPerDefined"));
         int count = 0;
-        if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
+        if (perDefined) {
+            count = 1; // the real amounts are read per subject below
+        } else if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
         // A producer that puts nothing still produces an (empty) remembered list for a later Defined$ Remembered.
@@ -1027,6 +1032,20 @@ public:
             }
         }
 
+        QList<int> perAmounts;
+        if (perDefined) {
+            const QString expr = link.param(QStringLiteral("CounterNumPerDefined"));
+            for (const Subject &subject : subjects) {
+                EffectPlanContext each = ctx;
+                each.sourcePermanent = subject.card;
+                int amount = 0;
+                if (!effectsupport::evalAmount(expr, each, &amount)) {
+                    return QStringLiteral("this effect has no counter amount the server can read");
+                }
+                perAmounts.append(qMax(0, amount));
+            }
+        }
+
         // CHOICES-PICK: UpTo$ True asks how many counters to put, from zero to CounterNum$, never past MaxFromEffect$
         // counters of the kind in total on the permanent.
         if (upToLink) {
@@ -1195,7 +1214,7 @@ public:
             for (int i = 0; i < subjects.size(); ++i) {
                 Subject &subject = subjects[i];
                 // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
-                const int base = splitChosen ? shares.value(i, 0) : it.value();
+                const int base = perDefined ? perAmounts.value(i, 0) : splitChosen ? shares.value(i, 0) : it.value();
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
                 subject.count = ctx.library
                                     ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
