@@ -197,9 +197,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // judged as the effect's controller sees it ("you" is the controller, CR 701.38), and the cards with the most
         // votes are remembered for VoteSubAbility$. Zone$ is where that pool is read: the battlefield (the default)
         // or a graveyard.
+        // VOTE-PLAYER: VotePlayer$ (Player: any player, Other: any player but the voter) is a vote over players
+        // instead of Choices$: the per-player vote counts are kept for a RepeatEach over players with AmountFromVotes$.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone", "RememberVotedObjects"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone", "RememberVotedObjects", "VotePlayer"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -2822,6 +2824,18 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VotePlayer")) {
+            // VOTE-PLAYER: each voter picks one player (Player: any, Other: any but themselves). The counts are the
+            // vote's whole result, so it takes no Choices$ / VoteCard$ / EachVote$ / tie branch beside it.
+            const QString who = value.trimmed();
+            if ((who != QLatin1String("Player") && who != QLatin1String("Other")) ||
+                ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("VoteCard")) ||
+                ability.has(QStringLiteral("VoteTiedAbility")) || ability.has(QStringLiteral("EachVote")) ||
+                ability.has(QStringLiteral("RememberVotedObjects"))) {
+                reasons.append(QStringLiteral("param:Vote.VotePlayer"));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects")) {
             // VOTE-COUNTS: a card vote keeps every card that got a vote, with its count, for a RepeatEach with
             // AmountFromVotes$ (cardVote); only that vote (VoteCard$ with StoreVoteNum$) has the counts.
@@ -4005,6 +4019,7 @@ struct ChainFlow
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false;     ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -4810,7 +4825,8 @@ void checkChain(const CardFace &face,
         }
         const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
         if (api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("AmountFromVotes")) &&
-            !flow.votedObjects) {
+            !(RepeatEachPlan::parse(ability, face.svars).over == RepeatEachPlan::Over::Players ? flow.votedPlayers
+                                                                                                : flow.votedObjects)) {
             // VOTE-COUNTS: no earlier card vote kept the counts this loop reads.
             reasons.append(QStringLiteral("param:RepeatEach.AmountFromVotes"));
         }
@@ -4918,7 +4934,8 @@ void checkChain(const CardFace &face,
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
         const bool voteCard = ability.has(QStringLiteral("VoteCard"));
-        if (choices.isEmpty() && !voteCard) {
+        const bool votePlayer = ability.has(QStringLiteral("VotePlayer"));
+        if (choices.isEmpty() && !voteCard && !votePlayer) {
             reasons.append(QStringLiteral("param:Vote.Choices"));
         }
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
@@ -5151,6 +5168,10 @@ void checkChain(const CardFace &face,
             }
             flow.writes.merge(branchFlow.writes);
         }
+    }
+    if (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VotePlayer"))) {
+        // VOTE-PLAYER: a RepeatEach over players with AmountFromVotes$ reads each player's votes.
+        flow.votedPlayers = true;
     }
     if (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VoteCard")) &&
         ability.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True")) {

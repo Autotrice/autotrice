@@ -437,6 +437,81 @@ bool cardVote(const rules::ScriptAbility &link,
     return true;
 }
 
+/// VOTE-PLAYER: a `VotePlayer$` vote. Each voter picks one player from @p players (`Player`: any player, `Other`:
+/// any player but the voter) through @p ask, in voting order. The vote's result record, how many votes each player got
+/// (player id -> count), goes to @p remember, which a RepeatEach over players with `AmountFromVotes$` reads as
+/// `Votes`; then the vote's `VoteSubAbility$` is spliced in. A voter with nobody to vote for casts no vote. Returns
+/// false (doing nothing) for any other link.
+template <typename Ask, typename Splice, typename Remember>
+bool playerVote(const rules::ScriptAbility &link,
+                const rules::CardFace &face,
+                Server_Player *caster,
+                const QList<Server_Player *> &players,
+                Ask &&ask,
+                Splice &&spliceLink,
+                Remember &&remember,
+                bool &halted,
+                QString &refusal)
+{
+    if (link.api != QLatin1String("Vote") || !link.has(QStringLiteral("VotePlayer"))) {
+        return false;
+    }
+    QList<Server_Player *> voters;
+    if (!voteVoters(link, face, caster, players, voters, halted, refusal)) {
+        return true;
+    }
+    const bool others = link.param(QStringLiteral("VotePlayer")).trimmed() == QLatin1String("Other");
+    const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
+    const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
+    QHash<int, int> votes;
+    QStringList cast; // "<voter>: <player>", in voting order, shown to the later voters (open voting)
+    for (Server_Player *voter : std::as_const(voters)) {
+        QList<PromptOption> options;
+        QHash<QString, Server_Player *> byKey;
+        for (Server_Player *each : players) {
+            if (others && each == voter) {
+                continue;
+            }
+            PromptOption option;
+            option.key = QStringLiteral("p%1").arg(each->getPlayerId());
+            option.label = QString::fromStdString(each->getUserInfo()->name());
+            option.playerId = each->getPlayerId();
+            options.append(option);
+            byKey.insert(option.key, each);
+        }
+        if (options.isEmpty()) {
+            continue; // nobody this player may vote for
+        }
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = voter->getPlayerId();
+        spec.text = message.isEmpty() ? QStringLiteral("Vote for a player") : message;
+        if (!secret && !cast.isEmpty()) {
+            spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
+        }
+        spec.options = options;
+        QStringList keys;
+        if (!ask(spec, keys)) {
+            return true;
+        }
+        Server_Player *picked = byKey.value(keys.value(0), nullptr);
+        if (!picked) {
+            halted = true;
+            refusal = QStringLiteral("that vote can't be read; resolve it by hand");
+            return true;
+        }
+        ++votes[picked->getPlayerId()];
+        cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
+                                                 QString::fromStdString(picked->getUserInfo()->name())));
+    }
+    remember(votes);
+    const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
+    if (!sub.isEmpty()) {
+        spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
+    }
+    return true;
+}
+
 } // namespace voteexpand
 
 #endif

@@ -58,7 +58,8 @@ TEST(VoteCountsSpecTest, SecretVotesAreSupportedAndCardVotesStayManual)
 {
     EXPECT_TRUE(
         supported("Vote | Defined$ Player | Choices$ DBA,DBB | StoreVoteNum$ True | Secretly$ True", kBranches));
-    // VotePlayer$ (voting for a player) is deferred to a later slice: it stays manual here.
-    EXPECT_FALSE(supported("Vote | Defined$ Player | VotePlayer$ Player | StoreVoteNum$ True", kBranches));
+    // VotePlayer$ (voting for a player) keeps the per-player counts; beside Choices$ it stays manual.
+    EXPECT_TRUE(supported("Vote | Defined$ Player | VotePlayer$ Player | StoreVoteNum$ True", kBranches));
+    EXPECT_FALSE(supported("Vote | Defined$ Player | VotePlayer$ Player | Choices$ DBA,DBB", kBranches));
     EXPECT_FALSE(supported("Vote | Defined$ Player | Choices$ DBA,DBB | VoteCard$ Creature", kBranches));
 }
