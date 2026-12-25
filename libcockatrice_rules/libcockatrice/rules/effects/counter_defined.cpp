@@ -34,6 +34,8 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -249,13 +251,16 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     // `ValidTgts$ <player> | Choices$ <...ControlledBy TargetedPlayer>` (Hunted Nightmare): the target is no subject,
     // it only says whose permanents the pick is made from. One player, and the pick must read them.
     bool picksForTarget = false;
-    if (targeted && ability.has(QStringLiteral("Choices")) &&
+    // The whole Choices$ must be that one restriction: an extra term or property would be dropped, and a Defined$
+    // beside Choices$ is never read.
+    if (targeted && ability.has(QStringLiteral("Choices")) && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         const QString pick = ability.param(QStringLiteral("Choices"));
-        picksForTarget = spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported() &&
-                         (pick.contains(QLatin1String("ControlledBy TargetedPlayer")) ||
-                          pick.contains(QLatin1String("ControlledBy ThisTargetedPlayer")));
+        static const QRegularExpression theirs(
+            QStringLiteral("^\\s*[A-Za-z]+\\.ControlledBy (This)?TargetedPlayer\\s*$"));
+        picksForTarget =
+            spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported() && theirs.match(pick).hasMatch();
     }
     if (targeted && !picksForTarget) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));

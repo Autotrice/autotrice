@@ -305,6 +305,60 @@ TEST(T8_682Parser, OtherSubjectsBesideChoicesStayManual)
                     .contains("param:PutCounter.Choices-with-subject"));
 }
 
+TEST(T8_682Parser, ChoicesBesideAPlayerTargetMustBeExactlyTheTargetedPlayersPermanents)
+{
+    const auto reasons = [](const QString &choices) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(
+            QStringLiteral("SP$ PutCounter | ValidTgts$ Opponent | Choices$ %1 | Chooser$ TargetedPlayer | "
+                           "CounterType$ P1P1 | CounterNum$ 1")
+                .arg(choices)));
+    };
+    EXPECT_EQ(reasons("Creature.ControlledBy TargetedPlayer"), QStringList{});
+    EXPECT_EQ(reasons("Creature.ControlledBy ThisTargetedPlayer"), QStringList{});
+    for (const char *extra :
+         {"Creature.ControlledBy TargetedPlayer,Creature.YouCtrl",
+          "Creature.YouCtrl,Creature.ControlledBy TargetedPlayer", "Creature.ControlledBy TargetedPlayer+nonToken",
+          "Creature.nonToken+ControlledBy TargetedPlayer"}) {
+        EXPECT_TRUE(reasons(extra).contains("param:PutCounter.Choices-with-subject")) << extra;
+    }
+}
+
+TEST(T8_682Parser, ADefinedSubjectBesideATargetedPickStaysManual)
+{
+    for (const char *defined : {"ChosenCard", "ChosenPlayer"}) {
+        const QStringList reasons = rules::checkAbilityLink(rules::ScriptAbility::parse(
+            QStringLiteral("SP$ PutCounter | ValidTgts$ Player | Defined$ %1 | "
+                           "Choices$ Creature.ControlledBy TargetedPlayer | Chooser$ TargetedPlayer | "
+                           "CounterType$ P1P1 | CounterNum$ 1")
+                .arg(defined)));
+        EXPECT_TRUE(reasons.contains("param:PutCounter.Choices-with-subject")) << defined;
+    }
+}
+
+/// The slice spec's priority cards that need nothing from this change: each one already reads as supported.
+TEST(T8_682Parser, PriorityCardsReadAsSupported)
+{
+    for (const char *file :
+         {"f/failure_comply.txt", "d/droning_bureaucrats.txt", "g/garth_one_eye.txt", "p/peer_pressure.txt",
+          "p/prismatic_strands.txt", "r/rumbling_ruin.txt", "s/sudden_demise.txt", "t/taii_wakeen_perfect_shot.txt"}) {
+        const QString text = realScript(file);
+        if (text.isEmpty()) {
+            GTEST_SKIP() << "no " << file << " (is FORGE_CARDSFOLDER set?)";
+        }
+        for (const rules::CardFace &face : rules::CardScript::parse(text).faces) {
+            if (face.name == QLatin1String("Failure")) {
+                continue; // the split card's other half is not one of the priority cards
+            }
+            const rules::FaceSupport support = rules::checkSupport(face);
+            QStringList reasons = support.vetoReasons;
+            for (const rules::AbilitySupport &ability : support.abilities) {
+                reasons += ability.reasons;
+            }
+            EXPECT_EQ(reasons, QStringList{}) << file;
+        }
+    }
+}
+
 TEST_F(T8_682ChoiceListTest, HuntedNightmareTheTargetedOpponentChoosesAndUndoTakesTheCounterBack)
 {
     startGame();
@@ -355,6 +409,42 @@ TEST_F(T8_682ChoiceListTest, HuntedNightmareWithNoCreatureToChooseDoesNothing)
     EXPECT_EQ(deathtouch(mine), 0);
 }
 
+TEST_F(T8_682ChoiceListTest, HuntedNightmareAimedAtItsControllerPutsNoCounter)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *trigger = enterNightmare();
+    ASSERT_NE(trigger, nullptr);
+    aim(players[0], trigger, players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], trigger, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(deathtouch(mine), 0);
+    EXPECT_EQ(deathtouch(theirs), 0);
+}
+
+TEST_F(T8_682ChoiceListTest, HuntedNightmareWithOneCreatureTakesItWithoutAskingAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *only = put(players[1], "Test Bear");
+    Server_Card *trigger = enterNightmare();
+    ASSERT_NE(trigger, nullptr);
+    aim(players[0], trigger, players[1]);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(deathtouch(only), 1);
+    EXPECT_EQ(deathtouch(mine), 0);
+
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_EQ(deathtouch(only), 0);
+}
+
 TEST_F(T8_682ChoiceListTest, MikeyAndMonaTheTargetedPlayerChoosesAndUndoTakesTheCountersBack)
 {
     startGame();
@@ -395,6 +485,88 @@ TEST_F(T8_682ChoiceListTest, MikeyAndMonaTheTargetedPlayerChoosesAndUndoTakesThe
     GameEventStorage undone;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
     EXPECT_EQ(plusCounters(second), 0);
+}
+
+/// Both modes: each must target a different player (TargetUnique$), and the return mode may target the caster.
+TEST_F(T8_682ChoiceListTest, MikeyAndMonaBothModesTargetDifferentPlayersAndUndo)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Bear");
+    Server_Card *second = put(players[1], "Test Bear");
+    Server_Card *dead = put(players[0], "Test Bear");
+    ASSERT_NE(dead, nullptr);
+    {
+        CardToMove move;
+        move.set_card_id(dead->getId());
+        GameEventStorage moved;
+        ASSERT_EQ(players[0]->moveCard(moved, zone(players[0], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    put(players[0], "Mikey & Mona, Mutant Sitters");
+    GameEventStorage offered;
+    game->offerTriggers(offered);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    Server_Card *trigger = zone(players[0], ZoneNames::STACK)->getCards().first();
+
+    ResponseContainer rc(0);
+    const auto answer = [&](Server_Player *who, const Event_PromptRequest &ask, const QList<int> &options,
+                            GameEventStorage &ges) {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(ask.prompt().prompt_id());
+        for (const int option : options) {
+            cmd.add_option(option);
+        }
+        return who->cmdPromptResponse(cmd, rc, ges);
+    };
+    const auto optionFor = [](const Event_PromptRequest &ask, const Server_Player *player) {
+        for (int i = 0; i < ask.prompt().options_size(); ++i) {
+            if (ask.prompt().options(i).player_id() == player->getPlayerId()) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk);
+    const Event_PromptRequest modes = requestOf(ges);
+    ASSERT_EQ(modes.prompt().options_size(), 2);
+    GameEventStorage afterModes;
+    ASSERT_EQ(answer(players[0], modes, {0, 1}, afterModes), Response::RespOk);
+
+    const Event_PromptRequest counterTarget = requestOf(afterModes);
+    ASSERT_EQ(counterTarget.prompt().options_size(), 3);
+    GameEventStorage afterFirst;
+    ASSERT_EQ(answer(players[0], counterTarget, {optionFor(counterTarget, players[1])}, afterFirst), Response::RespOk);
+
+    const Event_PromptRequest returnTarget = requestOf(afterFirst);
+    ASSERT_EQ(returnTarget.prompt().options_size(), 2);
+    EXPECT_EQ(optionFor(returnTarget, players[1]), -1);
+    ASSERT_GE(optionFor(returnTarget, players[0]), 0);
+    GameEventStorage afterSecond;
+    ASSERT_EQ(answer(players[0], returnTarget, {optionFor(returnTarget, players[0])}, afterSecond), Response::RespOk);
+
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    const Event_PromptRequest pick = requestOf(afterSecond);
+    ASSERT_EQ(pick.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pick, {1}, done), Response::RespOk);
+
+    const auto plusCounters = [](const Server_Card *card) {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    };
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(plusCounters(second), 2);
+    EXPECT_EQ(plusCounters(first), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+
+    Command_UndoResolve undo;
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_EQ(plusCounters(second), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
 } // namespace
