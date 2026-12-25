@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -235,8 +234,9 @@ TEST_F(T8782Test, SupportCheck)
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(base + "AfterPhase$ Main2 | BeforeFirstPostCombatMainEnd$ False"))
                     .contains("param:AddPhase.BeforeFirstPostCombatMainEnd"));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(base + "AfterPhase$ EndCombat | BeforeFirstPostCombatMainEnd$ True"))
-                    .contains("param:AddPhase.BeforeFirstPostCombatMainEnd"));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(base + "AfterPhase$ EndCombat | BeforeFirstPostCombatMainEnd$ True"))
+            .contains("param:AddPhase.BeforeFirstPostCombatMainEnd"));
 }
 
 TEST_F(T8782Test, QueuesAfterMainTwoFromMainOneAndMainTwo)
