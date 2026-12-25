@@ -853,6 +853,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_521_melee_test
   t8_524_mana_until_end_of_combat_firebending_test
   t8_511_choices_while_turning_face_up_test
+  t8_515_triggers_that_check_the_card_in_the_test
   t8_526_myriad_test
   t8_527_enlist_test
   t8_509_effects_other_players_use_or_that_start_test

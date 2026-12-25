@@ -52,8 +52,17 @@ enum CardAttribute : int;
 /// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
 /// Each field is -1 / null when the event doesn't supply it. Rules-side, TriggerScope (script_support.h) says which of
 /// these a trigger mode fills, so the support check and the resolver agree.
+/// `CheckOnTriggeredCard$` on a leaves-the-battlefield trigger: the card that left, as it last was there.
+struct DepartedEventCard
+{
+    QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
+    rules::CardFacts facts;          ///< last-known facts
+    int controllerId = -1;
+};
+
 struct TriggerEventRecord
 {
+    std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
     /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
     /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
     int player = -1;
