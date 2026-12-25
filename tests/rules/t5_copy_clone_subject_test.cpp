@@ -102,7 +102,7 @@ TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
     // taught the CopyPermanent handler RememberedLKI and the zone-scoped Valid forms.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ RememberedLKI"));
     EXPECT_TRUE(supported("Clone | Defined$ RememberedLKI"));
-    EXPECT_TRUE(supported("Clone | Defined$ TopOfLibrary"));  // T8-343: the top card of the library
+    EXPECT_TRUE(supported("Clone | Defined$ TopOfLibrary")); // T8-343: the top card of the library
     EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
     EXPECT_TRUE(supported("Clone | Defined$ TriggeredSpellAbilityTargets"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));

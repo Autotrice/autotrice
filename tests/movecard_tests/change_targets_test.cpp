@@ -171,8 +171,7 @@ std::string makeDeck()
          {"Test Bolt",       "Test Deflect", "Test Redirect",    "Test Magnet", "Test Magnetizer", "Test Bear",
           "Test Rebound",    "Test Pest",    "Test Relic",       "Test Relic",  "Test Relic",      "Test Swat",
           "Test Swat",       "Test Pinger",  "Test Flametongue", "Test Bounce", "Test Chef",       "Test Meddle",
-          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror",
-          "Test Bolt",       "Test Boltbender"}) {
+          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror", "Test Bolt",       "Test Boltbender"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
