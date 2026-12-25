@@ -818,6 +818,8 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "NoReveal",
                                           "GainControl",
                                           "ForgetChanged",
+                                          "Foretold",
+                                          "ForetoldCost",
                                           "Unimprint"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
@@ -881,6 +883,18 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         (destination != QLatin1String("Exile") ||
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
+    // `Foretold$ True` (Ethereal Valkyrie): the card exiled face down from the hand becomes foretold; the server marks
+    // it, and `ForetoldCost$ True` gives it the foretell cost "its mana cost reduced by {2}". Only that shape reads
+    // them.
+    for (const QString &key : {QStringLiteral("Foretold"), QStringLiteral("ForetoldCost")}) {
+        if (ability.has(key) &&
+            (ability.param(key).trimmed() != QLatin1String("True") || destination != QLatin1String("Exile") ||
+             fromSideboard || ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True") ||
+             (key == QLatin1String("ForetoldCost") &&
+              ability.param(QStringLiteral("Foretold")).trimmed() != QLatin1String("True")))) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + key);
+        }
     }
     // Z6: `WithMayLook$ True` keeps the face-down exiled card lookable by the chooser (Scroll Rack); only that shape
     // reads it (planChosen keeps the permission, zone_handler).
@@ -953,8 +967,22 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "DifferentNames",
                                           "ForgetChanged",
                                           "Unimprint",
-                                          "AnyNumber"};
+                                          "AnyNumber",
+                                          "MinTotalCMC"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-712: `MinTotalCMC$ N` is a CollectEvidence payment: a literal least total mana value for an exile pick out of
+    // the graveyard (planChosen checks the total).
+    if (ability.has(QStringLiteral("MinTotalCMC"))) {
+        bool literal = false;
+        const int least = ability.param(QStringLiteral("MinTotalCMC")).trimmed().toInt(&literal);
+        if (!literal || least < 1 || ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+            ability.has(
+                QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
+            reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
+        }
+    }
     // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
     // it is given); read by planChosen. Another value stays manual.
     if (ability.has(QStringLiteral("AnyNumber")) &&

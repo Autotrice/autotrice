@@ -1488,6 +1488,13 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
             facts.power = p;
             facts.toughness = t;
         }
+        if (item.token && (!item.tokenChosenType.isEmpty() || !item.tokenChosenColor.isEmpty())) {
+            // The chosen creature type joins the script's type line, the chosen colour replaces its colours.
+            serverrules::applyTokenChosenFacts(item.tokenChosenType.isEmpty()
+                                                   ? QString()
+                                                   : face->types + QLatin1Char(' ') + item.tokenChosenType,
+                                               item.tokenChosenColor, facts);
+        }
         if (!plan.copySourceFace.isEmpty()) {
             if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
                 const rules::EtbCopySpec copySpec = rules::EtbCopySpec::parse(*copySrc);
@@ -1650,6 +1657,9 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.manaCostKnown = true;
         facts.manaCost = face->manaCost;
+        if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+            serverrules::applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
+        }
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
         for (const QString &kw : card->getCopyMods().addKeywords) {
@@ -2281,7 +2291,11 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     auto evalColorLine = [&](const Server_Player *owner, const Server_Card *sourceCard, const rules::CardFace *sFace,
                              const rules::ScriptAbility &ability, const serverrules::EffectStaticSource *effect,
                              quint64 timestamp, bool sourceIsSelf) {
-        if (ability.api != QLatin1String("Continuous") || !hasBattlefieldEffectZone(ability)) {
+        // CR 113.6b: a SetColor line on its own card with `EffectZone$ All` also hosts from the battlefield.
+        const bool allZoneSetColor = ability.has(QStringLiteral("SetColor")) &&
+                                     ability.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
+                                     rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"));
+        if (ability.api != QLatin1String("Continuous") || (!hasBattlefieldEffectZone(ability) && !allZoneSetColor)) {
             return;
         }
         bool isSet = false;

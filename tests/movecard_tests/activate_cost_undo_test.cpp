@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -97,12 +98,17 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                "Execute$ TrigLife | TriggerDescription$ When this dies, gain 1 life.\n"
                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Made-up card: an artifact whose ability removes every eyeball counter as its cost (t8-722).
+    {"jar", "Name:Test Jar\nManaCost:3\nTypes:Artifact\n"
+            "A:AB$ Dig | Cost$ SubCounter<All/EYEBALL> | DigNum$ X | ChangeNum$ 1 | DestinationZone$ Hand | "
+            "DestinationZone2$ Library | LibraryPosition$ -1\n"
+            "SVar:X:SVar$CostCountersRemoved\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Martyr"}) {
+    for (const char *name : {"Test Martyr", "Test Jar"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -368,4 +374,30 @@ TEST_F(ActivateCostUndoTest, UndoingThePaymentWithdrawsTheDiesTriggerAndRestores
         << "only the unpaid ability stays; the dies trigger is withdrawn";
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(martyrId), nullptr) << "the creature is back";
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(ActivateCostUndoTest, AnAllCountersCostRemovesThemRecordsTheCountAndUndoGivesThemBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *jar = put(p, "Test Jar");
+    ASSERT_NE(jar, nullptr);
+    GameEventStorage setup;
+    ASSERT_TRUE(mutators::setCardCounterByType(setup, p->getPlayerId(), zone(p, ZoneNames::TABLE), jar,
+                                               QStringLiteral("EYEBALL"), 4));
+    const int eyeballs = jar->counterIdForType(QStringLiteral("EYEBALL"));
+    ASSERT_EQ(jar->getCounter(eyeballs), 4);
+
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, jar, ges), Response::RespOk);
+    EXPECT_EQ(jar->getCounter(eyeballs), 0) << "every counter is a cost";
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    EXPECT_EQ(stack[0]->getCostCountersRemoved(), 4) << "the amount X reads";
+
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(jar->getCounter(eyeballs), 4);
+    ASSERT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards()[0]->getCostCountersRemoved(), -1);
 }

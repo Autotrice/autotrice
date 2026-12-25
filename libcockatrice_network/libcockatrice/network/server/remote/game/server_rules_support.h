@@ -111,6 +111,12 @@ bool mergeCardInto(Server_Game *game,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in
+/// its type line (@p tokenTypes, "Creature Elf") and the chosen colour letter in @p color (w/u/b/r/g). Folds both into
+/// @p facts once the script's own types and colours are read: the type line replaces the types, a single colour letter
+/// replaces the colours. An empty @p tokenTypes or a multi-colour/empty @p color ("m") changes nothing.
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts);
+
 /// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
 /// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements
 /// cleared; types, cost, P/T and SVars kept).

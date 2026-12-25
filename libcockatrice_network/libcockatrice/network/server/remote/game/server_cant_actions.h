@@ -3,6 +3,10 @@
 
 #include <QString>
 
+namespace rules
+{
+class CardScriptLibrary;
+}
 class Server_Card;
 class Server_Player;
 
@@ -41,6 +45,11 @@ bool canBecomeMonarch(const Server_Player *player);
 /// True while the spell @p card on the stack may be copied: its own `Mode$ CantBeCopied | EffectZone$ Stack` line
 /// ("this spell can't be copied") is absent.
 bool canBeCopied(const Server_Card *card);
+
+/// Latches `CantCopy$ True` of the line the offered ability/trigger token @p token stands for (read from its live
+/// source's printed face) on the token, so canBeCopied still answers once the source has left (CR 113.7a). Call it
+/// right after the token's source is set.
+void latchOfferedCantCopy(const rules::CardScriptLibrary &library, Server_Card *token);
 
 /// True while an effect @p causePlayer controls may make @p player discard: no `Mode$ CantDiscard` static names them
 /// against that cause. A cause nobody recorded (null) is refused when the static names an opposing cause.
