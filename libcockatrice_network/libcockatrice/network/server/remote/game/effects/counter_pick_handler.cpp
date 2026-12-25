@@ -315,6 +315,81 @@ public:
         return {};
     }
 
+    /// PLAYER-OR-PERMANENT-REMOVE: `RemoveCounter | CounterType$ Any | CounterNum$ N` aimed at a player (the target
+    /// slot also took permanents, which the card path resolves). The caster says how many counters of each player
+    /// counter kind the player holds to take, up to N in all (exactly min(N, held) without `UpTo$ True`).
+    QString planAnyKindOnPlayer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        Server_Player *target = ctx.targets.first().player;
+        if (spec.players == rules::TargetSpec::OpponentsOnly && target == ctx.caster) {
+            return QStringLiteral("this effect targets an opponent, not you");
+        }
+        bool ok = false;
+        const int count = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+        if (!ok || count < 1) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
+        const bool upTo = isUpTo(link);
+        QMap<QString, int> held;
+        QMap<QString, int> ids;
+        for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
+            const QString name = QString::fromLatin1(kind);
+            const int id = name == QLatin1String("poison") ? target->getPoisonCounterId()
+                                                           : PlayerCounterRemoveEffect::idByName(target, name);
+            const Server_Counter *have = id >= 0 ? target->getCounters().value(id, nullptr) : nullptr;
+            if (have && have->getCount() > 0) {
+                held.insert(name, have->getCount());
+            }
+        }
+        int total = 0;
+        for (const int n : held) {
+            total += n;
+        }
+        if (total == 0) {
+            return {}; // no counters to take
+        }
+        const int most = qMin(total, count);
+        QMap<QString, int> taking;
+        if (!upTo && most == total) {
+            taking = held; // every counter goes: nothing to choose
+        } else if (!upTo && held.size() == 1) {
+            taking.insert(held.firstKey(), most);
+        } else {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickAmounts;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = upTo ? 0 : most;
+            prompt.max = most;
+            prompt.text = QStringLiteral("Choose how many counters to remove from the player");
+            for (auto it = held.cbegin(); it != held.cend(); ++it) {
+                PromptOption option;
+                option.key = it.key();
+                option.label = it.key();
+                option.max = qMin(it.value(), count);
+                option.suggested = 0;
+                prompt.options.append(option);
+            }
+            QStringList amounts;
+            if (!ctx.ask || !ctx.ask(prompt, amounts)) {
+                return {}; // asked: the resolver reports the question
+            }
+            int left = most; // never more than the cap, whatever the answers add up to
+            for (int i = 0; i < prompt.options.size() && i < amounts.size(); ++i) {
+                const int n = qMin(qMin(amounts[i].toInt(), prompt.options[i].max), left);
+                if (n > 0) {
+                    taking.insert(prompt.options[i].key, n);
+                    left -= n;
+                }
+            }
+        }
+        for (auto it = taking.cbegin(); it != taking.cend(); ++it) {
+            out.effects.append(std::make_shared<PlayerCounterRemoveEffect>(QList<Server_Player *>{target}, it.key(),
+                                                                           QList<int>{-it.value()}));
+        }
+        return {};
+    }
+
     /// CHOICES-PICK: `RemoveCounter | Choices$ <valid>` picks battlefield permanents and takes `CounterNum$`
     /// counters off each. With `CounterType$ Any` the kinds come from what each picked permanent holds: the kind is
     /// picked when there is more than one, and with `CounterNum$ Any` the amount is picked per permanent and kind.
@@ -609,6 +684,11 @@ public:
         }
         if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("Choices"))) {
             return planChoicesRemoval(link, ctx, out);
+        }
+        if (link.api == QLatin1String("RemoveCounter") && ctx.targeted && ctx.targets.size() == 1 &&
+            ctx.targets.first().player && !ctx.targets.first().card &&
+            link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any")) {
+            return planAnyKindOnPlayer(link, ctx, out);
         }
         const bool move = link.api == QLatin1String("MoveCounter");
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();

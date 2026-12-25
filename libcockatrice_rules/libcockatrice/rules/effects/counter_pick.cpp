@@ -65,6 +65,29 @@ bool rememberRemovedTrue(const ScriptAbility &ability)
            ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
 }
 
+/// PLAYER-OR-PERMANENT-REMOVE: `RemoveCounter | CounterType$ Any | CounterNum$ N` (optionally `UpTo$ True`) aimed at a
+/// permanent-or-player target ("remove up to five counters from target artifact, creature, planeswalker, or
+/// opponent"). A permanent target takes the card path; a player target loses counters of the player counter kinds it
+/// holds, the kind(s) picked by the caster. One target, a fixed positive number, nothing remembered.
+bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("RemoveCounter") || !ability.has(QStringLiteral("ValidTgts")) ||
+        !isAnyKind(ability)) {
+        return false;
+    }
+    bool ok = false;
+    const int fixed = ability.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+    if (!ok || fixed < 1 || ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("Defined")) ||
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1") ||
+        ability.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed() != QLatin1String("1") ||
+        ability.has(QStringLiteral("RememberRemoved")) || ability.has(QStringLiteral("RememberAmount"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.players != TargetSpec::None && spec.hasCards && spec.isSupported();
+}
+
+
 /// E1: the player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
 /// number) with a kind takes all of that kind, and with `CounterType$ All` every counter.
 QStringList
@@ -258,7 +281,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
-    if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None &&
+        !removesFromPermanentOrPlayer(ability)) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (!move) {
