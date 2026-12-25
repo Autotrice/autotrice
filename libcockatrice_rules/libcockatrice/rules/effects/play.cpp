@@ -127,6 +127,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                              "Amount",
                              "SuspendCast",
                              "ForgetPlayed",
+                             "RememberObjects",
                              "ReplaceGraveyard",
                              "ValidTgts",
                              "TgtZone",
@@ -163,7 +164,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
     const QString playDefinedForm = ability.param(QStringLiteral("Defined")).trimmed();
     const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
-    if (playDefined.isSupported() && playDefined.needsRemembered()) {
+    // Only the one remembered list, filtered or not: a union (`Remembered & Imprinted`) would drop its other parts.
+    if (playDefined.isSupported() && playDefined.kind == DefinedSpec::Remembered) {
         reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
     }
     // Amount$ All is validated below rather than as an integer.
@@ -250,6 +252,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("SuspendCast")) &&
         ability.param(QStringLiteral("SuspendCast")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.SuspendCast"));
+    }
+    // REMEMBER-SAME: `RememberObjects$ Remembered` puts the already remembered cards back into the set they are
+    // in, so it changes nothing. Any other value names objects the Play handler does not store.
+    if (ability.has(QStringLiteral("RememberObjects")) &&
+        ability.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Remembered")) {
+        reasons.append(QStringLiteral("param:Play.RememberObjects"));
     }
     // FORGET-PLAYED: the cast card leaves Remembered, so later Remembered links only see what was not cast.
     if (ability.has(QStringLiteral("ForgetPlayed")) &&
@@ -407,8 +415,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
                 reasons.append(QStringLiteral("defined:Play.") + defined);
             }
-        } else if (!defined.startsWith(QLatin1String("Remembered")) && !noted) {
-            reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
+        } else if ((!defined.startsWith(QLatin1String("Remembered")) || defined.contains(QLatin1Char('&'))) && !noted) {
+            const QString reason = QStringLiteral("defined:Play.") + defined;
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
         }
     } else if (hasValid) {
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();

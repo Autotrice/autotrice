@@ -711,6 +711,8 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
                 // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,

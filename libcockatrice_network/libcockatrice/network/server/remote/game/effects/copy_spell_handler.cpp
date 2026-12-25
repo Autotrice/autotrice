@@ -190,6 +190,9 @@ public:
             if (!original->getActiveFace().isEmpty()) {
                 copy->setActiveFace(original->getActiveFace());
             }
+            if (original->isOfferedTrigger() || original->isOfferedAbility()) {
+                copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
+            }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
@@ -204,6 +207,7 @@ public:
             // the chosen modes (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
+            copy->setTimesCostRepeated(original->getTimesCostRepeated());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());

@@ -69,6 +69,9 @@ struct RememberedCards
     /// exist while the chain is planned, so the next ChangeZone of Remembered folds into this effect instead.
     /// Planning-time only, like the cards; null when no such Draft ran or its card was already moved.
     PlannedEffect *pendingConjure = nullptr;
+    /// DRAFT-REMEMBER: the same effect after the move folded into it, until a Cleanup. The card still does not exist,
+    /// so a later `Effect | RememberObjects$ RememberedCard` takes it from the effect once that has run (madeTokens).
+    PlannedEffect *conjured = nullptr;
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `cards.size()` for `Remembered$Amount` when set.
     std::optional<int> amount;

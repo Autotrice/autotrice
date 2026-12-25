@@ -98,6 +98,16 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         maxFields = 3;
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
+    } else if (name == QLatin1String("RepeatedCost")) {
+        spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
+    } else if (name == QLatin1String("Squad")) {
+        spec.kind =
+            Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
+    } else if (name == QLatin1String("Offspring")) {
+        spec.kind =
+            Kicker; // OFFSPRING (CR 702.175): Kicker's single optional payment; the ETB trigger makes a 1/1 copy
+    } else if (name == QLatin1String("Replicate")) {
+        spec.kind = Replicate; // REPLICATE: Multikicker's count, kept apart from the kick count
     } else if (name == QLatin1String("Buyback")) {
         spec.kind = Buyback;
     } else if (name == QLatin1String("Morph")) {
@@ -131,6 +141,10 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Aftermath; // KW-AFTERMATH
     } else if (name == QLatin1String("Plot")) {
         spec.kind = Plot; // KW-PLOT
+    } else if (name == QLatin1String("Disturb")) {
+        spec.kind = Disturb; // CR 702.146
+    } else if (name == QLatin1String("More Than Meets the Eye")) {
+        spec.kind = MoreThanMeetsTheEye; // CR 702.162
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
@@ -182,6 +196,22 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
                 break;
             }
         }
+    }
+
+    // SQUAD / OFFSPRING: only a mana cost is charged; a non-mana Squad cost (ExileFromGrave, Discard) needs counted
+    // picks and stays manual.
+    if ((name == QLatin1String("Squad") || name == QLatin1String("Offspring")) && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("squad:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // REPLICATE: only a mana cost is charged n times; another part (PayEnergy, a tap or discard pick) stays manual.
+    if (spec.kind == Replicate && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("replicate:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
+    if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
@@ -741,12 +771,21 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
+    if (line.has(QStringLiteral("CastFace"))) {
+        // Only the back face is a face a cast can be made as (CR 712.11 / 702.146a).
+        if (line.param(QStringLiteral("CastFace")).trimmed() == QLatin1String("Back")) {
+            out.castBack = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:CastFace"));
+        }
+    }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
     static const QStringList known = {
         "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
-        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending",  "Mutate",
-        "Prototype",   "CastMode"};
+        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
+        "Prototype",   "CastMode",    "CastFace",        "ManaRestriction"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -766,6 +805,14 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         }
     }
     out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
+    if (line.has(QStringLiteral("ManaRestriction"))) {
+        // The spell's mana may come only from the named sources; the payer taps just those (never floating mana).
+        out.manaRestriction =
+            SpendSourceRule::parse(line.param(QStringLiteral("ManaRestriction")), false, QStringLiteral("All"));
+        for (const QString &why : out.manaRestriction.reasons) {
+            out.reasons.append(QStringLiteral("param:ManaRestriction:") + why);
+        }
+    }
     out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
                          line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
@@ -865,6 +912,12 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         } else if (spec.kind == AltCastSpec::Harmonize) {
             alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Disturb || spec.kind == AltCastSpec::MoreThanMeetsTheEye) {
+            // Cast as the back face for the cost: Disturb from a graveyard, More Than Meets the Eye from hand.
+            alt.castBack = true;
+            alt.castMode =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Disturb") : QStringLiteral("MoreThanMeetsTheEye");
+            alt.effectZone = spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).

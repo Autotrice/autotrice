@@ -418,6 +418,9 @@ QString planPumpArm(PlanArmContext &arm,
         if (defined.isEmpty() && link.has(QStringLiteral("ValidCard"))) {
             defined = QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCard")).trimmed();
         }
+        if (defined.isEmpty()) {
+            defined = QStringLiteral("Self"); // Forge's default subject of an untargeted Pump
+        }
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         // PLAYER-HEXPROOF-2: a player part of `You & Valid ...` gets the Hexproof or Shroud among the keywords.
         QList<Server_Player *> playerHolders;
@@ -566,6 +569,11 @@ QString planPumpArm(PlanArmContext &arm,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
                     effectsupport::applySpellChosenType(facts, &arm.remembered);
                     effectsupport::applyRememberedPlayers(facts, &arm.remembered, p);
+                    // `IsRemembered` / `!IsRemembered`: what this resolve remembered (Stand or Fall's chosen piles).
+                    if (arm.remembered.produced) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = arm.remembered.cards.contains(each);
+                    }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
                         // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,

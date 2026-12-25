@@ -136,6 +136,9 @@ struct TriggerContext
     /// the list is the declaration's (empty or not), not merely unread.
     QList<int> attackedPlayerIds;
     bool attackedPlayersKnown = false;
+    /// AttackersDeclared events: the player who declared the attackers (`ControlledBy TriggeredAttackingPlayer`);
+    /// -1 when the event does not say.
+    int attackerControllerId = -1;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
     /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher

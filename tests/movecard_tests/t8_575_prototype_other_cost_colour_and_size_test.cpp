@@ -118,15 +118,21 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
-    {"proxy", "Name:Test Proxy\nManaCost:6 U\nTypes:Artifact Creature Construct\nPT:4/3\nK:Prototype:1 U U:2:1\n"},
+    {"proxy", "Name:Test Proxy\nManaCost:7\nTypes:Artifact Creature Construct\nPT:4/3\nK:Prototype:1 U U:2:1\n"},
     {"twin",
-     "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopySpellAbility | ValidTgts$ Creature | TargetType$ Spell\n"},
+     "Name:Test Twin\nManaCost:3 U\nTypes:Sorcery\nA:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell\n"},
+    {"aether", "Name:Test Aether\nManaCost:2 U\nTypes:Enchantment\n"
+               "R:Event$ Moved | ValidCard$ Creature.Blue+powerLE2 | Destination$ Battlefield | ReplaceWith$ Tap | "
+               "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+               "SVar:Tap:DB$ Tap | Defined$ ReplacedCard | ETB$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Proxy", "main");
+    deck.addCard("Test Twin", "main");
+    deck.addCard("Test Aether", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Island", "main");
     }
@@ -408,7 +414,7 @@ TEST_F(PrototypeTest, NormalCastIsFourThreeWithManaValueSeven)
     EXPECT_EQ(power, 4);
     EXPECT_EQ(toughness, 3);
     EXPECT_EQ(manaValue(card), 7);
-    EXPECT_EQ(serverrules::spellFactsOf(server.library, card, true).colors, QStringList{"Blue"});
+    EXPECT_EQ(serverrules::spellFactsOf(server.library, card, true).colors, QStringList{});
 }
 
 TEST_F(PrototypeTest, PrototypeCostIsOnlyTakenFromHand)
@@ -418,6 +424,12 @@ TEST_F(PrototypeTest, PrototypeCostIsOnlyTakenFromHand)
         *serverrules::faceOf(server.library, put(players[0], "Test Proxy", ZoneNames::HAND)));
     ASSERT_EQ(alts.size(), 1);
     EXPECT_TRUE(alts.first().prototype);
+    Server_Card *card = put(players[0], "Test Proxy", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    move(players[0], card, ZoneNames::GRAVE, ZoneNames::STACK);
+    card = zone(players[0], ZoneNames::STACK)->getCards().last();
+    EXPECT_FALSE(pay(players[0], card, true, 3).paid());
+    EXPECT_FALSE(card->isPrototyped());
 }
 
 TEST_F(PrototypeTest, LeavingTheBattlefieldEndsIt)
@@ -453,19 +465,30 @@ TEST_F(PrototypeTest, ACopyOfAPrototypedSpellHasThePrototypeValues)
     startGame();
     Server_Card *original = cast(players[0], true);
     ASSERT_NE(original, nullptr);
-    Server_Card *copy = put(players[0], "Island", ZoneNames::HAND); // stands in for the copy token
+    Server_Card *twin = put(players[0], "Test Twin", ZoneNames::STACK);
+    ASSERT_NE(twin, nullptr);
+    GameCommand command;
+    auto *arrow = command.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(players[0]->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(twin->getId());
+    arrow->set_target_player_id(players[0]->getPlayerId());
+    arrow->set_target_zone(ZoneNames::STACK);
+    arrow->set_target_card_id(original->getId());
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    resolveCard(players[0], twin);
+    Server_Card *copy = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->getDestroyOnZoneChange()) {
+            copy = c;
+        }
+    }
     ASSERT_NE(copy, nullptr);
-    move(players[0], copy, ZoneNames::HAND, ZoneNames::STACK);
-    copy->setDestroyOnZoneChange(true); // a copy token
-    copy->setCopyOf(original->getName());
-    copy->setPrototyped(original->isPrototyped()); // what CopySpellEffect does (CR 707.10)
     int power = 0, toughness = 0;
     ASSERT_TRUE(serverrules::basePtOf(server.library, copy, power, toughness));
     EXPECT_EQ(power, 2);
     EXPECT_EQ(toughness, 1);
     EXPECT_EQ(manaValue(copy), 3);
-    copy->setPrototyped(false);
-    EXPECT_EQ(manaValue(copy), 7);
 }
 
 TEST_F(PrototypeTest, APermanentThatEntersAsACopyOfAnUnprototypedCardKeepsTheCopiedFullFace)
@@ -502,6 +525,46 @@ TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
     const Response_PayCost response = pay(players[0], card, true, 1); // 1 U of the 1 U U it needs
     EXPECT_FALSE(response.paid());
     EXPECT_FALSE(card->isPrototyped());
+}
+
+TEST_F(PrototypeTest, AnEnterReplacementSeesThePrototypeColourAndPower)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Aether"), nullptr);
+    Server_Card *card = cast(players[0], true);
+    ASSERT_NE(card, nullptr);
+    resolveCard(players[0], card);
+    ASSERT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_TRUE(card->getTapped());
+}
+
+TEST_F(PrototypeTest, AnEnterReplacementSeesTheNormalCastAsColourless)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Aether"), nullptr);
+    Server_Card *card = cast(players[0], false);
+    ASSERT_NE(card, nullptr);
+    resolveCard(players[0], card);
+    ASSERT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_FALSE(card->getTapped());
+}
+
+TEST_F(PrototypeTest, APrototypeCardPaidByHandIsNoticedAsItEnters)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Proxy", ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    move(players[0], card, ZoneNames::HAND, ZoneNames::STACK);
+    card = zone(players[0], ZoneNames::STACK)->getCards().last();
+    EXPECT_EQ(enter(players[0], card).filter(QStringLiteral("prototype")).size(), 1);
+}
+
+TEST_F(PrototypeTest, APaidPrototypeCardEntersWithoutTheNotice)
+{
+    startGame();
+    Server_Card *card = cast(players[0], false);
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(enter(players[0], card).filter(QStringLiteral("prototype")).isEmpty());
 }
 
 } // namespace

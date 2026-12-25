@@ -10,6 +10,7 @@
 
 #include "effect_static.h"
 
+#include "../ability_facts.h"
 #include "../ability_grant.h"
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
@@ -40,6 +41,7 @@
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "../token_effect.h"
 #include "../untap_other_static.h"
 #include "../valid_selector.h"
 
@@ -76,6 +78,8 @@ bool effectRememberPlayerForm(const QString &form)
         // The player an attack trigger names as attacked (`TriggeredDefendingPlayer`): the resolver reads it from the
         // offer.
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        // The player a DamageDone trigger's damage went to (Stigma Lasher): the resolver reads it from the offer.
+        case PlayerSpec::Kind::TriggeredTarget:
             return true;
         default:
             return false;
@@ -1355,11 +1359,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         "StaticAbilities", "Triggers",      "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",         "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
         "TargetMin",       "TargetMax",     "EffectOwner",        "Stackable",    "TgtZone",       "ImprintCards",
-        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities"};
+        "ForgetOnCast",    "ForgetCounter", "SetChosenNumber",    "Boon",         "Abilities",     "sVars",
+        "AddSVar",         "AtEOT"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // `Defined$ You` is validated below (lines 1403-1410); checkAbilityLink strips `defined:Effect.You`, so strip it
     // here too so direct callers of EffectStaticSpec::parse (effect_static_handler.cpp) agree with checkSupport().
     spec.reasons.removeAll(QStringLiteral("defined:Effect.You"));
+    // `AtEOT$ Exile|Sacrifice|Destroy`: the effect's source permanent is dealt with at the next end step (Dark Maze).
+    // The combat and "your" forms stay manual.
+    if (link.has(QStringLiteral("AtEOT"))) {
+        const QString value = link.param(QStringLiteral("AtEOT")).trimmed();
+        if (value == QLatin1String("Exile") || value == QLatin1String("Sacrifice") ||
+            value == QLatin1String("Destroy")) {
+            spec.atEot = int(TokenEffect::endStepFromName(value));
+        } else {
+            spec.reasons.append(QStringLiteral("param:Effect.AtEOT"));
+        }
+    }
     // `Boon$ True`: the effect's trigger is a one-time boon, removed once it resolves. `False` is Forge's default.
     if (link.has(QStringLiteral("Boon"))) {
         const QString value = link.param(QStringLiteral("Boon")).trimmed();
@@ -1367,6 +1383,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.boon = true;
         } else if (value != QLatin1String("False")) {
             spec.reasons.append(QStringLiteral("param:Effect.Boon"));
+        }
+    }
+    // `sVars$ A,B` hands SVars to the effect; the effect's triggers read every line from the casting face's SVars
+    // (where they already live), so only a name the face lacks is a refusal. `AddSVar$` is an AI-only hint naming
+    // SVars to copy for the AI; nothing runs from it, so it is accepted when the names exist.
+    for (const char *key : {"sVars", "AddSVar"}) {
+        if (!link.has(QString::fromLatin1(key))) {
+            continue;
+        }
+        for (const QString &raw : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString name = raw.trimmed();
+            if (!name.isEmpty() && !svars.contains(name)) {
+                spec.reasons.append(QStringLiteral("svar-missing:") + name);
+            }
         }
     }
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
@@ -1509,7 +1539,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
-        const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
+        const ValidSelector selector = ValidSelector::parse(spec.rememberValid, false, false, true);
         if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
         } else {
@@ -1519,7 +1549,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // FX-S4: a remembered object is a Defined subject (cards) or a PlayerSpec (players); the server gathers each
         // with the same readers. A form neither reader can name, or one whose zone or cost-paid record only another
         // API resolves, stays manual with the form's own reason. `&` joins both kinds in the one remembered set.
-        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+        // `RememberObjects$ TriggeredTarget` names the damaged permanent, or the damaged player when a static of this
+        // link reads `Player.IsRemembered` (Stigma Lasher): the server then reads it as the player the trigger hit.
+        bool staticsReadPlayer = false;
+        for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
+            staticsReadPlayer =
+                staticsReadPlayer || svars.value(name.trimmed()).contains(QLatin1String("Player.IsRemembered"));
+        }
+        for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
+            if (part.form == QLatin1String("TriggeredTarget") && staticsReadPlayer) {
+                part.player = true;
+            }
             if (part.player) {
                 // A `TargetedPlayer` part on a link whose own target can only be a card names no player: the
                 // resolver refuses a card target for it (DR2c), so the form stays manual.
@@ -1622,6 +1662,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
                 break;
             }
+            case Kind::TargetedPlayer:
+                // `EffectOwner$ Targeted` on a link with no target of its own (Moonhold's second Effect): the
+                // player the chain's earlier link targeted; the server refuses when none did.
+                ownerWordOk = !hasTarget && noCounts;
+                break;
+            case Kind::IsRemembered:
+            case Kind::RememberedPlayers:
+                // `Player.IsRemembered` (Chandra, Roaring Flame) / bare `Remembered`: the players an earlier link
+                // remembered; checkChain keeps them to chains with such a producer.
+                ownerWordOk = !hasTarget && noCounts;
+                break;
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
                 // belongs to that player, one entry per iteration.
@@ -1768,8 +1819,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ScriptAbility line = ScriptAbility::parse(svars.value(name));
-            if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
-                line.api == QLatin1String("ManaReflected")) {
+            if (!line.isValid() || line.kind != QLatin1String("AB") || isManaAbility(scratch, line)) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;
             }
@@ -1788,7 +1838,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // mirrored onto the effect object's card (the imprinted set is not).
             const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
             if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
-                !checkAbilityChain(scratch, line, keepsCards).isEmpty()) {
+                !checkGrantedChain(scratch, line, keepsCards).isEmpty()) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
                 continue;
             }
@@ -1995,7 +2045,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // accepts on a printed card.
                 for (const QString &zone :
                      trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    if (zone.trimmed() != QLatin1String("Battlefield")) {
+                    if (zone.trimmed() != QLatin1String("Battlefield") && zone.trimmed() != QLatin1String("Command")) {
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
@@ -2061,6 +2111,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                 preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::SourceController &&
                 read.sourceRemembered;
+            // t8-627: a redirect to the Effect's own card (`DamageTarget$ EffectSource`) or to its controller
+            // (`DamageTarget$ You`): Daughter of Autumn, Vassal's Duty, Sivvi's Valor, Kjeldoran Royal Guard. The
+            // server plans the body with the Effect's card as the holder; the line's own filters judge the damage.
+            const QString redirectWhere = line.param(QStringLiteral("DamageTarget")).trimmed();
+            const bool ownerRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
+                                       preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                       ((preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Holder &&
+                                         redirectWhere == QLatin1String("EffectSource")) ||
+                                        (preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Controller &&
+                                         redirectWhere == QLatin1String("You")));
             // S5c: an Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
             // step is the only place that names the set.
             const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
@@ -2152,7 +2212,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect &&
-                        !sourceControllerRedirect) ||
+                        !sourceControllerRedirect && !ownerRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
@@ -2681,8 +2741,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
-        if (LifeStatic::parse(ability).supported()) {
-            usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
+        if (const LifeStatic life = LifeStatic::parse(ability); life.supported()) {
+            // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife. `Player.IsRemembered` is judged
+            // against the players this link remembered.
+            if (!life.rememberedPlayer || readsRememberedPlayer) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+                anyReason = true;
+            }
+        }
+        if (const CantBecomeMonarchStatic monarch = CantBecomeMonarchStatic::parse(ability); monarch.present) {
+            // CANT-BECOME-MONARCH: read by serverrules::canBecomeMonarch where the designation is given. A bare line
+            // (no ValidPlayer$) stays manual.
+            if (monarch.isSupported() && ability.has(QStringLiteral("ValidPlayer"))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.CantBecomeMonarch"));
+                anyReason = true;
+            }
         }
         // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
         if (const CantPreventStatic prevent = CantPreventStatic::parse(ability, &svars); prevent.present) {
