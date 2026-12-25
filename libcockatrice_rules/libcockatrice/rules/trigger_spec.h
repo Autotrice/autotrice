@@ -194,6 +194,11 @@ struct TriggerSpec
     /// Taps triggers: `Attacker$ True` only when the tap came from declaring the permanent an attacker, `False` only
     /// when it did not (1 / -1); 0 for either.
     int tapAttacker = 0;
+    /// Taps triggers: `Teamwork$ True` only when the tap paid a teamwork cost, `False` only when it did not (1 / -1).
+    int tapTeamwork = 0;
+    /// Scry triggers: `ToBottom$ True` only when at least one card went to the bottom, `False` only when none did
+    /// (1 / -1); 0 for either.
+    int lookToBottom = 0;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;
@@ -412,6 +417,9 @@ struct TriggerSpec
     int activationTapCost = 0; ///< AbilityActivated: 1 `hasTapCost`, -1 `!hasTapCost`, 0 either
     /// AbilityActivated: further kinds the ability must have ("Exhaust", "SacrificedToPay", "CountersRemovedToPay2").
     QStringList activationAlsoKinds;
+    /// AbilityActivated / SpellAbilityCast ValidSA$ : mana provenance props the payment must satisfy
+    /// (`ManaFromTreasure`, `ManaFromArtifact`, `ManaFromCreature_N`, `ManaFromCard.StrictlySelf`).
+    QStringList activationManaFrom;
     /// AbilityActivated: `ValidSAonCard$ Activated.YouCtrl/OppCtrl`, judged against the card the ability is on: 1 when
     /// the activator controls that card, -1 when it does not, 0 when the trigger names none. Forge matches `You` there
     /// against the card's controller, not the watcher's.
@@ -440,6 +448,9 @@ struct TriggerSpec
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
     bool activatorNotActive = false;
+    /// SpellCast triggers: `ValidActivatingPlayer$ ...+!IsRemembered`: the caster is not a player the watcher
+    /// remembered.
+    bool activatorNotRemembered = false;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.Active`, the caster is the player whose turn it is.
     bool activatorActive = false;
     /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`

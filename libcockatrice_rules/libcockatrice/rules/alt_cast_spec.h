@@ -221,6 +221,9 @@ enum class OptionalPaidGate
 /// `Card.Self+bargained`): the server then asks the caster whether the additional cost was paid.
 [[nodiscard]] bool readsBargainedState(const CardFace &face);
 
+/// The face's own `OptionalCost` static collects evidence, so `Collected$Amount` answers from its paid prompt.
+[[nodiscard]] bool hasOwnCollectEvidenceCost(const CardFace &face);
+
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
 /// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.

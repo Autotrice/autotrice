@@ -281,7 +281,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.token == b.token &&
            a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld && a.controllerId == b.controllerId &&
            a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn && a.rollSides == b.rollSides &&
-           a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount &&
+           a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount && a.scryBottom == b.scryBottom &&
            a.firstCardInDrawStep == b.firstCardInDrawStep && a.abilityToken == b.abilityToken &&
            rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
            a.spellPaidEvent == b.spellPaidEvent && rsame(a.target, b.target) &&
@@ -295,7 +295,8 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.defenderIsPlaneswalker == b.defenderIsPlaneswalker && a.defenderIsBattle == b.defenderIsBattle &&
            a.attackAlone == b.attackAlone && rsame(a.declared, b.declared) && a.blockerCard == b.blockerCard &&
            a.blockerControllerId == b.blockerControllerId && rsame(a.blockers, b.blockers) &&
-           a.produced == b.produced && a.attachedTo == b.attachedTo &&
+           a.produced == b.produced && a.tappedAsAttacker == b.tappedAsAttacker &&
+           a.tappedForTeamwork == b.tappedForTeamwork && a.attachedTo == b.attachedTo &&
            a.attachedToZoneChanges == b.attachedToZoneChanges && a.attachedToControllerId == b.attachedToControllerId &&
            a.damageToPlayer == b.damageToPlayer && a.damagedPlayerId == b.damagedPlayerId &&
            a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage &&
