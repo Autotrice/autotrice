@@ -1078,9 +1078,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                     CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
         }
         if (!plain) {
-            refuse(spec, attributedParamReason(
-                             ability.api, QStringLiteral("param:") +
-                                              (spec.zoneHand ? QStringLiteral("Zone") : QStringLiteral("Duration"))));
+            refuse(spec, spec.zoneHand ? attributedParamReason(ability.api, QStringLiteral("param:Zone"))
+                                       : QStringLiteral("duration:Perpetual"));
         }
     }
     if (isAnimateAll && spec.staticsNameSvars) {
