@@ -1198,6 +1198,27 @@ TEST_F(CombatUndoAttackBonusTest, EffectThatNamesATokenASpellKilledComesBack)
     }
 }
 
+// Two creatures share an effect and one dies as the attack bonus ends: the effect has both again.
+TEST_F(CombatUndoAttackBonusTest, EffectThatWentOnWithoutTheCreatureThatDiesAsTheBonusEndsHasItAgain)
+{
+    startGame();
+    put(players[0], "Test Banner");
+    Server_Card *leader = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Squirrel");
+    const int effectId = addWatchingEffect(leader, leader, other);
+    const QList<const Server_Card *> both{leader, other};
+    attackAndBlock(leader, put(players[1], "Test Bear"));
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(dealDamage(), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        EXPECT_EQ(watchedBy(effectId), QList<const Server_Card *>{other});
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), leader);
+        EXPECT_ATTACKING_AGAIN(leader, "3/3");
+        EXPECT_EQ(watchedBy(effectId), both);
+    }
+}
+
 // The token is the source of an effect, which can't run again with a new object, so the undo refuses.
 TEST_F(CombatUndoAttackBonusTest, DamageThatKilledTheTokenAnEffectComesFromRefuses)
 {

@@ -1181,6 +1181,8 @@ public:
     void nameTokensAgain(const ResolveUndoStep &step);
     /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
+    /// Notes on @p record each of @p effects, what ran before it, that has ended with it and can run again.
+    void keepEndedEffects(ResolveRecord &record, const QList<EffectStatic> &effects);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
     /// actions after the command; settleEffectsOfDeal then keeps them in its record, or makes its undo refuse.
     void watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before);

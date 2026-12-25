@@ -3993,6 +3993,22 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
     serverrules::invalidateActiveEvalCache(this);
 }
 
+void Server_Game::keepEndedEffects(ResolveRecord &record, const QList<EffectStatic> &effects)
+{
+    for (const EffectStatic &effect : effects) {
+        const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                                         [&effect](const EffectStatic &now) { return now.id == effect.id; });
+        const bool kept = std::any_of(record.endedEffects.cbegin(), record.endedEffects.cend(),
+                                      [&effect](const auto &ended) { return ended->id == effect.id; });
+        // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
+        const bool hasSource =
+            !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
+        if (!running && !kept && hasSource) {
+            record.endedEffects.push_back(std::make_shared<const EffectStatic>(effect));
+        }
+    }
+}
+
 void Server_Game::watchEffectsOfDeal(const std::shared_ptr<EffectsBeforeDeaths> &before)
 {
     before->recordId = lastResolveRecord().id;
@@ -4007,18 +4023,7 @@ void Server_Game::settleEffectsOfDeal()
         return;
     }
     ResolveRecord &record = rules->resolveHistory[index];
-    for (const EffectStatic &effect : std::as_const(before->effects)) {
-        const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
-                                         [&effect](const EffectStatic &now) { return now.id == effect.id; });
-        const bool kept = std::any_of(record.endedEffects.cbegin(), record.endedEffects.cend(),
-                                      [&effect](const auto &ended) { return ended->id == effect.id; });
-        // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
-        const bool hasSource =
-            !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
-        if (!running && !kept && hasSource) {
-            record.endedEffects.push_back(std::make_shared<const EffectStatic>(effect));
-        }
-    }
+    keepEndedEffects(record, before->effects);
     if (record.undoBlockedBy.isEmpty()) {
         record.undoBlockedBy = endedForGoodWith(record, {}, before->effects);
     }
@@ -4047,9 +4052,21 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     recomputeStatics(ges);
     // What ends with a creature that dies now: its undo has to put that back too.
     const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = effectsBeforeDeaths();
+    const int lastBefore = lastRecordIndex(rules->resolveHistory);
+    const ResolveRecord recordBefore = lastBefore >= 0 ? rules->resolveHistory.at(lastBefore) : ResolveRecord();
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
         ResolveRecord &record = rules->resolveHistory.last();
+        // The deaths get their record only after the effects ended, so those were noted on the one before it.
+        if (const int index = lastBefore >= 0 ? findResolveRecord(recordBefore.id) : -1; index >= 0) {
+            ResolveRecord &noted = rules->resolveHistory[index];
+            const auto firstEnded = noted.endedEffects.begin() + std::ptrdiff_t(recordBefore.endedEffects.size());
+            record.endedEffects.insert(record.endedEffects.end(), firstEnded, noted.endedEffects.end());
+            record.droppedObjects.append(noted.droppedObjects.mid(recordBefore.droppedObjects.size()));
+            noted.endedEffects = recordBefore.endedEffects;
+            noted.droppedObjects = recordBefore.droppedObjects;
+        }
+        keepEndedEffects(record, effectsBefore->effects);
         record.undoBlockedBy = endedForGoodWith(record, effectsBefore->buffs, effectsBefore->effects);
         // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
         rules->resolveHistory.last().turnHistoryBefore = historyBefore;
@@ -8320,6 +8337,7 @@ void Server_Game::joinToLastResolve(const ResolveRecord &extra)
     }
     ResolveRecord &last = rules->resolveHistory[lastIndex];
     last.steps.append(extra.steps);
+    last.endedEffects.insert(last.endedEffects.end(), extra.endedEffects.begin(), extra.endedEffects.end());
     last.droppedObjects.append(extra.droppedObjects);
     last.offeredTokens.append(extra.offeredTokens);
     last.resolvedLimitUses.append(extra.resolvedLimitUses);
