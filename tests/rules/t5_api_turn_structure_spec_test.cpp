@@ -35,8 +35,10 @@ TEST(T5ApiTurnStructure, EndOfTurnArmsAnEndStepDuty)
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Library").isEmpty());
     // Nothing to do at the end step.
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self").isEmpty());
-    // The activation count (Dragon Whelp's fourth activation) is not kept for an ability with no ActivationLimit$.
-    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4").isEmpty());
+    // The activation count (Dragon Whelp's fourth activation) is read since T8-350; a compare it can't read is not.
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4"));
+    EXPECT_FALSE(
+        reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ Bogus").isEmpty());
 }
 
 TEST(T5ApiTurnStructure, EndCombatPhaseReadsItsPhaseGate)

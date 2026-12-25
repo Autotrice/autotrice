@@ -333,6 +333,11 @@ struct ActivationRestriction
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
 } // namespace rules
 
 #endif
