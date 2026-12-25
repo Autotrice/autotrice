@@ -6483,8 +6483,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                // The spell's only target: one arrow that names nobody now, or none because the target
                                // left. With more arrows another target may be legal, so the caster still chooses.
                                const int vanished = card->getVanishedTargets();
-                               const bool lostArrow = arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() &&
-                                                      !charmModeChosen;
+                               const bool lostArrow =
+                                   arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() && !charmModeChosen;
                                chosen.targetsGone = !targeted && (lostArrow || (arrows.size() == 1 && vanished == 0));
                                if (!targeted && arrows.isEmpty() && !lostArrow) {
                                    choosers.clear(); // no target to read yet: nobody is asked and the link refuses

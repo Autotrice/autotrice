@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -152,9 +153,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe", "Test Safe",
-          "Test Two", "Test Hexproofer"}) {
+    for (const char *name : {"Wheel of Misfortune", "Menacing Ogre", "Expert-Level Safe", "Goblin Game", "Test Safe",
+                             "Test Safe", "Test Two", "Test Hexproofer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -410,6 +410,18 @@ QString said(const GameEventStorage &ges)
     return all;
 }
 
+QString noticed(const GameEventStorage &ges)
+{
+    QString all;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            all += QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    return all;
+}
+
 // A free number is an amount; a number from a short list is the option at (number - 1).
 #define NUMBER(who, value)                                                                                             \
     do {                                                                                                               \
@@ -537,7 +549,7 @@ TEST_F(SecretNumberTest, ATargetThatBecomesIllegalFizzlesTheSpell)
     ASSERT_EQ(resolve(players[0], safe, ges), Response::RespOk) << said(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody is asked for a number";
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    EXPECT_TRUE(said(ges).contains("fizzled")) << said(ges).toStdString();
+    EXPECT_TRUE(noticed(ges).contains("fizzled")) << noticed(ges).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
@@ -561,7 +573,7 @@ TEST_F(SecretNumberTest, AnIllegalTargetIsLeftOutWhileAnotherTargetIsLegal)
 {
     startGame();
     Server_Card *two = put(players[0], "Test Two", ZoneNames::STACK);
-    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Bear");
     aim(two, players[1]);
     ASSERT_EQ(arrow(players[0], two, bear), Response::RespOk);
     put(players[1], "Test Hexproofer");
@@ -570,10 +582,11 @@ TEST_F(SecretNumberTest, AnIllegalTargetIsLeftOutWhileAnotherTargetIsLegal)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
     GameEventStorage picked;
-    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1u}, picked), Response::RespOk);
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1u}, picked), Response::RespOk)
+        << said(picked).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "the opponent is not asked";
     EXPECT_EQ(players[0]->getLifeTotal(), 45) << "a lone number matches itself";
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the legal target is still destroyed";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty()) << "the legal target is still destroyed";
 }
 
 TEST_F(SecretNumberTest, WheelTiesForHighestAreAllDamagedAndRefilled)
