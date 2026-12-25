@@ -445,6 +445,9 @@ struct CardRulesState
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
+    /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
+    /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
+    bool escapeCast = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -536,6 +539,10 @@ struct CardRulesState
     /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
+    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
+    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
+    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
+    bool bestowed = false;
     /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
     /// Z, R, U as evoked.
     bool warped = false;
@@ -1243,6 +1250,14 @@ public:
     {
         return rules.suspendCastBy;
     }
+    bool getEscapeCast() const
+    {
+        return rules.escapeCast;
+    }
+    void setEscapeCast(bool value)
+    {
+        rules.escapeCast = value;
+    }
     bool getExileInsteadOfGrave() const
     {
         return rules.exileInsteadOfGrave;
@@ -1490,6 +1505,14 @@ public:
     bool isDashed() const
     {
         return rules.dashed;
+    }
+    bool isBestowed() const
+    {
+        return rules.bestowed;
+    }
+    void setBestowed(bool value)
+    {
+        rules.bestowed = value;
     }
     void setDashed(bool value)
     {

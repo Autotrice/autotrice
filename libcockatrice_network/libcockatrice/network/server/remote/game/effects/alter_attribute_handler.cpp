@@ -185,6 +185,9 @@ public:
         setFlag(card, attribute, true);
         if (attribute == kPlotted) {
             card->setPlottedEpoch(epoch); // KW-PLOT: castable without paying its mana cost on a later turn
+            if (!card->getFaceDown() && !card->isOfferedTrigger() && controller->getGame()) {
+                controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card);
+            }
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;

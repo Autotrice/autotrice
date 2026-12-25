@@ -538,6 +538,8 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
+        /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
+        bool sharesColorWithSource = false;
         bool hellbent = false;        ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
         bool playerTurn = false; ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         /// `IsPresent$` / `CheckSVar$` gate of a permanent's own `Prevent$ True` line ("as long as you control another
@@ -716,6 +718,9 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// `FirstExtraCardDrawnThisTurn$ True`: only the first draw of the turn beyond the one its drawer's own draw
+        /// step makes (Reed Richards, Smartest Man) is replaced.
+        bool firstExtra = false;
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
         /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.

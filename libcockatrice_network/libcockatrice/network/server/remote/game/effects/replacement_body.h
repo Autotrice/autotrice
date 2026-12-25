@@ -129,6 +129,8 @@ struct DamageRedirectBodyPlan
     /// t8-482: the body updates the event instead of replacing it (`ReplacementResult$ Updated`): its effects run
     /// and the damage is still dealt afterwards.
     bool updated = false;
+    /// The Effect of a "the next time" line, which the caller uses up with this damage event; -1 when none is.
+    int retireEffectId = -1;
     QString refusal; ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
 };
@@ -140,6 +142,7 @@ struct DamageRedirectBodyPlan
 /// @p combat: the damage is combat damage (the line's `IsCombat$` filter).
 /// @p damageSource: the card that deals the damage, when it is not @p source (an Effect-held line's holder is the
 /// Effect's card, not the damage's source): the held-set selectors are matched against it.
+/// @p spent: the once-only Effects the caller used up already in this resolve; their lines no longer apply.
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const rules::CardScriptLibrary &library,
                                               const QList<Server_Player *> &players,
@@ -150,7 +153,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const Server_Card *victimCard,
                                               int amount,
                                               bool combat,
-                                              const Server_Card *damageSource);
+                                              const Server_Card *damageSource,
+                                              const QList<int> &spent = {});
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

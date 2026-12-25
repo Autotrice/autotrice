@@ -286,13 +286,12 @@ TEST(RepeatEachPlayerCounts, RealScripts)
                       << "\n";
         }
     }
-    for (const char *name :
-         {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline", "acidic_soil",
-          "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm", "within_range"}) {
+    for (const char *name : {"angrath_the_flame_chained", "netherborn_phalanx", "stern_judge", "stronghold_discipline",
+                             "acidic_soil", "price_of_progress", "treacherous_terrain", "typhoon", "wing_storm",
+                             "within_range", "vonas_hunger", "zodiark_umbral_god"}) {
         EXPECT_TRUE(clean.value(name)) << name;
     }
-    for (const char *name :
-         {"deadly_tempest", "omen_of_fire", "vonas_hunger", "zodiark_umbral_god", "mjolnir_storm_hammer"}) {
+    for (const char *name : {"deadly_tempest", "omen_of_fire", "mjolnir_storm_hammer"}) {
         EXPECT_FALSE(clean.value(name)) << name;
     }
 }

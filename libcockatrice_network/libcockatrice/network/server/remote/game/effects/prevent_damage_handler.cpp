@@ -40,9 +40,10 @@ public:
                           int _amount,
                           const QString &_sourceName,
                           const rules::ReplacementSpec::ShieldFollowUp &_followUp,
-                          int _followUpPlayerId)
+                          int _followUpPlayerId,
+                          bool _combatOnly = false)
         : game(_game), card(_card), controller(_controller), amount(_amount), sourceName(_sourceName),
-          followUp(_followUp), followUpPlayerId(_followUpPlayerId)
+          followUp(_followUp), followUpPlayerId(_followUpPlayerId), combatOnly(_combatOnly)
     {
     }
 
@@ -53,6 +54,7 @@ public:
         shield.targetCardId = card ? card->getId() : -1;
         shield.sourceName = sourceName;
         shield.preventAmount = amount;
+        shield.preventCombatOnly = combatOnly;
         // S5a: the shield's follow-up, run when it actually prevents damage (the amount is known then).
         if (followUp.present) {
             shield.preventFollowUpPlayerId = followUpPlayerId;
@@ -81,6 +83,7 @@ private:
     QString sourceName;
     rules::ReplacementSpec::ShieldFollowUp followUp;
     int followUpPlayerId = -1;
+    bool combatOnly = false;
 };
 
 class PreventDamageHandler : public EffectHandler
@@ -337,11 +340,12 @@ public:
                     "the shield's follow-up has no target the server can find; prevent the damage by hand");
             }
         }
+        const bool combatOnly = link.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True");
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         for (const EffectTarget &each : shields) {
             out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,
                                                                        qMin(amount, EndOfTurnBuff::kPreventAll), source,
-                                                                       followUp, followUpPlayerId));
+                                                                       followUp, followUpPlayerId, combatOnly));
         }
         return {};
     }

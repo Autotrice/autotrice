@@ -347,6 +347,75 @@ ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wan
     return ModeOrTargetCost();
 }
 
+namespace
+{
+/// The button text of one option of an additional-cost choice: "Sacrifice a creature", "Pay {3}{B}". A cost it has no
+/// words for keeps its script text.
+QString extraCostLabel(const Cost &cost, const QString &text)
+{
+    if (cost.parts.isEmpty()) {
+        QString mana;
+        for (const QString &symbol : text.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            mana += QLatin1Char('{') + symbol + QLatin1Char('}');
+        }
+        return QStringLiteral("Pay ") + mana;
+    }
+    if (cost.parts.size() != 1 || !cost.mana.shards.isEmpty() || cost.tap || cost.untap) {
+        return text;
+    }
+    const CostPart &part = cost.parts.first();
+    if (part.kind == QLatin1String("Forage")) {
+        return part.kind;
+    }
+    if (part.kind == QLatin1String("Blight")) {
+        return QStringLiteral("Blight %1").arg(part.amountText);
+    }
+    if (part.kind == QLatin1String("PayLife")) {
+        return QStringLiteral("Pay %1 life").arg(part.amountText);
+    }
+    QString what = part.description.trimmed();
+    if (what.isEmpty()) {
+        what = part.selector.trimmed();
+        if (what.contains(QLatin1Char('.')) || what.contains(QLatin1Char(';'))) {
+            return text;
+        }
+        static const QSet<QString> plain = {"Card",        "Permanent", "Creature",     "Artifact",
+                                            "Enchantment", "Land",      "Planeswalker", "Instant"};
+        if (plain.contains(what)) {
+            what = what.toLower();
+        }
+    }
+    if (what.isEmpty() || part.amount < 1) {
+        return text;
+    }
+    if (part.amount == 1) {
+        const bool vowel = QStringLiteral("aeiou").contains(what.at(0).toLower());
+        what = (vowel ? QStringLiteral("an ") : QStringLiteral("a ")) + what;
+    } else {
+        what = QStringLiteral("%1 %2s").arg(part.amount).arg(what);
+    }
+    if (part.kind == QLatin1String("Sac")) {
+        return QStringLiteral("Sacrifice ") + what;
+    }
+    if (part.kind == QLatin1String("Discard")) {
+        return QStringLiteral("Discard ") + what;
+    }
+    if (part.kind == QLatin1String("Reveal")) {
+        return QStringLiteral("Reveal %1 from your hand").arg(what);
+    }
+    if (part.kind == QLatin1String("Behold")) {
+        return QStringLiteral("Behold ") + what;
+    }
+    if (part.kind == QLatin1String("tapXType")) {
+        return QStringLiteral("Tap %1 you control").arg(what);
+    }
+    if (part.kind == QLatin1String("ExileFromGrave")) {
+        return QStringLiteral("Exile %1 from your graveyard").arg(what);
+    }
+    return text;
+}
+} // namespace
+
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;
@@ -360,7 +429,7 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         out.has = true;
         out.optional = true;
         out.options.append(cost);
-        out.texts.append(text);
+        out.texts.append(extraCostLabel(cost, text));
         out.reasons.append(extraCostOptionProblems(cost));
         out.options.append(Cost());
         out.texts.append(QStringLiteral("Don't pay"));
@@ -414,7 +483,7 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
             const QString text = fields.at(i).trimmed();
             const Cost cost = Cost::parse(text);
             out.options.append(cost);
-            out.texts.append(text);
+            out.texts.append(extraCostLabel(cost, text));
             out.reasons.append(extraCostOptionProblems(cost));
         }
     }
@@ -771,6 +840,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
+    out.bestow = line.param(QStringLiteral("Bestow")).trimmed() == QLatin1String("True");
     out.warp = line.param(QStringLiteral("Warp")).trimmed() == QLatin1String("True");
     out.prototype = line.param(QStringLiteral("Prototype")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
@@ -809,6 +879,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
                                       "Dash",
                                       "Impending",
                                       "Mutate",
+                                      "Bestow",
                                       "Prototype",
                                       "Warp",
                                       "CastMode",
@@ -903,6 +974,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     }
     if (mode == QLatin1String("Dash")) {
         return dash;
+    }
+    if (mode == QLatin1String("Bestow")) {
+        return bestow;
     }
     if (mode == QLatin1String("Warp")) {
         return warp;
@@ -1089,6 +1163,12 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
     } else if (part.kind == QLatin1String("Reveal")) {
         out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
+        const QString selector = part.selector.trimmed();
+        if (selector == QLatin1String("Hand") || selector == QLatin1String("SameColor")) {
+            // "Reveal your hand" / "two cards that share a color": not a card filter; the player reveals them.
+            reasons.append(QStringLiteral("cost:Reveal:") + selector);
+            return false;
+        }
     } else if (part.kind == QLatin1String("Behold")) {
         out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
     } else if (part.kind == QLatin1String("Unattach") &&

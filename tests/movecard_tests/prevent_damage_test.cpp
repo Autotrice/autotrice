@@ -42,6 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The `RNG_Abstract *rng` the server_remote library references comes from the grouped movecard test runner.
 
 namespace
 {
@@ -445,8 +446,9 @@ TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Equipped | Amount$ 2")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ True"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ False"))
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
     startGame();
     Server_Card *ward = put(players[0], "Test You Ward", ZoneNames::STACK);

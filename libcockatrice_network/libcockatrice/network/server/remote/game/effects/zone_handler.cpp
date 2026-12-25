@@ -309,7 +309,8 @@ public:
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                     battlefield->getPlayerId(), card->getId()});
+                                                     battlefield->getPlayerId(), card->getId(),
+                                                     attached->isBestowed()});
             }
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
@@ -4158,7 +4159,7 @@ private:
         rules::CardFacts selectorRefs;
         for (const rules::ValidSelector &selector : std::as_const(selectors)) {
             serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                              ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                              ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
@@ -4503,7 +4504,8 @@ private:
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
             QList<QPair<int, Server_Card *>> ranked;
             for (Server_Card *card : candidates) {
-                const int key = -(5000000 + caster->getPlayerId() * 100000 + card->getId() + 1);
+                // Card ids are only unique per player: the key names the player holding the card.
+                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
                 std::optional<int> rank = ctx.spell->getRolledResult(key);
                 if (!rank) {
                     rank = static_cast<int>(rng->rand(0, 1000000));
@@ -4906,7 +4908,7 @@ private:
         // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                          ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Player *p : ctx.players) {
             if (who && p != who) {
                 continue;

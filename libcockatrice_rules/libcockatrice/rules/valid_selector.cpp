@@ -2839,10 +2839,10 @@ ValidSelector ValidSelector::parse(const QString &text,
         "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
         "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
         "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
-        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
-        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
-        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
-        "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
+        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
+        "NotDefinedTriggeredAttacker", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended", "AdventureCard",
+        "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile", "inZoneLibrary",
+        "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -2851,17 +2851,17 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {
         "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
-        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamageToYouThisTurn",
-        "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged", "Party", "IsSaddled",
-        "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn", "firstTurnControlled",
-        "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged",
-        "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn",
-        "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown",
-        "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted",
-        "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined", "HasDevoured",
-        "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature",
-        "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
-        "inRealZoneHand", "inRealZoneExile",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "wasDealtNonCombatDamageThisTurn", "dealtDamageThisTurn",
+        "dealtDamageToYouThisTurn", "dealtDamageToOppThisTurn", "dealtDamagetoAny", "dealtCombatDamagetoAny", "Damaged",
+        "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
+        "firstTurnControlled", "cameUnderControlSinceLastUpkeep", "CastSaSource", "CastSaSource$CardManaCost",
+        "isDamaged", "!isDamaged", "IsRingbearer", "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn",
+        "attackedLastTurn", "!attackedLastTurn", "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou",
+        "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted",
+        "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "tributeDeclined",
+        "HasDevoured", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
+        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
+        "inRealZoneGraveyard", "inRealZoneHand", "inRealZoneExile",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // OPT-ATTACK-COST: the exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
@@ -4011,8 +4011,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // Forge's `Damaged`: damage is marked on the card (the same fact as `isDamaged`).
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtDamagetoAny")) {
-            // Damage the card dealt this turn, to any target (the turn history's per-object record).
-            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+            // Damage the card dealt to any target since it became this object (the turn history's per-object record).
+            m = card.dealtDamageEarlier || (card.dealtDamageByKnown && card.dealtDamageByThisTurn) ? Match::Yes
+                : !card.dealtDamageByKnown || card.dealtDamageEarlierUnknown                       ? Match::Unknown
+                                                                                                   : Match::No;
         } else if (prop == QLatin1String("Party")) {
             // A party card is a Cleric, Rogue, Warrior or Wizard (CR 700.5's party classes).
             m = Match::No;
@@ -4042,6 +4044,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             }
         } else if (prop == QLatin1String("equalPT")) {
             m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasDealtNonCombatDamageThisTurn")) {
+            // Noncombat damage dealt to it this turn, from the turn history's damage events (not marked damage).
+            m = !card.wasDealtNonCombatDamageKnown ? Match::Unknown
+                : card.wasDealtNonCombatDamage     ? Match::Yes
+                                                   : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtDamageThisTurn") || prop == QLatin1String("dealtDamageToYouThisTurn") ||
@@ -4064,9 +4071,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             const bool dealt = toCreature ? card.dealtCombatDamageToCreatureThisTurn : card.dealtCombatDamageByThisTurn;
             m = !recordKnown ? Match::Unknown : dealt ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtCombatDamagetoAny")) {
-            m = !card.dealtCombatDamageByKnown     ? Match::Unknown
-                : card.dealtCombatDamageByThisTurn ? Match::Yes
-                                                   : Match::No;
+            m = card.dealtCombatDamageEarlier || (card.dealtCombatDamageByKnown && card.dealtCombatDamageByThisTurn)
+                    ? Match::Yes
+                : !card.dealtCombatDamageByKnown || card.dealtDamageEarlierUnknown ? Match::Unknown
+                                                                                   : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
             m = !card.equippedKnown                                      ? Match::Unknown
                 : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes
@@ -4459,6 +4467,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = notType(matchTriggerObject(card, TriggerObject::Card));
     } else if (prop == QLatin1String("NotDefinedTriggeredTarget")) {
         m = notType(matchTriggerObject(card, TriggerObject::Target));
+    } else if (prop == QLatin1String("NotDefinedTriggeredAttacker")) {
+        m = notType(matchTriggerObject(card, TriggerObject::Attacker));
     } else if (prop == QLatin1String("IsImprinted")) {
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!IsImprinted")) {

@@ -868,6 +868,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_572_plot_special_action_from_hand_free_cast_test
   train_t8_570_spectacle_and_web_slinging_surge_is_built_test
   train_t8_576_impending_test
+  train_t8_577_bestow_cast_as_an_aura_test
   train_t8_573_warp_cheap_cast_from_hand_exiled_at_test
   train_t8_574_cast_as_the_back_face_disturb_and_test
   train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test
@@ -926,16 +927,31 @@ set(MOVECARD_STANDARD_TESTS
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   train_t8_672_make_card_effects_test
+  t8_679_conditions_branches_and_amounts_after_an_earli_v2_rest_test
   train_t8_683_attach_and_attached_to_parameters_test
   t8_672_replicating_terror_test
   train_t8_684_gain_control_and_attacking_entry_test
+  t8_689_damage_and_life_replacements_test
   train_t8_695_doubled_triggers_test
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  t8_713_trig_modes_test
+  t8_720_repl_damage_test
+  t8_719_death_clauses_test
+  train_t8_717_durations_part_2_test
+  train_t8_726_static_damage_kind_test
+  t8_729_static_cant_action_modes_test
+  train_t8_734a_rem_memory_server_test
+  t8_746_copyspell_retarget_choices_test
   train_t8_751_exchange_control_forms_test
+  train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
+  t8_775_drainmana_activateability_test
+  t8_757_changezoneall_abilitycount_test
+  train_t8_758_animate_keys_test
+  train_t8_783_bid_life_test
   twisted_fates_test
   tap_untap_defined_test
   taps_mana_bonus_test

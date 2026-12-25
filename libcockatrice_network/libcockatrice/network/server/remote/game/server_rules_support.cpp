@@ -228,6 +228,42 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+/// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
+/// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
+/// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
+FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
+{
+    if (!choice || !card->isBestowed()) {
+        return choice;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
+        return choice;
+    }
+    // The source script is kept with its Aura face, so its address can't be reused for another card's.
+    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    static thread_local std::map<std::pair<const void *, int>, Derived> cache;
+    const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return {it->second.second, 0};
+    }
+    rules::CardFace face = choice.script->faces[choice.face];
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    types.removeAll(QStringLiteral("Creature"));
+    // CR 205.3m: with the Creature type go its creature types.
+    types.erase(std::remove_if(types.begin(), types.end(), rules::isCreatureTypeWord), types.end());
+    if (!types.contains(QStringLiteral("Aura"))) {
+        types.append(QStringLiteral("Aura"));
+    }
+    face.types = types.join(QLatin1Char(' '));
+    face.keywords.append(QStringLiteral("Enchant:Creature"));
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    auto script = std::make_shared<rules::CardScript>();
+    script->faces.append(face);
+    return {cache.insert_or_assign(key, Derived{choice.script, std::move(script)}).first->second.second, 0};
+}
+
 FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
 {
     FaceChoice choice;
@@ -292,11 +328,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                     lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
-                return store({lookup.script, index});
+                return store(bestowedFaceOf({lookup.script, index}, card));
             }
         }
     }
-    return store({lookup.script, lookup.face});
+    return store(bestowedFaceOf({lookup.script, lookup.face}, card));
 }
 
 FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason)
@@ -2051,9 +2087,9 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
         facts.triggeredCardObject.known = true;
         facts.triggeredCardObject.isObject = objects->triggeredCard == card;
     }
-    if (objects->triggeredAttacker) {
+    if (objects->triggeredAttackerKnown) {
         facts.triggeredAttackerObject.known = true;
-        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker && objects->triggeredAttacker == card;
     }
     if (objects->triggeredNewCard) {
         facts.triggeredNewCardObject.known = true;
@@ -3150,8 +3186,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
+                facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
+                facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
+            }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.wasDealtNonCombatDamageKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (!event.combat && event.amount > 0 && event.recipientPlayerId < 0 &&
+                        event.recipient == damageKey) {
+                        facts.wasDealtNonCombatDamage = true;
+                        break;
+                    }
+                }
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
                 // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
@@ -4211,8 +4261,10 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredCardsKnown,
                                              std::optional<int> xValue,
                                              const QString &producedMana,
-                                             bool producedKnown)
-    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+                                             bool producedKnown,
+                                             bool triggeredAttackerKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker),
+      triggeredAttackerKnown(triggeredAttackerKnown || triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
       triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
       producedKnown(producedKnown), previous(activeTriggeredObjects)
@@ -4543,7 +4595,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId)
+                          int youId,
+                          const Server_Card *source)
 {
     const QStringList refs = selector.shareValidRefs();
     if (refs.isEmpty() || !game || youId < 0) {
@@ -4551,8 +4604,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
     BoardEvalScope scope(game, library);
     for (const QString &ref : refs) {
-        if (facts.selectorRefs.contains(ref)) {
-            continue;
+        if (facts.selectorRefs.contains(ref) || !ref.startsWith(QLatin1String("Valid "))) {
+            continue; // `ValidExile <selector>` isn't filled here: the shares test stays unanswered
         }
         // The nested selector after the `Valid ` / `ValidExile ` word: the cards it matches are the reference set.
         const rules::ValidSelector nested = rules::ValidSelector::parse(ref.section(QLatin1Char(' '), 1));
@@ -4567,8 +4620,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                 if (!exists(each)) {
                     continue;
                 }
-                const rules::CardFacts cf =
-                    buildFacts(library, each, p->getPlayerId() == youId, false, false, nullptr, false, nullptr, false);
+                const rules::CardFacts cf = buildFacts(library, each, p->getPlayerId() == youId, each == source, false,
+                                                       nullptr, false, nullptr, false);
                 if (nested.matches(cf) != rules::Match::Yes) {
                     continue;
                 }

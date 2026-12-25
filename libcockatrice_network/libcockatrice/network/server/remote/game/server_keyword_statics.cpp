@@ -1119,6 +1119,10 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          const Server_Card *card,
                                          rules::AltCastSpec::Kind wanted)
 {
+    if (card && card->getEscapeCast() &&
+        (wanted == rules::AltCastSpec::Harmonize || wanted == rules::AltCastSpec::JumpStart)) {
+        return {}; // cast with Escape: the ability it wasn't cast with has no say in where it goes
+    }
     for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
         if (spec.kind == wanted && spec.isSupported()) {

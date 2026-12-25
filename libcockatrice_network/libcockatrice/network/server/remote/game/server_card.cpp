@@ -232,6 +232,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
+        escapeCast = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
@@ -260,6 +261,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         impended = false;
+        bestowed = false;
         warped = false;
         prototyped = false;
         overloaded = false;
@@ -308,6 +310,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         blitzed = false;
         dashed = false;
         impended = false;
+        bestowed = false;
         warped = false;
         prototyped = false;
         overloaded = false;
