@@ -63,7 +63,6 @@ QStringList faceReasons(const QString &lines)
     return all;
 }
 
-
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -321,6 +320,5 @@ TEST(RepeatPlayersReaderSupportTest, ALessThanFilterWithAnyOtherXStaysManual)
                                             "RepeatSubAbility$ DBLose\n"
                                             "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | "
                                             "LifeAmount$ 1\nSVar:X:Count$YourLifeTotal\n");
-    EXPECT_TRUE(reasons.contains(
-        QStringLiteral("param:RepeatEach.RepeatPlayers:Player.HasCardsInHand_Card_LTX")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:Player.HasCardsInHand_Card_LTX")));
 }

@@ -4718,8 +4718,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 whoContext.sourcePermanent = sourcePermanent;
                 whoContext.players = players;
                 QList<Server_Player *> named;
-                const QString why = definedresolver::resolvePlayers(rules::PlayerSpec::parse(plan.playersForm),
-                                                                    whoContext, named);
+                const QString why =
+                    definedresolver::resolvePlayers(rules::PlayerSpec::parse(plan.playersForm), whoContext, named);
                 if (!why.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
                                       QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.players"),
