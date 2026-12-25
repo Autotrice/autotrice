@@ -246,6 +246,20 @@ namespace
 
 /// check() with @p earlier links counted as having run before the gate is read: all of them at planning, none when a
 /// guard reads the board as its step is reached (the earlier links have then really run).
+/// True when the chain up to @p index has one targeting link and it says `TargetMin$ 0` ("up to one target").
+bool optionalTargetOnly(const QList<rules::ScriptAbility> &links, int index)
+{
+    int targeting = 0;
+    bool optional = false;
+    for (int i = 0; i < index && i < links.size(); ++i) {
+        if (links.at(i).has(QStringLiteral("ValidTgts"))) {
+            ++targeting;
+            optional = links.at(i).param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+        }
+    }
+    return targeting == 1 && optional && !links.at(index).has(QStringLiteral("ValidTgts"));
+}
+
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
@@ -387,6 +401,24 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         gate.noDifferentColors.kind == rules::DefinedSpec::Kind::Unsupported && gate.lifeTotal.isEmpty() &&
         gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
+    }
+    // CR 608.2b: an earlier "up to one" target that was not chosen leaves `Targeted` empty, so the gate counts 0.
+    if (gate.hasPresence && !gate.onBattlefield && gate.zone.isEmpty() && !gate.parentTarget &&
+        gate.defined.kind == rules::DefinedSpec::Kind::Targeted && ctx.targets.isEmpty() && !ctx.targetCard &&
+        !ctx.targetPlayer && optionalTargetOnly(links, index)) {
+        const auto holds = [&](const rules::ConditionCompare &compare) -> std::optional<bool> {
+            int right = compare.value;
+            if (!compare.operandSVar.isEmpty() && !effectsupport::evalAmount(compare.operandSVar, ctx, &right)) {
+                return std::nullopt;
+            }
+            return compare.test(0, right);
+        };
+        const std::optional<bool> first = holds(gate.compare);
+        const std::optional<bool> second = gate.hasSecondPresence ? holds(gate.compare2) : std::optional<bool>(true);
+        if (!first || !second) {
+            return manual;
+        }
+        return *first && *second ? QString() : skip();
     }
     // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
     // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
@@ -832,7 +864,8 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
                 ctx.targetLastKnown ||
                 (lone && ctx.library && !lone->getFaceDown() && lone->getZone() &&
                  lone->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !gate.parentTarget);
-            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield() && !recordable)) {
+            if (targeting > 1 ||
+                (!moveStable && writes.mayRemoveFromBattlefield() && (!recordable || writes.alteredBeforeRemoval))) {
                 return manual;
             }
         }

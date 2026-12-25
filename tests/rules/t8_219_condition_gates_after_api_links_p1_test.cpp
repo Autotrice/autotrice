@@ -289,8 +289,8 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
     EXPECT_TRUE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
-    EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
-    EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
+    EXPECT_FALSE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
+    EXPECT_FALSE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
     // The shape of Calming Verse with a second link that asks something, which can't be guarded.
     EXPECT_TRUE(has(reasonsFor(QStringLiteral("Name:Test Verse\nManaCost:3 G\nTypes:Sorcery\n"
                                               "A:SP$ DestroyAll | ValidCards$ Enchantment.YouDontCtrl | "

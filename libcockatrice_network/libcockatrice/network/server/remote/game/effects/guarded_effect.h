@@ -362,7 +362,10 @@ inline std::optional<rules::CardFacts> lastKnownTarget(const EffectPlanContext &
         card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
         return std::nullopt;
     }
-    return serverrules::factsOf(*planning.library, card, planning.targetController == planning.caster);
+    return serverrules::factsOf(
+        *planning.library, card, planning.targetController == planning.caster,
+        planning.sourcePermanent && card == planning.sourcePermanent,
+        planning.sourcePermanent && planning.sourcePermanent->getParentCard() == card);
 }
 
 /// True when @p text reads power or toughness, which static abilities may tie to the board: the guard then brings the

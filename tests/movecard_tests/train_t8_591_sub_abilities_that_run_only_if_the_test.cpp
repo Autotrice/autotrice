@@ -109,6 +109,17 @@ const char *kScripts[][2] = {
               "SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | Defined$ TargetedController | ConditionDefined$ Targeted | "
               "ConditionPresent$ Card.YouCtrl\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Creature Golem\nPT:2/2\nK:Indestructible\n"},
+    {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/9\n"},
+    // Megatron, Destructive Force's shape: a remembered number gates the transform that follows the damage.
+    {"tyrant", "Name:Test Tyrant\nManaCost:2 R\nTypes:Creature Robot\nPT:4/4\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigDamage | TriggerDescription$ x\n"
+               "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Creature.Other | NumDmg$ 5 | "
+               "ExcessDamage$ TargetedController | RememberRedirectedExcess$ True | SubAbility$ DBTurn\n"
+               "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | "
+               "ConditionCheckSVar$ Count$RememberedNumber\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Tank\nTypes:Artifact Vehicle\nPT:4/5\n"},
 };
 
 const char *kProphesiedEnd =
@@ -130,7 +141,7 @@ const char *kFallersFaithful =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test End", "Test Faithful", "Test Exile"}) {
+    for (const char *name : {"Test End", "Test Faithful", "Test Exile", "Test Rock", "Test Tyrant", "Test Wall"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -362,6 +373,35 @@ protected:
         ASSERT_EQ(answer(player, game->getPendingResolve()->promptId, {yes ? 0u : 1u}, ges), Response::RespOk);
     }
 
+    /// Plays @p name from hand, as a player does, so its enters trigger is offered.
+    static Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     Response::ResponseCode cast(const QString &name)
     {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
@@ -451,6 +491,95 @@ TEST_F(T8_591Test, ExiledTargetIsJudgedByWhoControlledIt)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
     EXPECT_EQ(handSize(players[0]), before + 1) << "the caster controlled it as it left";
+}
+
+TEST_F(T8_591Test, UpToOneTargetDestroyedDrawsForItsControllerAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Faithful", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    aim(spell, bear, players[1]);
+    const int before = handSize(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(partialReasons(ges).isEmpty()) << partialReasons(ges).join('|').toStdString();
+    EXPECT_EQ(handSize(players[1]), before + 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(handSize(players[1]), before);
+}
+
+TEST_F(T8_591Test, UpToOneWithNoTargetDrawsNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Faithful", ZoneNames::STACK);
+    const int mine = handSize(players[0]);
+    const int theirs = handSize(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(partialReasons(ges).isEmpty()) << partialReasons(ges).join('|').toStdString();
+    EXPECT_EQ(handSize(players[0]), mine);
+    EXPECT_EQ(handSize(players[1]), theirs);
+}
+
+TEST_F(T8_591Test, AnIndestructibleTargetIsReadWhereItStands)
+{
+    startGame();
+    Server_Card *rock = put(players[1], "Test Rock");
+    Server_Card *spell = put(players[0], "Test End", ZoneNames::STACK);
+    ASSERT_NE(rock, nullptr);
+    aim(spell, rock, players[1]);
+    const int before = handSize(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Rock"), 1);
+    EXPECT_EQ(handSize(players[1]), before + 1);
+}
+
+TEST(T8_591Support, AChangeToTheTargetBeforeItMovesStaysManual)
+{
+    const QStringList reasons = afterReasons(
+        "Name:Test Stale\nManaCost:B\nTypes:Instant\n"
+        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | SubAbility$ DBKill\n"
+        "SVar:DBKill:DB$ Destroy | Defined$ Targeted | SubAbility$ DBDraw\n"
+        "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Card.!wasDealtDamageThisTurn\n");
+    EXPECT_FALSE(reasons.filter(QStringLiteral("condition:after-")).isEmpty()) << reasons.join(' ').toStdString();
+}
+
+TEST_F(T8_591Test, ExcessDamageTransformsThroughTheRememberedNumber)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *tyrant = enter(players[0], "Test Tyrant");
+    ASSERT_NE(tyrant, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    aim(offer, bear, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_TRUE(partialReasons(ges).isEmpty()) << partialReasons(ges).join('|').toStdString();
+    EXPECT_EQ(tyrant->getActiveFace(), "Test Tank");
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_NE(tyrant->getActiveFace(), "Test Tank");
+}
+
+TEST_F(T8_591Test, NoExcessDamageLeavesTheFrontFace)
+{
+    startGame();
+    Server_Card *wall = put(players[1], "Test Wall");
+    ASSERT_NE(wall, nullptr);
+    Server_Card *tyrant = enter(players[0], "Test Tyrant");
+    ASSERT_NE(tyrant, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    aim(offer, wall, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_NE(tyrant->getActiveFace(), "Test Tank");
 }
 
 } // namespace

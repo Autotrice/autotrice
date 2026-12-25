@@ -300,11 +300,10 @@ TEST_F(FlowConditionAfterTest, ASubAbilityTextIsNotAnAmount)
     EXPECT_TRUE(reasonsOf("Test Trapper").isEmpty()) << reasonsOf("Test Trapper").join(' ').toStdString();
 }
 
-TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesStaysManual)
+TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesReadsTheRecord)
 {
-    // "was dealt damage this turn" is gone once the card leaves: the guard would read the graveyard card.
-    EXPECT_TRUE(reasonsOf("Test Breaker").contains(QStringLiteral("condition:after-destroy")))
-        << reasonsOf("Test Breaker").join(' ').toStdString();
+    // "was dealt damage this turn" is gone once the card leaves: it is read from the target's last-known facts.
+    EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty()) << reasonsOf("Test Breaker").join(' ').toStdString();
 }
 
 TEST_F(FlowConditionAfterTest, DamageThenGateRunsAtApplyTimeAndUndoes)
