@@ -7,6 +7,7 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -72,7 +73,32 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         // permanent's controller). Only a form naming one player is read; the server plans the Incubator for them.
         allowed.insert(QStringLiteral("Defined"));
     }
+    // CHOICE-ZONE: `Choices$ Card.YouCtrl (or Card.YouOwn) | ChoiceZone$ Hand` on a plain Manifest picks cards
+    // of the caster's own hand (Scroll of Fate); the handler asks the hand's owner and manifests the picks. A
+    // trailing filter narrows the pool; an unsupported term is reported as `valid:`.
+    const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+    const auto namesOwnHand = [](const QString &value) {
+        for (const QString &base : {QStringLiteral("Card.YouCtrl"), QStringLiteral("Card.YouOwn")}) {
+            if (value == base || value.startsWith(base + QLatin1Char('+'))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool handChoices = ability.api == QLatin1String("Manifest") && namesOwnHand(choices) &&
+                             ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Hand") &&
+                             !ability.has(QStringLiteral("DefinedPlayer")) &&
+                             !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined"));
+    if (handChoices) {
+        allowed.insert(QStringLiteral("Choices"));
+        allowed.insert(QStringLiteral("ChoiceZone"));
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (handChoices) {
+        for (const QString &part : ValidSelector::parse(choices).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
     // CLOAK-TAPPED: a flag (True taps the cloaked card); any other value is not read.
     const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
     if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&

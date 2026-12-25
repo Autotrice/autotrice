@@ -822,6 +822,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                ctx.sourcePermanent->getTimesKicked() >= 0) {
         board.timesKicked = ctx.sourcePermanent->getTimesKicked(); // Squad: the count kept on the permanent
     }
+    if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
+        board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
+    }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
         board.timesMutated = int(ctx.sourcePermanent->getMergedCards().size());

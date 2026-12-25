@@ -313,6 +313,14 @@ struct Writes
             // A token entering changes which permanents are on the battlefield and who controls them, and nothing
             // else (its enters triggers wait on the stack).
             written.bits = Members | Control;
+        } else if (api == QLatin1String("Amass")) {
+            // T8-643: puts +1/+1 counters on an Army the named player controls, making a 0/0 Goblin Army token first.
+            // The Army is another permanent, so a read of the chain's own targets only sees the counters; a read of
+            // anything else also sees the token (who is on the battlefield, who controls it, its types).
+            written.kinds = {QStringLiteral("P1P1"), QStringLiteral("M1M1")};
+            Facts newArmy;
+            newArmy.bits = Members | Control | Other;
+            others.add(newArmy);
         } else if (api == QLatin1String("Sacrifice")) {
             // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
@@ -519,7 +527,7 @@ inline bool selectorSurvivesMove(const QString &selector)
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
                        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }

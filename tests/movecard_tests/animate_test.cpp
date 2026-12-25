@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_duration.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
@@ -103,6 +104,10 @@ const char *kScripts[][2] = {
                 "Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
     {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | "
               "Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
+    {"handrally",
+     "Name:Test Hand Rally\nManaCost:1\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Creature.YouOwn | "
+     "Zone$ Hand | staticAbilities$ ReduceCost | Duration$ Perpetual\n"
+     "SVar:ReduceCost:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All\n"},
     {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | "
                      "Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
     {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ "
@@ -167,7 +172,7 @@ std::string makeDeck()
           "Test Terra",          "Test Prism",     "Test Prism",       "Test Mimic",      "Azorius Keyrune",
           "Amoeboid Changeling", "Test Schemer",   "Test Shrine",      "Test Color Pair", "Test Color Bleach",
           "Test Color Chosen",   "Test Color CDA", "Test Color Gated", "Test Color Anim", "Test Licid",
-          "Test Mirror"}) {
+          "Test Mirror",         "Test Hand Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1075,4 +1080,46 @@ TEST_F(AnimateTest, ExchangePowerSwapsPowersAndUndoRestores)
     game->recomputeStatics(ges);
     EXPECT_EQ(golem->getPT(), QStringLiteral("1/1"));
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(AnimateTest, AnimateAllInHandPerpetuallyHoldsTheCostReductionOnTheCardObject)
+{
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *onTable = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Hand Rally", ZoneNames::STACK);
+    ASSERT_NE(inHand, nullptr);
+    ASSERT_NE(onTable, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    ASSERT_TRUE(code == Response::RespOk) << "code " << int(code) << " refusal: " << refusalOf(ges).toStdString();
+    // Only the caster's own cards in hand: not the battlefield one, not the opponent's hand card.
+    bool heldInHand = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Perpetual);
+        EXPECT_EQ(buff.addStatics, QStringList{"ReduceCost"});
+        EXPECT_NE(buff.duration.card.data(), onTable);
+        EXPECT_NE(buff.duration.card.data(), theirs);
+        heldInHand = heldInHand || buff.duration.card.data() == inHand;
+    }
+    EXPECT_TRUE(heldInHand);
+    const qsizetype held = game->getEotBuffs().size();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(game->getEotBuffs().size(), held); // nothing here ends with the turn or the zone
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllInHandWithNoMatchingCardResolvesAsNoOp)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Hand Rally", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    EXPECT_EQ(code, Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

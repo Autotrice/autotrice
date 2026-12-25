@@ -1957,6 +1957,20 @@ bool rememberZoneReadable(const QString &zone)
     return zones.contains(zone);
 }
 
+/// CHOICE-ZONE: `ChangeZone | Origin$ <zone> | ChoiceZone$ <zone>` names the pool twice. The move already picks
+/// its cards from Origin$, so a ChoiceZone$ that is exactly that one zone changes nothing the server does; any
+/// other value could narrow the pool and stays manual.
+bool changeZoneChoiceIsOrigin(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const QString choice = ability.param(QStringLiteral("ChoiceZone")).trimmed();
+    return !origin.isEmpty() && !choice.isEmpty() && !origin.contains(QLatin1Char(',')) &&
+           !choice.contains(QLatin1Char(',')) && origin.compare(choice, Qt::CaseInsensitive) == 0;
+}
+
 /// AMOUNT-ALIAS: some effects write their count as `Amount$ N` beside the key they read (`ChangeNum$` for a zone
 /// move, `NumCards$` for a draw). The alias is read only when it names the same number the effect will use, so the
 /// server never runs a different count than the script says.
@@ -3371,6 +3385,10 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        // CHOICE-ZONE: a ChangeZone whose ChoiceZone$ is exactly its Origin$ reads one pool twice.
+        if (key == QLatin1String("ChoiceZone") && changeZoneChoiceIsOrigin(ability)) {
+            continue;
+        }
         // Divided among the targets, or among the cards a PutCounter's Choices$ picked (the counter pick plans
         // the split over them).
         const bool pickedCounterSplit =
@@ -3963,6 +3981,10 @@ struct ChainFlow
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
+    /// T8-643: what the earlier links write apart from a Destroy of the chain's own target, and how many such
+    /// Destroys ran. A gate on the target is planned before the Destroy runs, so it reads the target as it was.
+    linkfacts::Writes writesBesideDestroy;
+    int targetDestroys = 0;
     /// The first earlier link that may move cards the planning board doesn't follow (linkfacts::movesCardsOffBoard).
     QString movedOffBoard;
     bool handRevealed = false; ///< an earlier link revealed a whole hand (RevealHand), so a count may look inside it
@@ -4382,7 +4404,15 @@ void checkChain(const CardFace &face,
         if (gate.present) {
             // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the
             // resolver).
-            const bool disturbed = linkfacts::conflicts(gate.reads, flow.writes);
+            // T8-643: a gate on the chain's target behind the Destroy of that target is measured when the link is
+            // planned, before the Destroy runs: the target is read as it was (CR 608.2h). That stands when the
+            // Destroy is the only link that chooses targets and nothing else written disturbs the gate. The server
+            // refuses a target that holds a regeneration shield (it would stay, changed).
+            const bool destroyedTargetGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                             !flow.paused && !gate.parentTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                                             flow.targetDestroys == 1 && flow.writes.targetLinks == 1 &&
+                                             !linkfacts::conflicts(gate.reads, flow.writesBesideDestroy);
+            const bool disturbed = !destroyedTargetGate && linkfacts::conflicts(gate.reads, flow.writes);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
@@ -4643,6 +4673,11 @@ void checkChain(const CardFace &face,
         flow.earlier = ability.api.toLower();
     }
     flow.writes.add(ability);
+    if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
+        ++flow.targetDestroys;
+    } else {
+        flow.writesBesideDestroy.add(ability);
+    }
     // EXCESS-DAMAGE: the links after this one can read the SVar it stores the excess damage under.
     if (ability.has(QStringLiteral("ExcessSVar"))) {
         flow.producedSvars.insert(ability.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
@@ -8022,6 +8057,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const AltCastSpec replicate = AltCastSpec::parse(line.trimmed());
             if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
+            }
+        } else if (entry.family == QLatin1String("RepeatedCost")) {
+            // PSEUDO-KICKER: written by CardScript::parse; the cost is paid with the cast (CostPayer).
+            entry.recognised = true;
+            if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:RepeatedCost.cost"));
             }
         } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
             // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;

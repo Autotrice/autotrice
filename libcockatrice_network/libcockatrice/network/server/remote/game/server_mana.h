@@ -496,6 +496,9 @@ struct CostPayResult
     bool replicateCharged =
         false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
     int replicatesValue = 0;
+    bool repeatedCostCharged =
+        false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
+    int repeatedCostValue = 0;
     bool buybackCharged = false;
     bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost

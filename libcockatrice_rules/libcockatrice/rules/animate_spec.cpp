@@ -934,8 +934,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
+        } else if (key == QLatin1String("Zone") && isAnimateAll && (value == QLatin1String("Hand"))) {
+            spec.zoneHand = true;
+        } else if (key == QLatin1String("Zone") && isAnimateAll && value == QLatin1String("Battlefield")) {
+            continue; // the default, spelled out
         } else if (key == QLatin1String("Duration")) {
-            if (value == QLatin1String("UntilEndOfTurn")) {
+            if (value == QLatin1String("Perpetual")) {
+                spec.perpetual = true;
+            } else if (value == QLatin1String("UntilEndOfTurn")) {
                 spec.duration = EndOfTurn;
             } else if (value == QLatin1String("Permanent")) {
                 spec.duration = Permanent;
@@ -1057,6 +1063,26 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(spec, QStringLiteral("grants:staticAbilities"));
     }
 
+    if (spec.zoneHand || spec.perpetual) {
+        // ANIMATE-HAND-PERPETUAL: only "cards in hand perpetually gain a self cost reduction" is run; the buff holds
+        // nothing else, and every granted line prices a spell (not a special action).
+        bool plain = isAnimateAll && spec.zoneHand && spec.perpetual && !spec.statics.isEmpty() &&
+                     spec.triggers.isEmpty() && spec.abilities.isEmpty() && spec.keywords.isEmpty() &&
+                     spec.types.isEmpty() && spec.subTypes.isEmpty() && spec.colors.isEmpty() && !spec.hasPower &&
+                     !spec.hasToughness && !spec.removeAllAbilities && !spec.exileIfLeaves && !spec.exileIfDies &&
+                     spec.newName.isEmpty() && spec.atEot == TokenEffect::EndStep::None && !spec.addsPtStatic &&
+                     !spec.remembersAffected && !spec.optional && !spec.hasTargets;
+        for (const QString &name : spec.statics) {
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            plain = plain && line.isValid() && CostModifier::isCostModifier(line) &&
+                    CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
+        }
+        if (!plain) {
+            refuse(spec, attributedParamReason(
+                             ability.api, QStringLiteral("param:") +
+                                              (spec.zoneHand ? QStringLiteral("Zone") : QStringLiteral("Duration"))));
+        }
+    }
     if (isAnimateAll && spec.staticsNameSvars) {
         refuse(spec, QStringLiteral("grants:staticAbilities.svars"));
     }
