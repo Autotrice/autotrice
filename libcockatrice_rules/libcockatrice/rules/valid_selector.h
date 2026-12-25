@@ -50,6 +50,7 @@ struct PowerExtremes
     int yourYardMaxPower = 0;
     bool oppYardKnown = false;
     int oppYardMaxPower = 0;
+    bool operator==(const PowerExtremes &) const = default;
 };
 
 /**
@@ -65,6 +66,7 @@ struct BoardSummary
     /// be read, which could change the most common subtype. The list holds every tied subtype.
     bool creatureTypesKnown = false;
     QStringList mostProminentCreatureTypes;
+    bool operator==(const BoardSummary &) const = default;
 };
 
 /**
@@ -97,6 +99,7 @@ struct CardFacts
         int spawnerTarget = -1;
         int spawnerDefender = -1;
         int spawnerPlayer = -1;
+        bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
@@ -336,6 +339,7 @@ struct CardFacts
         /// defender). Known only where a caller read both the remembered cards and the combat state.
         bool rememberedDefenderCtrlKnown = false;
         bool rememberedDefenderCtrl = false;
+        bool operator==(const CombatRefs &) const = default;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -599,6 +603,7 @@ struct CardFacts
         int putterId = -1;
         QString kind;
         int amount = 0;
+        bool operator==(const CountersReceived &) const = default;
     };
     bool countersReceivedThisTurnKnown = false;
     QList<CountersReceived> countersReceivedThisTurn;
@@ -733,12 +738,14 @@ struct CardFacts
     {
         bool known = false;
         QList<int> values;
+        bool operator==(const ManaValueRef &) const = default;
     };
     struct NameRef
     {
         bool known = false;
         QStringList names;
         ManaValueRef manaValues;
+        bool operator==(const NameRef &) const = default;
     };
     /// Reference card's types for `sharesCreatureTypeWith <ref>`.
     struct CreatureTypeRef
@@ -747,6 +754,7 @@ struct CardFacts
         bool typesMutable = false;
         bool changeling = false;
         QStringList types;
+        bool operator==(const CreatureTypeRef &) const = default;
     };
     /// Reference card's colours for `SharesColorWith <ref>` (full names, WUBRG order). `known` is true when every
     /// object of the reference set has known colours; an empty list is a colourless reference.
@@ -754,6 +762,7 @@ struct CardFacts
     {
         bool known = false;
         QStringList colors;
+        bool operator==(const ColorRef &) const = default;
     };
     NameRef sourceNameRef;             ///< bare / `Self`
     NameRef attachedHostNameRef;       ///< `Enchanted` / `Equipped`
@@ -789,6 +798,7 @@ struct CardFacts
         CreatureTypeRef types;
         /// `SharesColorWith Valid <selector>`: the colours of the cards the nested selector matched.
         ColorRef colors;
+        bool operator==(const CardSetRef &) const = default;
     };
     CardSetRef rememberedRef;                    ///< `Remembered` (cards an earlier link of this resolve remembered)
     CardSetRef sacrificedRef;                    ///< `Sacrificed` (cards the ability's own cost sacrificed)
@@ -829,6 +839,7 @@ struct CardFacts
     {
         bool known = false;
         bool isObject = false;
+        bool operator==(const TriggerObjectRef &) const = default;
     };
     TriggerObjectRef triggeredCardObject;     ///< `TriggeredCard`: the event's card
     TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
@@ -844,6 +855,9 @@ struct CardFacts
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
     int sourceControllerId = -1;
+    /// Compared by the undo snapshots (#3313): defaulted, so no field can be forgotten. The shared facts compare by
+    /// address, which can only call equal facts different.
+    bool operator==(const CardFacts &) const = default;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
