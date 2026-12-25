@@ -92,10 +92,10 @@ TEST(ImprintEffectSpecTest, EachKindOfStaticStillNeedsItsOwnSet)
                     .reasons.contains("static:remembered"));
     EXPECT_TRUE(parseLink("DB$ Effect | RememberObjects$ Self | StaticAbilities$ OnlyImp", kSvars)
                     .reasons.contains("static:imprinted"));
-    // An imprint read from an earlier link stays manual beside a remembered set.
+    // An imprint read from an earlier link runs beside a remembered set now (#3553).
     EXPECT_TRUE(
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Imprinted | StaticAbilities$ OnlyImp", kSvars)
-            .reasons.contains("param:Effect.ImprintCards.remembers"));
+            .supported());
     // The card the source is attached to is read beside a remembered set; a form no reader knows stays manual.
     const auto enchanted =
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Enchanted | StaticAbilities$ OnlyRem", kSvars);
