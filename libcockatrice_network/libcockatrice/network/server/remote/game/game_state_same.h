@@ -135,8 +135,8 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.spell, b.spell) && same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) &&
            same(a.cardController, b.cardController) && same(a.defendingPlayer, b.defendingPlayer) &&
            same(a.attackerController, b.attackerController) && same(a.damagedPlayer, b.damagedPlayer) &&
-           same(a.damagedCard, b.damagedCard) &&
-           same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) && same(a.cardLki, b.cardLki) &&
+           same(a.damagedCard, b.damagedCard) && same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) &&
+           same(a.cardLki, b.cardLki) && same(a.cardIsSource, b.cardIsSource) &&
            same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
            same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
            same(a.attacker, b.attacker) && same(a.attackerZoneChanges, b.attackerZoneChanges) &&
