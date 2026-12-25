@@ -187,7 +187,10 @@ TEST(ControlSpecExchange, UnsupportedShapes)
               QStringList{"shape:noTarget"});
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Sacrificed | SubAbility$ DBCleanup"))
                     .reasons.contains("defined:Sacrificed"));
+    // "You may exchange": the caster is asked before the link runs. Any other value stays manual.
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ True"))
+                    .isSupported());
+    EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ Maybe"))
                     .reasons.contains("param:ExchangeControl.Optional"));
 }
 
