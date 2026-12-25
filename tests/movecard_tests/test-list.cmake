@@ -955,6 +955,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
+  train_t8_718_combat_statics_test
   t8_775_drainmana_activateability_test
   train_t8_760_putcounter_divide_and_random_test
   train_t8_766_token_chosen_type_color_test
