@@ -1269,6 +1269,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         return refs;
     }();
     const QSet<QString> &typeRefs = sharedShareRefs();
+    // A plain selector as the name reference (`doesNotShareNameWith Aura.YouCtrl`) is the nested-selector reference
+    // `Valid Aura.YouCtrl`: the board cards it matches, filled by the server like any `Valid <selector>`.
+    if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
+        const QString named = prop.mid(21).trimmed();
+        if (named.contains(QLatin1Char('.')) && !named.contains(QLatin1Char(' ')) && !nameRefs.contains(named)) {
+            prop = QStringLiteral("doesNotShareNameWith Valid ") + named;
+        }
+    }
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
