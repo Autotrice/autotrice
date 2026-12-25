@@ -81,6 +81,7 @@ enum class DutyMoment;
 struct CombatAdvance;
 struct EffectsBeforeDeaths;
 struct EffectStatic;
+struct TextBoxSwap;
 struct EndOfTurnBuff;
 #include "game_config.h"
 struct GameRoleInfo;
@@ -143,7 +144,7 @@ struct EndStepDuty
     int conditionSourcePlayerId = -1;
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
-    QString source;             ///< the name of the card that made the token, for the game state
+    QString source; ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
     /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
@@ -292,10 +293,10 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;                                        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;                                    ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
-    bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -1238,6 +1239,10 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
+    /// ignored by serverrules::faceOf.
+    QList<TextBoxSwap> &textBoxSwaps();
+    const QList<TextBoxSwap> &textBoxSwaps() const;
     /// Adds @p entry under a fresh id (FX-S3) and returns it.
     int addEffectStatic(EffectStatic entry);
     /// #3083: keeps an EffectStatic::spellCopy snapshot for the rest of the game, so a card pointer read from an

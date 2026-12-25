@@ -143,6 +143,7 @@ add_library(
   libcockatrice/rules/effects/each_damage.cpp
   libcockatrice/rules/effects/effect_static.cpp
   libcockatrice/rules/effects/endure.cpp
+  libcockatrice/rules/effects/exchange_text_box.cpp
   libcockatrice/rules/effects/explore.cpp
   libcockatrice/rules/effects/extra_turn.cpp
   libcockatrice/rules/effects/fight.cpp

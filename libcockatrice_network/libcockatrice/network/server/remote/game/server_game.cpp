@@ -3869,7 +3869,8 @@ bool lastsStill(const serverrules::Duration &duration,
     }
     if (turn == left.turn) {
         return !(duration.kind == Kind::EndOfCombat && left.phase <= endOfCombat &&
-                 (phase > endOfCombat || (left.phase >= combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun))) &&
+                 (phase > endOfCombat ||
+                  (left.phase >= combat::FIRST_PHASE - 1 && combatsBegun > left.combatsBegun))) &&
                !(duration.kind == Kind::UntilUpkeep && duration.playerId == activePlayer && turn > duration.sinceTurn &&
                  left.phase < upkeep && phase >= upkeep);
     }
@@ -9581,6 +9582,16 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+QList<TextBoxSwap> &Server_Game::textBoxSwaps()
+{
+    return rules->textBoxSwaps;
+}
+
+const QList<TextBoxSwap> &Server_Game::textBoxSwaps() const
+{
+    return rules->textBoxSwaps;
 }
 
 void Server_Game::keepSpellCopy(const std::shared_ptr<Server_Card> &card)

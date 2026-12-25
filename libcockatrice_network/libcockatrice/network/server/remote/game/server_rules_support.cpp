@@ -13,6 +13,7 @@
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
+#include "server_text_box_swap.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -838,6 +839,84 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 
 } // namespace
 
+namespace
+{
+
+const Server_Card *tableCardLive(Server_Game *game, int playerId, int cardId, int zoneChanges)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+    const Server_Card *found = table ? table->getCard(cardId) : nullptr;
+    return found && found->getZoneChanges() == zoneChanges ? found : nullptr;
+}
+
+/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange, or nullptr. A swap
+/// tied to a source (`Duration$ AsLongAsInPlay`) holds while that source stays on the battlefield, whatever happens
+/// to the partner; one with no source holds while both permanents stay.
+const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *card)
+{
+    if (!card->getZone() || !card->getZone()->getPlayer()) {
+        return nullptr;
+    }
+    const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
+    for (int i = swaps.size() - 1; i >= 0; --i) {
+        const TextBoxSwap &swap = swaps[i];
+        const bool isA = swap.cardA == card->getId() && swap.zoneChangesA == card->getZoneChanges() &&
+                         swap.playerA == card->getZone()->getPlayer()->getPlayerId();
+        const bool isB = swap.cardB == card->getId() && swap.zoneChangesB == card->getZoneChanges() &&
+                         swap.playerB == card->getZone()->getPlayer()->getPlayerId();
+        if (!isA && !isB) {
+            continue;
+        }
+        if (swap.sourceCard >= 0 && !tableCardLive(game, swap.sourcePlayer, swap.sourceCard, swap.sourceZoneChanges)) {
+            continue;
+        }
+        if (swap.endsWithEither && (!tableCardLive(game, swap.playerA, swap.cardA, swap.zoneChangesA) ||
+                                    !tableCardLive(game, swap.playerB, swap.cardB, swap.zoneChangesB))) {
+            continue;
+        }
+        return isA ? swap.facesForA : swap.facesForB;
+    }
+    return nullptr;
+}
+
+/// @p own with the text box of @p received: keywords, abilities, triggers, statics, replacements and the SVars they
+/// use come from @p received; name, types, cost, colour, loyalty and printed power/toughness stay @p own's.
+const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules::CardFace *received)
+{
+    static thread_local std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, rules::CardFace> cache;
+    auto it = cache.find({own, received});
+    if (it == cache.end()) {
+        it = cache.emplace(std::make_pair(own, received), *own).first;
+    } else {
+        const rules::CardFace &cached = it->second;
+        if (cached.name == own->name && cached.types == own->types && cached.pt == own->pt &&
+            cached.keywords == received->keywords && cached.svars.size() >= received->svars.size()) {
+            return &cached;
+        }
+        it->second = *own;
+    }
+    rules::CardFace &face = it->second;
+    face.keywords = received->keywords;
+    face.abilities = received->abilities;
+    face.triggers = received->triggers;
+    face.statics = received->statics;
+    face.replacements = received->replacements;
+    for (auto sv = received->svars.constBegin(); sv != received->svars.constEnd(); ++sv) {
+        face.svars.insert(sv.key(), sv.value());
+    }
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    return &face;
+}
+
+} // namespace
+
+const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
+{
+    return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
+}
+
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const rules::CardFace *printed = printedFaceOf(library, card);
@@ -854,6 +933,11 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     }
     if (abilityLossOf(game, library, card).kind == AbilityLossKind::Lost) {
         return strippedFaceFor(printed);
+    }
+    if (!game->textBoxSwaps().isEmpty()) {
+        if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
+            return exchangedFaceFor(printed, received);
+        }
     }
     return printed;
 }

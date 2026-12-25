@@ -15,6 +15,7 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_sba.h"
+#include "server_text_box_swap.h"
 #include "server_trigger_offers.h"
 #include "server_turn_hooks.h"
 
@@ -136,6 +137,7 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    QList<TextBoxSwap> textBoxSwaps; ///< EXCHANGE-TEXT-BOX
     /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
     QList<std::shared_ptr<Server_Card>> keptSpellCopies;
     /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).

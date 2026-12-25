@@ -752,6 +752,13 @@ void offerTriggers(Server_Game *game,
         for (Server_Card *card : table->getCards()) {
             if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
                 Watcher w = watcherOf(card, player);
+                // EXCHANGE-TEXT-BOX: a permanent reading another card's text box is watched as that card, the way a
+                // copy is: its offers carry the partner's name and resolve against the partner's trigger lines.
+                if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+                    w.name = swapped->name;
+                    w.providerId.clear();
+                    w.activeFace.clear();
+                }
                 const AbilityLoss loss = abilityLossOf(game, *library, card);
                 w.printedLost = (loss.kind == AbilityLossKind::Lost);
                 w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
@@ -895,8 +902,8 @@ void offerTriggers(Server_Game *game,
         watchers.append(watcher);
     }
     // TriggerZones$ (or EffectZone$): a card outside the battlefield is a watcher too, but only for the triggers that
-    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here: a
-    // graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
+    // name its zone (the candidate loop checks). Battlefield is the default, so only the other zones are scanned here:
+    // a graveyard, command zone or exile card (a permanent's last-known self, a commander, a suspend card), and a card
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).

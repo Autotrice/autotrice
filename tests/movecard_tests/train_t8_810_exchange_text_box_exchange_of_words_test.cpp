@@ -1,0 +1,534 @@
+/** @file train_t8_810_exchange_text_box_exchange_of_words_test.cpp
+ *  @brief ExchangeTextBox (Exchange of Words): two target creatures swap text boxes for as long as the enchantment
+ *         stays. Names, types and printed P/T stay; granted abilities stay; CDAs move with the text box. A form with no
+ *         Duration (Deadpool's shape) ends when either creature leaves. Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_keyword_statics.h"
+#include "game/server_player.h"
+#include "game/server_rules_support.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QString>
+#include <QStringList>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+const char *kExchangeOfWords =
+    "Name:Test Exchange\nManaCost:1 U U\nTypes:Enchantment\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBExchangeText | "
+    "TriggerDescription$ x\n"
+    "SVar:DBExchangeText:DB$ ExchangeTextBox | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+    "Duration$ AsLongAsInPlay\n";
+// The same shape with no Duration: the swap lasts while both creatures stay (the Deadpool form's lifetime).
+const char *kExchangeWhileBoth =
+    "Name:Test Swapper\nManaCost:1 U U\nTypes:Enchantment\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBExchangeText | "
+    "TriggerDescription$ x\n"
+    "SVar:DBExchangeText:DB$ ExchangeTextBox | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n";
+
+QStringList faceReasons(const QString &text)
+{
+    const rules::CardScript script = rules::CardScript::parse(text);
+    QStringList all;
+    for (const auto &face : script.faces) {
+        for (const rules::AbilitySupport &a : rules::checkSupport(face).abilities) {
+            all.append(a.reasons);
+        }
+    }
+    return all;
+}
+
+QString exchangeWith(const QString &params)
+{
+    return QStringLiteral("Name:Test Exchange\nManaCost:1 U U\nTypes:Enchantment\n"
+                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                          "Execute$ DBExchangeText | TriggerDescription$ x\n"
+                          "SVar:DBExchangeText:DB$ ExchangeTextBox | ") +
+           params + QLatin1Char('\n');
+}
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bear", "Test Flier", "Test Brute", "Test Goyf", "Test Exchange", "Test Swapper",
+                             "Test Banner", "Test Humility"}) {
+        for (int i = 0; i < 3; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ExchangeTextBoxTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        server.library.addScript("flier", "Name:Test Flier\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n");
+        server.library.addScript(
+            "brute", "Name:Test Brute\nManaCost:3 R\nTypes:Creature Ogre\nPT:4/4\nK:Trample\n"
+                     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ Ouch | "
+                     "TriggerDescription$ At the beginning of your upkeep, you lose 1 life.\n"
+                     "SVar:Ouch:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+        server.library.addScript("goyf",
+                                 "Name:Test Goyf\nManaCost:1 G\nTypes:Creature Lhurgoyf\nPT:*/1+*\n"
+                                 "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 3 | SetToughness$ 4 | "
+                                 "Description$ x\n");
+        server.library.addScript("exchange", kExchangeOfWords);
+        server.library.addScript("swapper", kExchangeWhileBoth);
+        server.library.addScript("banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
+                                           "S:Mode$ Continuous | Affected$ Creature.Bear | AddKeyword$ Haste | "
+                                           "Description$ Bears have haste.\n");
+        server.library.addScript("humility", "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static void leave(Server_Player *player, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, player->getZones().value(ZoneNames::TABLE), {&move},
+                                   player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
+    /// Casts @p enchantment for player 0 and aims its enter trigger at @p targets; returns after the resolve.
+    Server_Card *exchange(const QString &enchantment, const QList<Server_Card *> &targets)
+    {
+        Server_Card *source = enter(players[0], enchantment);
+        Server_Card *offer = offerOn(players[0]);
+        EXPECT_NE(offer, nullptr);
+        if (!offer) {
+            return source;
+        }
+        for (Server_Card *target : targets) {
+            EXPECT_EQ(arrow(players[0], offer, target), Response::RespOk);
+        }
+        EXPECT_EQ(resolve(players[0], offer), Response::RespOk);
+        return source;
+    }
+
+    const rules::CardFace *face(const Server_Card *card) const
+    {
+        return serverrules::faceOf(server.library, card);
+    }
+
+    static bool hasKeyword(const rules::CardFace *f, const QString &keyword)
+    {
+        return f && f->keywords.contains(keyword);
+    }
+
+    bool hasTrigger(const Server_Card *card) const
+    {
+        const rules::CardFace *f = face(card);
+        return f && !f->triggers.isEmpty();
+    }
+
+    void recompute()
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+    }
+};
+
+} // namespace
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_swaps_abilities_not_types_or_pt)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    ASSERT_NE(flier, nullptr);
+    ASSERT_NE(brute, nullptr);
+    flier->setPT("1/1");
+    brute->setPT("4/4");
+    ASSERT_TRUE(hasKeyword(face(flier), "Flying"));
+    ASSERT_TRUE(hasKeyword(face(brute), "Trample"));
+
+    exchange("Test Exchange", {flier, brute});
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Trample"));
+    EXPECT_FALSE(hasKeyword(face(flier), "Flying"));
+    EXPECT_TRUE(hasKeyword(face(brute), "Flying"));
+    EXPECT_FALSE(hasKeyword(face(brute), "Trample"));
+    EXPECT_TRUE(hasTrigger(flier)) << "the upkeep trigger moved with the text box";
+    EXPECT_FALSE(hasTrigger(brute));
+    EXPECT_EQ(face(flier)->name, QStringLiteral("Test Flier"));
+    EXPECT_EQ(face(flier)->types, rules::CardFace(*face(flier)).types);
+    EXPECT_TRUE(face(flier)->types.contains(QStringLiteral("Bird")));
+    EXPECT_TRUE(face(brute)->types.contains(QStringLiteral("Ogre")));
+    EXPECT_EQ(face(flier)->pt, QStringLiteral("1/1"));
+    EXPECT_EQ(face(brute)->pt, QStringLiteral("4/4"));
+    recompute();
+    EXPECT_EQ(flier->getPT(), QStringLiteral("1/1"));
+    EXPECT_EQ(brute->getPT(), QStringLiteral("4/4"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_leaves_granted_abilities_alone)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    recompute();
+    ASSERT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Haste"));
+
+    exchange("Test Exchange", {bear, brute});
+
+    EXPECT_TRUE(hasKeyword(face(bear), "Trample"));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Haste"))
+        << "the Banner's grant stays with the Bear";
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, brute).keywords.contains("Haste"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_ends_when_enchantment_leaves)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *source = exchange("Test Exchange", {flier, brute});
+    ASSERT_TRUE(hasKeyword(face(flier), "Trample"));
+
+    leave(players[0], source);
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying"));
+    EXPECT_FALSE(hasKeyword(face(flier), "Trample"));
+    EXPECT_TRUE(hasKeyword(face(brute), "Trample"));
+    EXPECT_FALSE(hasKeyword(face(brute), "Flying"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_survivor_keeps_swapped_text_when_partner_leaves)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *source = exchange("Test Exchange", {flier, brute});
+
+    leave(players[1], brute);
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Trample")) << "the Flier keeps the Brute's text box";
+    EXPECT_FALSE(hasKeyword(face(flier), "Flying"));
+    leave(players[0], source);
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying")) << "it regains its own text when the enchantment leaves";
+}
+
+TEST_F(ExchangeTextBoxTest, deadpool_swap_ends_when_either_creature_leaves)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *source = exchange("Test Swapper", {flier, brute});
+    ASSERT_TRUE(hasKeyword(face(flier), "Trample"));
+    ASSERT_NE(source, nullptr);
+
+    leave(players[1], brute);
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying")) << "the survivor regains its own text";
+    EXPECT_FALSE(hasKeyword(face(flier), "Trample"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_swapped_trigger_fires_for_new_holder)
+{
+    startGame();
+    Server_Card *brute = put(players[0], "Test Brute", ZoneNames::TABLE);
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    ASSERT_NE(flier, nullptr);
+    exchange("Test Exchange", {flier, brute});
+
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    EXPECT_NE(offerOn(players[1]), nullptr) << "the Flier's controller gets the Brute's upkeep trigger";
+    EXPECT_EQ(offerOn(players[0]), nullptr);
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_undo_restores_text)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *source = enter(players[0], "Test Exchange");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, flier), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], offer, brute), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_TRUE(hasKeyword(face(flier), "Trample"));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying"));
+    EXPECT_FALSE(hasKeyword(face(flier), "Trample"));
+    EXPECT_TRUE(hasKeyword(face(brute), "Trample"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_illegal_second_target_no_swap)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *source = enter(players[0], "Test Exchange");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, flier), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], offer, brute), Response::RespOk);
+    leave(players[1], brute);
+
+    resolve(players[0], offer);
+
+    EXPECT_TRUE(hasKeyword(face(flier), "Flying"));
+    EXPECT_FALSE(hasKeyword(face(flier), "Trample")) << "one legal target: nothing to exchange with";
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_moves_cda_keeps_printed_pt)
+{
+    startGame();
+    Server_Card *goyf = put(players[0], "Test Goyf", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(goyf, nullptr);
+    bear->setPT("2/2");
+    recompute();
+    ASSERT_EQ(goyf->getPT(), QStringLiteral("3/4"));
+    ASSERT_EQ(bear->getPT(), QStringLiteral("2/2"));
+
+    exchange("Test Exchange", {goyf, bear});
+    recompute();
+
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/4")) << "the CDA moved with the text box";
+    EXPECT_NE(goyf->getPT(), QStringLiteral("3/4"));
+    EXPECT_EQ(face(goyf)->pt, QStringLiteral("*/1+*")) << "the printed P/T box stays";
+}
+
+TEST(ExchangeTextBoxSupport, ExchangeOfWordsIsSupported)
+{
+    const QStringList reasons = faceReasons(QString::fromLatin1(kExchangeOfWords));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
+}
+
+TEST(ExchangeTextBoxSupport, OtherShapesStayManual)
+{
+    EXPECT_FALSE(faceReasons(exchangeWith("Defined$ Self & ChosenCard")).isEmpty());
+    EXPECT_FALSE(faceReasons(exchangeWith("ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1")).isEmpty());
+    EXPECT_FALSE(faceReasons(exchangeWith("ValidTgts$ Land | TargetMin$ 2 | TargetMax$ 2")).isEmpty());
+    EXPECT_FALSE(
+        faceReasons(exchangeWith("ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | Duration$ EndOfTurn")).isEmpty());
+}

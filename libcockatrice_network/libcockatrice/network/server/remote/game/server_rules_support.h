@@ -122,6 +122,11 @@ void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rule
 /// cleared; types, cost, P/T and SVars kept).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
+/// nullptr. faceOf returns it merged into the card's own face; the trigger watchers, which look scripts up by name,
+/// watch the card as the card that face belongs to.
+const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card);
+
 /// The script of a split card that is away from the stack and the battlefield and has no half picked, whose
 /// characteristics are both halves combined (709.4); else nullptr.
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
