@@ -628,11 +628,15 @@ HiddenNames findHiddenNames(const QString &text,
             }
         }
     }
+    // "Forest" in a reason is nearly always the land type, so it never costs the acting player the reason.
+    static const QSet<QString> landTypes = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                            QStringLiteral("Mountain"), QStringLiteral("Forest")};
     HiddenNames found;
-    for (const Copies &copies : std::as_const(named)) {
+    for (auto it = named.cbegin(); it != named.cend(); ++it) {
+        const Copies &copies = it.value();
         if ((copies.inLibrary || copies.elsewhere) && (!copies.inPublic || (strict && copies.elsewhere))) {
             found.any = true;
-            found.unknownToActor |= !copies.inPublic && !copies.ofActor;
+            found.unknownToActor |= !copies.inPublic && !copies.ofActor && !landTypes.contains(it.key());
         }
     }
     return found;

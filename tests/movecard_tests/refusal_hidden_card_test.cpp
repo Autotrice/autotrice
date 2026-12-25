@@ -27,6 +27,8 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -110,6 +112,7 @@ const char *kScripts[][2] = {
     {"morph", "Name:Test Morph\nManaCost:4 G\nTypes:Creature Beast\nPT:5/5\nK:Morph:3 G\n"},
     {"tapper",
      "Name:Test Tapper\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ 3 | IsPresent$ Dragon.YouCtrl | NumCards$ 1\n"},
+    {"drum", "Name:Test Drum\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ G\n"},
     // A line the server can't run: the spell is resolved by hand.
     {"unknown", "Name:Test Unknown\nManaCost:2 G\nTypes:Sorcery\nA:SP$ NoSuchEffect | NumCards$ 1\n"},
     {"sneak",
@@ -124,12 +127,13 @@ std::string makeDeck(int player)
         deck.addCard("Test Bear", "main");
     }
     for (const char *name :
-         {"Test Cycler", "Test Channel", "Test Morph", "Test Tapper", "Test Sneak", "Test Unknown"}) {
+         {"Test Cycler", "Test Channel", "Test Morph", "Test Tapper", "Test Sneak", "Test Unknown", "Test Drum"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Unscripted", "main"); // no script: the server can't tell what it is
     if (player == 1) {
         deck.addCard("Test Secret", "main"); // only player 1 has one
+        deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -568,6 +572,34 @@ TEST_F(RefusedResolve, AReasonThatNamesTheResolvingSpellIsPublicThoughOneIsInAHa
     refuseOver("Test Sneak", "Test Sneak");
     expectPublic("Test Sneak");
     EXPECT_EQ(uis[1]->notices.first().reason(), "can't read Test Sneak");
+}
+
+// The drum tapped a face-down creature; it was untapped by hand, so the mana can't be undone.
+TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
+{
+    startGame();
+    Server_Card *hidden = put(players[0], "Test Morph");
+    const Server_Card *drum = put(players[0], "Test Drum");
+    ASSERT_NE(hidden, nullptr);
+    ASSERT_NE(drum, nullptr);
+    hidden->setFaceDown(true);
+    Command_TapForMana tap;
+    tap.set_card_id(drum->getId());
+    tap.set_sacrifice_card_id(hidden->getId()); // the pick for the cost
+    ASSERT_EQ(send(tap), Response::RespOk);
+    ASSERT_TRUE(hidden->getTapped());
+    hidden->setTapped(false);
+    EXPECT_NE(send(Command_UndoMana()), Response::RespOk);
+    expectHidden("Test Morph", "Test Drum");
+}
+
+// A land type is a card name too. The actor keeps the reason even if only another player has that land.
+TEST_F(RefusedResolve, AReasonWithALandTypeIsKeptForTheActor)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Forest", ZoneNames::HAND), nullptr);
+    refuseOver("Forest");
+    expectHidden("Forest", "Spell");
 }
 
 } // namespace

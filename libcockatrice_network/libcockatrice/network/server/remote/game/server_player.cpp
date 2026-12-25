@@ -4304,7 +4304,8 @@ Server_Player::cmdUndoMana(const Command_UndoMana & /*cmd*/, ResponseContainer &
     if (!reason.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
         event.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        // A permanent tapped for the mana may be face down.
+        game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
         return Response::RespContextError;
     }
     manaHistory.removeLast();
