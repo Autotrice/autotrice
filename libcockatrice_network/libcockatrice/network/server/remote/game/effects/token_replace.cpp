@@ -344,8 +344,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             // Another line may turn the tokens into ones this line takes; that order isn't asked about.
             for (int other = 0; other < lines.size(); ++other) {
                 const auto &changes = lines[other].spec.tokenAmount;
-                if (other != i && (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() ||
-                                   !changes.choices.isEmpty())) {
+                if (other != i &&
+                    (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty())) {
                     return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
                 }
             }

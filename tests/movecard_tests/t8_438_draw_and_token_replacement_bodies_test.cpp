@@ -237,7 +237,6 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const GameEventStorageItem *item : ges.getGameEventList()) {
@@ -320,8 +319,8 @@ TEST_F(T8438DrawAndTokenReplacementBodiesTest, TheRealTokenReplacementLinesAreSu
 {
     REQUIRE_CARDS();
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
-    for (const char *file : {"c/case_of_the_pilfered_proof", "f/flitwing_lyev_detective",
-                             "j/jinnie_fay_jetmirs_second"}) {
+    for (const char *file :
+         {"c/case_of_the_pilfered_proof", "f/flitwing_lyev_detective", "j/jinnie_fay_jetmirs_second"}) {
         QFile f(folder + "/" + file + ".txt");
         ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
         const auto script = rules::CardScript::parse(QString::fromUtf8(f.readAll()));
@@ -330,8 +329,7 @@ TEST_F(T8438DrawAndTokenReplacementBodiesTest, TheRealTokenReplacementLinesAreSu
         for (const auto &ability : support.abilities) {
             all += ability.reasons;
         }
-        EXPECT_TRUE(all.filter(QStringLiteral("CreateToken")).isEmpty())
-            << file << ": " << all.join(",").toStdString();
+        EXPECT_TRUE(all.filter(QStringLiteral("CreateToken")).isEmpty()) << file << ": " << all.join(",").toStdString();
     }
 }
 

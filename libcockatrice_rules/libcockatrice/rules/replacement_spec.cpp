@@ -1757,8 +1757,7 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
                replace.api != QLatin1String("ReplaceToken") || !onlyKeys(replace, bodyKeys)) {
         return false;
     }
-    const QString type =
-        choice ? QStringLiteral("GenericChoice") : replace.param(QStringLiteral("Type")).trimmed();
+    const QString type = choice ? QStringLiteral("GenericChoice") : replace.param(QStringLiteral("Type")).trimmed();
     // `Optional$` is asked only for a body that changes the tokens; `IsPresent$` is read only for an added token.
     if ((out.optional && !choice && type != QLatin1String("ReplaceToken")) ||
         (out.holderSolved && type != QLatin1String("AddToken"))) {
