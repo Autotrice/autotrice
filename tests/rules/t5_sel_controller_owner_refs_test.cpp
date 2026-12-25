@@ -65,8 +65,8 @@ TEST(T5SelControllerOwnerRefs, UnresolvablePlayerSpecsStayUnsupported)
     // Player words the facts do not carry: a different seam (seat order, choosing player, remembered controller,
     // combat damage history) keeps them manual rather than answering Unknown forever.
     for (const char *text :
-         {"ControlledBy NextOpponentToYourLeft", "ControlledBy ChoosingPlayer", "ControlledBy RememberedController",
-          "ControlledBy DelayTriggerRemembered", "ControlledBy Player.wasDealtCombatDamageThisTurnBySource"}) {
+         {"ControlledBy NextOpponentToYourLeft", "ControlledBy ChoosingPlayer", "ControlledBy DelayTriggerRemembered",
+          "ControlledBy Player.wasDealtCombatDamageThisTurnBySource"}) {
         EXPECT_FALSE(supported(text)) << text;
     }
     // That many matching creatures is read since #3194 (Admiral Beckett Brass).
@@ -135,7 +135,7 @@ TEST(T5SelControllerOwnerRefs, SpawnerFormsWithoutSpawnerFactsAreRefused)
     for (const char *text :
          {"Creature.ControlledBy Spawner>TriggeredCardController",
           "Creature.ControlledBy Spawner>TriggeredSourceController", "Creature.EnteredUnder Spawner>TriggeredPlayer",
-          "Creature.EnteredUnder Spawner>TriggeredTarget", "Card.OwnedBy Spawner>TriggeredPlayer"}) {
+          "Creature.EnteredUnder Spawner>TriggeredTarget"}) {
         EXPECT_FALSE(supported(text)) << text;
     }
 }

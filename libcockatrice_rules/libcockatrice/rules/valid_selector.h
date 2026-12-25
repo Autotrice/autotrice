@@ -94,6 +94,11 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
+        /// players of the trigger that spawned a reflexive trigger (-1 outside one).
+        int spawnerTarget = -1;
+        int spawnerDefender = -1;
+        int spawnerPlayer = -1;
         bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
@@ -193,6 +198,14 @@ struct CardFacts
     /// computes); controlledByRememberedPlayer is then whether this card's controller is one of those players.
     bool rememberedPlayerKnown = false;
     bool controlledByRememberedPlayer = false;
+    /// `ControlledBy RememberedController`: the controller of the cards an earlier link remembered. Known only when
+    /// every remembered card sits on a battlefield (a card that left has no controller to read);
+    /// controlledByRememberedController is then whether this card's controller is that one player.
+    bool rememberedControllerKnown = false;
+    bool controlledByRememberedController = false;
+    /// `ControlledBy TriggeredAttackingPlayer`: the controller of the attacker an attack trigger carries.
+    bool triggeredAttackerKnown = false;
+    bool controlledByTriggeredAttacker = false;
     /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
     bool modifiedKnown = false;
     bool modified = false;
@@ -209,6 +222,9 @@ struct CardFacts
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
+    /// t8-697: the printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
+    bool baseLoyaltyKnown = false;
+    int baseLoyalty = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
@@ -276,6 +292,8 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
+    bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
     
     /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;
@@ -338,6 +356,9 @@ struct CardFacts
     bool kicked = false;
     /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
     int timesKicked = 0;
+    /// `extraCostRepeated`: an optional additional cost that is no kicker was paid (Squad, Offspring; CR 702.33d).
+    bool extraCostRepeatedKnown = false;
+    bool extraCostRepeated = false;
     /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
     /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
     bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)

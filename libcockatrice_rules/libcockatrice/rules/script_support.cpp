@@ -2092,8 +2092,13 @@ void checkParams(const ScriptAbility &ability,
         if (!token.attachedTo.isEmpty()) {
             // TOKEN-ATTACHED: the host must exist when the token is made.
             const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
-            if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
-                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+            if (token.attachedToPlayer) {
+                if (!definedPlayerSupported(token.attachedTo, triggerScope)) {
+                    reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
+                }
+            } else if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) &&
+                        !hasTarget) ||
+                       (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
                 reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
             }
         }
@@ -3382,7 +3387,11 @@ void checkParams(const ScriptAbility &ability,
             // "Target creature deals damage to itself": the link's own target, when no earlier link has one.
             const bool itself = !hasTarget && who == QLatin1String("Targeted") &&
                                 ability.api == QLatin1String("DealDamage") && ability.has(QStringLiteral("ValidTgts"));
-            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself) {
+            // REMEMBERED-DAMAGE-SOURCE: the one card an earlier link of the chain remembered (an Effect's
+            // RememberObjects, a DigUntil's RememberFound). The server reads the live remembered list and leaves the
+            // damage to the players unless it holds exactly one permanent on a battlefield.
+            const bool remembered = who == QLatin1String("Remembered");
+            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself && !remembered) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -4829,7 +4838,10 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Scry") || api == QLatin1String("Surveil") || pausedPick(pickAbility, &face.svars)) {
             flow.paused = true;
         }
-        flow.plain = flow.plain && plainBeforePause(api);
+        // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
+        // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
+        const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
+        flow.plain = flow.plain && (headCharm || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -5086,6 +5098,7 @@ void checkChain(const CardFace &face,
                 modeLink = stripModeCost(modeLink); // also drops the mode's Pawprint$
             }
             checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
+            flow.plain = flow.plain && modeFlow.plain;
             if (flow.hand.isEmpty()) {
                 flow.hand = modeFlow.hand;
             }
@@ -5355,6 +5368,12 @@ void checkChain(const CardFace &face,
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
+    // REMEMBERED-DAMAGE-SOURCE: an earlier link (or the permanent's stored memory) must have remembered the card.
+    if ((ability.api == QLatin1String("DealDamage") || ability.api == QLatin1String("DamageAll")) &&
+        ability.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("Remembered") && !flow.remembers &&
+        !readsStoredMemory(face)) {
+        reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
+    }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an arrow (this link's own `ValidTgts$` or an earlier link's), `ParentTarget`
         // the targeted link just before this one, `Remembered` an earlier link that remembers.
@@ -5451,6 +5470,11 @@ void checkChain(const CardFace &face,
     // another chooser) name several cards, which the server's MakeCard does not conjure; stored memory is no producer.
     if (ability.api == QLatin1String("MakeCard") && !flow.choseOneCard &&
         ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
+        reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
+    }
+    // t8-672: `MakeCard | DefinedName$ Remembered` names the cards an earlier link of this chain remembered.
+    if (ability.api == QLatin1String("MakeCard") && !flow.remembers &&
+        ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered")) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
@@ -6108,8 +6132,12 @@ void checkTrigger(const CardFace &face,
     // X binding (t8-191): a SpellCast ValidCard$ stat test against an SVar (`Card.cmcEQX`) is bound from the
     // watcher's own card when the cast is judged. An Effect-hosted trigger has no watcher card to count from, and
     // an SVar the count parser cannot read is no value either: both keep the ValidCard reason.
+    // t8-697: `Count$ChosenNumber` is the number picked as the watcher entered; no permanent keeps that pick yet, so
+    // the cast could never be judged against it and the trigger would silently never be offered.
+    const bool readsChosenNumber =
+        spec.spellFilter.usesX() && face.svars.value(spec.spellFilter.xVar()).contains(QLatin1String("ChosenNumber"));
     if (spec.spellFilter.usesX() &&
-        ((effectHosted && !delayed) || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
+        ((effectHosted && !delayed) || readsChosenNumber || !spec.spellFilter.unreadableX(face.svars).isEmpty())) {
         const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
         const QString reason = QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("Card") : valid);
         if (!reasons.contains(reason)) {
@@ -6530,6 +6558,18 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
         return reasons;
+    }
+    if (unless.present && svars) {
+        // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
+        // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
+        static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
+        auto names = word.globalMatch(withUnless.param(QStringLiteral("UnlessCost")));
+        while (names.hasNext()) {
+            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+                reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
+                return reasons;
+            }
+        }
     }
     if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
         reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));

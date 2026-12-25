@@ -56,6 +56,9 @@ struct EffectStatic
         return duration.kind == serverrules::Duration::Kind::Permanent;
     }
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
+    /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
+    /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
+    QStringList rememberedNames;
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
@@ -243,6 +246,7 @@ struct EffectStaticSource
     /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
     /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
     QList<const Server_Card *> rememberedLeft = {};
+    QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves

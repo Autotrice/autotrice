@@ -92,6 +92,8 @@ struct CostModifier
         OpponentsAttacked,   ///< `PlayerCountPropertyYou$OpponentsAttackedThisTurn`: distinct opponents your creatures
                              ///< attacked
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
+        SharedTypesExiled,   ///< `Count$TypesSharedWith ValidExile Card.ExiledWithSource`: card types the spell being
+                             ///< priced shares with the cards exiled with the static's source
     };
     Tally tally = Tally::None;
     int tallyTimes = 1;     ///< a `/Twice` or `/Times.N` suffix
