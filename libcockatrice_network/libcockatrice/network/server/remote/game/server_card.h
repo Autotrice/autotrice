@@ -482,6 +482,9 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
+    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
+    bool spendMatchesPrintedCost = false;
     /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
     rules::SpentProvenance spentFrom;
@@ -648,6 +651,11 @@ struct CardRulesState
     /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
     /// triggers); U: yes (whole-struct snapshot; the Saddle step's own undo puts it back).
     int saddledEpoch = -1;
+    /// KW-SADDLE: the turn epoch in which this creature was tapped to saddle a Mount (-1 never), and the ids of the
+    /// Mounts it saddled then. "A creature that saddled it this turn" reads these. Z: any move off the battlefield;
+    /// R: no; U: yes (whole-struct snapshot; the Saddle cost's own undo puts the record back).
+    int saddlerEpoch = -1;
+    QList<int> saddledMountIds;
     /// KW-CREW (CR 702.122): the game's turn epoch in which this Vehicle was crewed, -1 when it never was. It was
     /// crewed this turn while that epoch is the current one, so the record ends with the turn without a cleanup step.
     /// Z: any move off the battlefield (a new object was not crewed); R: no (server-only, factsOf exposes it to
@@ -1119,6 +1127,24 @@ public:
     {
         return rules.saddledEpoch >= 0 && rules.saddledEpoch == epoch;
     }
+    /// KW-SADDLE: this creature was tapped to saddle the Mount with id @p mountId in the turn with epoch @p epoch.
+    bool hasSaddledMount(int epoch, int mountId) const
+    {
+        return rules.saddlerEpoch >= 0 && rules.saddlerEpoch == epoch && rules.saddledMountIds.contains(mountId);
+    }
+    int getSaddlerEpoch() const
+    {
+        return rules.saddlerEpoch;
+    }
+    const QList<int> &getSaddledMountIds() const
+    {
+        return rules.saddledMountIds;
+    }
+    void setSaddlerRecord(int epoch, const QList<int> &mountIds)
+    {
+        rules.saddlerEpoch = epoch;
+        rules.saddledMountIds = mountIds;
+    }
     int getSaddledEpoch() const
     {
         return rules.saddledEpoch;
@@ -1333,6 +1359,14 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    bool getSpendMatchesPrintedCost() const
+    {
+        return rules.spendMatchesPrintedCost;
+    }
+    void setSpendMatchesPrintedCost(bool value)
+    {
+        rules.spendMatchesPrintedCost = value;
     }
     const rules::SpentProvenance &getSpentFrom() const
     {

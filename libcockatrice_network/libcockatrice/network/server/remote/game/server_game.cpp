@@ -2402,13 +2402,35 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.ownerId = playerId;
     move.card = reinterpret_cast<quintptr>(card);
     if (library && !card->getFaceDown()) {
-        serverrules::BoardEvalScope evalScope(this, *library);
-        move.facts = serverrules::factsOf(*library, card, true);
+        if (tokenFactsWaiting) {
+            tokenFactsWaiting->append(card);
+        } else {
+            serverrules::BoardEvalScope evalScope(this, *library);
+            move.facts = serverrules::factsOf(*library, card, true);
+        }
     }
     move.facts.tokenKnown = true;
     move.facts.isToken = true;
     move.token = {reinterpret_cast<quintptr>(card), card->getZoneChanges()}; // see refreshTokenMove
     editTurnHistory().addMove(move);
+}
+
+Server_Game::TokenFactsBatch::TokenFactsBatch(Server_Game *_game) : game(_game), outer(_game->tokenFactsWaiting)
+{
+    game->tokenFactsWaiting = &tokens;
+}
+
+Server_Game::TokenFactsBatch::~TokenFactsBatch()
+{
+    game->tokenFactsWaiting = outer;
+    const rules::CardScriptLibrary *library = game->room ? game->room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || tokens.isEmpty()) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    for (const QPointer<const QObject> &token : std::as_const(tokens)) {
+        EnterBatch::refreshTokenHistory(game, *library, qobject_cast<const Server_Card *>(token.data()));
+    }
 }
 
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
@@ -2566,6 +2588,9 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     event.controllerId = playerId;
     event.eventAmount = amount;
     event.firstCardInDrawStep = firstCardInDrawStep;
+    if (kind == rules::TriggerSpec::Event::LifeLost) {
+        event.sourceControllerId = lifeLossCauseController; // ValidCause$: -1 unless a LoseLife effect is running
+    }
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -3138,6 +3163,7 @@ void Server_Game::pruneEffectStatics()
         // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
         EffectStatic &entry = rules->effectStatics[i];
         bool ended = false;
+        std::optional<EffectStatic> beforeDrop;
         for (int r = entry.remembered.size() - 1; r >= 0; --r) {
             if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
                 // ForgetCounter$: still there, but it no longer has the counter the effect depends on.
@@ -3154,17 +3180,26 @@ void Server_Game::pruneEffectStatics()
                 continue; // cast from the remembered zone: kept while the spell is on the stack (it pays then)
             }
             if (entry.exileOnMoved) {
-                const int last = undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
-                if (last >= 0) {
-                    rules->resolveHistory[last].endedEffects.push_back(std::make_shared<const EffectStatic>(entry));
+                // Only the card that left is dropped; the effect ends once none is left (Lockjaw and a Bear: the
+                // Bear stays unblockable when Lockjaw dies). An undo gets the entry as it was before the first drop.
+                if (!beforeDrop) {
+                    beforeDrop = entry;
                 }
-                rules->effectStatics.removeAt(i);
-                ended = true;
-                break;
+                entry.remembered.removeAt(r);
+                continue;
             }
             if (entry.forgetOnMoved) {
                 entry.remembered.removeAt(r);
             }
+        }
+        if (beforeDrop && entry.remembered.isEmpty()) {
+            const int last = undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
+            if (last >= 0) {
+                rules->resolveHistory[last].endedEffects.push_back(std::make_shared<const EffectStatic>(*beforeDrop));
+            }
+            rules->effectStatics.removeAt(i);
+            ended = true;
+            continue;
         }
         // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
         // when that card leaves the named zone (a card that left and came back is a new object).

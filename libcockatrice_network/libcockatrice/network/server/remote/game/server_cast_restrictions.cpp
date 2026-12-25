@@ -706,7 +706,8 @@ bool flashPermission(Server_Game *game,
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
-    return flash || castFlashThroughPermission(game, casterId, spell);
+    return flash || castFlashThroughPermission(game, casterId, spell) ||
+           castFlashThroughPriceOnlyStatic(game, library, casterId, spell);
 }
 } // namespace
 

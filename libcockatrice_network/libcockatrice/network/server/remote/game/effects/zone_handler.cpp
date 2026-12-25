@@ -37,6 +37,7 @@
 #include "exiled_with.h"
 #include "server_response_containers.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -315,7 +316,7 @@ public:
         }
         effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
-        if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+        if (!snap.wasToken) { // for a library too: a stolen card gets a new id on the way, and undo looks for it
             snap.movedCardId = card->getId();
         }
         undoSteps.append(undoStep);
@@ -440,6 +441,10 @@ bool readsExiledWith(const rules::CardFace *face)
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
                (line.api == QLatin1String("CopyPermanent") &&
                 line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
+               // t8-764: a cost that puts the host's exiled cards into their graveyards (`ExiledMoveToGrave<1/Card.
+               // ExiledWithSource/...>`).
+               (line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledMoveToGrave<")) &&
+                line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
@@ -2244,7 +2249,8 @@ public:
         // B4: `Origin$ Stack | Defined$ Parent`: the resolving spell moves itself (Beacon of Creation, Time
         // Warp-likes). Q2d: with no Defined$ too ("exile CARDNAME with three time counters on it").
         if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
-            (spec.defined == QLatin1String("Parent") || spec.defined.isEmpty())) {
+            (spec.defined == QLatin1String("Parent") || spec.defined == QLatin1String("Self") ||
+             spec.defined.isEmpty())) {
             return planOwnSpell(link, ctx, spec, out);
         }
         // L474: a spell on the stack named by an earlier link or target (Narset's Reversal, Krark, Knowledge Pool).
@@ -4484,9 +4490,9 @@ private:
                 return manual;
             }
             // A card an earlier link of this cost already exiles can't be exiled again.
-            if (ctx.isLeaving) {
+            if (ctx.isExiledFromGrave) {
                 candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                                [&](const Server_Card *card) { return ctx.isLeaving(card); }),
+                                                [&](const Server_Card *card) { return ctx.isExiledFromGrave(card); }),
                                  candidates.end());
             }
             // A card whose mana value can't be read is left out of the pick; known cards that already reach N still
@@ -4691,14 +4697,15 @@ private:
                     }
                     zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
                 }
-                const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
-                                      : anyGrave   ? QStringLiteral("a graveyard")
-                                                   : whose + (!zonesText.isEmpty() ? zonesText
-                                                              : fromHand           ? QStringLiteral(" hand")
-                                                              : fromSideboard      ? QStringLiteral(" sideboard")
-                                                              : graveOrExile       ? QStringLiteral(" graveyard or exile")
-                                                              : commandOnly        ? QStringLiteral(" command zone")
-                                                                                   : QStringLiteral(" graveyard"));
+                const QString where = oppExilePick     ? QStringLiteral("an opponent's exile")
+                                      : graveExilePick ? QStringLiteral("exile")
+                                      : anyGrave       ? QStringLiteral("a graveyard")
+                                                       : whose + (!zonesText.isEmpty() ? zonesText
+                                                                  : fromHand           ? QStringLiteral(" hand")
+                                                                  : fromSideboard      ? QStringLiteral(" sideboard")
+                                                                  : graveOrExile       ? QStringLiteral(" graveyard or exile")
+                                                                  : commandOnly        ? QStringLiteral(" command zone")
+                                                                                       : QStringLiteral(" graveyard"));
                 prompt.text =
                     destination == QLatin1String(ZoneNames::TABLE)
                         ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
@@ -5467,10 +5474,11 @@ private:
                 return reason;
             }
             // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
-            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again.
-            if (ctx.markLeaving && origin == QLatin1String(ZoneNames::GRAVE) &&
+            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again. It isn't marked as
+            // leaving: a later link may still use the exiled card.
+            if (ctx.markExiledFromGrave && origin == QLatin1String(ZoneNames::GRAVE) &&
                 destination == QLatin1String(ZoneNames::EXILE)) {
-                ctx.markLeaving(card, destination);
+                ctx.markExiledFromGrave(card);
             }
             auto leave = std::make_shared<LeaveRememberedEffect>(
                 ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
@@ -5689,9 +5697,9 @@ private:
         }
         // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
         // (`ExileAnyGrave<1/Card.TriggeredNewCard>` then a CollectEvidence pick), which must not count or pick it
-        // again.
-        if (ctx.markLeaving && destination == QLatin1String(ZoneNames::EXILE)) {
-            ctx.markLeaving(card, destination);
+        // again. It isn't marked as leaving: a later link may still use the exiled card (Dimir Doppelganger).
+        if (ctx.markExiledFromGrave && destination == QLatin1String(ZoneNames::EXILE)) {
+            ctx.markExiledFromGrave(card);
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
@@ -5968,7 +5976,10 @@ static bool exilesUnrecorded(const rules::CardFace *face)
         return true;
     }
     const auto unrecorded = [](const rules::ScriptAbility &line) {
-        if (line.param(QStringLiteral("Cost")).contains(QLatin1String("Exile"))) {
+        // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
+        QString cost = line.param(QStringLiteral("Cost"));
+        cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
+        if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
         if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {

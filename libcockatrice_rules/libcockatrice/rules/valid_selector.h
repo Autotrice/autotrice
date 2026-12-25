@@ -94,6 +94,7 @@ struct CardFacts
         int triggered = -1;         ///< the offered trigger's event player
         int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
         int triggeredDefender = -1; ///< the player an attacker is attacking
+        int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
         int spawnerTarget = -1;
@@ -102,6 +103,10 @@ struct CardFacts
         bool operator==(const OwnedByIds &) const = default;
     };
     OwnedByIds ownedBy;
+    /// `ControlledBy NextOpponentToYourLeft`: the seat after the caster's in turn order; -1 where not read.
+    int nextOpponentLeftId = -1;
+    /// `ControlledBy ChoosingPlayer`: the player who made the charm / choice being resolved; -1 where not read.
+    int choosingPlayerId = -1;
     /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
     /// the caller did not read the game's active player.
     int activePlayerId = -1;
@@ -287,6 +292,13 @@ struct CardFacts
     /// do not matter). topCreatureKnown is false where the graveyard's card types could not all be read.
     bool topCreatureKnown = false;
     bool isTopCreatureOfZone = false;
+    /// `TopGraveyard<N>` (`TopGraveyard2`): how many cards sit above this one in its graveyard (0 is the top card);
+    /// negative when the card is not in a graveyard or the caller did not read it.
+    int graveyardDepth = -1;
+    /// `EquippedByTargeted`: the effect's targeted card is an Equipment attached to this card. Unknown unless the
+    /// caller that resolves the effect names its target.
+    bool equippedByTargetedKnown = false;
+    bool equippedByTargeted = false;
     /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
@@ -295,6 +307,9 @@ struct CardFacts
     /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
     bool aboveSourceKnown = false;
     bool aboveSource = false;
+    /// `DirectlyAbove`: the card is the one immediately above the source in the same graveyard (one index nearer the
+    /// top). Known exactly where aboveSourceKnown is.
+    bool directlyAboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;

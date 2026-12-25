@@ -318,6 +318,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "Destination",
                                        "ChangeType",
                                        "ChangeNum",
+                                       "NumCards",
                                        "Tapped",
                                        "Reveal",
                                        "Shuffle",
@@ -442,6 +443,14 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
+    // T8-297: `NumCards$ 1` is Forge's spelling of the default one-card search (Koth, Liliana of the Dark
+    // Realms); the search already takes ChangeNum$ (default 1), so the key is inert. Any other count, or one beside
+    // ChangeNum$, would be read wrongly and stays refused.
+    if (ability.has(QStringLiteral("NumCards")) &&
+        (ability.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1") ||
+         ability.has(QStringLiteral("ChangeNum")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.NumCards"));
+    }
     reasons.append(destAltSVarReasons(ability, svars)); // T8-131
     reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));

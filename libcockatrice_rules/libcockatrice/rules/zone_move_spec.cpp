@@ -217,7 +217,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral(
             "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
         QStringLiteral("IsCurse"),
-        QStringLiteral("ActivationZone"), // checked where the ability is activated
+        QStringLiteral("ActivationZone"),           // checked where the ability is activated
+        QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command
         QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
         QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move

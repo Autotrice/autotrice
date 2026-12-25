@@ -138,6 +138,9 @@ struct DefinedSpec
         /// COST-PAID-LKI: `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier
         /// `RememberSacrificed$` link of this resolve remembered, as the objects they became.
         Sacrificed,
+        /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
+        /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
+        PaidTapped,
         /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
         TriggeredCards,
         /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
@@ -177,6 +180,9 @@ struct DefinedSpec
     /// LKI-TRIGGERED: the form was written in the plural (`TriggeredAttackers`, `TriggeredBlockers`,
     /// `TriggeredSources`, `TriggeredTargets`): it names every such object the event supplies, not the one.
     bool plural = false;
+    /// TARGETED-SOURCE: the form was written `TargetedSource`: the source of what the chain targeted. A targeted card
+    /// (a spell on the stack) is its own source, so it names the targeted cards; only Pump reads it.
+    bool targetedSource = false;
     /// SPAWNER-REF: the form was written `Spawner>...`: it names a subject of the trigger that spawned this link (a
     /// reflexive trigger's or a delayed trigger's parent), whose record the offer carries beside its own. The rest of
     /// the spec is the inner form's, read from that record.
@@ -337,7 +343,7 @@ private:
                kind == Remembered || kind == Targeted || kind == Triggered || kind == TriggeredNew ||
                kind == TriggeredAttacker || kind == TriggeredBlocker || kind == TriggeredTarget ||
                kind == TriggeredSource || kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
-               kind == AttachedTo || kind == Self;
+               kind == AttachedTo || kind == Self || kind == OriginalHost;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {
