@@ -78,7 +78,7 @@ TEST(T8CostEvidenceForage, PromptTextNamesTheEvidenceCost)
     EXPECT_EQ(spec.partText(), QStringLiteral("collect evidence 4"));
 }
 
-TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndTheCostMayBeXViaSVar)
+TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndXStaysManual)
 {
     const auto joined = [](const QStringList &reasons) { return reasons.join(QLatin1Char(',')).toStdString(); };
     // Evidence Examiner / Surveillance Monitor: `AB$ Nothing` with the cost, a CollectEvidence mode doing the work.

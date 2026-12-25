@@ -996,10 +996,11 @@ TEST_F(TriggerCostTest, ExileAnyGraveWithEvidenceDoesNotCountTheDiedCardTowardTh
     ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     const int life = lifeOf(players[0]);
     const QList<Server_Card *> offered = offers(players[0]);
-    if (!offered.isEmpty()) {
-        resolveCmd(players[0], offered[0]);
-    }
-    // Its own mana value (4) would reach 3 if the card could be collected after it was exiled: it can't.
+    ASSERT_FALSE(offered.isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], offered[0]), Response::RespOk);
+    // Its own mana value (4) would reach 3 if the card could be collected after it was exiled: it can't, so the cost
+    // is unpayable and no Pay / Don't pay question is left open (the offered event reaches the payability check).
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Evrector")), 0);
 }
