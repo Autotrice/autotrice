@@ -2407,6 +2407,59 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
+/// One targeted link of a spell, as MUST-TARGET reads it.
+struct MustTargetLink
+{
+    const rules::ScriptAbility *link = nullptr;
+    QStringList otherZones;
+    int max = 1; ///< most targets the link may take; a link that can take none offers nothing
+};
+
+/// MUST-TARGET: the refusal when @p chosen (every target the spell's @p links took, together) include none of what a
+/// `Mode$ MustTarget` static demands although a legal target of that kind exists on the battlefield (601.2c: the
+/// requirement is on the whole set of targets, not on each link). Counter links and links aimed at other zones can't
+/// offer a battlefield permanent and are left out.
+QString mustTargetRefusal(const rules::CardScriptLibrary &library,
+                          Server_Player *caster,
+                          const Server_Card *spell,
+                          const Server_Card *source,
+                          const QList<MustTargetLink> &links,
+                          const QList<Target> &chosen,
+                          bool allowX,
+                          std::optional<int> xValue)
+{
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    // An empty @p chosen is judged too: an "up to N" link (`TargetMin$ 0`) that took nothing must still have taken a
+    // legal Flagbearer (601.2c).
+    for (const serverrules::MustTargetRule &rule : serverrules::mustTargetRules(game, library, caster, spell)) {
+        bool satisfied = false;
+        for (const Target &target : chosen) {
+            satisfied = satisfied || (target.card && serverrules::mustTargetMatches(library, rule, target.card));
+        }
+        if (satisfied) {
+            continue;
+        }
+        for (const MustTargetLink &each : links) {
+            if (!each.link || each.max <= 0 || each.link->api == QLatin1String("Counter") ||
+                !each.link->has(QStringLiteral("ValidTgts")) ||
+                (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
+                continue;
+            }
+            QList<Target> legal;
+            bool unknownSeen = false;
+            collectLegalTargets(library, caster, spell, source, *each.link, each.otherZones, livePlayers(game), allowX,
+                                xValue, legal, unknownSeen);
+            for (const Target &candidate : legal) {
+                if (candidate.card && serverrules::mustTargetMatches(library, rule, candidate.card)) {
+                    return QStringLiteral("%1 requires you to choose %2 as a target if able")
+                        .arg(nameOf(rule.host), nameOf(candidate.card));
+                }
+            }
+        }
+    }
+    return {};
+}
+
 /// T8-RADIANCE: `Radiance$ True` spreads a link's chosen card targets to every other permanent of the ValidTgts$ type
 /// that shares a colour with one of them. The spread permanents are not targeted (hexproof and protection don't stop
 /// them), so only the selector and the colours are read. Returns a refusal when a colour or a match can't be told.
@@ -7947,6 +8000,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (legalTotal == 0 && anyTargetsNeeded) {
                     fizzled = true;
+                }
+            }
+            // MUST-TARGET (601.2c): judged once on every target the spell took, however they were chosen. A target
+            // that was dropped as illegal since leaves the question open (608.2b), so nothing is refused then.
+            if (!fizzled && droppedTargets.isEmpty()) {
+                QList<MustTargetLink> mustLinks;
+                QList<Target> mustChosen;
+                for (const LinkRange &range : ranges) {
+                    mustLinks.append({&supportedLinks.at(range.index), range.otherZones, range.max});
+                    mustChosen.append(linkTargets.value(range.index));
+                }
+                if (const QString reason = mustTargetRefusal(library, caster, card, sourcePermanent, mustLinks,
+                                                             mustChosen, allowX, targetX);
+                    !reason.isEmpty()) {
+                    return reason;
                 }
             }
         }

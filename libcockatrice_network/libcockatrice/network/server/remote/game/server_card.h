@@ -690,6 +690,9 @@ struct CardRulesState
     /// became attached, turned face up/down, or transformed (0: off the battlefield or unstamped).
     /// Z: cleared on leaving the battlefield; R: no (server-only); U: yes (restore() copies the struct).
     quint64 timestamp = 0;
+    /// MUST-TARGET (CR 601.2c): game timestamp when this object last arrived on the stack (0: unknown), so a static
+    /// that came after it was cast doesn't bind the targets it already chose. Z: no; R: no (server-only); U: yes.
+    quint64 stackStamp = 0;
     /// LAYER-2-CONTROL (CR 110.2): the player id that controlled this permanent when it entered the battlefield,
     /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
     /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
@@ -1004,6 +1007,10 @@ public:
     int getZoneChanges() const
     {
         return rules.zoneChanges;
+    }
+    quint64 getStackStamp() const
+    {
+        return rules.stackStamp;
     }
     quint64 getTimestamp() const
     {
