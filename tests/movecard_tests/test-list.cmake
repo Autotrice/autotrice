@@ -199,6 +199,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_3061_redirect_in_place_test
   fix_3135_chosen_player_pt_test
   fix_3135_chosen_player_left_and_graveyard_test
+  fix_3516_graveyard_exile_reuse_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
