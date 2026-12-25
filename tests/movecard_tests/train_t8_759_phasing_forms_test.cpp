@@ -52,3 +52,13 @@ TEST(T8_759PhasingForms, NearbyFormsStayManual)
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature | WontPhaseInNormal$ True")
                     .contains("param:Phases.WontPhaseInNormal"));
 }
+
+TEST(T8_759PhasingForms, IsRememberedWithoutAnEarlierProducerStaysManual)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n"
+                                        "A:SP$ Phases | AllValid$ Creature.IsRemembered\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:Phases.AllValid")));
+}
