@@ -4297,7 +4297,7 @@ void considerCostStatic(CostChanges &out,
         // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
         const rules::CardFacts abilityCard =
             serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
-        if (mod.validCard.matches(abilityCard) != rules::Match::No) {
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
             veto();
         }
         return;

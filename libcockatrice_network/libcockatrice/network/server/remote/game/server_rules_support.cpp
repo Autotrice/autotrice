@@ -603,7 +603,14 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     };
     for (QString item : items) {
         if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
-            item = rename(item);
+            // `Cost$ X` is the cost parser's own X (paid), not an SVar reference: leave Cost$ parameters alone.
+            QStringList parts = item.split(QLatin1Char('|'));
+            for (QString &part : parts) {
+                if (!part.trimmed().startsWith(QLatin1String("Cost$"))) {
+                    part = rename(part);
+                }
+            }
+            item = parts.join(QLatin1Char('|'));
         } else if (!renamed.isEmpty()) {
             const int colon = item.indexOf(QLatin1Char(':'), 5);
             if (colon > 5) {
