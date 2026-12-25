@@ -206,9 +206,18 @@ TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }
+}
+
+TEST(PhasePresentSpec, TheChosenPlayersPhaseIsReadAndAnUnknownPlayerWordIsNot)
+{
+    // Read since #3478: the turn player is the one the source chose (The Rack).
     const TriggerSpec chosen = TriggerSpec::parse(rules::ScriptAbility::parse(
         QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Chosen | Execute$ T")));
-    EXPECT_TRUE(chosen.unsupported.contains(QStringLiteral("trigger-param:Phase.ValidPlayer")));
+    EXPECT_TRUE(chosen.unsupported.isEmpty()) << reasons(chosen);
+    EXPECT_EQ(chosen.player, TriggerSpec::PlayerFilter::Chosen);
+    const TriggerSpec unknown = TriggerSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Bogus | Execute$ T")));
+    EXPECT_TRUE(unknown.unsupported.contains(QStringLiteral("trigger-param:Phase.ValidPlayer")));
 }
 
 } // namespace
