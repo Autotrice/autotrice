@@ -162,7 +162,7 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
         {QStringLiteral("DefinedCost_ChosenCard"), QStringLiteral("unless:cost:DefinedCost_ChosenCard")},
         {QStringLiteral("DefinedSACost_TriggeredSpellAbility"),
          QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
-        {QStringLiteral("CollectEvidence<9>"), QStringLiteral("unless:cost:CollectEvidence<9>")},
+        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("unless:cost:CollectEvidence<X>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
         {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
         {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
@@ -180,6 +180,7 @@ TEST(T5CostUnless, FaceSupportReportsTheSameShapes)
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Draw<1/Player.Activator>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ 1 PayLife<1>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ PutCardToLibFromHand<1/0/Card>")).isEmpty());
-    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>"))
-                    .contains(QStringLiteral("unless:cost:CollectEvidence<9>")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>")).isEmpty());
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<X>"))
+                    .contains(QStringLiteral("unless:cost:CollectEvidence<X>")));
 }

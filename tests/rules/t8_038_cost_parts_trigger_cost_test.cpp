@@ -134,10 +134,20 @@ TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerI
     expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedParentTarget/another permanent>");
 }
 
-TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersStaysManual)
+TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersNeedsADamageTrigger)
 {
-    // `SVar:X:TriggeredPlayersTargets$Amount` has no CountExpr form yet.
-    expectManual(kEnters, "Draw<X/You>", "SVar:X:TriggeredPlayersTargets$Amount\n");
+    // Read since #3475 (Hordewing Skaab): the players the trigger's damage batch hit.
+    const char *count = "SVar:X:TriggeredPlayersTargets$Amount\n";
+    const char *execute = "AB$ Discard | Cost$ Draw<X/You> | Defined$ You | Mode$ TgtChoose | NumCards$ X";
+    const char *damage = "T:Mode$ DamageAll | ValidSource$ Creature.Zombie+YouCtrl | ValidTarget$ Opponent | "
+                         "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigX | OptionalDecider$ You | "
+                         "TriggerDescription$ x\n";
+    const UnlessSpec spec = specOf("Draw<X/You>", count);
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_TRUE(triggerSupported(damage, execute, count))
+        << reasonsOf(damage, execute, count).join(QLatin1Char(',')).toStdString();
+    // An enters trigger records no damaged players, so the same cost stays manual there.
+    EXPECT_FALSE(triggerSupported(kEnters, execute, count));
 }
 
 TEST(T8CostPartsTriggerCost, TheFormsAlreadyPaidStillAre)
