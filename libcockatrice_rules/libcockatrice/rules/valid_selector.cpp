@@ -2051,7 +2051,7 @@ QString castSaSpellProp(const QString &prop)
 /// names them: they are not card properties of their own.
 QString altCostKindWord(const QString &prop)
 {
-    static const QSet<QString> words = {"Mayhem", "Warp", "Prowl", "Sneak", "Spectacle", "Madness"};
+    static const QSet<QString> words = {"Mayhem", "Warp", "Prowl", "Sneak", "Spectacle", "Madness", "Freerunning"};
     return words.contains(prop) ? prop : QString();
 }
 

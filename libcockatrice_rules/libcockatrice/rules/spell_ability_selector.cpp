@@ -36,9 +36,9 @@ bool isCastModeProp(const QString &prop)
 /// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",       "Sneak",     "Miracle",
-                                        "Harmonize", "Madness",   "Mayhem",      "Flashback", "Buyback",
-                                        "Dash",      "Spectacle", "Web-slinging", "Warp"};
+    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",        "Sneak",      "Miracle",
+                                        "Harmonize", "Madness",   "Mayhem",       "Flashback",  "Buyback",
+                                        "Dash",      "Spectacle", "Web-slinging", "Freerunning", "Warp"};
     return modes.contains(mode);
 }
 

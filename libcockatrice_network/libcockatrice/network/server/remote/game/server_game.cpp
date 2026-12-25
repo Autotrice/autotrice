@@ -8422,7 +8422,12 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
         notePlayerDamage(event.damagedPlayerId, event.eventAmount, event.combatDamage);
         if (event.combatDamage && event.eventAmount > 0) {
             // KW-PROWL: remember which creature types dealt combat damage to this player.
-            QSet<QString> &types = history.combatDamageTypesTaken[event.damagedPlayerId];
+            rules::TurnCombatHit hit;
+            hit.controllerId = event.controllerId;
+            hit.playerId = event.damagedPlayerId;
+            hit.commanderKnown = event.facts.commanderKnown;
+            hit.isCommander = event.facts.isCommander;
+            QSet<QString> &types = hit.types;
             if (!event.facts.typesKnown || event.facts.typesMutable) {
                 types.insert(rules::kProwlUnknownType);
             } else if (event.facts.types.contains(QStringLiteral("Creature"))) {
@@ -8430,6 +8435,9 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
                     types.insert(rules::kProwlAnyType);
                 }
                 types.unite(rules::creatureTypeWords(event.facts));
+            }
+            if (history.combatDamageSources.size() < 512) {
+                history.combatDamageSources.append(hit);
             }
         }
     } else if (const QObject *victim = event.damagedCard.data()) {
