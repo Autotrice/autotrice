@@ -140,7 +140,7 @@ struct Parser
                                                 "WithCountersType",
                                                 "WithCountersAmount",
                                                 "AtEOTTrig",
-"AtEOTCondition",
+                                                "AtEOTCondition",
                                                 "MustAttackPlayer"};
         static const QSet<QString> clone = {"Choices",          "CloneTarget",     "Duration",
                                             "AddTypes",         "SetPower",        "SetToughness",
