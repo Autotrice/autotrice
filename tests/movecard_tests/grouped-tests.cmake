@@ -381,6 +381,7 @@ set(MOVECARD_GROUPED_TESTS
     train_t8_758_animate_keys_test
     t8_776_changezone_foretold_test
     train_t8_783_bid_life_test
+    train_t8_795_player_keyword_grants_test
     twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test

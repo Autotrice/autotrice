@@ -308,6 +308,9 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.hexproof = true;
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
+        } else if (keyword == QLatin1String("Protection from everything")) {
+            // CR 702.16j: every source, so no selector: an emblem or an unknown source is covered too.
+            out.everything = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
