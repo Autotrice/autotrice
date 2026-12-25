@@ -853,6 +853,20 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
                 return reason;
             }
+            if (gate.lkiNeedsFacts) {
+                // LKI: the card answers as it last was (CR 608.2h). No record for one of them: manual, never false.
+                for (const Server_Card *card : cards) {
+                    if (!ctx.remembered || !remembered || !ctx.remembered->lkiFacts.contains(card)) {
+                        return manual;
+                    }
+                    const rules::Match m = sel.matches(ctx.remembered->lkiFacts.value(card));
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                }
+                return {};
+            }
             for (const Server_Card *card : cards) {
                 const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
                 if (ctx.targetLastKnown && !gate.parentTarget &&
