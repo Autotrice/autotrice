@@ -500,6 +500,9 @@ struct CostPayResult
     QString reason;
     rules::PaymentPlan plan; ///< planned from the board (and the requested taps) on this call
     int commanderTax = 0;
+    /// the spend is the printed mana cost as written (no conversion, modifier, tax, convoke, kicker or alternative
+    /// cost), so Count$xColorPaid may split X by colour
+    bool spendMatchesPrintedCost = false;
     bool costMayChange = false; ///< a cost change the server can't compute is about (cost keyword, SetCost, conditional
                                 ///< or unreadable Reduce/RaiseCost); auto-pay is off
     QList<CostAdjustment> adjustments; ///< Reduce/RaiseCost statics applied; `plan.effectiveCost` includes them
