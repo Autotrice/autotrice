@@ -107,12 +107,15 @@ struct TriggerScope
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
+    bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
@@ -202,11 +205,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
 
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
-
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
 /// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
@@ -267,6 +265,11 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
 
+/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
+/// hosting zone) is not read; @p reasons (when given) gets why.
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
@@ -317,10 +320,12 @@ struct ActivationRestriction
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
         EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
+        Owner,               ///< `Player.Owner`: the owner of the permanent (Personal Incarnation)
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false) const;
+    bool
+    activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false, bool isOwner = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
@@ -329,6 +334,11 @@ struct ActivationRestriction
     /// limitText instead of being refused.
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 } // namespace rules
 

@@ -459,6 +459,55 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
     }
 }
 
+void Server_Player::unregisterCommander(Server_Card *card, GameEventStorage *ges)
+{
+    if (!commanders.contains(card)) {
+        return;
+    }
+    commanders.removeAll(card);
+    card->setCommander(false);
+    const int taxId = commanderTaxCounters.value(card, -1);
+    if (taxId != -1) {
+        removeCounterById(taxId, ges);
+    }
+    commanderTaxCounters.remove(card);
+    for (Server_AbstractPlayer *other : game->getPlayers()) {
+        auto *opponent = qobject_cast<Server_Player *>(other);
+        if (opponent && opponent != this) {
+            const int damageId = opponent->commanderDamageCounters.value(card, -1);
+            if (damageId != -1) {
+                opponent->removeCounterById(damageId, ges);
+            }
+            opponent->commanderDamageCounters.remove(card);
+        }
+    }
+}
+
+void Server_Player::removeCounterById(int counterId, GameEventStorage *ges)
+{
+    Server_Counter *counter = counters.value(counterId, nullptr);
+    if (!counter) {
+        return;
+    }
+    counters.remove(counterId);
+    delete counter;
+    syncRestrictedMana();
+    syncPersistentMana();
+    for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
+        for (auto it = links->begin(); it != links->end();) {
+            it = it.value() == counterId ? links->erase(it) : std::next(it);
+        }
+    }
+    for (auto it = detachedCommanderDamage.begin(); it != detachedCommanderDamage.end();) {
+        it = it.value() == counterId ? detachedCommanderDamage.erase(it) : std::next(it);
+    }
+    if (ges) {
+        Event_DelCounter event;
+        event.set_counter_id(counterId);
+        ges->enqueueGameEvent(event, playerId);
+    }
+}
+
 void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
@@ -941,6 +990,25 @@ struct ForetellStatics
     bool unknown = false; ///< a matching static the server can't price: pay the cost by hand
 };
 
+/// True when one of @p player's permanents changes what plotting costs (`ValidSpell$ Static.Plotting`, Doc Aurlock).
+/// The server doesn't work that price out, so the payment is left to the player.
+bool plotCostChanges(const rules::CardScriptLibrary &library, const Server_Player *player)
+{
+    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(library, permanent);
+        if (face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &st) {
+                return st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Static.Plotting"));
+            })) {
+            return true;
+        }
+    }
+    return false;
+}
+
 ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player)
 {
     ForetellStatics out;
@@ -993,7 +1061,8 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||
                     (mod.activator == rules::CostModifier::Activator::Opponent && participant != player);
-                if (mod.activator == rules::CostModifier::Activator::Remembered) {
+                if (mod.activator == rules::CostModifier::Activator::Remembered ||
+                    mod.activator == rules::CostModifier::Activator::EnchantedBy) {
                     out.unknown = true; // a remembered player is only known to an effect's static, not a printed one
                     continue;
                 }
@@ -1103,7 +1172,22 @@ void Server_Player::onCardsMoved(GameEventStorage &ges,
     if (!targetOwner) {
         return;
     }
+    QList<const Server_Card *> arrived;
     for (const Server_Card *card : movedCards) {
+        arrived.append(card);
+        // KW-MUTATE (CR 903.9a applies to each card): a merged permanent that just left the battlefield also put its
+        // components here; only the card that was on the battlefield is in movedCards.
+        const Server_Card::DepartedMerge &split = card->departedMerge;
+        if (startzone->getName() == ZoneNames::TABLE && split.zone == targetzone->getName() &&
+            split.hostChanges == card->getZoneChanges()) {
+            for (const Server_Card *component : targetzone->getCards()) {
+                if (split.newIds.contains(component->getId())) {
+                    arrived.append(component);
+                }
+            }
+        }
+    }
+    for (const Server_Card *card : std::as_const(arrived)) {
         if (card->isCommander() && targetOwner->ownsCommander(card)) {
             targetOwner->notifyCommanderZoneChange(card, targetzone, ges);
         }
@@ -1207,14 +1291,15 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     }
 
     // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
-    // their own main phase with an empty stack (a special action at sorcery speed), is plotted: the plot cost is
+    // their own main phase with an empty stack (a special action at sorcery speed), is plotted (not when the server
+    // exiles it to pay a cost or for an effect): the plot cost is
     // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
     // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
     // the cost and returns the card to hand. Any other move of the card ends it.
     if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
         targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
         targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
-        !card->isOfferedTrigger()) {
+        !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
@@ -1229,7 +1314,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     request.hasCost = true;
                     request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
                     request.cost = plot.cost;
-                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    const bool costChanges = plotCostChanges(*library, this);
+                    const CostPayResult paid =
+                        costChanges ? CostPayResult()
+                                    : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
                     Event_GameLogNotice notice;
                     notice.set_card_id(card->getId());
                     notice.set_zone_name(ZoneNames::EXILE);
@@ -1247,6 +1335,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         if (!paid.reason.isEmpty()) {
                             why.prepend(paid.reason);
                         }
+                        if (costChanges) {
+                            why << QStringLiteral("a plotting cost change applies");
+                        }
                         gaplog::recordGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
                                           QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
                                           QStringLiteral("activate"));
@@ -1256,6 +1347,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                               .toStdString());
                     }
                     ges.enqueueGameEvent(notice, playerId);
+                    game->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card); // Mode$ BecomesPlotted
                 }
             }
         }
@@ -1316,7 +1408,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         notice.set_card_name(card->getName().toStdString());
                     }
                     notice.set_reason(why.toStdString());
-                    ges.enqueueGameEvent(notice, playerId);
+                    game->enqueueRefusal(notice, playerId, nullptr, ges); // the reason says "a face-down spell" itself
                 }
                 { // SPELLCAST-ORIGINS: a cast from exile (foretell, madness, cascade, discover, adventure), the
                   // graveyard or the library is a cast just like one from hand or the command zone.
@@ -2803,7 +2895,7 @@ Server_Player::answerSpliceOffer(const PendingResolve &offer, const QStringList 
         }
     }
     game->closeSpliceOffer(offer.promptId, Event_PromptClosed::ANSWERED, QString(), ges);
-    spell->setSplicedCardIds(ids);
+    spell->setSplicedCardIds(ids, names);
     if (ids.isEmpty()) {
         return Response::RespOk;
     }
@@ -3055,14 +3147,19 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     game->pushResolveRecord(record);
     gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why,
                       QStringLiteral("resolve")); // GAP-LOG-2
-    Event_GameLogNotice event;
-    event.set_card_name(pending.cardName.toStdString());
-    event.set_card_id(card->getId());
-    event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-    event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
-                         .arg(warning, why)
-                         .toStdString());
-    ges.enqueueGameEvent(event, playerId);
+    // The warning can name a card too, so the whole text is checked.
+    game->enqueuePromptNotice(
+        pending,
+        QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack").arg(warning, why),
+        [&](const QString &cardName, const QString &reasonText) {
+            Event_GameLogNotice event;
+            event.set_card_name(cardName.toStdString());
+            event.set_card_id(card->getId());
+            event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            event.set_reason(reasonText.toStdString());
+            return event;
+        },
+        ges);
 }
 
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
@@ -3101,7 +3198,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
         return Response::RespContextError;
     }
     recordPersistentManaFromResolve(game, record, persistence);
@@ -3154,7 +3251,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     } else {
         event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
     }
-    ges.enqueueGameEvent(event, playerId);
+    game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
     return Response::RespOk;
 }
 
@@ -3275,7 +3372,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         qint64 sum = 0;
         for (int i = 0; i < cmd.amount_size(); ++i) {
             const qint32 amount = cmd.amount(i);
-            if (amount < 0 || amount > pending.spec.options[i].max) {
+            if (amount < pending.spec.options[i].minAmount || amount > pending.spec.options[i].max) {
                 return Response::RespContextError;
             }
             sum += amount;
@@ -3355,18 +3452,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             event.set_card_name(spellName.toStdString());
         }
         event.set_reason(why.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
     };
     // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
     // placeholder, and the named copy never leaves the private event.
-    const auto enqueueNotice = [&](Event_GameLogNotice event, const ResolveRecord &record, bool maySeeName) {
-        if (!record.spellNameHidden || !maySeeName) {
-            ges.enqueueGameEvent(event, playerId);
-            return;
-        }
-        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
-        event.set_card_name(QStringLiteral("a face-down spell").toStdString());
-        ges.enqueueGameEvent(event, -1, GameEventStorageItem::SendToOthers);
+    const auto enqueueNotice = [&](const Event_GameLogNotice &event, const ResolveRecord &record, bool maySeeName) {
+        game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve,
+                             record.spellNameHidden && maySeeName ? QStringLiteral("a face-down spell") : QString());
     };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
@@ -3531,7 +3623,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     if (!check.reason.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(check.reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, card, ges);
         return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
     // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
@@ -3543,7 +3635,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                               forbidden, QStringLiteral("activate"));
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             event.set_reason(forbidden.toStdString());
-            ges.enqueueGameEvent(event, playerId);
+            game->enqueueRefusal(event, playerId, card, ges);
             return Response::RespContextError;
         }
     }
@@ -3569,7 +3661,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                               why.join(QStringLiteral("; ")),
                               QStringLiteral("cost")); // GAP-LOG-3
             event.set_reason(why.join(QStringLiteral("; ")).toStdString());
-            ges.enqueueGameEvent(event, playerId);
+            game->enqueueRefusal(event, playerId, card, ges);
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
@@ -4102,7 +4194,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_card_id(card->getId());
         event.set_reason(result.reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, card, ges);
         return result.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
 
@@ -4177,8 +4269,13 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    Server_CardZone *table = zones.value(ZoneNames::TABLE);
-    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    // The battlefield, or the hand or graveyard for an ability activated from there (`ActivationZone$`).
+    const QString zoneName = cmd.has_zone() ? QString::fromStdString(cmd.zone()) : QString(ZoneNames::TABLE);
+    if (zoneName != ZoneNames::TABLE && zoneName != ZoneNames::HAND && zoneName != ZoneNames::GRAVE) {
+        return Response::RespContextError;
+    }
+    Server_CardZone *sourceZone = zones.value(zoneName);
+    Server_Card *card = sourceZone ? sourceZone->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return Response::RespNameNotFound;
     }
@@ -4190,7 +4287,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         refusal.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
         refusal.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
         refusal.set_reason(forbidden.toStdString());
-        ges.enqueueGameEvent(refusal, playerId);
+        game->enqueueRefusal(refusal, playerId, card, ges);
         return Response::RespContextError;
     }
     QStringList choice;
@@ -4265,7 +4362,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
             rc.setResponseExtension(re);
             event.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
             event.set_reason(result.reason.toStdString());
-            ges.enqueueGameEvent(event, playerId);
+            game->enqueueRefusal(event, playerId, card, ges);
             return result.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
         case ManaTapResult::Done:
             break;
@@ -4304,7 +4401,8 @@ Server_Player::cmdUndoMana(const Command_UndoMana & /*cmd*/, ResponseContainer &
     if (!reason.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
         event.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        // A permanent tapped for the mana may be face down.
+        game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
         return Response::RespContextError;
     }
     manaHistory.removeLast();
@@ -4411,6 +4509,20 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             rc.setResponseExtension(re);
             return Response::RespContextError;
         }
+        if (!game->getPendingResolve() && previewZone.isEmpty() && spell->getExtraCostChoice() < 0 &&
+            !spell->getFaceDown() && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
+            // A required "sacrifice or discard" question that was lost (another question was open, it timed out or it
+            // was cancelled) is asked again.
+            const rules::CardScriptLibrary *scripts = game->getRoom()->getServer()->getCardScriptLibrary();
+            const serverrules::FaceChoice chosen =
+                scripts ? serverrules::chooseFace(*scripts, spell) : serverrules::FaceChoice();
+            if (chosen) {
+                const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(chosen.script->faces[chosen.face]);
+                if (extra.isSupported() && !extra.optional) {
+                    openCastChoice(spell, ges);
+                }
+            }
+        }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
                 auto *re = new Response_PayCost;
@@ -4473,10 +4585,31 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const QString &castFrom = spell->getCastFromZone();
         const bool alreadyCounted =
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
+        // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
+        // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
+        const QString faceBeforeChecks = spell->getActiveFace();
+        bool faceSwapped = false;
+        if (request.altCost && !spell->getFaceDown()) {
+            const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
+            if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
+                chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
+                const QList<rules::AlternativeCostStatic> alts =
+                    rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
+                if (alts.size() == 1 && alts.first().castBack) {
+                    spell->setActiveFace(chosenFace.script->faces[1].name);
+                    serverrules::invalidateActiveEvalCache(game);
+                    faceSwapped = true;
+                }
+            }
+        }
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
             why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
                                                  request.hasX ? request.x : -1); // FLASH-TIMING
+        }
+        if (faceSwapped) {
+            spell->setActiveFace(faceBeforeChecks);
+            serverrules::invalidateActiveEvalCache(game);
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
@@ -4486,7 +4619,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 refusal.set_card_name(spell->getName().toStdString());
             }
             refusal.set_reason(why.toStdString());
-            ges.enqueueGameEvent(refusal, playerId);
+            game->enqueueRefusal(refusal, playerId, nullptr, ges); // the reason says "a face-down spell" itself
             // The reason also rides the response, so a caller that reads only it (not the game log) is told why.
             auto *refused = new Response_PayCost;
             refused->set_paid(false);
@@ -4541,7 +4674,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         re->set_x_paid(result.xValue);
     }
     if (result.kickCharged) {
-        re->set_kicks_paid(result.kicksValue);
+        re->set_kicks_paid(result.repeatedCostCharged ? result.repeatedCostValue : result.kicksValue);
     }
     if (result.buybackCharged) {
         re->set_buyback_paid(true);
@@ -4866,6 +4999,16 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
+        if (saddling) {
+            // "A creature that saddled it this turn": remembered on the creature for the turn, put back on undo.
+            const int epoch = game->getTurnEpoch();
+            record.saddlersBefore.append({member->getId(), member->getSaddlerEpoch(), member->getSaddledMountIds()});
+            QList<int> mounts = member->getSaddlerEpoch() == epoch ? member->getSaddledMountIds() : QList<int>();
+            if (!mounts.contains(vehicle->getId())) {
+                mounts.append(vehicle->getId());
+            }
+            member->setSaddlerRecord(epoch, mounts);
+        }
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
@@ -4990,7 +5133,7 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
     const QString notPaid =
         result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
     notice.set_reason(QStringLiteral("the alternative cost was not paid: %1").arg(notPaid).toStdString());
-    ges.enqueueGameEvent(notice, playerId);
+    game->enqueueRefusal(notice, playerId, spell, ges);
     return Response::RespContextError;
 }
 

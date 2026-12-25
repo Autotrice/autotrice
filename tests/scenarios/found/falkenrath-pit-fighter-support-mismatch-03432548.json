@@ -1,0 +1,144 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Forest",
+        "Falkenrath Pit Fighter",
+        "Mountain",
+        "Island"
+    ],
+    "name": "falkenrath-pit-fighter-support-mismatch-03432548",
+    "origin": "found by sim_runner --probe-card \"Falkenrath Pit Fighter\" --policy first --seed 1: support_mismatch (ability 0 \"1 R Discard<1/Card> Sac<1/Vampire>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Falkenrath Pit Fighter"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 11
+    },
+    "steps": [
+        {
+            "card": "Falkenrath Pit Fighter",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Falkenrath Pit Fighter",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Falkenrath Pit Fighter",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Falkenrath Pit Fighter",
+            "do": "resolve"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Falkenrath Pit Fighter",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "03432548 support_mismatch (Falkenrath Pit Fighter): ability \" R Discard</Card> Sac</Vampire>\" refused, code"
+}

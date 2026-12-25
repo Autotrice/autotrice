@@ -98,6 +98,16 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         maxFields = 3;
     } else if (name == QLatin1String("Multikicker")) {
         spec.kind = Multikicker;
+    } else if (name == QLatin1String("RepeatedCost")) {
+        spec.kind = RepeatedCost; // PSEUDO-KICKER: not a kick
+    } else if (name == QLatin1String("Squad")) {
+        spec.kind =
+            Multikicker; // SQUAD (CR 702.157): Multikicker's count; the ETB trigger copies the creature that often
+    } else if (name == QLatin1String("Offspring")) {
+        spec.kind =
+            Kicker; // OFFSPRING (CR 702.175): Kicker's single optional payment; the ETB trigger makes a 1/1 copy
+    } else if (name == QLatin1String("Replicate")) {
+        spec.kind = Replicate; // REPLICATE: Multikicker's count, kept apart from the kick count
     } else if (name == QLatin1String("Buyback")) {
         spec.kind = Buyback;
     } else if (name == QLatin1String("Morph")) {
@@ -131,6 +141,10 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Aftermath; // KW-AFTERMATH
     } else if (name == QLatin1String("Plot")) {
         spec.kind = Plot; // KW-PLOT
+    } else if (name == QLatin1String("Disturb")) {
+        spec.kind = Disturb; // CR 702.146
+    } else if (name == QLatin1String("More Than Meets the Eye")) {
+        spec.kind = MoreThanMeetsTheEye; // CR 702.162
     } else if (name == QLatin1String("Splice")) {
         spec.kind = Splice; // SPLICE: an additional cost of the spell it is spliced onto
     } else {
@@ -182,6 +196,22 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
                 break;
             }
         }
+    }
+
+    // SQUAD / OFFSPRING: only a mana cost is charged; a non-mana Squad cost (ExileFromGrave, Discard) needs counted
+    // picks and stays manual.
+    if ((name == QLatin1String("Squad") || name == QLatin1String("Offspring")) && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("squad:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // REPLICATE: only a mana cost is charged n times; another part (PayEnergy, a tap or discard pick) stays manual.
+    if (spec.kind == Replicate && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("replicate:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // PSEUDO-KICKER: as Replicate, only a mana cost is charged n times.
+    if (spec.kind == RepeatedCost && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("repeatedcost:cost:") + spec.cost.parts.first().kind);
     }
 
     // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
@@ -317,6 +347,75 @@ ModeOrTargetCost ModeOrTargetCost::firstSupported(const CardFace &face, Kind wan
     return ModeOrTargetCost();
 }
 
+namespace
+{
+/// The button text of one option of an additional-cost choice: "Sacrifice a creature", "Pay {3}{B}". A cost it has no
+/// words for keeps its script text.
+QString extraCostLabel(const Cost &cost, const QString &text)
+{
+    if (cost.parts.isEmpty()) {
+        QString mana;
+        for (const QString &symbol : text.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            mana += QLatin1Char('{') + symbol + QLatin1Char('}');
+        }
+        return QStringLiteral("Pay ") + mana;
+    }
+    if (cost.parts.size() != 1 || !cost.mana.shards.isEmpty() || cost.tap || cost.untap) {
+        return text;
+    }
+    const CostPart &part = cost.parts.first();
+    if (part.kind == QLatin1String("Forage")) {
+        return part.kind;
+    }
+    if (part.kind == QLatin1String("Blight")) {
+        return QStringLiteral("Blight %1").arg(part.amountText);
+    }
+    if (part.kind == QLatin1String("PayLife")) {
+        return QStringLiteral("Pay %1 life").arg(part.amountText);
+    }
+    QString what = part.description.trimmed();
+    if (what.isEmpty()) {
+        what = part.selector.trimmed();
+        if (what.contains(QLatin1Char('.')) || what.contains(QLatin1Char(';'))) {
+            return text;
+        }
+        static const QSet<QString> plain = {"Card",        "Permanent", "Creature",     "Artifact",
+                                            "Enchantment", "Land",      "Planeswalker", "Instant"};
+        if (plain.contains(what)) {
+            what = what.toLower();
+        }
+    }
+    if (what.isEmpty() || part.amount < 1) {
+        return text;
+    }
+    if (part.amount == 1) {
+        const bool vowel = QStringLiteral("aeiou").contains(what.at(0).toLower());
+        what = (vowel ? QStringLiteral("an ") : QStringLiteral("a ")) + what;
+    } else {
+        what = QStringLiteral("%1 %2s").arg(part.amount).arg(what);
+    }
+    if (part.kind == QLatin1String("Sac")) {
+        return QStringLiteral("Sacrifice ") + what;
+    }
+    if (part.kind == QLatin1String("Discard")) {
+        return QStringLiteral("Discard ") + what;
+    }
+    if (part.kind == QLatin1String("Reveal")) {
+        return QStringLiteral("Reveal %1 from your hand").arg(what);
+    }
+    if (part.kind == QLatin1String("Behold")) {
+        return QStringLiteral("Behold ") + what;
+    }
+    if (part.kind == QLatin1String("tapXType")) {
+        return QStringLiteral("Tap %1 you control").arg(what);
+    }
+    if (part.kind == QLatin1String("ExileFromGrave")) {
+        return QStringLiteral("Exile %1 from your graveyard").arg(what);
+    }
+    return text;
+}
+} // namespace
+
 ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
 {
     ExtraCostChoice out;
@@ -330,7 +429,7 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         out.has = true;
         out.optional = true;
         out.options.append(cost);
-        out.texts.append(text);
+        out.texts.append(extraCostLabel(cost, text));
         out.reasons.append(extraCostOptionProblems(cost));
         out.options.append(Cost());
         out.texts.append(QStringLiteral("Don't pay"));
@@ -384,7 +483,7 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
             const QString text = fields.at(i).trimmed();
             const Cost cost = Cost::parse(text);
             out.options.append(cost);
-            out.texts.append(text);
+            out.texts.append(extraCostLabel(cost, text));
             out.reasons.append(extraCostOptionProblems(cost));
         }
     }
@@ -457,6 +556,18 @@ ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link)
     return result;
 }
 
+bool hasOwnCollectEvidenceCost(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (s.api == QLatin1String("OptionalCost") &&
+            s.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            s.param(QStringLiteral("Cost")).trimmed().startsWith(QLatin1String("CollectEvidence<"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool readsOptionalCostPaid(const CardFace &face)
 {
     bool ownCost = false;
@@ -478,8 +589,9 @@ bool readsOptionalCostPaid(const CardFace &face)
             }
         }
     }
+    const bool evidence = hasOwnCollectEvidenceCost(face);
     for (const QString &svar : face.svars) {
-        if (reads(svar)) {
+        if (reads(svar) || (evidence && svar.trimmed() == QLatin1String("Collected$Amount"))) {
             return true;
         }
     }
@@ -494,7 +606,7 @@ bool readsBargainedState(const CardFace &face)
     }
     const auto reads = [](const QString &text) {
         return text.contains(QLatin1String("Condition$ Bargain")) || text.contains(QLatin1String("Bargained")) ||
-               text.contains(QLatin1String("+bargained"));
+               text.contains(QLatin1String("Count$Bargain.")) || text.contains(QLatin1String("+bargained"));
     };
     for (const ScriptAbility &a : face.abilities) {
         for (const auto &pair : a.params) {
@@ -593,7 +705,11 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     }
     // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
     // channel cards, Gideon's Memorial): the source pays for itself.
-    if (allowSelf && (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard) &&
+    // `ExileFromGrave<1/CARDNAME>` (Scavenge, Embalm, Eternalize): the card exiles itself from the graveyard it is
+    // activated from.
+    if (allowSelf &&
+        (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
+         pick.kind == AltCostPick::ExileFromGrave) &&
         selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
@@ -737,15 +853,51 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
+    out.bestow = line.param(QStringLiteral("Bestow")).trimmed() == QLatin1String("True");
+    out.warp = line.param(QStringLiteral("Warp")).trimmed() == QLatin1String("True");
+    out.prototype = line.param(QStringLiteral("Prototype")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
-    static const QStringList known = {
-        "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
-        "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
-        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
-        "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "CastMode"};
+    if (line.has(QStringLiteral("CastFace"))) {
+        // Only the back face is a face a cast can be made as (CR 712.11 / 702.146a).
+        if (line.param(QStringLiteral("CastFace")).trimmed() == QLatin1String("Back")) {
+            out.castBack = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:CastFace"));
+        }
+    }
+    out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
+    static const QStringList known = {"Mode",
+                                      "ValidSA",
+                                      "ValidCard",
+                                      "ValidPlayer",
+                                      "Cost",
+                                      "EffectZone",
+                                      "Description",
+                                      "IsPresent",
+                                      "PresentCompare",
+                                      "PresentZone",
+                                      "Condition",
+                                      "CheckSVar",
+                                      "SVarCompare",
+                                      "CheckSecondSVar",
+                                      "SecondSVarCompare",
+                                      "Evoke",
+                                      "Emerge",
+                                      "Blitz",
+                                      "Overload",
+                                      "Awaken",
+                                      "StackDescription",
+                                      "Dash",
+                                      "Impending",
+                                      "Mutate",
+                                      "Bestow",
+                                      "Prototype",
+                                      "Warp",
+                                      "CastMode",
+                                      "CastFace",
+                                      "ManaRestriction"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -765,6 +917,14 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         }
     }
     out.castMode = line.param(QStringLiteral("CastMode")).trimmed();
+    if (line.has(QStringLiteral("ManaRestriction"))) {
+        // The spell's mana may come only from the named sources; the payer taps just those (never floating mana).
+        out.manaRestriction =
+            SpendSourceRule::parse(line.param(QStringLiteral("ManaRestriction")), false, QStringLiteral("All"));
+        for (const QString &why : out.manaRestriction.reasons) {
+            out.reasons.append(QStringLiteral("param:ManaRestriction:") + why);
+        }
+    }
     out.forOtherSpells = validSA != QLatin1String("Spell.Self") &&
                          line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self");
     if (line.has(QStringLiteral("ValidCard")) &&
@@ -828,6 +988,15 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     if (mode == QLatin1String("Dash")) {
         return dash;
     }
+    if (mode == QLatin1String("Bestow")) {
+        return bestow;
+    }
+    if (mode == QLatin1String("Warp")) {
+        return warp;
+    }
+    if (mode == QLatin1String("Prototype")) {
+        return prototype;
+    }
     if (mode == QLatin1String("Surge")) {
         return surge;
     }
@@ -861,6 +1030,13 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
         } else if (spec.kind == AltCastSpec::Harmonize) {
             alt.harmonize = true;
             alt.effectZone = QStringLiteral("Graveyard");
+        } else if (spec.kind == AltCastSpec::Disturb || spec.kind == AltCastSpec::MoreThanMeetsTheEye) {
+            // Cast as the back face for the cost: Disturb from a graveyard, More Than Meets the Eye from hand.
+            alt.castBack = true;
+            alt.castMode =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Disturb") : QStringLiteral("MoreThanMeetsTheEye");
+            alt.effectZone =
+                spec.kind == AltCastSpec::Disturb ? QStringLiteral("Graveyard") : QStringLiteral("Hand,Command");
         } else if (spec.kind == AltCastSpec::Sneak) {
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).
@@ -1051,6 +1227,12 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
     } else if (part.kind == QLatin1String("Reveal")) {
         out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
+        const QString selector = part.selector.trimmed();
+        if (selector == QLatin1String("Hand") || selector == QLatin1String("SameColor")) {
+            // "Reveal your hand" / "two cards that share a color": not a card filter; the player reveals them.
+            reasons.append(QStringLiteral("cost:Reveal:") + selector);
+            return false;
+        }
     } else if (part.kind == QLatin1String("Behold")) {
         out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
     } else if (part.kind == QLatin1String("Unattach") &&

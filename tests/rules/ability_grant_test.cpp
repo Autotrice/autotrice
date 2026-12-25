@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -443,6 +444,51 @@ TEST(AbilityGrant, PlayPanharmoniconAndReplacementGrants)
                                 "SVar:T:Mode$ Continuous | Affected$ Card.Self | AddType$ Artifact\n");
     EXPECT_FALSE(grantOf(other).playStatics);
     EXPECT_FALSE(grantOf(other).panharmoniconStatics);
+}
+
+// CR 605.1a: a Mana line that targets, or a loyalty one, is granted as an activated ability, not a mana ability.
+TEST(AbilityGrant, AGrantedManaLineThatIsNoManaAbilityIsAnActivatedAbility)
+{
+    const char *targeting = "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ A\n"
+                            "SVar:A:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ B\n"
+                            "SVar:B:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n";
+    const char *loyalty = "S:Mode$ Continuous | Affected$ Planeswalker.YouCtrl | AddAbility$ A\n"
+                          "SVar:A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n";
+    for (const char *body : {targeting, loyalty}) {
+        const CardFace f = lord(body);
+        const AbilityGrant g = grantOf(f);
+        EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+        EXPECT_TRUE(g.manaAbilities.isEmpty()) << body;
+        EXPECT_EQ(g.activatedAbilities, QStringList({"A"})) << body;
+    }
+    const CardFace plain = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ A\n"
+                                "SVar:A:AB$ Mana | Cost$ T | Produced$ G\n");
+    EXPECT_EQ(grantOf(plain).manaAbilities, QStringList({"A"}));
+    EXPECT_TRUE(grantOf(plain).activatedAbilities.isEmpty());
+    EXPECT_FALSE(grantedActivationRuns(plain, grantedAbilityLine(plain, QStringLiteral("A")), true));
+}
+
+// The stack path has no ManaReflected resolver: such a line that is no mana ability is refused, not half-run.
+TEST(AbilityGrant, AGrantedReflectedManaLineThatTargetsIsRefused)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ A\n"
+                            "SVar:A:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | "
+                            "ReflectProperty$ Is | SubAbility$ B\n"
+                            "SVar:B:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n");
+    EXPECT_FALSE(grantOf(f).supported());
+}
+
+// An Effect's `Abilities$` carries a targeting Mana line as an activated ability of the effect object.
+TEST(AbilityGrant, AnEffectCarriesAManaLineThatTargets)
+{
+    const CardFace f = face("Name:Test Idol\nManaCost:2\nTypes:Artifact\n"
+                            "A:AB$ Effect | Cost$ T | Duration$ Permanent | Abilities$ A\n"
+                            "SVar:A:AB$ Mana | Cost$ 1 | ActivationZone$ Command | Produced$ C | SubAbility$ B\n"
+                            "SVar:B:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n");
+    const FaceSupport support = checkSupport(f);
+    for (const AbilitySupport &ability : support.abilities) {
+        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(",").toStdString();
+    }
 }
 
 // CR 605.1a: a loyalty ability that adds mana is no mana ability, so `GainsValidAbilities$` sorts it as such.

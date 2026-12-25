@@ -135,6 +135,16 @@ const char *kScripts[][2] = {
     {"tetherfx", "Name:Test Tether Fx\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | StaticAbilities$ Pump | "
                  "Duration$ UntilHostLeavesPlay\n"
                  "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    // CR 114.3: an emblem made by an MDFC's back face (Lukka, Wayward Bonder) outlives the card leaving the battlefield
+    {"emblemmdfc", "Name:Test Emblem Front\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                   "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Emblem Back\nTypes:Legendary Planeswalker\n"
+                   "Loyalty:7\nSVar:EntersTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                   "ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Ping\n"
+                   "SVar:Ping:DB$ GainLife | LifeAmount$ 1\n"},
+    // an MDFC whose face resolves an emblem: the entry records the face (faceScript / faceName)
+    {"charttermdfc", "Name:Test Charter Mdfc\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | "
+                     "Duration$ Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                     "AddToughness$ 1\n\nALTERNATE\n\nName:Test Charter Mdfc Back\nTypes:Land\n"},
 };
 
 std::string makeDeck()
@@ -142,7 +152,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bond", "Test Charter", "Test Lease", "Test Gift", "Test Totem", "Test Idol",
                              "Test Shrine", "Test Relay", "Test Dawn", "Test Skirmish", "Test Tether", "Test Relay Fx",
-                             "Test Dawn Fx", "Test Tether Fx"}) {
+                             "Test Dawn Fx", "Test Tether Fx", "Test Emblem Front", "Test Charter Mdfc"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -503,6 +513,80 @@ TEST_F(DurationEffectsTest, AnEmblemSurvivesEveryTurnEnd)
     advance(7);
     EXPECT_TRUE(hasStatic(emblem));
     EXPECT_FALSE(hasStatic(plain));
+}
+
+TEST_F(DurationEffectsTest, AnEmblemKeepsTheBackFaceOfAnMdfcSourceThatLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Emblem Front", ZoneNames::GRAVE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(walker->getActiveFace().isEmpty()); // leaving the battlefield reset the face
+    EffectStatic unrecorded = staticEmblem(walker, 0);
+    unrecorded.triggers = {"EntersTrig"};
+    EffectStatic recorded = unrecorded;
+    recorded.faceScript = "Test Emblem Front";
+    recorded.faceName = "Test Emblem Back";
+    const rules::CardScriptLibrary &library = server.library;
+
+    const int first = game->addEffectStatic(unrecorded);
+    EXPECT_TRUE(serverrules::effectTriggerSources(game, library).isEmpty())
+        << "the front face has no such trigger: the emblem is lost without the recorded face";
+    game->removeEffectStaticById(first);
+    game->addEffectStatic(recorded);
+    const auto sources = serverrules::effectTriggerSources(game, library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first().face->name, QString("Test Emblem Back"));
+}
+
+TEST_F(DurationEffectsTest, AnMdfcEmblemTriggerOffersTheBackFaceAfterTheSourceLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Emblem Front", ZoneNames::GRAVE);
+    ASSERT_NE(walker, nullptr);
+    EffectStatic emblem = staticEmblem(walker, 0);
+    emblem.triggers = {"EntersTrig"};
+    emblem.faceScript = "Test Emblem Front";
+    emblem.faceName = "Test Emblem Back";
+    game->addEffectStatic(emblem);
+    const auto sources = serverrules::effectTriggerSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first().sourceActiveFace, QString("Test Emblem Back"));
+    // A creature entering offers the emblem's trigger; the offer token must carry the back face (CR 114.3), or the
+    // trigger's SVar is looked up on the front face and the offer cannot be targeted or resolved.
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    int index = -1;
+    for (int i = 0; i < deck->getCards().size(); ++i) {
+        if (deck->getCards()[i]->getName() == "Test Bear") {
+            index = i;
+            break;
+        }
+    }
+    ASSERT_GE(index, 0);
+    CardToMove move;
+    move.set_card_id(index);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+    game->offerTriggers(ges);
+    bool found = false;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            found = true;
+            EXPECT_EQ(card->getActiveFace(), QString("Test Emblem Back"));
+        }
+    }
+    EXPECT_TRUE(found) << "the emblem's trigger was not offered";
+}
+
+TEST_F(DurationEffectsTest, UndoOfAnMdfcEmblemTakesTheRecordedFaceEntryBack)
+{
+    startGame();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Charter Mdfc", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(staticCount(), 1);
+    ASSERT_EQ(game->getEffectStatics().first().faceScript, QString("Test Charter Mdfc"));
+    ASSERT_FALSE(game->getEffectStatics().first().faceName.isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(staticCount(), 0) << "entryOf must restore faceScript/faceName so the entry compares equal";
 }
 
 TEST_F(DurationEffectsTest, UndoOfAnEffectTakesBackEntriesOfEveryLifetime)

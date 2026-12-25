@@ -105,6 +105,26 @@ const char *kScripts[][2] = {
                  "Description$ Remove an echo counter instead.\n"
                  "SVar:Counters:DB$ RemoveCounter | Defined$ EffectSource | CounterType$ ECHO | CounterNum$ Y\n"
                  "SVar:Y:ReplaceCount$DamageAmount\n"},
+    // The Soltari Guerrillas shape without its combat filter: the next time the creature would deal damage to an
+    // opponent, it deals that damage to the remembered creature (here itself) instead.
+    {"ox", "Name:Test Ox\nManaCost:3 G\nTypes:Creature Ox\nPT:2/6\n"},
+    {"turn", "Name:Test Turn\nManaCost:W\nTypes:Instant\n"
+             "A:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ImprintCards$ ThisTargetedCard | "
+             "ReplacementEffects$ RTurn\n"
+             "SVar:RTurn:Event$ DamageDone | ValidSource$ Card.IsImprinted | ValidTarget$ Opponent | "
+             "ReplaceWith$ DBTurn | Description$ It deals that damage to itself instead.\n"
+             "SVar:DBTurn:DB$ DealDamage | CombatDamage$ True | NumDmg$ TurnX | Defined$ Remembered | "
+             "DamageSource$ Imprinted\n"
+             "SVar:TurnX:ReplaceCount$DamageAmount\n"},
+    // The targeted creature deals 1 damage to each opponent, once or in two separate damage events.
+    {"kick", "Name:Test Kick\nManaCost:R\nTypes:Instant\n"
+             "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBKick\n"
+             "SVar:DBKick:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1 | DamageSource$ Targeted\n"},
+    {"twokick", "Name:Test Two Kick\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBKick\n"
+                "SVar:DBKick:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1 | DamageSource$ Targeted | "
+                "SubAbility$ DBAgain\n"
+                "SVar:DBAgain:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1 | DamageSource$ Targeted\n"},
 };
 
 std::string makeDeck()
@@ -114,6 +134,10 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Echo Ward", "main");
+        deck.addCard("Test Ox", "main");
+        deck.addCard("Test Turn", "main");
+        deck.addCard("Test Kick", "main");
+        deck.addCard("Test Two Kick", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -259,7 +283,14 @@ protected:
     /// Casts a Test Bolt from @p caster at @p target and resolves it.
     Response::ResponseCode bolt(Server_Player *caster, Server_ArrowTarget *target, GameEventStorage &ges)
     {
-        Server_Card *spell = put(caster, "Test Bolt", ZoneNames::STACK);
+        return cast(caster, "Test Bolt", target, ges);
+    }
+
+    /// Casts @p name from @p caster at @p target and resolves it.
+    Response::ResponseCode
+    cast(Server_Player *caster, const char *name, Server_ArrowTarget *target, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(caster, name, ZoneNames::STACK);
         EXPECT_EQ(arrow(caster, spell, target), Response::RespOk);
         return resolve(caster, spell, ges);
     }
@@ -399,6 +430,47 @@ TEST_F(DamageReplacementHeldTest, EffectHeldChainRemovesEchoCountersFromNonComba
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(echoCounters(ward), 8);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+// "The next time": one noncombat damage event is redirected for every player it would hit, then the Effect is used up
+// and the next event is dealt normally. Undo puts the Effect back.
+TEST_F(DamageReplacementHeldTest, OnceOnlyRedirectIsUsedUpByNonCombatDamageAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *ox = put(players[0], "Test Ox");
+    ASSERT_NE(ox, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Turn", ox, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(cast(players[0], "Test Kick", ox, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(ox->getDamage(), 2) << "the damage meant for both opponents";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "used up";
+    ASSERT_EQ(cast(players[0], "Test Kick", ox, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[2]), 39);
+    EXPECT_EQ(ox->getDamage(), 2);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(ox->getDamage(), 0);
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the Effect is back";
+}
+
+// Two damage events of one spell: only the first is redirected.
+TEST_F(DamageReplacementHeldTest, OnceOnlyRedirectCoversOnlyTheFirstDamageOfASpell)
+{
+    startGame();
+    Server_Card *ox = put(players[0], "Test Ox");
+    ASSERT_NE(ox, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Turn", ox, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(cast(players[0], "Test Two Kick", ox, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(ox->getDamage(), 2);
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[2]), 39);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 } // namespace

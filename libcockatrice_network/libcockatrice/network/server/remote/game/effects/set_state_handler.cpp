@@ -24,6 +24,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 
+#include <QRegularExpression>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -43,6 +44,8 @@ namespace
 const QString kFamily = QStringLiteral("SetState");
 
 // Undo data of a TurnFaceDown step. A step without kTurnedDown is a change of the active face.
+const QString kTurnUpStage = QStringLiteral("TurnUpStage");
+const QString kTurnUpCtrl = QStringLiteral("TurnUpCtrl");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
@@ -58,6 +61,18 @@ const QString kMeldFollowed = QStringLiteral("meldFollowed");
 const QString kUnlockDoors = QStringLiteral("unlockDoors");
 const QString kDoorFaceBefore = QStringLiteral("doorFaceBefore");
 const QString kDoorFaceAfter = QStringLiteral("doorFaceAfter");
+const QString kCopyOf = QStringLiteral("copyOf"); // the copy that ended as the permanent was turned face down
+const QString kCopyMods = QStringLiteral("copyMods");
+const QString kCopyNote = QStringLiteral("copyNote");
+const QString kCopyBefore = QStringLiteral("copyBefore");
+const QString kCopyBeforeMods = QStringLiteral("copyBeforeMods");
+const QString kCopyBeforeNote = QStringLiteral("copyBeforeNote");
+
+/// A copy that lasts until the permanent is turned face down (Vesuvan Shapeshifter).
+bool copyEndsFaceDown(const Server_Card *card)
+{
+    return card->isTempCopy() && card->getTempCopyUntilPlayer() == -2;
+}
 
 /// `FaceDownSetType$` beyond the face-down "Creature": the types the set-types buff adds (empty when there are none).
 QStringList faceDownSetTypes(const rules::SetStateSpec &spec)
@@ -69,6 +84,51 @@ QStringList faceDownSetTypes(const rules::SetStateSpec &spec)
     }
     return {};
 }
+
+/// `RevealFirst$ True`: shows a face-down permanent's card to every player. Nothing moves, so there is nothing to
+/// undo.
+class RevealCardEffect : public PlannedEffect
+{
+public:
+    RevealCardEffect(Server_AbstractPlayer *_controller, Server_Card *_card) : controller(_controller), card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            return; // it left the battlefield since the plan
+        }
+        controller->revealCards(table, {card}, {card->getId()}, false, -1, false, ges);
+    }
+
+private:
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+};
+
+/// Tells the players why one of several targets was left as it is.
+class SkippedNoticeEffect : public PlannedEffect
+{
+public:
+    SkippedNoticeEffect(Server_Player *_caster, Server_Card *_card, QString _reason)
+        : caster(_caster), card(_card), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        if (caster) {
+            effecthandlers::emitManualEnterNotice(ges, caster->getPlayerId(), card, reason);
+        }
+    }
+
+private:
+    Server_Player *caster;
+    Server_Card *card;
+    QString reason;
+};
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -150,6 +210,15 @@ public:
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
+        if (copyEndsFaceDown(card)) {
+            // Turning it face down ends the copy, so undo needs what it was copying.
+            undoStep.data.insert(kCopyOf, card->getCopyOf());
+            undoStep.data.insert(kCopyMods, QVariant::fromValue(card->getCopyMods()));
+            undoStep.data.insert(kCopyNote, card->getAnnotation());
+            undoStep.data.insert(kCopyBefore, card->getTempBeforeCopyOf());
+            undoStep.data.insert(kCopyBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
+            undoStep.data.insert(kCopyBeforeNote, card->getTempBeforeNote());
+        }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -175,6 +244,7 @@ private:
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = card->getId();
         buff.addTypes = setTypes;
+        buff.whileFaceDown = true;
         buff.duration = serverrules::Duration::permanent();
         buff.sourceName = sourceName;
         const QList<EndOfTurnBuff> buffs{buff};
@@ -221,6 +291,12 @@ public:
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
+        for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+            if (buff.whileFaceDown && buff.targetPlayerId == undoStep.playerId &&
+                buff.targetCardId == undoStep.cardId) {
+                undoStep.endedBuffs.append(buff); // the flip ends it; undo gives it back
+            }
+        }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -288,8 +364,9 @@ public:
             leave.leftBattlefield.append(effectsupport::snapshotCard(half, playerId, playerId, ZoneNames::EXILE, 0));
             for (Server_Card *attached : half->getAttachedCards()) {
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
-                    leave.detachedAttachments.append(
-                        {attached->getZone()->getPlayer()->getPlayerId(), attached->getId(), playerId, half->getId()});
+                    leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(),
+                                                      attached->getId(), playerId, half->getId(),
+                                                      attached->isBestowed()});
                 }
             }
         }
@@ -535,7 +612,18 @@ public:
             return QStringLiteral("this change of state is done by hand");
         }
         QList<EffectTarget> subjects;
-        if (!spec.choices.isEmpty()) {
+        // The second half of a revealed optional turn-up: the card was shown by the first half, the caster is asked
+        // now.
+        const bool staged = link.has(kTurnUpStage);
+        if (staged) {
+            Server_Player *owner = findLivePlayer(ctx.game, link.param(kTurnUpCtrl).toInt());
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(link.param(kTurnUpStage).toInt()) : nullptr;
+            if (!card || !card->getFaceDown()) {
+                return {}; // gone or already face up: nothing left to turn up
+            }
+            subjects.append({nullptr, card, owner});
+        } else if (!spec.choices.isEmpty()) {
             // SETSTATE-CHOICES: the caster picks the face-down permanent; the turn-up checks below still apply.
             EffectTarget picked;
             if (const QString reason = planChoicesTurnUp(link, spec, ctx, picked); !reason.isEmpty()) {
@@ -576,6 +664,9 @@ public:
             subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
         QList<std::shared_ptr<PlannedEffect>> planned;
+        // `Defined$ Valid <selector>` names every matching permanent: one with no face to turn to is simply skipped.
+        const bool selectorSet = spec.target == rules::SetStateSpec::Other &&
+                                 rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::ValidCards;
         // Plans one permanent of the link: nothing to do or planned is an empty string, a permanent that can't be
         // turned over is its reason. The caller decides whether that reason refuses the whole effect.
         const auto planOne = [&](const EffectTarget &subject) -> QString {
@@ -616,19 +707,90 @@ public:
             }
             if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
                 !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
+                if (selectorSet) {
+                    return {}; // "transform all Humans": a token or face-down permanent can't turn over (CR 701.28c)
+                }
                 return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
             }
             if (turnUp) {
-                planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));
+                // `RevealFirst$` shows the card; `ValidNewFace$` judges the face it would turn up to; `Optional$`
+                // then asks the caster, but only when one of those keys makes the turn-up a decision.
+                bool turnsUp = true;
+                if (!spec.validNewFace.isEmpty()) {
+                    const rules::CardFace *printed =
+                        ctx.library ? serverrules::printedFaceOf(*ctx.library, card) : nullptr;
+                    if (!printed) {
+                        return QStringLiteral("no card script for %1").arg(nameOf(card));
+                    }
+                    rules::CardFacts facts;
+                    facts.typesKnown = true;
+                    facts.types = printed->types.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+                    facts.youControl = controller == ctx.caster;
+                    facts.changeling = printed->keywords.contains(QStringLiteral("Changeling"));
+                    const rules::Match m = spec.newFaceSelector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; turn it over by hand")
+                            .arg(nameOf(card), spec.validNewFace);
+                    }
+                    turnsUp = m == rules::Match::Yes;
+                }
+                if (turnsUp && spec.optional && (staged || !spec.revealFirst) &&
+                    (staged || !spec.validNewFace.isEmpty())) {
+                    if (!ctx.caster || !ctx.ask) {
+                        return QStringLiteral("can't ask whether to turn %1 face up; do it by hand").arg(nameOf(card));
+                    }
+                    PromptSpec may;
+                    may.kind = PromptSpec::Confirm;
+                    may.responderId = ctx.caster->getPlayerId();
+                    may.text = QStringLiteral("Turn %1 face up?").arg(nameOf(card));
+                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    QStringList keys;
+                    if (!ctx.ask(may, keys)) {
+                        return {}; // asked: the resolver plans again with the answer
+                    }
+                    turnsUp = keys.value(0) == QLatin1String("yes");
+                }
+                if (spec.revealFirst) {
+                    planned.append(std::make_shared<RevealCardEffect>(controller, card));
+                    if (turnsUp && spec.optional) {
+                        // The caster decides after seeing the card: the resolver pauses between the reveal and this
+                        // link, which then asks and turns it up.
+                        if (subjects.size() != 1 || !ctx.caster || !ctx.ask) {
+                            planned.clear();
+                            return QStringLiteral(
+                                       "can't ask whether to turn %1 face up after showing it; do it by hand")
+                                .arg(nameOf(card));
+                        }
+                        out.continuation =
+                            QStringLiteral("DB$ SetState | Mode$ TurnFaceUp | Optional$ True | "
+                                           "ValidNewFace$ %1 | %2$ %3 | %4$ %5")
+                                .arg(spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace,
+                                     kTurnUpStage)
+                                .arg(card->getId())
+                                .arg(kTurnUpCtrl)
+                                .arg(controller->getPlayerId());
+                        out.continuationRefusal = QStringLiteral("this chain can't stop to ask whether to turn %1 face "
+                                                                 "up after showing it; do it by hand")
+                                                      .arg(nameOf(card));
+                        return {};
+                    }
+                }
+                if (turnsUp) {
+                    planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));
+                }
                 return {};
             }
             const auto lookup = ctx.library->find(card->getName());
             if (!lookup) {
+                if (selectorSet) {
+                    return {}; // a permanent with no script has no other face to turn to (CR 701.28c)
+                }
                 return QStringLiteral("no card script for %1").arg(nameOf(card));
             }
             const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
             if (turnDown) {
-                if (!card->getCopyOf().isEmpty()) {
+                if (!card->getCopyOf().isEmpty() && !copyEndsFaceDown(card)) {
                     return QStringLiteral("%1 is a copy; turn it over by hand").arg(nameOf(card));
                 }
                 // A double-faced permanent can't be turned face down (CR 712.16); other two-part cards stay manual.
@@ -641,6 +803,9 @@ public:
             }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
+                if (selectorSet) {
+                    return {}; // "transform all Humans": a permanent with no other face is not affected (CR 701.28c)
+                }
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
@@ -653,6 +818,9 @@ public:
             // manual.
             if (!reason.isEmpty() && subjects.size() == 1) {
                 return reason;
+            }
+            if (!reason.isEmpty()) {
+                planned.append(std::make_shared<SkippedNoticeEffect>(ctx.caster, subject.card, reason));
             }
         }
         for (const auto &effect : planned) {
@@ -896,12 +1064,29 @@ private:
         QStringList before = card->getUnlockedDoors();
         QStringList after = before;
         if (mode == QLatin1String("Unlock")) {
+            QStringList locked;
             for (const QString &face : layout.faceNames) {
                 if (!after.contains(face)) {
-                    after.append(face);
-                    break;
+                    locked.append(face);
                 }
             }
+            if (locked.size() > 1) {
+                PromptSpec which;
+                which.kind = PromptSpec::PickMode;
+                which.responderId = ctx.caster->getPlayerId();
+                which.min = 1;
+                which.max = 1;
+                which.text = QStringLiteral("Which door of %1 do you unlock?").arg(nameOf(card));
+                for (int i = 0; i < locked.size(); ++i) {
+                    which.options.append({QStringLiteral("door%1").arg(i), locked.at(i)});
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(which, keys)) {
+                    return {};
+                }
+                locked = locked.mid(keys.value(0) == QLatin1String("door1") ? 1 : 0, 1);
+            }
+            after.append(locked);
         } else if (mode == QLatin1String("Lock")) {
             if (after.size() >= 2) {
                 after.removeLast();
@@ -1068,6 +1253,14 @@ private:
                                            qMax(0, card->getCounter(id) - amount));
         }
         card->setFaceDown(true);
+        if (!step.endedBuffs.isEmpty()) {
+            QList<EndOfTurnBuff> back = step.endedBuffs; // they keep their timestamps
+            for (EndOfTurnBuff &buff : back) {
+                buff.targetPlayerId = step.playerId;
+                buff.targetCardId = card->getId();
+            }
+            p->getGame()->addEotBuffs(back);
+        }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());
@@ -1089,6 +1282,15 @@ private:
     {
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setFaceDown(false);
+        if (step.data.contains(kCopyOf)) {
+            card->setCopyOf(step.data.value(kCopyOf).toString());
+            card->setCopyMods(step.data.value(kCopyMods).value<CardRulesState::CopyMods>());
+            card->setTempCopy(step.data.value(kCopyBefore).toString(),
+                              step.data.value(kCopyBeforeMods).value<CardRulesState::CopyMods>(),
+                              step.data.value(kCopyBeforeNote).toString(), -2);
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
+                                 step.data.value(kCopyNote).toString());
+        }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());

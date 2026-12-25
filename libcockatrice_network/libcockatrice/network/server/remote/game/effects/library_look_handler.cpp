@@ -288,6 +288,11 @@ public:
         for (int id : result.grave) {
             if (moveFromLibrary(player, ges, id, grave, 0)) {
                 movedGrave.append(id);
+                if (game && result.api == QLatin1String("Surveil")) {
+                    if (Server_Card *surveilled = grave->getCard(id)) {
+                        surveilled->setSurveilledEpoch(game->getTurnHistoryEpoch()); // `Card.surveilledThisTurn`
+                    }
+                }
             }
         }
         for (int id : result.hand) {
@@ -401,8 +406,9 @@ public:
         if (game) {
             // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
             if (result.api == QLatin1String("Scry")) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(),
-                                      int(result.looked.size())); // TriggerCount$ScryNum
+                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId(), int(result.looked.size()),
+                                      -1,
+                                      int(result.bottom.size())); // TriggerCount$ScryNum, ScryBottom
             } else if (result.api == QLatin1String("Surveil")) {
                 // The cards looked at, for `Count$YouSurveilThisTurn`.
                 game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId(),
@@ -610,10 +616,6 @@ public:
             return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
                        // 701.25c)
         }
-        if (count > kMaxLook) {
-            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
-                .arg(api, QString::number(count), QString::number(kMaxLook));
-        }
         int change = 1;
         const QString changeText = link.param(QStringLiteral("ChangeNum")).trimmed();
         const bool takeAll = isDig && changeText == QLatin1String("All");
@@ -628,6 +630,12 @@ public:
         QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
         if (changeValid.isEmpty()) {
             changeValid = link.param(QStringLiteral("ChangeType")).trimmed(); // Forge's older spelling of the filter
+        }
+        // The cap bounds what a player is offered to choose from. Exiling every card looked at ("all but the bottom
+        // N") offers nothing, so a library of any size can be done.
+        if (count > kMaxLook && !rules::digExilesEveryLookedCard(link)) {
+            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
+                .arg(api, QString::number(count), QString::number(kMaxLook));
         }
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
@@ -691,9 +699,9 @@ public:
         // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
         // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
         // ChangeValid$ ...IsRemembered reads "the revealed card".
-        const bool revealOptional =
-            isDig && !revealAll && link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
-            link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
+        const bool revealOptional = isDig && !revealAll &&
+                                    link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
+                                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
@@ -912,21 +920,24 @@ public:
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = chooser->getPlayerId();
-                confirm.text = looked.size() == 1
-                                   ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
-                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
+                confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                                  : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
                 confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
                 confirm.options.append({QStringLiteral("no"), QStringLiteral("No")});
                 QStringList reply;
                 if (!ctx.ask(confirm, reply)) {
                     return {};
                 }
+                // Answered either way, the remembered set is known: empty after a "no", so the declined card is
+                // not IsRemembered and isn't offered.
+                if (ctx.remembered) {
+                    ctx.remembered->produced = true;
+                }
                 if (reply.value(0) == QLatin1String("yes")) {
                     for (Server_Card *c : looked) {
                         result.announced.append(c->getName());
                         if (ctx.remembered) {
                             ctx.remembered->cards.append(c);
-                            ctx.remembered->produced = true;
                         }
                     }
                 }
@@ -988,7 +999,7 @@ public:
                 rules::CardFacts selectorRefs;
                 for (const rules::ValidSelector &kind : kinds) {
                     serverrules::fillSelectorRefFacts(selectorRefs, kind, ctx.game, *ctx.library,
-                                                      ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                                      ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
                 }
                 for (Server_Card *c : looked) {
                     const bool mine = p == ctx.caster;
@@ -1055,6 +1066,24 @@ public:
                     // nothing to take
                 } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
+                } else if (!multiple && link.param(QStringLiteral("RandomChange")).trimmed() == QLatin1String("True")) {
+                    // RandomChange$: the cards taken are drawn at random from the matching ones, not picked.
+                    QList<Server_Card *> pool = eligible;
+                    // Each draw is kept on the spell, so a replan (after the OrderCards prompt) or an undo takes the
+                    // same cards again instead of rolling a different subset and failing the stored answers as stale.
+                    for (int i = 0; i < take; ++i) {
+                        const QString shape =
+                            QStringLiteral("digRandom|%1#%2#%3").arg(p->getPlayerId()).arg(ctx.plannedLinkIndex).arg(i);
+                        const int key = -(11000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+                        std::optional<int> rank = ctx.spell ? ctx.spell->getRolledResult(key) : std::nullopt;
+                        if (!rank) {
+                            rank = static_cast<int>(rng->rand(0, 1000000));
+                            if (ctx.spell) {
+                                ctx.spell->setRolledResult(key, *rank);
+                            }
+                        }
+                        chosen.append(pool.takeAt(*rank % int(pool.size())));
+                    }
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
@@ -1188,7 +1217,8 @@ public:
                 }
                 // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card). The
                 // optional reveal already remembered them when it was answered.
-                if (!revealAnswered && link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                if (!revealAnswered &&
+                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
                     for (Server_Card *c : looked) {
                         ctx.remembered->cards.append(c);
                     }
@@ -1246,14 +1276,41 @@ public:
                     result.hand.append(id);
                 }
             };
+            // ChosenZone$ (DigMultiple): of the chosen cards one goes there and the others to DestinationZone$.
+            const Server_Card *chosenZoneCard = nullptr;
+            const QString chosenZone = multiple && link.has(QStringLiteral("ChosenZone"))
+                                           ? zoneOfForge(link.param(QStringLiteral("ChosenZone")).trimmed())
+                                           : QString();
+            if (!chosenZone.isEmpty() && !chosen.isEmpty()) {
+                if (chosen.size() == 1) {
+                    chosenZoneCard = chosen.first();
+                } else {
+                    QList<Server_Card *> one;
+                    if (!pick(QStringLiteral("Choose one of the chosen cards to put onto the %1")
+                                  .arg(effectsupport::forgeZone(chosenZone).toLower()),
+                              1, 1, chosen, one)) {
+                        return {};
+                    }
+                    chosenZoneCard = one.value(0, nullptr);
+                }
+                if (chosenZoneCard && chosenZone != QLatin1String(ZoneNames::HAND) &&
+                    chosenZone != QLatin1String(ZoneNames::DECK)) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosenZoneCard,
+                            QStringLiteral("Library"), effectsupport::forgeZone(chosenZone))) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                }
+            }
             for (const Server_Card *c : chosen) {
                 if (api == QLatin1String("Scry")) {
                     result.bottom.append(c->getId());
                 } else if (api == QLatin1String("Surveil")) {
                     result.grave.append(c->getId());
                 } else {
-                    place(c->getId(), pickedZone, pickedPos);
-                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                    const QString zone = c == chosenZoneCard ? chosenZone : pickedZone;
+                    place(c->getId(), zone, pickedPos);
+                    if (zone == QLatin1String(ZoneNames::TABLE)) {
                         if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
                             result.manualTableReasons.insert(c->getId(), why);
                         }
@@ -1307,6 +1364,16 @@ public:
             const auto planLook = [&]() -> QString {
                 out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game,
                                                                        ctx.library, ctx.players));
+                // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
+                // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
+                // is not on the battlefield when it runs.
+                if (isDig && link.has(QStringLiteral("StaticEffect")) &&
+                    pickedZone == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
+                    rules::ZoneMoveSpec staticSpec;
+                    staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                    staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                    return effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                }
                 return {};
             };
             // EXILED-WITH: a Dig whose picks go to exile records them as exiled with the source, so the source's own
@@ -1319,6 +1386,21 @@ public:
                 }
             } else {
                 planLook();
+            }
+            // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
+            // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
+            // was declined or did not reach the battlefield gets nothing.
+            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) && link.has(QStringLiteral("StaticEffect")) &&
+                !chosen.isEmpty()) {
+                rules::ZoneMoveSpec staticSpec;
+                staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
+                staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
+                    !reason.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
             }
             if (isDig && imprint) {
                 imprintCards.append(chosen);

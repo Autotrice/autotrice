@@ -1,0 +1,151 @@
+{
+    "cards": [
+        "Island",
+        "Wishclaw Talisman",
+        "Forest",
+        "Swamp",
+        "Mountain",
+        "Plains"
+    ],
+    "name": "wishclaw-talisman-invariant-2-a565104a",
+    "origin": "found by sim_runner --probe-card \"Wishclaw Talisman\" --policy alt --seed 1: invariant:2 (2 card conservation: seat A: missing Wishclaw Talisman (now C.table) (42 non-token cards, started with 43)\n  A.table: Plains#25(T), Plains#32(T), Plains#28, Pla)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Wishclaw Talisman"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Wishclaw Talisman",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Wishclaw Talisman",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Wishclaw Talisman",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Wishclaw Talisman",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Wishclaw Talisman",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "a565104a invariant:2 (Wishclaw Talisman): card conservation: seat A: missing Wishclaw Talisman (now C.table) ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
+}

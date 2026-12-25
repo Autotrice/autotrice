@@ -54,13 +54,18 @@ TEST(T8609Rest, ExploreCountOfOtherPlayersStaysManual)
               QString());
 }
 
-// Noncombat damage dealt to a card is not remembered per card, so this form stays refused.
-TEST(T8609Rest, WasDealtNoncombatDamageBranchStaysManual)
+// Noncombat damage dealt to a card is read from the turn's damage events since #3471 (the t8_679 v2 rest test resolves
+// it). A property nothing records stays refused.
+TEST(T8609Rest, WasDealtNoncombatDamageBranchIsSupportedAndAnUnknownPropertyIsNot)
 {
-    EXPECT_NE(
-        reasonsOf(QStringLiteral("A:SP$ Branch | ValidTgts$ Creature | BranchConditionSVar$ X | TrueSubAbility$ D3 | "
-                                 "FalseSubAbility$ D1\nSVar:D3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"
-                                 "SVar:D1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1\n"
-                                 "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n")),
-        QString());
+    const auto branchOn = [](const char *property) {
+        return reasonsOf(
+            QStringLiteral("A:SP$ Branch | ValidTgts$ Creature | BranchConditionSVar$ X | TrueSubAbility$ D3 | "
+                           "FalseSubAbility$ D1\nSVar:D3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3\n"
+                           "SVar:D1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1\n"
+                           "SVar:X:Targeted$Valid Card.%1\n")
+                .arg(QString::fromLatin1(property)));
+    };
+    EXPECT_EQ(branchOn("wasDealtNonCombatDamageThisTurn"), QString());
+    EXPECT_NE(branchOn("wasDealtNonCombatDamageLastTurn"), QString());
 }

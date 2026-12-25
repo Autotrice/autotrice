@@ -147,6 +147,60 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     return out;
 }
 
+MustTargetStatic MustTargetStatic::parse(const ScriptAbility &ability)
+{
+    MustTargetStatic out;
+    if (!ability.isValid() || ability.api != QLatin1String("MustTarget")) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "ValidSA", "ValidTarget", "ValidZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    if (ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("valid_zone"));
+    }
+    if (!ability.has(QStringLiteral("ValidTarget"))) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTarget")));
+    } else {
+        out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidTarget")).trimmed());
+        for (const QString &why : out.card.unsupported) {
+            out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+    for (const QString &part : ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString kind = part.trimmed().section(QLatin1Char('.'), 0, 0);
+        const QString who =
+            part.trimmed().contains(QLatin1Char('.')) ? part.trimmed().section(QLatin1Char('.'), 1) : QString();
+        if (kind == QLatin1String("Spell")) {
+            out.spell = true;
+        } else if (kind == QLatin1String("Activated")) {
+            out.activated = true;
+        } else {
+            out.reasons.append(QStringLiteral("valid_sa:") + part.trimmed());
+            continue;
+        }
+        if (who.isEmpty()) {
+            out.fromAny = true;
+        } else if (who == QLatin1String("OppCtrl")) {
+            out.fromOpp = true;
+        } else if (who == QLatin1String("YouCtrl")) {
+            out.fromYou = true;
+        } else {
+            out.reasons.append(QStringLiteral("valid_sa:") + part.trimmed());
+        }
+    }
+    if (!out.spell && !out.activated) {
+        out.reasons.append(QStringLiteral("valid_sa"));
+    }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 IgnoreProtectionStatic IgnoreProtectionStatic::parse(const ScriptAbility &ability)
 {
     IgnoreProtectionStatic out;
@@ -254,6 +308,9 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.hexproof = true;
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
+        } else if (keyword == QLatin1String("Protection from everything")) {
+            // CR 702.16j: every source, so no selector: an emblem or an unknown source is covered too.
+            out.everything = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
@@ -262,6 +319,10 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
                 quality = QStringLiteral("Card.OppCtrl");
             } else if (quality == QLatin1String("Player.You")) {
                 quality = QStringLiteral("Card.YouCtrl");
+            }
+            if (quality == QLatin1String("ChosenName")) {
+                // Runed Halo: the name the static's host stored, read as `NamedCard` against the host's facts.
+                quality = QStringLiteral("Card.NamedCard");
             }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {

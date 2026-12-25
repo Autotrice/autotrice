@@ -1,0 +1,140 @@
+{
+    "cards": [
+        "Grizzly Bears",
+        "Plains",
+        "Forest",
+        "Galadriel's Dismissal",
+        "Mountain",
+        "Island",
+        "Swamp"
+    ],
+    "name": "galadriel-s-dismissal-support-mismatch-707ef9d3",
+    "origin": "found by sim_runner --probe-card \"Galadriel's Dismissal\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Galadriel's Dismissal code 11: whether this spell was kicked isn't known (kicked:unknown); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Galadriel's Dismissal"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Galadriel's Dismissal",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 8
+    },
+    "steps": [
+        {
+            "card": "Galadriel's Dismissal",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Galadriel's Dismissal",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Galadriel's Dismissal",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "A"
+            }
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Galadriel's Dismissal",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 1
+            }
+        },
+        {
+            "card": "Galadriel's Dismissal",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "707ef9d3 support_mismatch (Galadriel's Dismissal): RESOLVE_REFUSED: Galadriel's Dismissal code : whether this spell was kicked isn't known (kicked:unknown); resolve it by hand"
+}

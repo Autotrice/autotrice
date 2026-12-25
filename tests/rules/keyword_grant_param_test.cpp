@@ -37,17 +37,20 @@ TEST(KeywordGrantParam, AnimateAndEffectStaticsKeepTheOldVeto)
 
 TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
 {
-    for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from cardColors",
-                          "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents", "Ward:X",
-                          "Ward:Sac<1/Permanent>", "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
+    for (const char *k :
+         {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from NotCommanderColorID",
+          "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents", "Protection:Card.cmcChosenEvenOdd",
+          "Protection:Card.cmcNEChosenNumber", "Protection:ChosenName", "Ward:X", "Ward:Sac<1/Permanent>",
+          "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
         CardFace face;
         face.statics.append(
             ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                                      .arg(QString::fromLatin1(k))));
         // Continuous AddKeyword reads these forms since J2a (#1523); #2205 reads a granted Ward:Sac<1/Permanent>
-        // (paid through the ordinary unless payment).
+        // (paid through the ordinary unless payment). Protection from opponents reads who controls the source (#3063).
         const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID Afterlife:1 "
-                                            "Annihilator:2 Flanking Ward:Sac<1/Permanent>")
+                                            "Annihilator:2 Flanking Ward:Sac<1/Permanent> "
+                                            "Protection:Player.Opponent:opponents")
                                  .split(' ')
                                  .contains(QString::fromLatin1(k));
         EXPECT_EQ(checkSupport(face).vetoedByStatic, !readNow) << k;

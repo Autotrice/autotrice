@@ -255,6 +255,13 @@ struct TurnHistory
     /// COMPAT-DAMAGE: the combat part of damageDoneBy, and the objects that dealt combat damage to a creature
     /// (`dealtCombatDamageThisTurn` / `dealtCombatDamageThisTurn Creature`).
     QHash<QPair<quintptr, int>, int> combatDamageDoneBy;
+    /// The objects that dealt damage, or combat damage, in an earlier turn: `dealtDamagetoAny` and
+    /// `dealtCombatDamagetoAny` last as long as the object does. The flag says an earlier turn's record was cut short.
+    QSet<QPair<quintptr, int>> damageDoneEarlierBy;
+    QSet<QPair<quintptr, int>> combatDamageDoneEarlierBy;
+    bool damageEarlierTruncated = false;
+    /// Takes over what @p previous, the turn before, knew about the objects that ever dealt damage.
+    void carryDamageDealers(const TurnHistory &previous);
     QSet<QPair<quintptr, int>> combatDamageToCreatureBy;
     /// A combat damage recipient's type could not be read, so the to-a-creature record answers nothing.
     bool combatDamageRecipientUnknown = false;
@@ -282,6 +289,9 @@ struct TurnHistory
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
+    /// The part of attackedOpponentsByPlayer aimed at the player, not at a planeswalker or battle of theirs: what
+    /// "attacked you" reads (attackedPlayersLastTurn).
+    QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedDirectlyByPlayer;
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
@@ -342,6 +352,8 @@ struct TurnHistory
     /// Drops the newest cast by @p playerId from `casts` and from every per-player window that kept it (a cast
     /// taken back). The caller has already checked it is the newest.
     void forgetLastCast(int playerId);
+    /// Records how often @p playerId's cast @p card was kicked, known once it is paid (-1: not known any more).
+    void setCastKicks(int playerId, quintptr card, int timesKicked);
     /// Spells @p viewerId cast since their own last turn began that match @p filter; nullopt when a matching spell's
     /// facts could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countCastsSinceLastTurn(const SpellFilter &filter, int viewerId) const;
@@ -419,6 +431,9 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
                                                      int viewerId,
                                                      SacrificeScope scope = SacrificeScope::AnyPlayer) const;
+    /// `PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn`: how many distinct card types are among the permanents
+    /// @p viewerId sacrificed this turn; nullopt when a sacrifice's types are unknown or entries were dropped.
+    [[nodiscard]] std::optional<int> countSacrificedTypes(int viewerId) const;
 };
 
 } // namespace rules

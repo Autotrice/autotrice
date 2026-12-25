@@ -337,7 +337,8 @@ TEST_F(SeekMakeCardTest, SupportChecks)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ ChosenName | Zone$ Hand"))
                      .isEmpty());
-    EXPECT_FALSE(
+    // A lone link has no chain to judge the ChooseCard producer; checkChain refuses it without a one-pick producer.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand"))
             .isEmpty());
     EXPECT_TRUE(

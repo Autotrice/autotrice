@@ -45,6 +45,7 @@ set(MOVECARD_GROUPED_TESTS
     blight_test
     blocking_selector_test
     branch_test
+    braids_sacrifice_server_test
     cant_block_by_shapes_test
     cant_change_life_test
     cant_prevent_damage_test
@@ -167,6 +168,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
     duration_order_test
     durations_pump_test
@@ -368,12 +370,18 @@ set(MOVECARD_GROUPED_TESTS
     storm_test
     suspend_prereq_test
     suspend_test
+    t8_779_changezone_allowlist_singletons_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test
     tap_power_value_test
     tap_remember_tapped_test
     tap_untap_all_test
+    train_t8_712_cost_evidence_forage_test
+    train_t8_758_animate_keys_test
+    t8_776_changezone_foretold_test
+    train_t8_783_bid_life_test
+    train_t8_795_player_keyword_grants_test
     twisted_fates_test
     tap_untap_chosen_test
     tap_untap_defined_test
@@ -426,6 +434,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     x_paid_undo_redo_test
     zero_amount_looks_test
+    t8_672_replicating_terror_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test
@@ -605,7 +614,9 @@ set(MOVECARD_GROUPED_TESTS
     vote_counts_test
     w23_8_storesvar_test
     zone_all_exile_test
+    t8_630_zone_move_selection_options_test
     zone_all_hand_test
+    zone_all_multi_origin_test
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test

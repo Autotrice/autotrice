@@ -140,8 +140,8 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 : QStringLiteral("is attached to a player it can't enchant");
 }
 
-/// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
-/// any card with it is left to the players.
+/// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
+/// not bestowed is no Aura, so it never reaches the unattached-Aura check.
 bool hasBestow(const rules::CardFace &face)
 {
     for (const QString &keyword : face.keywords) {
@@ -166,8 +166,8 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
-        QStringLiteral("mutate"),         QStringLiteral("prototype"),  QStringLiteral("level"),
-        QStringLiteral("reconfigure"),    QStringLiteral("squad"),
+        QStringLiteral("mutate"),         QStringLiteral("level"),
+        QStringLiteral("reconfigure"),
     };
     return keywords;
 }
@@ -756,6 +756,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     QMap<QString, QString> leftReasons;      // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
+    int unbestowController = -1; // a stale bestowed mark ended on this player's permanent
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
     if (cancelController >= 0) {
         serverrules::invalidateActiveEvalCache(game);
@@ -840,6 +841,44 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
                 const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+                // KW-BESTOW (CR 702.103f): a bestowed Aura that isn't attached stops being bestowed: it is a creature
+                // again (its face is the printed one) and stays on the battlefield.
+                if (card && card->isBestowed() && card->getParentCard()) {
+                    // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
+                    const Server_Card *host = card->getParentCard();
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::Handler;
+                    step.handler = QStringLiteral("Attach");
+                    step.playerId = finding.playerId;
+                    step.cardId = card->getId();
+                    step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                    step.data.insert(QStringLiteral("bestowed"), true);
+                    step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
+                    step.data.insert(QStringLiteral("beforeCard"), host->getId());
+                    player->unattachCard(ges, card);
+                    record.steps.append(step);
+                    movedAny = true;
+                    needFinalFindings = true;
+                    continue;
+                }
+                // A bestowed mark left on a permanent with nothing attached ends the same way (CR 702.103f); undo
+                // puts the mark back (no host to re-attach to).
+                if (card && card->isBestowed() && !card->getParentCard()) {
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::Handler;
+                    step.handler = QStringLiteral("Attach");
+                    step.playerId = finding.playerId;
+                    step.cardId = card->getId();
+                    step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                    step.data.insert(QStringLiteral("bestowed"), true);
+                    card->setBestowed(false);
+                    unbestowController = finding.playerId;
+                    serverrules::invalidateActiveEvalCache(game);
+                    record.steps.append(step);
+                    movedAny = true;
+                    needFinalFindings = true;
+                    continue;
+                }
                 if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;
@@ -922,6 +961,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                 : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
                                 : !movedAuras.isEmpty()   ? movedAuras.first().controllerId
                                 : lethalController >= 0   ? lethalController
+                                : unbestowController >= 0 ? unbestowController
                                                           : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left

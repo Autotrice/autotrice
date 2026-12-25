@@ -5,6 +5,7 @@
 #include "remembered_object.h"
 
 #include <QList>
+#include <QMap>
 #include <QMetaType>
 #include <QPointer>
 #include <QSet>
@@ -13,6 +14,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <optional>
 
 class Server_Card;
 class Server_Game;
@@ -54,6 +56,9 @@ struct EffectStatic
         return duration.kind == serverrules::Duration::Kind::Permanent;
     }
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
+    /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
+    /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
+    QStringList rememberedNames;
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
@@ -117,9 +122,19 @@ struct EffectStatic
     QString sourceActiveFace;
     QString sourceCopyOf;
     QString sourceTokenScript;
+    /// MDFC / transforming source: the script and face the effect's lines were read from when it resolved. The card's
+    /// `activeFace` is cleared once it leaves the battlefield (a planeswalker's own `-7` can take it to the graveyard
+    /// first), so a permanent effect (an emblem) keeps reading the face it was made by (CR 114.3). Empty: use the
+    /// source card's printed face.
+    QString faceScript;
+    QString faceName;
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
+    /// #3083, #3403: the last known information of a copy of a spell, or of a token whose ability made this effect (both
+    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source is
+    /// gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
+    std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false; ///< its offer was made; it offers nothing more
@@ -149,6 +164,13 @@ struct EffectStatic
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.
     int sourceZoneChanges = -1;
+    /// DELAYED-LKI (CR 608.2h, CR 400.7): a delayed trigger's X reads its source while that object is still on the
+    /// battlefield; once it has left, the last values seen there stand in. lkiZoneChanges is the zone-change count of
+    /// the object the snapshot describes (-1: none taken); the rest is what it had on the battlefield then.
+    int lkiZoneChanges = -1;
+    std::optional<int> lkiPower;
+    std::optional<int> lkiToughness;
+    std::optional<QMap<QString, int>> lkiCounters;
     /// TIMESTAMPS (CR 613.7): game timestamp when this effect was created (excluded from operator== so undo and
     /// Stackable$ False deduplication continue to match by value).
     quint64 timestamp = 0;
@@ -163,7 +185,8 @@ struct EffectStatic
                extraTurnDelayed == o.extraTurnDelayed && delayedExecute == o.delayedExecute &&
                detachedSource == o.detachedSource && sourceName == o.sourceName &&
                sourceProviderId == o.sourceProviderId && sourceActiveFace == o.sourceActiveFace &&
-               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript;
+               sourceCopyOf == o.sourceCopyOf && sourceTokenScript == o.sourceTokenScript &&
+               faceScript == o.faceScript && faceName == o.faceName;
     }
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
@@ -178,12 +201,22 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 
 /// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
 /// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
-/// and any other effect follows the card too, or looks it up by id when the object isn't there.
+/// and any other effect follows the card too, or looks it up by id when the object isn't there. A retired spell
+/// copy's effect reads its @ref EffectStatic::spellCopy snapshot.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
+
+/// #3083: a snapshot of the spell copy @p copy for @ref EffectStatic::spellCopy. It names its owner's graveyard as its
+/// zone, where the card of any other resolved spell is, without being listed there.
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy);
 
 /// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
 /// source card itself has been retired (CR 707.10 / 603.7).
 const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, const EffectStatic &entry);
+
+/// The face @p entry's lines are read from while its source @p card still exists: the face recorded when the effect
+/// resolved (@ref EffectStatic::faceName), else @p card's printed face.
+const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
+                                   const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
@@ -213,6 +246,7 @@ struct EffectStaticSource
     /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
     /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
     QList<const Server_Card *> rememberedLeft = {};
+    QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
 
 /// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
@@ -254,6 +288,14 @@ struct ForgetOnCastSweep
 /// of a remembered card that has none yet. Does nothing for what is recorded already. Called by
 /// Server_Game::pruneEffectStatics, so at the end of the command that made the entry.
 void recordObjects(Server_Game *game, EffectStatic &entry);
+
+/// DELAYED-LKI: refreshes the last-known snapshot of a delayed trigger's source while that object is on a
+/// battlefield. Does nothing once it has left (the snapshot then stays as the last values seen there).
+void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library, EffectStatic &entry);
+
+/// DELAYED-LKI: the card @p entry's delayed trigger reads its X from if it is still the same object on a battlefield
+/// (CR 400.7), else nullptr: the caller reads the entry's snapshot instead.
+const Server_Card *liveDelayedSource(Server_Game *game, const EffectStatic &entry);
 
 /// The card @p object names wherever it is now, or nullptr: deleted, or held by no live player. It may have changed
 /// zones since; rememberedObjectPresent tells.
@@ -335,6 +377,8 @@ struct EffectReplacementSource
     QList<bool> retiresEffect;
     /// RX2: parallel to @ref lines: the once-only line also gives its controller life equal to the damage prevented.
     QList<bool> gainsLife;
+    /// Parallel to @ref lines: a `GainLife` prevention that applies only to the players in @ref rememberedPlayers.
+    QList<bool> needsRememberedPlayer;
 };
 
 /// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects

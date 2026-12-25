@@ -300,10 +300,11 @@ TEST_F(FlowConditionAfterTest, ASubAbilityTextIsNotAnAmount)
     EXPECT_TRUE(reasonsOf("Test Trapper").isEmpty()) << reasonsOf("Test Trapper").join(' ').toStdString();
 }
 
-TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesStaysManual)
+TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesReadsTheTargetAsItWas)
 {
-    // "was dealt damage this turn" is gone once the card leaves: the guard would read the graveyard card.
-    EXPECT_TRUE(reasonsOf("Test Breaker").contains(QStringLiteral("condition:after-destroy")))
+    // T8-643: "was dealt damage this turn" is gone once the card leaves, so the gate is measured at plan time, before
+    // the Destroy runs (CR 608.2h), instead of by a guard that would read the graveyard card.
+    EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty())
         << reasonsOf("Test Breaker").join(' ').toStdString();
 }
 
@@ -319,6 +320,29 @@ TEST_F(FlowConditionAfterTest, DamageThenGateRunsAtApplyTimeAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(victim->getDamage(), 0);
     EXPECT_EQ(handSize(players[0]), before);
+}
+
+TEST_F(FlowConditionAfterTest, DestroyThenGateOnTheTargetReadsItBeforeTheDestroyAndUndoes)
+{
+    // T8-643: the gate is read before the Destroy runs, so a creature that was damaged draws nothing and an undamaged
+    // one draws two, both for its controller.
+    startGame();
+    Server_Card *clean = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int before = handSize(players[1]);
+    ASSERT_EQ(castAt(players[0], "Test Breaker", clean), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), before);
+}
+
+TEST_F(FlowConditionAfterTest, DestroyThenGateOnADamagedTargetDrawsNothing)
+{
+    startGame();
+    const int before = handSize(players[1]);
+    Server_Card *hurt = put(players[1], "Test Bear", ZoneNames::TABLE);
+    hurt->setDamage(1);
+    ASSERT_EQ(castAt(players[0], "Test Breaker", hurt), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), before) << "the target was damaged before it was destroyed";
 }
 
 } // namespace

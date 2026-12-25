@@ -232,8 +232,8 @@ private:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        step.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        step.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
+                                                         permanent->getId(), attached->isBestowed()});
                     }
                 }
             }
@@ -548,8 +548,7 @@ public:
         // A targeted player acting on several origin zones at once (Identity Crisis: hand + graveyard to exile):
         // one move per origin, each with its own undo step (the support check pairs every origin with the
         // destination).
-        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
-            !link.has(QStringLiteral("UseAllOriginZones")) &&
+        if (link.api == QLatin1String("ChangeZoneAll") && !link.has(QStringLiteral("UseAllOriginZones")) &&
             link.param(QStringLiteral("Origin")).contains(QLatin1Char(','))) {
             const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
@@ -685,6 +684,7 @@ public:
         bool fromBattlefield = true;
         bool fromExile = false;
         bool fromHand = false;
+        bool fromCommand = false;
         bool fromLibrary = false;
         bool shuffle = false;
         bool bottomRandom = false;
@@ -761,10 +761,11 @@ public:
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
             fromExile = spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
             fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
+            fromCommand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Command;
             fromLibrary = spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
-            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary &&
+            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary && !fromCommand &&
                  spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
-                (playerTargeted && fromExile) ||
+                (playerTargeted && (fromExile || fromCommand)) || (fromCommand && destination != ZoneNames::TABLE) ||
                 (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
@@ -856,6 +857,7 @@ public:
         const QString originZone = fromBattlefield ? QString(ZoneNames::TABLE)
                                    : fromExile     ? QString(ZoneNames::EXILE)
                                    : fromHand      ? QString(ZoneNames::HAND)
+                                   : fromCommand   ? QString(ZoneNames::COMMAND)
                                    : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
@@ -950,7 +952,26 @@ public:
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
+            // `OwnedBy Player.NotedFor<name>`: the players the game noted under each name, plus those an earlier link
+            // of this plan noted that has not run yet.
+            if (ctx.game) {
+                QHash<QString, QSet<int>> notes = ctx.game->allNotedPlayers();
+                if (ctx.remembered) {
+                    for (auto it = ctx.remembered->notedPlanned.cbegin(); it != ctx.remembered->notedPlanned.cend();
+                         ++it) {
+                        notes[it.key()].unite(it.value());
+                    }
+                }
+                facts.notedPlayersKnown = true;
+                for (auto it = notes.cbegin(); it != notes.cend(); ++it) {
+                    facts.notedPlayers.insert(it.key(), it.value().values());
+                }
+            }
             facts.offBattlefield = !fromBattlefield;
+            // `TargetedPlayerCtrl`: the holder is the controller of a card in a hand or graveyard, as it is on the
+            // battlefield; known whenever the resolve has a targeted player.
+            facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+            facts.controlledByTarget = ctx.targetPlayer && ctx.targetPlayer == holder;
             cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
@@ -967,6 +988,12 @@ public:
                 facts.ownedBy.triggered = event.player;
                 facts.ownedBy.triggeredTarget = event.damagedPlayer;
                 facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                // `DefenderCtrl` (Bone Dancer): controlled by the player the triggering attack is aimed at. A card
+                // off the battlefield is controlled by its owner.
+                if (event.defendingPlayer >= 0 && cardOwner) {
+                    facts.defenderKnown = true;
+                    facts.defenderCtrl = cardOwner->getPlayerId() == event.defendingPlayer;
+                }
             }
             facts.xValue = selectorX;
             facts.exiledWithSourceKnown = readsExiledWithSource;

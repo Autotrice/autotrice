@@ -198,11 +198,11 @@ TEST(T8_220ConditionGates, PlanarGenesisStaysManualForItsLaterChangeZoneAll)
         << reasonsFor(card("Planar Genesis")).join(' ').toStdString();
 }
 
-// Still manual: the gate reads the chain's target after it left the battlefield (ChangeZone exile, then return),
-// and a state selector can't be read as the target was (CR 608.2h).
-TEST(T8_220ConditionGates, UnyieldingGatekeeperStaysManualForItsMovedTarget)
+// The gate reads the chain's target after it left the battlefield (ChangeZone exile, then return): it is read from
+// the target's last-known facts (CR 608.2h).
+TEST(T8_220ConditionGates, UnyieldingGatekeeperReadsItsMovedTarget)
 {
-    EXPECT_TRUE(has(reasonsFor(card("Unyielding Gatekeeper")), QStringLiteral("condition:after-changezone")))
+    EXPECT_FALSE(has(reasonsFor(card("Unyielding Gatekeeper")), QStringLiteral("condition:after-changezone")))
         << reasonsFor(card("Unyielding Gatekeeper")).join(' ').toStdString();
 }
 

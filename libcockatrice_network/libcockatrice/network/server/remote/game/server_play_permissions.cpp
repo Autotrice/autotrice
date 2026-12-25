@@ -103,6 +103,9 @@ QString zoneNameFor(const QString &affectedZone)
     if (affectedZone == QLatin1String("Exile")) {
         return ZoneNames::EXILE;
     }
+    if (affectedZone == QLatin1String("Sideboard")) {
+        return ZoneNames::SIDEBOARD; // "outside the game"
+    }
     return ZoneNames::DECK;
 }
 
@@ -118,6 +121,9 @@ bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString
     if (zoneName == ZoneNames::DECK) {
         return spec.coversZone(QStringLiteral("Library"));
     }
+    if (zoneName == ZoneNames::SIDEBOARD) {
+        return spec.coversZone(QStringLiteral("Sideboard"));
+    }
     return false;
 }
 
@@ -125,7 +131,16 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
 {
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *z = player ? player->getZones().value(zone, nullptr) : nullptr;
-    return z ? z->getCard(cardId) : nullptr;
+    if (!z) {
+        return nullptr;
+    }
+    // A hidden zone (library, sideboard) addresses getCard() by position, not id: look the id up by hand.
+    for (Server_Card *card : z->getCards()) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// Escape is another way out of the graveyard, and its spell isn't exiled. A granted Escape counts too: the card
@@ -228,6 +243,9 @@ void collectCandidates(Server_Game *game,
             if (!z) {
                 continue;
             }
+            if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
+                continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
+            }
             QList<Server_Card *> candidates = z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
@@ -256,7 +274,12 @@ void collectCandidates(Server_Game *game,
                 rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = yours;
-                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                facts.offBattlefield = true;   // Permanent must match permanent types, not instants/sorceries
+                facts.exiledByYouKnown = true; // `ExiledByYou`: exiled by an effect the host's controller controlled
+                facts.exiledByYou = zone == ZoneNames::EXILE && card->getExiledByPlayerId() == host->getPlayerId();
+                facts.surveilledKnown = true; // `surveilledThisTurn`
+                facts.surveilledThisTurn =
+                    yours && zone == ZoneNames::GRAVE && card->getSurveilledEpoch() == game->getTurnHistoryEpoch();
                 if (effect) {
                     markRemembered(facts, *effect, card); // `Card.IsRemembered` names what the Effect exiled
                 }
@@ -872,6 +895,96 @@ bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell)
     return false;
 }
 
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || !spell || !spell->getZone()) {
+        return false;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    const QString spellZone = spell->getZone()->getName();
+    // On the stack the zone's player is the caster, not necessarily the owner: read the owner from the card.
+    const Server_Player *owner = qobject_cast<const Server_Player *>(spell->getZone()->getPlayer());
+    if (spellZone == ZoneNames::STACK && spell->getOwnerPlayerId() >= 0) {
+        owner = qobject_cast<const Server_Player *>(game->getPlayer(spell->getOwnerPlayerId()));
+    }
+    if (!owner) {
+        return false;
+    }
+    // Where the spell is cast from: its own zone, or the zone it was put on the stack from.
+    const QString originZone = spellZone == ZoneNames::STACK ? spell->getCastFromZone() : spellZone;
+    // A price-only line (`MayPlayDontGrantZonePermissions$`) lists no permission, so the flash it names is read here,
+    // from the lines of the battlefield and of the spell itself. Nothing is stored: it ends with the host.
+    auto grants = [&](Server_Player *host, const Server_Card *source, const QString &hostZoneName) {
+        if (source->getFaceDown()) {
+            return false;
+        }
+        const rules::CardFace *face = faceOf(library, source);
+        if (!face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay")) ||
+                !ability.has(QStringLiteral("MayPlayWithFlash"))) {
+                continue;
+            }
+            rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+            if (!spec.present || !spec.reasons.isEmpty() || !spec.costOnly || !spec.withFlash ||
+                // A line on the spell itself with no EffectZone$ is read from wherever the card is cast from.
+                (!(source == spell && !ability.has(QStringLiteral("EffectZone"))) &&
+                 !hostZoneMatches(spec.effectZone, hostZoneName)) ||
+                permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
+                continue;
+            }
+            // The zone the spell is cast from (on the stack: the zone it was cast from; unrecorded means no check).
+            if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
+                bool covered = false;
+                for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    const QString trimmed = word.trimmed();
+                    const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
+                                         : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                               : zoneNameFor(trimmed);
+                    covered = covered || name == originZone;
+                }
+                if (!covered) {
+                    continue;
+                }
+            }
+            if (spec.affected.usesX()) {
+                continue; // not worked out here: no flash is granted on a number this reader does not have
+            }
+            const std::shared_ptr<const rules::BoardView> board =
+                buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
+            if (spec.condition.conditional &&
+                spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                continue;
+            }
+            rules::CardFacts facts =
+                factsOf(library, spell, casterId == host->getPlayerId(), spell == source, false, source);
+            facts.ownerKnown = true;
+            facts.youOwn = owner == host;
+            facts.offBattlefield = spellZone != ZoneNames::TABLE;
+            if (spec.affected.matches(facts) == rules::Match::Yes) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (Server_Player *host : players) {
+        for (const Server_Card *source : permanentsOf(host)) {
+            if (grants(host, source, ZoneNames::TABLE)) {
+                return true;
+            }
+        }
+    }
+    if (spellZone != ZoneNames::TABLE) {
+        return grants(const_cast<Server_Player *>(owner), spell, originZone);
+    }
+    return false;
+}
+
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
 {
     if (!game->getAutomateCardEffects() || !spell) {
@@ -1010,6 +1123,24 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked,
                               mostPermanentsFor(spec))) {
                 continue;
+            }
+            if (spec.filtered) {
+                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // or an answer that isn't a plain yes, it forbids nothing.
+                if (!played) {
+                    continue;
+                }
+                rules::CardFacts facts = factsOf(*library, played, isController);
+                // finishManualPlay judges the land after the move, so it is already on the battlefield and in the
+                // NonToken name set: the land must not share a name with itself, only with the other permanents.
+                if (played->getZone() && played->getZone()->getName() == ZoneNames::TABLE) {
+                    rules::CardFacts::NameRef others = nonTokenNamesExcluding(game, *library, played);
+                    others.manaValues = facts.nonTokenNames.manaValues;
+                    facts.nonTokenNames = others;
+                }
+                if (spec.playedFilter.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
@@ -1179,6 +1310,9 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
         if (g.playerId != playerId || book.liveLimitSpent(g.limitGroup) || !gateHolds(game, library, g)) {
             continue;
         }
+        if (g.laterTurnOnly && g.epoch == game->getTurnHistoryEpoch()) {
+            continue; // WARP: not on the turn the card was exiled
+        }
         // A face-down exiled card the player may play is one they may look at: the list is theirs alone.
         if (g.zone == ZoneNames::EXILE) {
             if (const Server_Card *card = findCard(game, g.cardPlayerId, g.zone, g.cardId);
@@ -1195,15 +1329,26 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
     return result;
 }
 
-void PlayPermissionBook::noteCastSources(const Server_Card *card, const QList<QPointer<QObject>> &sources)
+void PlayPermissionBook::noteCastSources(const Server_Card *card,
+                                         const QList<QPointer<QObject>> &sources,
+                                         const QList<QPointer<QObject>> &effectHosts)
 {
     castSources.removeIf([card](const CastSources &known) {
         const auto *c = qobject_cast<const Server_Card *>(known.card.data());
         return !c || c == card || c->getZoneChanges() > known.zoneChanges + 1;
     });
-    if (!sources.isEmpty()) {
-        castSources.append({QPointer<QObject>(const_cast<Server_Card *>(card)), card->getZoneChanges(), sources});
+    if (!sources.isEmpty() || !effectHosts.isEmpty()) {
+        castSources.append(
+            {QPointer<QObject>(const_cast<Server_Card *>(card)), card->getZoneChanges(), sources, effectHosts});
     }
+}
+
+bool PlayPermissionBook::castThroughEffectOf(const Server_Card *spell, const Server_Card *host) const
+{
+    return std::any_of(castSources.cbegin(), castSources.cend(), [spell, host](const CastSources &known) {
+        return known.card.data() == spell && spell->getZoneChanges() == known.zoneChanges + 1 &&
+               known.effectHosts.contains(const_cast<Server_Card *>(host));
+    });
 }
 
 QList<const Server_Card *> PlayPermissionBook::castSourcesOf(const Server_Card *spell) const
@@ -1250,7 +1395,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         return price;
     }
     const QString from = spell->getCastFromZone();
-    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK &&
+        from != ZoneNames::SIDEBOARD) {
         return price;
     }
     const QList<Server_Player *> players = livePlayers(game);
@@ -1394,13 +1540,23 @@ void noteCastThroughSources(Server_Game *game,
     const QList<PlayPermission> permissions = playPermissionsOf(game, library, playerId);
     PlayPermissionBook &book = game->getPlayBook();
     for (const CardToMove &entry : move.cards_to_move().card()) {
-        const Server_Card *card = findCard(game, startId, zone, entry.card_id());
+        // Command_MoveCard addresses a hidden zone (library, sideboard) by position, so go through getCard().
+        Server_AbstractPlayer *startPlayer = game->getPlayer(startId);
+        Server_CardZone *startZone = startPlayer ? startPlayer->getZones().value(zone, nullptr) : nullptr;
+        const Server_Card *card = startZone ? startZone->getCard(entry.card_id()) : nullptr;
         if (!card) {
             continue;
         }
         QList<QPointer<QObject>> sources;
+        QList<QPointer<QObject>> effectHosts;
         for (const PlayPermission &p : permissions) {
-            if (p.cardPlayerId != startId || p.zone != zone || p.cardId != card->getId() || p.sourceCardId < 0) {
+            if (p.cardPlayerId != startId || p.zone != zone || p.cardId != card->getId()) {
+                continue;
+            }
+            if (p.effectHost) {
+                effectHosts.append(p.effectHost);
+            }
+            if (p.sourceCardId < 0) {
                 continue;
             }
             const Server_Card *source = qobject_cast<const Server_Card *>(p.source.data())
@@ -1410,7 +1566,7 @@ void noteCastThroughSources(Server_Game *game,
                 sources.append(const_cast<Server_Card *>(source));
             }
         }
-        book.noteCastSources(card, sources);
+        book.noteCastSources(card, sources, effectHosts);
     }
 }
 } // namespace
@@ -1428,7 +1584,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-         move.start_zone() == ZoneNames::DECK)) {
+         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD)) {
         noteCastThroughSources(game, *library, playerId, startId, move);
         return check;
     }
@@ -1448,7 +1604,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
-        move.start_zone() == ZoneNames::DECK) {
+        move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {
         noteCastThroughSources(game, *library, playerId, startId, move);
     }
     return check;
