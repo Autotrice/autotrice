@@ -67,6 +67,36 @@ const char *kKamahl =
     "SVar:DBToken:DB$ Token | TokenAmount$ X | TokenScript$ g_2_2_bear | TokenOwner$ Player.IsRemembered\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
     "SVar:X:Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl\n";
+
+// Real Forge scripts (cardsfolder l/legate_lanius_caesars_ace.txt and z/zodiark_umbral_god.txt), trimmed to the
+// lines checkSupport reads.
+const char *kLanius =
+    "Name:Legate Lanius, Caesar's Ace\nManaCost:2 B R\nTypes:Legendary Creature Human Soldier\nPT:2/2\n"
+    "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigRepeatEach | "
+    "TriggerDescription$ Decimate\n"
+    "SVar:TrigRepeatEach:DB$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBSacrifice\n"
+    "SVar:DBSacrifice:DB$ Sacrifice | Amount$ X | SacValid$ Creature | Defined$ Remembered\n"
+    "SVar:X:Count$Valid Creature.RememberedPlayerCtrl/DivideEvenlyUp.10\n"
+    "T:Mode$ Sacrificed | ValidCard$ Creature.OppCtrl | Execute$ TrigPutCounter | TriggerZones$ Battlefield | "
+    "TriggerDescription$ Whenever an opponent sacrifices a creature, put a +1/+1 counter on NICKNAME.\n"
+    "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n";
+
+const char *kZodiark =
+    "Name:Zodiark, Umbral God\nManaCost:B B B B B\nTypes:Legendary Creature God\nPT:5/5\nK:Indestructible\n"
+    "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigRepeatEach | "
+    "TriggerDescription$ Each player sacrifices half the non-God creatures.\n"
+    "SVar:TrigRepeatEach:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSacrifice\n"
+    "SVar:DBSacrifice:DB$ Sacrifice | Amount$ Y | SacValid$ Creature.nonGod | Defined$ Remembered\n"
+    "SVar:Y:Count$Valid Creature.nonGod+RememberedPlayerCtrl/HalfDown\n"
+    "T:Mode$ Sacrificed | ValidCard$ Creature.Other | ValidPlayer$ Player | Execute$ TrigPutCounter | "
+    "TriggerZones$ Battlefield | TriggerDescription$ Whenever a player sacrifices another creature, put a +1/+1 "
+    "counter on NICKNAME.\n"
+    "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n";
+
+QStringList reasonsOfAll(const QString &text)
+{
+    return reasonsOfText(text);
+}
 } // namespace
 
 // Pox Plague / Fraying Omnipotence sacrifice loops, and Omen of Fire's sacrifice link alone (kOmen is only that link;
@@ -92,4 +122,12 @@ TEST(T8680Repeat, FormsTheResolverCannotRunYetStayManual)
 {
     EXPECT_TRUE(reasonsOfText(kEzuri).contains("repeat:Fight.Defined"));
     EXPECT_TRUE(reasonsOfText(kKamahl).contains("repeat:Token.TokenAmount.expr"));
+}
+
+// Legate Lanius and Zodiark: the enters-trigger's Sacrifice amount counts the pass player's creatures (a tenth rounded
+// up, half rounded down) and nothing earlier in the pass changes the board.
+TEST(T8680Repeat, LaniusAndZodiarkEntersLoopsAreRead)
+{
+    EXPECT_EQ(reasonsOfAll(kLanius), QStringList{});
+    EXPECT_EQ(reasonsOfAll(kZodiark), QStringList{});
 }
