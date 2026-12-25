@@ -167,7 +167,7 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
         QStringLiteral("mutate"),         QStringLiteral("prototype"),  QStringLiteral("level"),
-        QStringLiteral("reconfigure"),    QStringLiteral("squad"),
+        QStringLiteral("reconfigure"),
     };
     return keywords;
 }

@@ -270,3 +270,20 @@ TEST(PlayLinksSpecTest, ExileOnlyPoolWithoutAnOwnershipTermIsAccepted)
     EXPECT_TRUE(clean("A:AB$ Play | Valid$ Card.counters_GE1_PAGE | ValidZone$ Exile | WithoutManaCost$ True | "
                       "ValidSA$ Spell\n"));
 }
+
+// --- Defined$ Remembered.<filter> (#2620) --------------------------------------------------------------------------
+
+TEST(PlayLinksSpecTest, AnUnreadRememberedFilterStaysRefused)
+{
+    const QByteArray chain = QByteArray(kDig) + "SVar:DBPlay:DB$ Play | Defined$ Remembered.!Bogus | "
+                                                "WithoutManaCost$ True\n";
+    EXPECT_FALSE(reasonsOf(chain.constData()).isEmpty());
+}
+
+TEST(PlayLinksSpecTest, ARememberedUnionStaysRefused)
+{
+    const QByteArray chain = QByteArray(kDig) + "SVar:DBPlay:DB$ Play | Defined$ Remembered & Imprinted | "
+                                                "WithoutManaCost$ True\n";
+    EXPECT_TRUE(refused(chain.constData(), "defined:Play.Remembered & Imprinted"))
+        << reasonsOf(chain.constData()).join(QStringLiteral(", ")).toStdString();
+}

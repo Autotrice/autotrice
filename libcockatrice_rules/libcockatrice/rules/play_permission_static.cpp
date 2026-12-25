@@ -268,7 +268,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         }
         for (const QString &word : zoneWords) {
             if (word != QLatin1String("Graveyard") && word != QLatin1String("Exile") &&
-                word != QLatin1String("Library")) {
+                word != QLatin1String("Library") && word != QLatin1String("Sideboard")) {
                 result.reasons.append(QStringLiteral("mayplay:zone.") + word);
             }
         }
@@ -513,7 +513,7 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
                                           "MayLookAt", "Secondary",    "MayPlay"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key) ||
+        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key, ability) ||
             key.startsWith(QLatin1String("MayPlay")) || key == QLatin1String("RaiseCost") ||
             key == QLatin1String("ValidSA")) {
             continue;

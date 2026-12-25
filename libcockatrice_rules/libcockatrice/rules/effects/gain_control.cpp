@@ -50,7 +50,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
     // event does not fill the player. isSinglePlayerRef is the parser's own table (ControlSpec::parse), so the two
     // sides can't disagree.
-    if (!isSinglePlayerRef(spec.newController)) {
+    // T8-653: `NewController$ Opponent` hands the card to the one opponent; newControllerOf names the player through
+    // the shared resolver and refuses at resolve (not here) when the game has several opponents.
+    if (!isSinglePlayerRef(spec.newController) && spec.newController != QLatin1String("Opponent")) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
     // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that
