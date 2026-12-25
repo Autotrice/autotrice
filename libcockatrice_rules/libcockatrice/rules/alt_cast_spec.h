@@ -342,6 +342,9 @@ struct AlternativeCostStatic
     /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell bestowed,
     /// which makes it an Aura spell with enchant creature
     bool bestow = false;
+    /// `Prototype$ True`: made by CardScript::parse from `K:Prototype:<cost>:<P>:<T>` (CR 702.160); paying it marks the
+    /// spell prototyped, which makes the server read its mana cost, colour and P/T from the keyword
+    bool prototype = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the

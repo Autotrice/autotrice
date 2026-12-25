@@ -696,6 +696,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_056_zone_moves_small_single_effect_pieces_option_test
   t8_005_selector_terms_x_binding_combat_groups_shares_test
   t8_060_effect_options_small_single_effect_pieces_4_test
+  t8_075_card_valued_references_damagesource_test
   t8_078_copies_and_tokens_small_single_effect_pieces_test
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_155_key_damagedby_selector_across_3_effects_test
@@ -853,6 +854,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_550_fortify_and_aura_swap_test
   t8_555_aftermath_test
+  t8_575_prototype_other_cost_colour_and_size_test
   train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test
   t8_562_optional_non_mana_extra_cost_bargain_and_test
   t8_564_extra_cost_paid_any_number_of_times_test
@@ -869,6 +871,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_580_creatures_that_need_companions_to_attack_or_test
   train_t8_583_emerge_and_offering_sacrifice_a_creature_to_test
   train_t8_584_assist_test
+  train_t8_551_activate_from_graveyard_exiling_itself_scaveng_test
   train_t8_585_day_and_night_test
   t8_556_jump_start_and_harmonize_granted_to_a_test
   t8_306_static_jump_start_outlives_its_source_test
@@ -910,6 +913,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
+  train_t8_667_conditions_read_after_an_earlier_effect_test
   t8_662_mana_production_variants_test
   train_t8_661_draft_mechanic_test
   train_t8_663_alternative_costs_test

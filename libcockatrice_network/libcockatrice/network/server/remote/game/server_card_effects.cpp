@@ -128,6 +128,15 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
            other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
 }
 
+/// Whether another card, named by this resolve's memory, deals @p link's damage.
+bool readsCardDamageSource(const rules::ScriptAbility &link)
+{
+    const QString source = link.param(QStringLiteral("DamageSource")).trimmed();
+    return (link.api == QLatin1String("DealDamage") || link.api == QLatin1String("DamageAll")) &&
+           (source == QLatin1String("Remembered") || source == QLatin1String("ChosenCard") ||
+            source == QLatin1String("Imprinted"));
+}
+
 /// #2790: whether @p link only moves the resolving spell off the stack (`Origin$ Stack | Defined$ Parent`). Such a link
 /// may put the spell into a library, but it reads no card there.
 bool linkMovesOwnSpell(const rules::ScriptAbility &link)
@@ -8562,6 +8571,14 @@ QString runResolveSegment(SegmentContext &seg,
         auto *sourceOwner = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
         effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
+    // Set while a link's remembered DamageSource$ deals the damage, so its steps name it to DamageDone triggers.
+    bool eventSourceNamed = false;
+    auto nameEventSource = [&](Step &step) {
+        if (eventSourceNamed) {
+            step.dealtBy = effectDamageSource;
+            step.dealtByController = effectDamageSourceController;
+        }
+    };
     QList<std::tuple<Server_Card *, int, QString>> effectPrevented;
     // RX1: a once-only Effect line is used up by the damage it prevents, in this resolve's steps; the Effects used up
     // already are not asked again, and a competing prevention is refused (the order is the player's to choose).
@@ -8910,6 +8927,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.card = permanent;
                 step.controller = battlefield;
                 step.dealsDamage = true;
+                nameEventSource(step);
                 steps.append(step);
             }
             return QString();
@@ -8923,6 +8941,7 @@ QString runResolveSegment(SegmentContext &seg,
             step.controller = battlefield;
             step.counterId = counterId;
             step.dealsDamage = true;
+            nameEventSource(step);
             steps.append(step);
             return QString();
         }
@@ -8963,6 +8982,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.counterType = QStringLiteral("poison");
                 step.dealsDamage = true;
                 step.damageAmount = hurt;
+                nameEventSource(step);
                 steps.append(step);
                 if (!damagedPlayersByLink.contains(p)) {
                     damagedPlayersByLink.append(p);
@@ -8972,6 +8992,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         Step hurtStep{Step::Life, to, -hurt};
         hurtStep.dealsDamage = true;
+        nameEventSource(hurtStep);
         steps.append(hurtStep);
         for (Server_Player *p : to) {
             if (!damagedPlayersByLink.contains(p)) {
@@ -9299,6 +9320,8 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::AmountReader late;
         QMap<std::pair<QString, int>, Step> otherRedirects; // redirectedSteps of the links before
     } pendingGuard;
+    // T8-667: each guarded link's verdict, shared with a `Defined$ Remembered` tail that moves what it remembered.
+    QMap<int, guardedeffect::Reader> guardsByLink; // by link index
     // REFLEX-BOUND: the verdict of the latest guarded link that writes the remembered set; a reflexive trigger gated on
     // that memory (guardedeffect::reflexiveRememberedGate) runs only when that step ran. It is never reset, and needs
     // not be: it is set only for a link whose laterLinksAgree passed (rememberedReadersBound), which admits no later
@@ -10120,6 +10143,15 @@ QString runResolveSegment(SegmentContext &seg,
                     shouldPause = shouldPause || supportedLinks.at(earlier).api == QLatin1String("Mill");
                 }
             }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && readsCardDamageSource(link)) {
+                // CARD-REF-DAMAGE-SOURCE: the card dealing the damage, and its power, are read once the earlier links
+                // have run (a dig puts it onto the battlefield). Choosing a card moves and changes nothing.
+                for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                    const QString &before = supportedLinks.at(earlier).api;
+                    shouldPause =
+                        shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
+                }
+            }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
                 if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&
@@ -10603,6 +10635,46 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (!gate.isEmpty()) {
             return gate;
         }
+        // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a skipped
+        // guard moves nothing, so the tail (planned from the same remembered cards) must not run either (T8-667).
+        guardedeffect::Reader sharedGuard;
+        guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
+        if (guardCheckSvar || guardGate) {
+            const guardedeffect::Reader checkReader = armGuard ? armGuard
+                                                      : guardCheckSvar
+                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
+                                                          : guardedeffect::Reader();
+            const guardedeffect::Reader gateReaderNow =
+                guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
+            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
+            // condition is reported by that step only.
+            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            sharedMeasured = measured;
+            sharedGuard = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
+                if (*measured) {
+                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
+                                                                     : guardedeffect::Verdict::Skip;
+                }
+                // the condition of the link itself first, then its gate (the gate reads the board as it is then)
+                guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
+                if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
+                    verdict = gateReaderNow(ges);
+                }
+                *measured = verdict;
+                return verdict;
+            };
+            guardsByLink.insert(linkIndex, sharedGuard);
+        } else {
+            // An intervening guarded link must not hide the guard whose remembered cards this link moves.
+            for (auto it = guardsByLink.constEnd(); it != guardsByLink.constBegin();) {
+                --it;
+                if (it.key() < linkIndex && guardedeffect::rememberedTailOf(supportedLinks, it.key(), linkIndex)) {
+                    sharedGuard = it.value();
+                    guardCheckSvar = true;
+                    break;
+                }
+            }
+        }
         if (tokenImprintPending && readsImprinted(link)) {
             // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
             // and this link is planned before that. The pause above is where they become readable; without one (an
@@ -10830,31 +10902,10 @@ QString runResolveSegment(SegmentContext &seg,
             pendingGuard.from = int(steps.size());
             pendingGuard.otherRedirects = std::exchange(redirectedSteps, {});
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
-            const guardedeffect::Reader checkReader = armGuard ? armGuard
-                                                      : guardCheckSvar
-                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
-                                                          : guardedeffect::Reader();
-            const guardedeffect::Reader gateReaderNow =
-                guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
-            // Read once, at the link's first step: that step can change what the condition counts. An unreadable
-            // condition is reported by that step only.
-            const auto measured = std::make_shared<std::optional<guardedeffect::Verdict>>();
+            pendingGuard.reader = sharedGuard;
             if (!armGuard && guardedeffect::remembersCards(link)) {
-                rememberBound = measured; // REFLEX-BOUND: the link's steps run exactly when this reads Run
+                rememberBound = sharedMeasured; // REFLEX-BOUND: the link's steps run exactly when this reads Run
             }
-            pendingGuard.reader = [checkReader, gateReaderNow, measured](GameEventStorage &ges) {
-                if (*measured) {
-                    return **measured == guardedeffect::Verdict::Run ? guardedeffect::Verdict::Run
-                                                                     : guardedeffect::Verdict::Skip;
-                }
-                // the condition of the link itself first, then its gate (the gate reads the board as it is then)
-                guardedeffect::Verdict verdict = checkReader ? checkReader(ges) : guardedeffect::Verdict::Run;
-                if (verdict == guardedeffect::Verdict::Run && gateReaderNow) {
-                    verdict = gateReaderNow(ges);
-                }
-                *measured = verdict;
-                return verdict;
-            };
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
             const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
@@ -10987,16 +11038,8 @@ QString runResolveSegment(SegmentContext &seg,
                 const auto noted = [&cell](guardedeffect::Reader reader) {
                     return cell ? guardedeffect::noting(std::move(reader), cell) : reader;
                 };
-                if (guardCheckSvar) {
-                    plan.effects = {std::make_shared<GuardedEffect>(
-                        noted(armGuard ? armGuard : guardedeffect::checkSvarReader(link, handlerContext)), plan.effects,
-                        caster->getPlayerId(), nameOf(card), what, game)};
-                }
-                if (guardGate) {
-                    plan.effects = {std::make_shared<GuardedEffect>(
-                        noted(guardedeffect::gateReader(linkGates, linkIndex, handlerContext)), plan.effects,
-                        caster->getPlayerId(), nameOf(card), what, game)};
-                }
+                plan.effects = {std::make_shared<GuardedEffect>(noted(sharedGuard), plan.effects, caster->getPlayerId(),
+                                                                nameOf(card), what, game)};
             } else if (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars)) {
                 // REFLEX-BOUND: planned as if the guarded step ran (its memory is the planned one), put on the stack
                 // only if it did; when it was skipped the memory is empty and the condition fails, so this is skipped.
@@ -12104,6 +12147,7 @@ QString runResolveSegment(SegmentContext &seg,
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).
+            eventSourceNamed = false;
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
@@ -12159,10 +12203,41 @@ QString runResolveSegment(SegmentContext &seg,
                 effectDamageSourceController = chosenController->getPlayerId();
                 namedSource = chosen;
                 namedSourceMine = chosenController == caster;
+            } else if (from == QLatin1String("Remembered")) {
+                // REMEMBERED-DAMAGE-SOURCE: the one permanent an earlier link of this resolve remembered deals the
+                // damage. Anything else (none, several, off the battlefield) is dealt by hand.
+                Server_Card *rememberedSource = remembered.cards.size() == 1 ? remembered.cards.first() : nullptr;
+                Server_CardZone *rememberedZone = rememberedSource ? rememberedSource->getZone() : nullptr;
+                auto *rememberedController =
+                    rememberedZone ? qobject_cast<Server_Player *>(rememberedZone->getPlayer()) : nullptr;
+                if (!rememberedController || rememberedZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    !serverrules::exists(rememberedSource)) {
+                    return QStringLiteral("the remembered damage source is not one permanent on a battlefield; "
+                                          "deal the damage by hand");
+                }
+                // An earlier handler step changes the source after this plan reads its power, so a computed amount
+                // would come out short. A plain number is unaffected.
+                bool literal = false;
+                link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+                if (!literal && std::any_of(steps.cbegin(), steps.cend(),
+                                            [](const Step &earlier) { return earlier.kind == Step::Handler; })) {
+                    return QStringLiteral("an earlier step changes the damage source before this damage is "
+                                          "counted; deal the damage by hand");
+                }
+                if (leaving.contains(rememberedSource)) {
+                    return QStringLiteral("the remembered damage source leaves before the damage; deal it by hand");
+                }
+                eventSourceNamed = true;
+                effectDamageSource = rememberedSource;
+                effectDamageSourceController = rememberedController->getPlayerId();
+                namedSource = rememberedSource;
+                namedSourceMine = rememberedController == caster;
             } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
                        spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
                        spec.kind == rules::DefinedSpec::TriggeredTarget ||
-                       spec.kind == rules::DefinedSpec::TriggeredAttacker) {
+                       spec.kind == rules::DefinedSpec::TriggeredAttacker ||
+                       spec.kind == rules::DefinedSpec::TriggeredSource ||
+                       spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
                 // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
                 // identified now (unattached, moved, phased out) leaves the damage to the players.
                 QList<EffectTarget> named;
@@ -12173,6 +12248,19 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (named.size() != 1 || !serverrules::exists(named.first().card)) {
                     return QStringLiteral("the damage source can't be identified; deal the damage by hand");
+                }
+                // An earlier handler step (Amass onto an Army already on the board) changes the source after this
+                // plan reads its power, so a computed amount would come out short. A plain number is unaffected.
+                if (spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
+                    bool literal = false;
+                    link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+                    const bool laterChange = std::any_of(steps.cbegin(), steps.cend(), [](const Step &earlier) {
+                        return earlier.kind == Step::Handler;
+                    });
+                    if (!literal && laterChange) {
+                        return QStringLiteral("an earlier step changes the damage source before this damage is "
+                                              "counted; deal the damage by hand");
+                    }
                 }
                 effectDamageSource = named.first().card;
                 effectDamageSourceController = named.first().controller->getPlayerId();
@@ -12317,6 +12405,14 @@ QString runResolveSegment(SegmentContext &seg,
                             if (onlyPlayer) {
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;
+                            }
+                            // ARCBOND: `!IsRemembered` needs the resolve's memory, or the source's stored one.
+                            if (remembered.produced || !remembered.cards.isEmpty()) {
+                                permanentFacts.rememberedKnown = true;
+                                permanentFacts.isRemembered = remembered.cards.contains(permanent);
+                            } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                                permanentFacts.rememberedKnown = true;
+                                permanentFacts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
                             }
                             effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
                             effectsupport::applySpellChosenType(permanentFacts,
@@ -13549,11 +13645,13 @@ QString runResolveSegment(SegmentContext &seg,
     for (const auto &prior : seg.priorDealt) {
         damageDealtSoFar += prior.second;
     }
-    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+    auto noteDamage = [&](const Step &step, Server_Player *victim, Server_Card *victimCard, int amount) {
         damageDealtSoFar += amount;
-        if (damageSource && damageSourceController != -1 && victim) {
-            damageEvents.append(effectsupport::damageEvent(library, damageSource, damageSourceController, victim,
-                                                           victimCard, false, false, amount));
+        Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;
+        const int byController = step.dealtBy ? step.dealtByController : damageSourceController;
+        if (by && byController != -1 && victim) {
+            damageEvents.append(
+                effectsupport::damageEvent(library, by, byController, victim, victimCard, false, false, amount));
         } else if (victim && !victimCard && game->getAutomateCardEffects()) {
             game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
         }
@@ -13705,7 +13803,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
                 if (delta > 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card, delta);
+                    noteDamage(step, step.controller, step.card, delta);
                 }
                 if (delta > 0 && !killed.contains(step.card)) {
                     ResolveUndoStep undoStep;
@@ -13729,7 +13827,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card, -delta);
+                    noteDamage(step, step.controller, step.card, -delta);
                 }
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -13836,7 +13934,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (step.dealsDamage && delta > 0) {
                     // T8-543: counters from Infect or Wither are still damage dealt (CR 120.3d), so DamageDone
                     // triggers see the damage amount, not the (possibly replaced) counter count.
-                    noteDamage(step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
+                    noteDamage(step, step.controller, step.card, step.damageAmount > 0 ? step.damageAmount : delta);
                 }
                 break;
             }
@@ -13859,7 +13957,7 @@ QString runResolveSegment(SegmentContext &seg,
                         record.steps.append(undoStep);
                     }
                     if (step.dealsDamage && delta > 0) {
-                        noteDamage(p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
+                        noteDamage(step, p, nullptr, step.damageAmount > 0 ? step.damageAmount : delta);
                     }
                 }
                 break;
@@ -13910,7 +14008,7 @@ QString runResolveSegment(SegmentContext &seg,
                     const int delta = p->getLifeTotal() - before;
                     if (step.amount < 0 && step.dealsDamage) {
                         // damage is dealt even to a player whose life total can't change
-                        noteDamage(p, nullptr, delta < 0 ? -delta : -step.amount);
+                        noteDamage(step, p, nullptr, delta < 0 ? -delta : -step.amount);
                     }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;

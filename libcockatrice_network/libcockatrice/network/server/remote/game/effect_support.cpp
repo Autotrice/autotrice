@@ -825,6 +825,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
+        board.sourceCard = own; // `Count$CardNumColors`, `Count$CardManaCost`, `Count$ChromaSource.*`
         if (own.powerKnown) {
             board.sourcePower = own.power;
             board.sourceToughness = own.toughness;

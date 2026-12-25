@@ -780,6 +780,36 @@ static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int pla
     ges.enqueueGameEvent(notice, playerId);
 }
 
+/// KW-PROTOTYPE: a card with prototype is about to enter and the server didn't see what was paid for it (paid by
+/// hand). It keeps its printed values, so its player is told to correct them if it was cast prototyped.
+static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    // A copy token carries the copied spell's prototyped state, so it is never in question.
+    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
+        spell->isPrototyped() || spell->getAltCostPaid() >= 0 || spell->getDestroyOnZoneChange()) {
+        return;
+    }
+    serverrules::BoardEvalScope evalScope(game, *library);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
+                             return line.startsWith(QLatin1String("Prototype:"));
+                         });
+    if (!printed) {
+        return;
+    }
+    gaplog::recordGap(game, QStringLiteral("trigger:prototype-unknown"), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the prototype cost was paid"),
+                      QStringLiteral("trigger"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(spell->getName().toStdString());
+    notice.set_reason("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
+                      "treat it as the prototype colour and mana value");
+    ges.enqueueGameEvent(notice, playerId);
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -915,6 +945,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
             noteUnknownBlitz(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
             noteUnknownDash(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
+            noteUnknownPrototype(game, card.card, targetzone->getPlayer()->getPlayerId(), ges);
         }
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);

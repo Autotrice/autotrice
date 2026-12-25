@@ -164,6 +164,7 @@ struct ManaRecord
     bool surgeRecorded = false;    ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;   ///< PayCost: the payment marked the spell impended; undoing it clears the mark
     bool bestowRecorded = false;   ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
+    bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;     ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
     bool blitzRecorded = false;    ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
     /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
@@ -507,6 +508,7 @@ struct CostPayResult
     bool surgeCharged = false;    ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;   ///< altCharged, and the alternative cost is an Impending cost
     bool bestowCharged = false;   ///< altCharged, and the alternative cost is a Bestow cost
+    bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;     ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;    ///< altCharged, and the alternative cost is a Blitz cost
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
