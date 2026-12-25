@@ -179,7 +179,9 @@ public:
             const Server_Card *event = nullptr;
             if (ctx.spell) {
                 const auto &offered = ctx.spell->getOfferedEvent();
-                event = offered.cardPtr() ? offered.cardPtr() : offered.newCardPtr();
+                event = offered.cardPtr()      ? offered.cardPtr()
+                        : offered.newCardPtr() ? offered.newCardPtr()
+                                               : offered.spellPtr();
             }
             if (!event) {
                 const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");

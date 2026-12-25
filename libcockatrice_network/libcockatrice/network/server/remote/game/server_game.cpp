@@ -1285,6 +1285,8 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     }
 
     gameStarted = true;
+    enduringStory.clear();
+    enduringStoryTracked = true;
     for (auto *player : players.values()) {
         player->setConceded(false);
         player->setReadyStart(false);
@@ -3671,9 +3673,45 @@ Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
 {
     if (!automateCardEffects || !gameStarted) {
+        if (gameStarted && !afterUndo) {
+            enduringStoryTracked = false; // a check was skipped: a player without the latch is Unknown, not "no"
+        }
         return;
     }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        if (!afterUndo) {
+            // Storied: three or more artifacts, legendaries and/or Sagas a player controls give them an enduring
+            // story for the rest of the game. An undo restores the latch with the rest of the scalars.
+            for (Server_AbstractPlayer *player : getPlayers()) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
+                    continue;
+                }
+                int story = 0;
+                bool unreadable = false;
+                for (const Server_Card *card : table->getCards()) {
+                    // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+                    if (!serverrules::exists(card) || card->getFaceDown()) {
+                        continue;
+                    }
+                    const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+                    if (!facts.typesKnown) {
+                        unreadable = true; // the count may be short: "no" would be a guess
+                        continue;
+                    }
+                    story += facts.types.contains(QLatin1String("Artifact")) ||
+                                     facts.types.contains(QLatin1String("Legendary")) ||
+                                     facts.types.contains(QLatin1String("Saga"))
+                                 ? 1
+                                 : 0;
+                }
+                if (story >= 3) {
+                    enduringStory.insert(player->getPlayerId());
+                } else if (unreadable) {
+                    enduringStoryTracked = false;
+                }
+            }
+        }
         runAdvisorySbas(this, *library, ges, afterUndo);
     }
     if (afterUndo) {

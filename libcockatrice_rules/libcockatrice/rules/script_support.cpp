@@ -4037,6 +4037,9 @@ struct ChainFlow
     /// T5b: an earlier rememberer's set may not be there when the gate runs: Token remembers the token groups it
     /// makes, which do not exist while the chain is planned.
     bool rememberedPending = false;
+    /// An earlier ungated DealDamage remembers its redirected excess (`Count$RememberedNumber`), a number the server
+    /// works out while the chain is planned, so a later gate on it reads it like a remembered list's size.
+    bool rememberedNumberPlanned = false;
     /// IMPRINT-GATE: an earlier link imprints the card it moves (`Imprint$ True` / `ImprintCards$`), so a later
     /// `ConditionDefined$ Imprinted` gate reads the imprinted set when its step is reached.
     bool imprintedPlanned = false;
@@ -4488,11 +4491,18 @@ void checkChain(const CardFace &face,
             const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
-            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
-                                         !targetMoveStable && !ownTargetLink &&
-                                         (flow.targetMoved || flow.writes.targetLinks > 1);
+            // CR 608.2h: the chain's one target has its facts recorded while the chain is planned, and the guard reads
+            // that record once an earlier link has moved it (a regenerated target still stands, so it is read live).
+            // Several targeting links keep the refusal.
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
+            // A pausing link is resumed in a later segment that carries no record, so it keeps the refusal.
+            // A link that changes the target before another moves it would leave the planned record stale: refused.
+            const bool targetRecorded = !gate.parentTarget && flow.writes.targetLinks <= 1 && !isPausingLink &&
+                                        !flow.writes.alteredBeforeRemoval;
+            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                         !targetMoveStable && !ownTargetLink && !targetRecorded &&
+                                         (flow.targetMoved || flow.writes.targetLinks > 1);
             const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
                                              !remembered && !targetMovedGate && isPausingLink;
             // P1a: a pausing link's gate on the chain's target is measured when the pause is planned, before the
@@ -4505,8 +4515,8 @@ void checkChain(const CardFace &face,
             const bool plansOwnImprinted = plansImprintedCards(ability);
             const bool guardOk = guardedWhenReached(
                 face, ability,
-                ownTargetLink || ((!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
-                                  !ability.has(QStringLiteral("ValidTgts"))),
+                ownTargetLink || ((!flow.targetMoved || targetMoveStable || targetRecorded) &&
+                                  flow.writes.targetLinks <= 1 && !ability.has(QStringLiteral("ValidTgts"))),
                 rememberedGate || plansOwnRemembered, imprintedGate || plansOwnImprinted,
                 (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&
@@ -4551,7 +4561,9 @@ void checkChain(const CardFace &face,
         const bool rememberedSizeReadable =
             (count == QLatin1String("Remembered$Amount") || count == QLatin1String("Count$RememberedSize")) &&
             flow.remembers && !flow.rememberedMayMissPlayers;
-        if (!reread && !rememberedSizeReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
+        const bool rememberedNumberReadable =
+            flow.rememberedNumberPlanned && count == QLatin1String("Count$RememberedNumber");
+        if (!reread && !rememberedSizeReadable && !rememberedNumberReadable && !linkfacts::svarStableAfter(count, flow.writes) &&
             (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
@@ -4575,8 +4587,9 @@ void checkChain(const CardFace &face,
         // F1: within one resolve the size of what an earlier link remembered is measured when the link is planned,
         // after the producer planned it, and later links cannot change a list's size. Any other Remembered read
         // (a card's power, a computed count) stays manual, as does a Remembered count with no producer.
-        const auto rememberedSize = [](const QString &text) {
-            return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
+        const auto rememberedSize = [&flow](const QString &text) {
+            return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize") ||
+                   (flow.rememberedNumberPlanned && text == QLatin1String("Count$RememberedNumber"));
         };
         // T5b: `Card.IsRemembered` needs the resolve's reference scope, which the guard does not carry, so that read
         // stays manual whatever produced the list.
@@ -5483,6 +5496,12 @@ void checkChain(const CardFace &face,
             if (key == QLatin1String("RememberDamaged") && damageMayHitPlayers(ability)) {
                 flow.rememberedMayMissPlayers = true;
                 flow.rememberedDamagedPlayers = true;
+            }
+            if (key == QLatin1String("RememberRedirectedExcess") && ability.api == QLatin1String("DealDamage") &&
+                !std::any_of(ability.params.cbegin(), ability.params.cend(), [](const auto &pair) {
+                    return pair.first.startsWith(QLatin1String("Condition"));
+                })) {
+                flow.rememberedNumberPlanned = true;
             }
             // P6a/T5b: the producer plans the cards it remembers, wherever they end up; a later gate reads that set
             // when its step is reached. Token's remembered groups are the exception (they do not exist yet).

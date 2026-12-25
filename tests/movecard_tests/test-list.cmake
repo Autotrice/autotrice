@@ -838,6 +838,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_505_attach_to_where_a_sacrificed_aura_was_test
   t8_525_provoke_test
   train_t8_501_mana_abilities_that_target_test
+  train_t8_591_sub_abilities_that_run_only_if_the_test
   train_t8_508_new_names_from_effects_plus_the_copy_test
   t8_531_counters_that_run_out_vanishing_and_fading_test
   t8_545_living_metal_creature_during_your_turn_test
@@ -848,6 +849,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_566_extra_cost_per_mode_or_target_entwine_test
   t8_567_splice_offer_the_splice_and_charge_it_test
   t8_568_splice_run_the_spliced_text_test
+  train_t8_547_storied_enduring_story_latch_test
   train_t8_549_hand_and_self_cost_activated_keywords_level_test
   train_t8_550_fortify_and_aura_swap_test
   t8_555_aftermath_test
@@ -905,12 +907,14 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_660_zone_move_and_copy_selection_options_test
   t8_657_player_filters_and_player_counts_test
   train_t8_659_gain_control_and_attacking_entry_test
+  t8_662_mana_production_variants_test
   train_t8_661_draft_mechanic_test
   train_t8_663_alternative_costs_test
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
   t8_670_trigger_source_and_parameter_filters_test
   train_t8_671_new_mechanics_and_one_off_effects_test
+  train_t8_672_make_card_effects_test
   train_t8_684_gain_control_and_attacking_entry_test
   train_t8_696_combat_relation_valid_filters_test
   t8_630_zone_move_selection_options_test

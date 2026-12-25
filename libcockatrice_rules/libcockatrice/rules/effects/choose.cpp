@@ -229,7 +229,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // Several colours stored (or a pick nobody sees) are fine only for an Animate to read; both together are not
         // a form the server knows.
         const bool unread = !svars || !readOnlyByAnimate(link, *svars);
-        if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
+        // A colour the game rolls alone (`Random$ True`, Gem Bazaar) is one stored colour like any other: the server
+        // draws it with its own RNG (ChooseEffect) and every reader sees the same single colour.
+        if ((spec.anyNumber && spec.random) || (spec.anyNumber && unread)) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
         // Only the source's own colours are read (Opulent Clomper); every other colour source stays manual. The
@@ -769,6 +771,10 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
     if (link.has(QStringLiteral("AtRandom"))) {
         out.unsupported.append(QStringLiteral("etbchoose:name-atrandom"));
+    }
+    // A random colour is drawn by the game, which neither enter path does: entering would ask the controller.
+    if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+        out.unsupported.append(QStringLiteral("etbchoose:color-random"));
     }
     // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {

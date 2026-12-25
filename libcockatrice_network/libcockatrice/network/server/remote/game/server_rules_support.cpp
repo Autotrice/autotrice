@@ -4655,6 +4655,8 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
         board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
                                   controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
+        // Storied: the latch answers once the board no longer proves the story; unset where it isn't tracked.
+        board.enduringStoryLatched = controller->getGame()->hasEnduringStory(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
