@@ -437,6 +437,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
+        if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
+            board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
+        }
         if (ctx.spell && ctx.spell->getBargained() >= 0) {
             board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
         }

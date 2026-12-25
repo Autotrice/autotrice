@@ -44,7 +44,7 @@ TEST(CantAttackShapes, UntrackedShapesStayManual)
 {
     // Creature.attackedLastTurn is read now (the combat record); the ExtraTurn condition is not.
     EXPECT_TRUE(parse("Mode$ CantAttack | ValidCard$ Creature.attackedLastTurn").isSupported());
-    for (const char *line : {"Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn"}) {
+    for (const char *line : {"Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn"}) {
         EXPECT_FALSE(parse(line).isSupported()) << line;
     }
 }

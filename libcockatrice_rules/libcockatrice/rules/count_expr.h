@@ -86,6 +86,8 @@ struct BoardView
     std::optional<int> yourTurns;
     /// Whether it is night (CR 730, `Count$Night.A.B`); unset when day/night isn't tracked here.
     std::optional<bool> isNight;
+    /// Whether the current turn is an extra turn (`Condition$ ExtraTurn`); unset where no game runs.
+    std::optional<bool> isExtraTurn;
     /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.
     std::optional<bool> inOwnMainPhase;
     /// `Count$Random.A.B`: rolls a number in [A,B] with the game's RNG when the amount is read. Unset where no game
@@ -100,6 +102,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
+    /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
+    std::optional<int> timesCostRepeated;
     /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
