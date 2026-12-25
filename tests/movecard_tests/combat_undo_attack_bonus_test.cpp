@@ -1165,6 +1165,36 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsTokenSourceDiedFirst)
     ASSERT_NO_FATAL_FAILURE(killAndUndoTiedPump(bearToken(), true));
 }
 
+// A return the game noted before the effect was kept is not followed: a later object can have the address of one that
+// is gone, and the pump must not be pointed at what the old return became.
+TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    const Server_Card *decoy = put(players[0], "Test Ogre");
+    Server_Card *pumped = put(players[0], "Test Squirrel");
+    pumpWhile(source, pumped);
+    Server_Game::ReturnedAs stale;
+    stale.playerId = players[0]->getPlayerId();
+    stale.cardId = source->getId();
+    stale.key = reinterpret_cast<quintptr>(source);
+    stale.zoneChanges = source->getZoneChanges();
+    stale.now = const_cast<Server_Card *>(decoy);
+    stale.nowKey = reinterpret_cast<quintptr>(decoy);
+    stale.nowCardId = decoy->getId();
+    game->returnedAs.append(stale);
+    ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(pumped, "Test Doom")), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    const Server_Card *back = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(back, nullptr);
+    ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+}
+
 // The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
 // without the lord's toughness.
 TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsSourceDiesRightAfterTheCreature)
