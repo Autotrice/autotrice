@@ -51,6 +51,19 @@ public:
     }
 };
 
+/// Every call answers differently, so a plan that rolls again lands on other cards than the one before it.
+class CountingRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int max) override
+    {
+        return static_cast<unsigned int>(min + (calls++ * 3) % (max - min + 1));
+    }
+
+private:
+    int calls = 0;
+};
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -97,6 +110,8 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"orc", "Name:Test Orc\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 3 | RandomChange$ True | "
             "DestinationZone$ Exile | LibraryPosition2$ 0 | DestinationZone2$ Library\n"},
+    {"orc8", "Name:Test Orc8\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 8 | ChangeNum$ 4 | RandomChange$ True | "
+             "DestinationZone$ Exile | LibraryPosition2$ 0 | DestinationZone2$ Library\n"},
     {"sel", "Name:Test Sel\nManaCost:G\nTypes:Sorcery\nA:SP$ DigMultiple | DigNum$ 4 | ChangeValid$ "
             "Creature,Artifact | SourceZone$ Library | ChooseAmount$ 1 | ChosenZone$ Battlefield | "
             "DestinationZone$ Hand | DestinationZone2$ Graveyard\n"},
@@ -113,7 +128,7 @@ std::string makeDeck()
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Rock", "main");
     }
-    for (const char *name : {"Test Orc", "Test Sel", "Test Songs"}) {
+    for (const char *name : {"Test Orc", "Test Orc8", "Test Sel", "Test Songs"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -350,6 +365,28 @@ TEST_F(DigMultipleTest, RandomChangeExilesRandomCardsWithoutAskingAndUndoes)
     EXPECT_EQ(exile->getCards().size(), 3);
     // LowestRng draws the first card of what is left each time; the one left on top of the library is the last.
     EXPECT_EQ(library(players[0]).first(), before[3]);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(DigMultipleTest, RandomChangeKeepsItsDrawWhenTheRestIsOrderedAfterwards)
+{
+    CountingRng countingRng;
+    rng = &countingRng;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Orc8");
+    arrangeStandard(players[0]);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest order = requestOf(ges);
+    ASSERT_EQ(order.prompt().options_size(), 4) << "the four cards left over are ordered by the player";
+    GameEventStorage done;
+    // Planning again with the answer must draw the same four cards, not refuse the answer as stale.
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {0, 1, 2, 3}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 4);
+    EXPECT_EQ(library(players[0]).size(), before.size() - 4);
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
 }
