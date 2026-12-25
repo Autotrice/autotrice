@@ -49,8 +49,8 @@ TEST(CardsInHandAtTurnStart, MindstormCrownIsSupported)
 
 TEST(CardsInHandAtTurnStart, UnknownHandPropertyStaysRefused)
 {
-    const QStringList reasons = reasonsOf(
-        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
-        "SVar:TrigDraw:DB$ Draw | Defined$ You.CardsInHandAtEndOfTurn | NumCards$ 1\n");
+    const QStringList reasons =
+        reasonsOf("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                  "SVar:TrigDraw:DB$ Draw | Defined$ You.CardsInHandAtEndOfTurn | NumCards$ 1\n");
     EXPECT_FALSE(reasons.isEmpty());
 }
