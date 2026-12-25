@@ -1425,19 +1425,32 @@ QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPla
         !reason.isEmpty()) {
         return reason;
     }
+    const auto refuse = [&](const QString &why) {
+        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? nameOf(ctx.spell) : QString(), {},
+                          QStringLiteral("CopyPermanent"), why, QStringLiteral("resolve"));
+        return why;
+    };
     QList<Server_Card *> candidates;
     for (const EffectTarget &each : named) {
         Server_Card *card = each.card;
-        if (!card || candidates.contains(card) || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+        if (!card) {
+            return refuse(QStringLiteral("a target of the triggering spell can't be found; copy it by hand"));
+        }
+        if (candidates.contains(card)) {
             continue;
+        }
+        // A target that left the battlefield (or is a token, a copy, face-down...) is not copied from here: refuse
+        // instead of silently narrowing the choice.
+        if (const QString block = copyBlock(*ctx.library, card); !block.isEmpty()) {
+            return refuse(block);
         }
         const bool mine = card->getZone()->getPlayer() == ctx.caster;
         const rules::CardFacts facts = copyFactsOf(ctx, card, mine, ctx.sourcePermanent);
         const rules::Match match = spec.choicesSelector.matches(facts);
         if (match == rules::Match::Unknown) {
-            return QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card));
+            return refuse(QStringLiteral("can't tell whether %1 matches; copy it by hand").arg(nameOf(card)));
         }
-        if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
+        if (match == rules::Match::Yes) {
             candidates.append(card);
         }
     }
@@ -1465,7 +1478,10 @@ QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPla
             return {};
         }
         if (keys.isEmpty()) {
-            return {};
+            if (spec.optional) {
+                return {}; // "you may": declined
+            }
+            return refuse(QStringLiteral("no permanent was chosen to copy; copy it by hand"));
         }
         copied = nullptr;
         for (Server_Card *card : candidates) {
