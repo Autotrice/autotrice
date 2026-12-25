@@ -4487,6 +4487,12 @@ private:
                 return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(unreadable));
             }
             candidates = readable;
+            // Neither a card the cost exiles first nor an unreadable one may be offered or counted by the pick.
+            for (QList<Server_Card *> &list : matching) {
+                list.erase(std::remove_if(list.begin(), list.end(),
+                                          [&](Server_Card *card) { return !candidates.contains(card); }),
+                           list.end());
+            }
             if (available < minTotalCmc) {
                 return QStringLiteral("the graveyard has mana value %1, not the %2 needed to collect evidence")
                     .arg(available)

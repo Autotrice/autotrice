@@ -1005,6 +1005,41 @@ TEST_F(TriggerCostTest, ExileAnyGraveWithEvidenceDoesNotCountTheDiedCardTowardTh
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Evrector")), 0);
 }
 
+TEST_F(TriggerCostTest, EvidencePickDoesNotOfferTheCardTheCostExilesFirst)
+{
+    startGame();
+    // Two bears (mana value 2 each) can reach 3 without the dying card; its own value (4) must not be offered or
+    // counted, so the pick lists exactly the bears.
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rector = place(players[0], QStringLiteral("Test Evrector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_FALSE(offered.isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], offered[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost is payable by the bears: it is asked";
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    bool sawPick = false;
+    for (int guard = 0; guard < 6 && game->getPendingResolve() != nullptr; ++guard) {
+        const PromptSpec spec = game->getPendingResolve()->spec;
+        QList<int> picks = {0};
+        if (spec.kind == PromptSpec::PickCards && spec.options.size() > 1) {
+            sawPick = true;
+            EXPECT_EQ(spec.options.size(), 2) << "only the two bears are offered";
+            for (const PromptOption &option : spec.options) {
+                EXPECT_NE(option.cardId, rector->getId()) << "the dying card is exiled by the first part";
+            }
+            picks = {0, 1};
+        }
+        ASSERT_EQ(answer(picks), Response::RespOk);
+    }
+    EXPECT_TRUE(sawPick);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 2);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
 TEST_F(TriggerCostTest, DecliningExileAnyGraveLeavesTheCardAndTheEffect)
 {
     startGame();
