@@ -31,8 +31,8 @@ TEST(T8739TriggerValidCause, LifeLostReadsSpellAbilityCause)
     EXPECT_TRUE(you.validCauseSpellAbility);
     EXPECT_EQ(you.validCausePlayer, rules::TriggerSpec::PlayerFilter::You);
 
-    const auto opp =
-        parseTrigger(QStringLiteral("Mode$ LifeLost | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | Execute$ X"));
+    const auto opp = parseTrigger(
+        QStringLiteral("Mode$ LifeLost | ValidPlayer$ You | ValidCause$ SpellAbility.OppCtrl | Execute$ X"));
     EXPECT_TRUE(opp.unsupported.isEmpty());
     EXPECT_EQ(opp.validCausePlayer, rules::TriggerSpec::PlayerFilter::Opponent);
 }
@@ -40,8 +40,8 @@ TEST(T8739TriggerValidCause, LifeLostReadsSpellAbilityCause)
 TEST(T8739TriggerValidCause, LifeLostOtherCausesStayManual)
 {
     for (const char *cause : {"Card.YouCtrl", "SpellAbility.Foo", "Spell"}) {
-        const auto spec = parseTrigger(
-            QStringLiteral("Mode$ LifeLost | ValidPlayer$ You | ValidCause$ %1 | Execute$ X").arg(QLatin1String(cause)));
+        const auto spec = parseTrigger(QStringLiteral("Mode$ LifeLost | ValidPlayer$ You | ValidCause$ %1 | Execute$ X")
+                                           .arg(QLatin1String(cause)));
         EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:LifeLost.ValidCause"))) << cause;
     }
 }
