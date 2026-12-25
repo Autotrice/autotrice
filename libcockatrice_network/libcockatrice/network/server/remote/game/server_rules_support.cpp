@@ -2542,6 +2542,10 @@ void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_C
     }
 }
 
+/// COMBAT-REFS: set while `IsGoaded` is being judged. Judging a goad static reads the facts of sibling permanents,
+/// so cache reads and writes are bypassed meanwhile (those facts carry goadedKnown = false and must not be cached).
+static thread_local bool judgingGoad = false;
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -2558,7 +2562,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     rules::CardFacts facts;
     BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
                                    !judgingAbilityChanges && !keywordWalkActive() && !abilityLossWalkActive() &&
-                                   !RefCardsScope::current() && !TriggeredObjectsScope::current())
+                                   !judgingGoad && !RefCardsScope::current() && !TriggeredObjectsScope::current())
                                       ? activeEvalCache(library, card)
                                       : nullptr;
     if (noHostCache) {
@@ -2570,7 +2574,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive() && !judgingGoad) ? activeEvalCache(library, card) : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
@@ -2603,7 +2607,6 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // made while one is under way is left unknown rather than looping.
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
             card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            thread_local bool judgingGoad = false;
             if (!judgingGoad) {
                 judgingGoad = true;
                 facts.combat.goadedKnown = true;
