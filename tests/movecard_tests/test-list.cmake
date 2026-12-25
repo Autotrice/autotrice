@@ -941,6 +941,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_713_trig_modes_test
   t8_720_repl_damage_test
   t8_719_death_clauses_test
+  t8_714_noted_part_1_test
   train_t8_717_durations_part_2_test
   train_t8_726_static_damage_kind_test
   t8_729_static_cant_action_modes_test
