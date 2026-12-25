@@ -222,9 +222,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // judged as the effect's controller sees it ("you" is the controller, CR 701.38), and the cards with the most
         // votes are remembered for VoteSubAbility$. Zone$ is where that pool is read: the battlefield (the default)
         // or a graveyard.
+        // VOTE-PLAYER: VotePlayer$ (Player: any player, Other: any player but the voter) is a vote over players
+        // instead of Choices$: the per-player vote counts are kept for a RepeatEach over players with AmountFromVotes$.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone", "RememberVotedObjects"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard", "Zone", "RememberVotedObjects", "VotePlayer"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -541,6 +543,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredTarget;
         case PlayerSpec::Kind::TriggeredTargets:
             return scope.hasTriggeredTargets;
+        case PlayerSpec::Kind::TriggeredOpponentVotedSame:
+        case PlayerSpec::Kind::TriggeredOpponentVotedDiff:
+            return scope.hasVoteLists;
         case PlayerSpec::Kind::TriggeredSourceController:
             return scope.hasTriggeredSourceController;
         case PlayerSpec::Kind::NotedFor:
@@ -744,6 +749,8 @@ static bool actorParamSupported(const ScriptAbility &ability,
             case PlayerSpec::Kind::OpponentOf:
             case PlayerSpec::Kind::Combined:
             case PlayerSpec::Kind::TriggeredTargets:
+            case PlayerSpec::Kind::TriggeredOpponentVotedSame:
+            case PlayerSpec::Kind::TriggeredOpponentVotedDiff:
             case PlayerSpec::Kind::TriggeredCardOpponent:
             case PlayerSpec::Kind::NonTriggeredCardController:
             case PlayerSpec::Kind::NonTriggeredCardOwner:
@@ -1045,6 +1052,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerRollHighest() || scope.hasRollHighest) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
+           (!expr.usesTriggerVotedDiffCount() || scope.hasVoteLists) &&
            (!expr.usesTriggerTargetPlayersCount() || scope.hasTriggeredTargets) &&
            (!expr.usesTriggeredCard() || abilityCost || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
@@ -1320,6 +1328,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::ChangesController:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Vote:
+            scope.hasVoteLists = true; // TriggeredOpponentVotedSame / Diff and the Diff count, read from the offer
             break;
         default:
             break;
@@ -1630,7 +1641,8 @@ static bool guardedWhenReached(const CardFace &face,
     };
     // F1-5: the plain built-in forms of those APIs are guarded too (Step::guard in the resolver).
     const auto guardable = [&](const ScriptAbility &link, bool stays = false, bool imprinted = false) {
-        return builtInGuardable(link, face.svars, stays, rememberedGate, imprinted, memoryReadable) ||
+        return builtInGuardable(linkfacts::withoutAnsweredMay(link), face.svars, stays, rememberedGate, imprinted,
+                                memoryReadable) ||
                (EffectRegistry::instance().find(link.api) && !plainFormOutsideHandler(link.api));
     };
     if (!guardable(ability, targetStays, imprintedGate)) {
@@ -3017,6 +3029,18 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VotePlayer")) {
+            // VOTE-PLAYER: each voter picks one player (Player: any, Other: any but themselves). The counts are the
+            // vote's whole result, so it takes no Choices$ / VoteCard$ / EachVote$ / tie branch beside it.
+            const QString who = value.trimmed();
+            if ((who != QLatin1String("Player") && who != QLatin1String("Other")) ||
+                ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("VoteCard")) ||
+                ability.has(QStringLiteral("VoteTiedAbility")) || ability.has(QStringLiteral("EachVote")) ||
+                ability.has(QStringLiteral("RememberVotedObjects"))) {
+                reasons.append(QStringLiteral("param:Vote.VotePlayer"));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects")) {
             // VOTE-COUNTS: a card vote keeps every card that got a vote, with its count, for a RepeatEach with
             // AmountFromVotes$ (cardVote); only that vote (VoteCard$ with StoreVoteNum$) has the counts.
@@ -4239,6 +4263,7 @@ struct ChainFlow
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false;     ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -5131,7 +5156,8 @@ void checkChain(const CardFace &face,
         }
         const bool gated = ability.has(QStringLiteral("ConditionCheckSVar")) || LinkGate::parse(ability).present;
         if (api == QLatin1String("RepeatEach") && ability.has(QStringLiteral("AmountFromVotes")) &&
-            !flow.votedObjects) {
+            !(RepeatEachPlan::parse(ability, face.svars).over == RepeatEachPlan::Over::Players ? flow.votedPlayers
+                                                                                               : flow.votedObjects)) {
             // VOTE-COUNTS: no earlier card vote kept the counts this loop reads.
             reasons.append(QStringLiteral("param:RepeatEach.AmountFromVotes"));
         }
@@ -5285,7 +5311,8 @@ void checkChain(const CardFace &face,
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
         const bool voteCard = ability.has(QStringLiteral("VoteCard"));
-        if (choices.isEmpty() && !voteCard) {
+        const bool votePlayer = ability.has(QStringLiteral("VotePlayer"));
+        if (choices.isEmpty() && !voteCard && !votePlayer) {
             reasons.append(QStringLiteral("param:Vote.Choices"));
         }
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
@@ -5543,6 +5570,10 @@ void checkChain(const CardFace &face,
             }
             flow.writes.merge(branchFlow.writes);
         }
+    }
+    if (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VotePlayer"))) {
+        // VOTE-PLAYER: a RepeatEach over players with AmountFromVotes$ reads each player's votes.
+        flow.votedPlayers = true;
     }
     if (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VoteCard")) &&
         ability.param(QStringLiteral("RememberVotedObjects")).trimmed() == QLatin1String("True")) {
@@ -6727,20 +6758,21 @@ void checkTrigger(const CardFace &face,
             reasons.append(QStringLiteral("trigger-mana:effect"));
             return;
         }
-        const qsizetype index = &trigger - face.triggers.constData();
-        bool found = false;
-        if (index >= 0 && index < face.triggers.size()) {
-            for (const ManaBonus &bonus : manaBonuses(face)) {
-                if (bonus.triggerIndex == index) {
-                    found = true;
-                    for (const QString &why : bonus.unsupported) {
-                        reasons.append(QStringLiteral("trigger-mana:") + why);
-                    }
-                }
-            }
+        // A printed line, or one an Effect's `Triggers$` holds (@p face then carries only the SVars). Any other
+        // hosted line, and a delayed one, has no mana path.
+        std::optional<ManaBonus> bonus;
+        if (effectHosted && !delayed) {
+            bonus = effectManaBonusOf(face, trigger);
+        } else if (const qsizetype index = &trigger - face.triggers.constData();
+                   index >= 0 && index < face.triggers.size()) {
+            bonus = manaBonusOf(face, trigger);
         }
-        if (!found) {
+        if (!bonus) {
             reasons.append(QStringLiteral("trigger-mana:unread"));
+        } else {
+            for (const QString &why : bonus->unsupported) {
+                reasons.append(QStringLiteral("trigger-mana:") + why);
+            }
         }
         return;
     }
@@ -7271,6 +7303,14 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (svars && !triggerScope.hasAttackerCount) {
         for (const auto &[key, value] : ability.params) {
             if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerAttackerCount()) {
+                triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            }
+        }
+    }
+    // The opponents-who-voted-differently count exists only in a Vote trigger's chain.
+    if (svars && !triggerScope.hasVoteLists) {
+        for (const auto &[key, value] : ability.params) {
+            if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerVotedDiffCount()) {
                 triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             }
         }

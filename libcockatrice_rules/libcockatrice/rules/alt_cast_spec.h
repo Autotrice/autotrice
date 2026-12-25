@@ -291,6 +291,9 @@ struct AltCostPick
     /// must reach minTotalPower. Set by the payment, never by the parser.
     bool anyCount = false;
     int minTotalPower = 0;
+    /// A spell's `Sac<X/...>` whose X is `Count$xPaid`: any number, none included, and that number is X. Set by the
+    /// payment, never by the parser.
+    bool countsX = false;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;
@@ -368,6 +371,9 @@ struct AlternativeCostStatic
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
+    /// `K:Freerunning:<cost>` (CR 702.173): made by forSpell, not a script line. Usable only when you dealt combat
+    /// damage to a player this turn with an Assassin or your commander (see freerunningHolds).
+    bool freerunning = false;
     /// `K:Surge:<cost>` (CR 702.117): made by forSpell, not a script line. Usable only when you (or a teammate) cast a
     /// spell this turn (see surgeHolds).
     bool surge = false;
@@ -431,9 +437,14 @@ inline const QString kProwlAnyType = QStringLiteral("*");
 /// Marker for a source whose types could not be read (types not known, or a static may change them).
 inline const QString kProwlUnknownType = QStringLiteral("?");
 
-/// PROWL: whether @p history shows a player dealt combat damage this turn by a creature sharing a type with a
-/// spell whose facts are @p spell. Unknown when a damaging source's types could not be read and none matched.
-Match prowlHolds(const TurnHistory &history, const CardFacts &spell);
+/// PROWL: whether @p history shows @p you dealt a player combat damage this turn with a creature sharing a type with
+/// a spell whose facts are @p spell (CR 702.76a: "under your control"). Unknown when a damaging source's types could
+/// not be read and none matched.
+Match prowlHolds(const TurnHistory &history, const CardFacts &spell, int you);
+
+/// FREERUNNING (CR 702.173a): whether @p history shows @p you dealt combat damage to a player this turn with an
+/// Assassin or a commander they controlled. Unknown when a source's types were unreadable and no source qualified.
+Match freerunningHolds(const TurnHistory &history, int you);
 
 /// KW-SURGE: whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
 /// itself is in the history once it is on the stack, so it is skipped by identity (@p selfCard, its zone-change

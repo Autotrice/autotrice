@@ -1047,6 +1047,30 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             // KW-SNEAK: an alternative cost from any zone (like any alternative cost), usable during declare blockers
             // (checked by the server with the attacker it returns).
             alt.sneak = true;
+        } else if (keyword.startsWith(QLatin1String("Freerunning:"))) {
+            // KW-FREERUNNING (CR 702.173): the cost (mana, or one pick part such as a returned creature), from hand,
+            // gated by freerunningHolds() on the server. An X cost is left manual.
+            alt.freerunning = true;
+            alt.castMode = QStringLiteral("Freerunning");
+            alt.effectZone = QStringLiteral("Hand");
+            alt.valid = true;
+            alt.cost = Cost::parse(keyword.mid(12).trimmed());
+            readPicks(alt);
+            for (const ManaShard &shard : alt.cost.mana.shards) {
+                if (shard.kind == ManaShard::X) {
+                    alt.reasons.append(QStringLiteral("freerunning:X"));
+                }
+            }
+            if (!alt.cost.mana.valid) {
+                alt.reasons.append(QStringLiteral("cost:mana"));
+            }
+            for (const QString &reason : alt.cost.unsupportedReasons()) {
+                if (reason != QLatin1String("cost:X")) {
+                    alt.reasons.append(reason);
+                }
+            }
+            result.append(alt);
+            continue;
         } else if (keyword.startsWith(QLatin1String("Web-slinging:"))) {
             // KW-WEBSLINGING: the cost plus returning a tapped creature you control (the one pick), from hand.
             const Cost parsedCost = Cost::parse(keyword.mid(13).trimmed());
@@ -1112,7 +1136,7 @@ QSet<QString> creatureTypeWords(const CardFacts &facts)
     return out;
 }
 
-Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
+Match prowlHolds(const TurnHistory &history, const CardFacts &spell, int you)
 {
     if (!spell.typesKnown) {
         reportGap(QStringLiteral("prowl:unknown"), QStringLiteral("the spell's types are not known"));
@@ -1120,7 +1144,11 @@ Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
     }
     const QSet<QString> mine = creatureTypeWords(spell);
     bool unknown = false;
-    for (const QSet<QString> &types : history.combatDamageTypesTaken) {
+    for (const TurnCombatHit &hit : history.combatDamageSources) {
+        if (hit.controllerId != you) {
+            continue;
+        }
+        const QSet<QString> &types = hit.types;
         if (types.contains(kProwlUnknownType)) {
             unknown = true;
         }
@@ -1139,6 +1167,29 @@ Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
     if (unknown) {
         reportGap(QStringLiteral("prowl:unknown"),
                   QStringLiteral("a combat damage source's creature types are unknown"));
+        return Match::Unknown;
+    }
+    return Match::No;
+}
+
+Match freerunningHolds(const TurnHistory &history, int you)
+{
+    bool unknown = false;
+    for (const TurnCombatHit &hit : history.combatDamageSources) {
+        if (hit.controllerId != you) {
+            continue;
+        }
+        // A commander counts for its controller at damage time; a Changeling is an Assassin.
+        if (hit.isCommander || hit.types.contains(QStringLiteral("Assassin")) || hit.types.contains(kProwlAnyType)) {
+            return Match::Yes;
+        }
+        if (!hit.commanderKnown || hit.types.contains(kProwlUnknownType)) {
+            unknown = true;
+        }
+    }
+    if (unknown) {
+        reportGap(QStringLiteral("freerunning:unknown"),
+                  QStringLiteral("a combat damage source's creature types or commander status are unknown"));
         return Match::Unknown;
     }
     return Match::No;

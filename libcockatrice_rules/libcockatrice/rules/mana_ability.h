@@ -16,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 #include <memory>
+#include <optional>
 
 /**
  * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
@@ -336,6 +337,13 @@ struct ManaBonus
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);
+
+/// The bonus one `Mode$ TapsForMana` line adds, its Execute$ read from @p face; empty when it adds no mana.
+std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &trigger);
+
+/// manaBonusOf for a line an end-of-turn Effect holds (`Triggers$`): forms the mana path can't run there are
+/// listed in ManaBonus::unsupported.
+std::optional<ManaBonus> effectManaBonusOf(const CardFace &face, const ScriptAbility &trigger);
 
 /// Colour letters (`WUBRG` order) of a card's colour identity: the mana cost, `Colors:` indicator and mana
 /// symbols in the oracle text of every face. Empty for a colourless identity.

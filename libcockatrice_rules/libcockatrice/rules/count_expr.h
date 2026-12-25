@@ -219,6 +219,9 @@ struct BoardView
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The opponents who voted for no choice the trigger's controller voted for, in the vote a Vote trigger is about
+    /// (`TriggeredPlayersOpponentVotedDiff$Amount`); unset outside those triggers.
+    std::optional<int> triggerVotedDiffCount;
     /// The players a damage batch's trigger recorded as damaged (`TriggeredPlayersTargets$Amount`); unset elsewhere.
     std::optional<int> triggerTargetPlayersCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
@@ -453,6 +456,9 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
+    /// The controller's own sideboard cards ("outside the game", CR 400.11), for `Count$ValidSideboard <selector>`;
+    /// never another player's. Unset when the server did not list them.
+    std::optional<QList<CardFacts>> yourSideboard;
     /// The targeted player's hand cards, for `Count$ValidHand <sel>.TargetedPlayer...`; listed only when an earlier
     /// link of the same resolve revealed that hand, so an unrevealed hand leaves it unset and the amount manual.
     std::optional<QList<CardFacts>> targetHand;
@@ -545,6 +551,8 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads the opponents who voted differently from a Vote trigger's controller.
+    [[nodiscard]] bool usesTriggerVotedDiffCount() const;
     /// The expression reads how many players a damage batch's trigger damaged (`TriggeredPlayersTargets$Amount`).
     [[nodiscard]] bool usesTriggerTargetPlayersCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).

@@ -857,6 +857,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
+            // `Count$ValidSideboard`: the caster's own cards outside the game. Only the count leaves the server.
+            QList<rules::CardFacts> sideboardFacts;
+            for (const Server_Card *card : cardsIn(player, ZoneNames::SIDEBOARD)) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                sideboardFacts.append(facts);
+            }
+            board.yourSideboard = sideboardFacts;
             if (listLibrary) {
                 // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
                 QList<rules::CardFacts> libraryFacts;
@@ -1236,6 +1245,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().eventTargetPlayers.isEmpty()) {
         board.triggerTargetPlayersCount = ctx.spell->getOfferedEvent().eventTargetPlayers.size();
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // TriggeredPlayersOpponentVotedDiff$Amount: only a Vote trigger's chain may read it (the support check).
+        board.triggerVotedDiffCount = int(ctx.spell->getOfferedEvent().votedDiff.size());
+    }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }
@@ -1424,7 +1437,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.targetPlayerGraveyardCards = cards;
         }
         for (const Server_Counter *counter : ctx.targetPlayer->getCounters()) {
-            board.targetPlayerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetPlayerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.targetPlayerCommanderCasts = serverrules::commanderCastCount(ctx.targetPlayer);
         if (board.turnHistory) {
@@ -1441,7 +1454,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
         for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
-            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+            board.targetedControllerCounters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         if (ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
             QList<rules::CardFacts> cards;
@@ -1527,7 +1540,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     numbers.graveyard = sizeIn(p, ZoneNames::GRAVE);
                 }
                 for (const Server_Counter *counter : p->getCounters()) {
-                    numbers.counters.insert(counter->getName().toLower(), counter->getCount());
+                    numbers.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
                 }
                 view = numbers;
                 return;

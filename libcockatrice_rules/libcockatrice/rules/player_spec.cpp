@@ -539,6 +539,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TriggeredTargets")) {
         // The plural spelling: every damaged player of a batch trigger, not the one.
         spec.kind = K::TriggeredTargets;
+    } else if (f == QLatin1String("TriggeredOpponentVotedSame")) {
+        spec.kind = K::TriggeredOpponentVotedSame;
+    } else if (f == QLatin1String("TriggeredOpponentVotedDiff")) {
+        spec.kind = K::TriggeredOpponentVotedDiff;
     } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
                f == QLatin1String("TriggeredSourceSAController") ||
                f == QLatin1String("TriggeredSpellAbilityController")) {
@@ -623,7 +627,8 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
            kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
-           kind == Kind::TriggeredCauseController;
+           kind == Kind::TriggeredCauseController || kind == Kind::TriggeredOpponentVotedSame ||
+           kind == Kind::TriggeredOpponentVotedDiff;
 }
 
 bool PlayerSpec::namesOnePlayer() const
@@ -637,6 +642,8 @@ bool PlayerSpec::namesOnePlayer() const
         case Kind::Each:
         case Kind::Opponents:
         case Kind::OppNonTriggeredTarget:
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff:
             return false;
         default:
             return true;

@@ -133,8 +133,8 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, CommandZoneCounts)
     view.battlefield[1].cmcKnown = true;
     view.battlefield[1].cmc = 7;
     EXPECT_EQ(eval("Count$ValidBattlefield,Command Creature$GreatestCardManaCost", view), 7);
-    // A zone the board does not carry stays manual.
-    const CountExpr sideboard = CountExpr::parseAmount("Count$ValidSideboard Card.YouOwn", {});
+    // A zone the board does not carry stays manual: only the controller's own sideboard is listed (t8-748).
+    const CountExpr sideboard = CountExpr::parseAmount("Count$ValidSideboard Card.OppOwn", {});
     EXPECT_FALSE(sideboard.isSupported());
 }
 

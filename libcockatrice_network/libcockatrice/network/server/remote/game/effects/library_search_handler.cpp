@@ -13,6 +13,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -142,6 +143,14 @@ public:
     {
     }
 
+    /// SEARCH-RESTRICT: this instruction looks through the library (@p forbidden false: a SearchedLibrary event) or
+    /// would, but a static forbids it (the shuffle still happens). Never called for a move of already known cards or a
+    /// random take, which are no search.
+    void setSearch(bool forbidden)
+    {
+        search = forbidden ? Search::Forbidden : Search::Done;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -153,7 +162,7 @@ public:
         }
         // Mode$ SearchedLibrary: this instruction searched the player's library, once, even when nothing was found
         // (CR 701.23: failing to find is still a search). The player named is the library's owner and searcher.
-        if (game && game->getAutomateCardEffects()) {
+        if (game && game->getAutomateCardEffects() && search == Search::Done) {
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::SearchedLibrary;
             event.controllerId = player->getPlayerId();
@@ -301,7 +310,9 @@ public:
         notice.set_value(foundCount);
         notice.set_card_id(movesOut && isPublic && foundCount == 1 ? foundId : -1);
         QString reason;
-        if (!found) {
+        if (!found && search == Search::Forbidden) {
+            reason = QStringLiteral("%1 can't search their library").arg(player->getPlayerName());
+        } else if (!found) {
             reason = QStringLiteral("%1 searched their library and found nothing").arg(player->getPlayerName());
         } else if (isPublic) {
             reason = QStringLiteral("%1 searched their library and found %2")
@@ -336,6 +347,13 @@ private:
     Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
     QString counterType;    ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
     int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
+    enum class Search
+    {
+        None,
+        Done,
+        Forbidden,
+    };
+    Search search = Search::None; ///< SEARCH-RESTRICT: see setSearch
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
@@ -659,6 +677,15 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         return deck;
     };
+    // SEARCH-RESTRICT (Mindlock Orb, Aven Mindcensor, Ashiok): read for the player doing the searching, on every link
+    // that looks through the library. `NoLooking$ True` (the later links of a split search pick among what the first
+    // one found) and a random take are no search.
+    const bool looks = !spec.atRandom && !paramTrue(link, QStringLiteral("NoLooking"));
+    serverrules::SearchRestriction restriction;
+    if (looks) {
+        restriction = serverrules::librarySearchRestriction(ctx.game, *ctx.library, otherChooser ? chooser : searcher,
+                                                            searcher, ctx.caster ? ctx.caster->getPlayerId() : -1);
+    }
     QList<Server_Card *> pool;
     // `ChooseFromDefined$ TopThirdOfLibrary`: only the top third (rounded up) of the library is searched.
     const int topDivisor = rules::topFractionOfLibraryDivisor(spec.chooseFromDefined);
@@ -666,11 +693,21 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return manual;
     }
     for (Server_CardZone *zone : sources) {
-        if (topDivisor > 0 && zone == deck) {
-            pool.append(zone->getCards().mid(0, rules::topFractionOfLibraryCount(topDivisor, zone->getCards().size())));
-        } else {
+        if (zone != deck) {
             pool.append(zone->getCards());
+            continue;
         }
+        if (restriction.cantSearch) {
+            continue; // the library is not searched; it is still shuffled below
+        }
+        int depth = int(zone->getCards().size());
+        if (topDivisor > 0) {
+            depth = rules::topFractionOfLibraryCount(topDivisor, depth);
+        }
+        if (restriction.topOnly) {
+            depth = qMin(depth, restriction.topOnlyCount);
+        }
+        pool.append(zone->getCards().mid(0, depth));
     }
     // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
     const QStringList each = rules::eachChangeTypes(valid);
@@ -1107,10 +1144,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
-    out.effects.append(std::make_shared<LibrarySearchEffect>(
+    auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount));
+        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount);
+    if (looks) {
+        effect->setSearch(restriction.cantSearch != nullptr);
+    }
+    out.effects.append(std::move(effect));
     return {};
 }
 
