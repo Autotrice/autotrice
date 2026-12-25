@@ -26,7 +26,11 @@ TEST(PreparedSpec, SelfTargetedAndUnpreparedFormsAreSupported)
 
 TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
 {
-    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Commander"), QStringList{"attribute:Commander"});
+    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Frogged"), QStringList{"attribute:Frogged"});
+    // Making a card a commander is read (#3505); taking it back is not.
+    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Commander"), QStringList{});
+    EXPECT_TRUE(
+        reasonsOf("DB$ AlterAttribute | Attributes$ Commander | Activate$ False").contains("attribute:Commander"));
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ False").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ True").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ X").isEmpty());

@@ -245,8 +245,14 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
     EXPECT_EQ(filtered.affected, "Permanent");
     const ControlSpec monarch =
         staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"));
-    EXPECT_FALSE(monarch.isSupported());
-    EXPECT_TRUE(monarch.reasons.contains("newController:Player.isMonarch"));
+    // The monarch holds the permanent while the static applies (#3539).
+    EXPECT_TRUE(monarch.isSupported()) << monarch.reasons.join(",").toStdString();
+    EXPECT_EQ(monarch.newController, "Player.isMonarch");
+    // A form that can name several players stays manual.
+    const ControlSpec opponent =
+        staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.Opponent"));
+    EXPECT_FALSE(opponent.isSupported());
+    EXPECT_TRUE(opponent.reasons.contains("newController:Player.Opponent"));
     const ControlSpec conditional = staticLine(
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Condition$ PlayerTurn"));
     EXPECT_TRUE(conditional.reasons.contains("param:Continuous.Condition"));
