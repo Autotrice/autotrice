@@ -669,6 +669,7 @@ bool PlayerSpec::namesOwner() const
         case Kind::TriggeredTargets:
         case Kind::TriggeredDefendingPlayer:
         case Kind::ActivePlayer:
+        case Kind::NotedFor:
             return true;
         case Kind::Unsupported:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -706,6 +707,12 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
             return single(facts.ownedBy.triggeredDefender);
         case Kind::ActivePlayer:
             return single(facts.activePlayerId);
+        case Kind::NotedFor:
+            // The owner is one of the players noted under the name (an unnoted name is nobody).
+            return (!facts.notedPlayersKnown || !facts.ownerKnown || facts.ownerId < 0 || negated || base != Kind::Each)
+                       ? Match::Unknown
+                   : facts.notedPlayers.value(notedName).contains(facts.ownerId) ? Match::Yes
+                                                                                 : Match::No;
         default:
             break;
     }

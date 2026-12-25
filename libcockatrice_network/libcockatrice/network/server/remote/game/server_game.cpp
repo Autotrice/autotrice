@@ -5817,6 +5817,12 @@ QSet<int> Server_Game::notedPlayers(const QString &name) const
     return rules->notedPlayers.value(name);
 }
 
+QHash<QString, QSet<int>> Server_Game::allNotedPlayers() const
+{
+    QMutexLocker locker(&gameMutex);
+    return rules->notedPlayers;
+}
+
 void Server_Game::notePlayer(const QString &name, int playerId)
 {
     QMutexLocker locker(&gameMutex);

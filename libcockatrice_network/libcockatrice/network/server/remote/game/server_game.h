@@ -988,6 +988,8 @@ public:
     void clearAllCitysBlessing(GameEventStorage &ges);
     /// Bookkeeping notes: the players noted under @p name (`Player.NotedFor<name>`), noting one, clearing a name.
     QSet<int> notedPlayers(const QString &name) const;
+    /// Every name with its noted players, for the card facts a `NotedFor<name>` selector reads.
+    QHash<QString, QSet<int>> allNotedPlayers() const;
     void notePlayer(const QString &name, int playerId);
     void clearNotedPlayers(const QString &name);
     /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).

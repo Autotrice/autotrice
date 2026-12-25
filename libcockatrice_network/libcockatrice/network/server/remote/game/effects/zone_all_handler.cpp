@@ -949,6 +949,21 @@ public:
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
+            // `OwnedBy Player.NotedFor<name>`: the players the game noted under each name, plus those an earlier link
+            // of this plan noted that has not run yet.
+            if (ctx.game) {
+                QHash<QString, QSet<int>> notes = ctx.game->allNotedPlayers();
+                if (ctx.remembered) {
+                    for (auto it = ctx.remembered->notedPlanned.cbegin(); it != ctx.remembered->notedPlanned.cend();
+                         ++it) {
+                        notes.insert(it.key(), it.value());
+                    }
+                }
+                facts.notedPlayersKnown = true;
+                for (auto it = notes.cbegin(); it != notes.cend(); ++it) {
+                    facts.notedPlayers.insert(it.key(), it.value().values());
+                }
+            }
             facts.offBattlefield = !fromBattlefield;
             // `TargetedPlayerCtrl`: the holder is the controller of a card in a hand or graveyard, as it is on the
             // battlefield; known whenever the resolve has a targeted player.
