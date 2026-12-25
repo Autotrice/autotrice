@@ -480,6 +480,9 @@ struct CardRulesState
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
+    /// REPLICATE, server-only: times CostPayer charged the replicate cost (-1: unknown). Kept apart from timesKicked so
+    /// a replicated spell is never "kicked". Z, R, U as timesKicked.
+    int timesReplicated = -1;
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
@@ -540,9 +543,18 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
+    /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
+    std::optional<QList<rules::CardFacts>> devoured;
     /// The cards a `Return<N/...>` cost returned to hand, as they were on the battlefield
     /// (`ConditionDefined$ Returned`). Z, R, U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidReturned;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped. Z, R, U: as
+    /// paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidTapped;
+    /// The same creatures as objects: the tap leaves them on the battlefield, so `Tapped$CardPower` reads their power
+    /// as the ability resolves (CR 608.2h), and the facts above only when one has left. Z, R, U: as paidSacrificed.
+    QList<RememberedObject> paidTappedObjects;
     /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
@@ -1379,6 +1391,14 @@ public:
     {
         return rules.timesKicked;
     }
+    int getTimesReplicated() const
+    {
+        return rules.timesReplicated;
+    }
+    void setTimesReplicated(int times)
+    {
+        rules.timesReplicated = times;
+    }
     bool isBuybackPaid() const
     {
         return rules.buybackPaid;
@@ -1459,9 +1479,30 @@ public:
     {
         return rules.paidExiled;
     }
+    const std::optional<QList<rules::CardFacts>> &getDevoured() const
+    {
+        return rules.devoured;
+    }
+    void setDevoured(std::optional<QList<rules::CardFacts>> facts)
+    {
+        rules.devoured = std::move(facts);
+    }
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {
         return rules.paidReturned;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
+    {
+        return rules.paidTapped;
+    }
+    const QList<RememberedObject> &getPaidTappedObjects() const
+    {
+        return rules.paidTappedObjects;
+    }
+    void setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects = {})
+    {
+        rules.paidTapped = std::move(tapped);
+        rules.paidTappedObjects = std::move(objects);
     }
     void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
     {

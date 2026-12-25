@@ -869,6 +869,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
         board.paidExiled = ctx.spell->getPaidExiled();
+        board.paidTapped = ctx.spell->getPaidTapped();
+        if (board.paidTapped && ctx.library) {
+            // CR 608.2h: a creature the cost tapped is still the same object on the battlefield, so its power now
+            // counts; one that has left is read as it was when tapped.
+            const QList<RememberedObject> &objects = ctx.spell->getPaidTappedObjects();
+            for (int i = 0; i < objects.size() && i < board.paidTapped->size(); ++i) {
+                const Server_Card *live = sameObject(objects.at(i));
+                if (live && live->getZone() && live->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    const auto *owner = live->getZone()->getPlayer();
+                    (*board.paidTapped)[i] = serverrules::factsOf(*ctx.library, live, owner == ctx.caster);
+                }
+            }
+        }
     }
     if (source) {
         // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
@@ -878,6 +891,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                                                                            : nullptr;
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+            // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
+            // manual.
+            board.devoured = imprintSource->getDevoured();
         }
         // ExiledWith$: the cards the source's ability exiled with it, from the EXILED-WITH records. Only gathered for
         // an expression that reads them, since it scans every effect static.
@@ -892,6 +908,43 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
     }
     if (ctx.caster) {
+        // Count$DistinctUnlockedDoors: the different names among the unlocked doors of the Rooms you control.
+        if (const Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
+            QSet<QString> doorNames;
+            // Any type-changing effect (Song of the Dryads, Oko, Blood Moon) may have made a permanent a Room or
+            // stripped it, so the types are not trusted then: leave the count unset and the player resolves it.
+            bool doorsKnown = !typesMutable;
+            for (const Server_Card *room : table->getCards()) {
+                if (!doorsKnown) {
+                    break;
+                }
+                // Phased-out (CR 702.26b) and face-down (CR 708.2) permanents are not Rooms you control with doors.
+                if (room->getPhasedOut() || room->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFacts roomFacts =
+                    serverrules::factsOf(library, room, true, false, false, nullptr, false);
+                if (!roomFacts.typesKnown) {
+                    doorsKnown = false;
+                    break;
+                }
+                if (!roomFacts.types.contains(QStringLiteral("Room"))) {
+                    continue;
+                }
+                // A Room copy or token never has its unlocked doors recorded (noteDoorUnlocked skips them), so its
+                // door names are unknown rather than none.
+                if (!room->getCopyOf().isEmpty() || !room->getTokenScript().isEmpty()) {
+                    doorsKnown = false;
+                    break;
+                }
+                for (const QString &door : room->getUnlockedDoors()) {
+                    doorNames.insert(door);
+                }
+            }
+            if (doorsKnown) {
+                board.distinctUnlockedDoors = static_cast<int>(doorNames.size());
+            }
+        }
         // ManaPool: the caster's pool now, one count per type in WUBRGC order.
         const rules::ManaPool pool = CostPayer::poolOf(ctx.caster);
         board.manaPool = QList<int>{pool.w, pool.u, pool.b, pool.r, pool.g, pool.c};
@@ -1000,6 +1053,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.triggeredSpellManaSpent = total;
             board.triggeredSpellManaColors = colors;
+        }
+        // REPLICATE: the times the cast spell's replicate cost was paid (CostPayer recorded it); unknown for a manual
+        // cast.
+        if (cast && cast->getTimesReplicated() >= 0) {
+            board.triggeredSpellReplicated = cast->getTimesReplicated();
         }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
@@ -2232,6 +2290,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 }
                 const bool blocks =
                     spec.kind == rules::ReplacementSpec::Unsupported ||
+                    // REPL-STUN: only the untap step enforces it; an automated removal of a stun counter refuses.
+                    spec.kind == rules::ReplacementSpec::StunRemovalPrevention ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
@@ -2445,6 +2505,26 @@ EventGateResult eventGate(Server_Game *game,
         gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
     }
     return out;
+}
+
+QString stunRemovalRefusal(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const QList<Server_Player *> &players,
+                           const rules::ScriptAbility &link,
+                           const QString &gapSource)
+{
+    // REPL-STUN: a link whose counter kind is certainly not stun can't remove one.
+    const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+    const bool anyKind = type.isEmpty() || type.contains(QLatin1Char(',')) || type.startsWith(QLatin1String("Any")) ||
+                         type.startsWith(QLatin1String("All")) || type.startsWith(QLatin1String("EACH")) ||
+                         link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True") ||
+                         link.has(QStringLiteral("Choices"));
+    if (!anyKind && Server_Card::normalizeCounterType(type) != QLatin1String("stun")) {
+        return {};
+    }
+    const EventGateResult gate = eventGate(game, library, players, rules::ReplacementSpec::RemoveCounterEvent, nullptr,
+                                           {}, {}, false, false, gapSource, link.api, QStringLiteral("resolve"));
+    return gate.allowed() ? QString() : gate.reason;
 }
 
 namespace
@@ -4408,11 +4488,20 @@ DamageBodyHit damageBody(Server_Game *game,
             const bool inSlice =
                 (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
                  (bySource || byTarget ||
-                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered)) ||
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                  // t8-627: a redirect to the Effect's card or its controller
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
+                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Controller)) ||
                 // t8-483: an Effect-held run chain the damage chain planner can run (Soul Echo's "remove an echo
                 // counter instead") is planned like a permanent's, with the Effect's card as its source.
                 (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
-            if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice ||
+            // CR 614.9: a redirect to the Effect's own card has nowhere to send the damage once that permanent has
+            // left the battlefield (Kjeldoran Royal Guard dies): the line is skipped and the damage is dealt normally.
+            const bool holderGone = spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder &&
+                                    (!entry.card || !entry.card->getZone() ||
+                                     entry.card->getZone()->getName() != QLatin1String(ZoneNames::TABLE));
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
                 !heldSetsHold(entry, i, source, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),

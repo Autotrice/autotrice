@@ -32,10 +32,6 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
 
-/// Whether @p card is goaded now (CR 701.15): a goad buff on it, or a live `Goad$ True` static that affects it. Read by
-/// the selector fact builder for `IsGoaded`; false for a card that is not a battlefield permanent.
-bool creatureIsGoaded(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
-
 /// ILLEGAL-BLOCKS: whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
 /// block / can't be blocked by it could read in full, flying, protection, shadow, landwalk), with the reason; Unknown
 /// when a restriction or a keyword couldn't be read; Legal otherwise. Menace and blocker counts are not judged here

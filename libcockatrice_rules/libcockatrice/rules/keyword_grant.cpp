@@ -605,16 +605,23 @@ static bool isGrantedInfoKeyword(const QString &keyword)
 ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     ZoneKeywordGrant result;
+    // `Graveyard,Stack`: a graveyard grant that also names the stack so the spell cast from the graveyard keeps the
+    // keyword (Niv-Mizzet, Supreme). The server reads that spell as the graveyard card it came from
+    // (grantedGraveyardKeywordsOf), so the pair is a graveyard grant.
+    QString zoneWord = ability.param(QStringLiteral("AffectedZone")).trimmed();
+    if (zoneWord.remove(QLatin1Char(' ')) == QLatin1String("Graveyard,Stack") ||
+        zoneWord == QLatin1String("Stack,Graveyard")) {
+        zoneWord = QStringLiteral("Graveyard");
+    }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         (!ability.has(QStringLiteral("AddKeyword")) && !ability.has(QStringLiteral("AddHiddenKeyword"))) ||
-        (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand") &&
-         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack") &&
-         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard"))) {
+        (zoneWord != QLatin1String("Hand") && zoneWord != QLatin1String("Stack") &&
+         zoneWord != QLatin1String("Graveyard"))) {
         return result;
     }
     result.present = true;
-    result.stack = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Stack");
-    result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
+    result.stack = zoneWord == QLatin1String("Stack");
+    result.graveyard = zoneWord == QLatin1String("Graveyard");
     QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     if (result.graveyard) {
         // GRAVE-HIDDEN-KW: a graveyard static may add a hidden keyword (`Pardic Firecat`), read into the card facts.
@@ -681,8 +688,11 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             QString priced = keyword;
             priced.replace(QStringLiteral("CardManaCost"), QStringLiteral("1"));
             const AltCastSpec grave = AltCastSpec::parse(priced);
-            if (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
-                (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape)) {
+            // Jump-start is bare: the server prices it with the card's own cost plus a discard
+            // (grantedGraveyardAltOf, as for a Pump grant).
+            const bool bareJumpStart = grave.kind == AltCastSpec::JumpStart && !keyword.contains(QLatin1Char(':'));
+            if (!bareJumpStart && (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
+                                   (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape))) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

@@ -448,7 +448,9 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
-/// it keeps a reason until the facts are filled (#2426). @p goadFilled: the caller fills `IsGoaded` (damage sources).
+/// it keeps a reason until the facts are filled (#2426).
+/// @p goadFilled: the caller judges facts that carry `IsGoaded` from the server's goad fill: battlefield attackers
+/// (Attacks, AttackersDeclared), and damage sources (DamageDone), whose goad buffs and statics are read the same way.
 inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
 {
     static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
@@ -477,14 +479,14 @@ inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadF
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
 /// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
 /// is named too, after the unreadable ones.
-inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
+inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out, bool goadFilled = false)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
     QStringList parts = selector.unsupported;
-    parts.append(unfilledCombatProps(selector));
+    parts.append(unfilledCombatProps(selector, goadFilled));
     for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {
