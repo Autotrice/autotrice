@@ -281,7 +281,8 @@ TEST_F(DiceCoinsTest, SupportCheck)
     // L6a: a plain ValidTgts is read from the caster's arrow; one the spec can't evaluate stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
-    EXPECT_FALSE(
+    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RollDice")), nullptr);

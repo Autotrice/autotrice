@@ -6707,7 +6707,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
                     optionalRememberAmount = true;
                 }
-                if (run) {
+                // #2744: a condition that already fails leaves nothing to say yes to. The link stays in the chain (it
+                // may hold the targets) and does nothing when its condition is read there.
+                const auto alreadyFails = [&]() {
+                    EffectPlanContext gateContext;
+                    gateContext.game = game;
+                    gateContext.caster = caster;
+                    gateContext.library = &library;
+                    gateContext.spell = card;
+                    gateContext.svars = &expandedSvars;
+                    gateContext.readLibraryCards = &prompts.readLibraryCards;
+                    gateContext.sourcePermanent = sourcePermanent;
+                    gateContext.players = players;
+                    gateContext.plannedAscend = spellAscends;
+                    if (card->isOfferedTrigger() && !wardOffer) {
+                        gateContext.triggeredCard = card->getOfferedEventCard();
+                        gateContext.triggeredSpell = card->getOfferedEventSpell();
+                        gateContext.triggeredSourceSa = card->getOfferedEventSourceSa();
+                    }
+                    return guardedeffect::knownToFail(link, chain, gateContext);
+                };
+                if (run && !alreadyFails()) {
                     QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
                     if (desc.isEmpty() && link.api == QLatin1String("ChangeZone") &&
                         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
@@ -10064,6 +10084,14 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.players.clear();
             remembered.playersProduced = false;
             remembered.damageSkipped = false;
+        }
+        if (cleanup.param(QStringLiteral("ClearNamedCard")).trimmed() == QLatin1String("True") && sourcePermanent &&
+            sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
+            Step step{Step::Handler, {}, 0};
+            step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
+            steps.append(step);
+            ++supportedEffects;
         }
         if (cleanup.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
             // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
@@ -16835,6 +16863,23 @@ void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep>
     step.data.insert(QStringLiteral("cards"), kept);
 }
 
+/// A Choose step whose permanent a later Choose step of the same resolve changed again (ClearNamedCard$ after a name
+/// was chosen): undo runs the later step first, so this one is checked against the state the last later step left.
+void settleChooseAfterLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &steps, int at)
+{
+    if (step.handler != QLatin1String("Choose") || !step.data.contains(QStringLiteral("after"))) {
+        return;
+    }
+    for (int later = int(steps.size()) - 1; later > at; --later) {
+        const ResolveUndoStep &each = steps.at(later);
+        if (each.kind == ResolveUndoStep::Handler && each.handler == step.handler && each.playerId == step.playerId &&
+            each.cardId == step.cardId && each.data.contains(QStringLiteral("after"))) {
+            step.data.insert(QStringLiteral("after"), each.data.value(QStringLiteral("after")));
+            return;
+        }
+    }
+}
+
 /// A forced mana tap (ActivateAbility) whose mana a later DrainMana step of the same resolve took out of the pool: undo
 /// puts that mana back first, so the tap is checked without the pool being in place yet.
 void markTapDrainedLater(ResolveUndoStep &step, const QList<ResolveUndoStep> &steps, int at)
@@ -17187,6 +17232,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 withoutTakenFromLibrary(step, record.steps, stepIndex);
                 markTapDrainedLater(step, record.steps, stepIndex);
+                settleChooseAfterLater(step, record.steps, stepIndex);
                 if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
                     return reason;
                 }
