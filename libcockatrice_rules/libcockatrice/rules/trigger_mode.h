@@ -157,6 +157,9 @@ struct TriggerContext
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
     bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player is one the card that granted the trigger remembered
+    /// (`Player.OriginalHostRemembered`).
+    bool damageTargetIsOriginalHostRemembered = false;
     /// DamageDone events: the damaged player controls more lands than the watcher's controller
     /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
     bool damageTargetMoreLandsThanYou = false;

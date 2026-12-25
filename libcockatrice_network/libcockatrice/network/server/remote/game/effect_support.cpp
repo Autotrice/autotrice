@@ -2579,7 +2579,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
                 // replacedDamageAmount, which the callers that set appliesDamageAmount run; a "put counters instead"
                 // line is skipped there, so it still blocks.
+                // A life-gain prevention over the Effect's remembered players is applied by replacedLifeGain.
+                const int lineIndex = int(&r - source.lines.constData());
+                const bool rememberedGainPrevention = spec.kind == rules::ReplacementSpec::LifeGainAmountLine &&
+                                                      spec.lifeGain.prevent && lineIndex >= 0 &&
+                                                      lineIndex < source.needsRememberedPlayer.size() &&
+                                                      source.needsRememberedPlayer[lineIndex];
                 const bool effectApplied =
+                    rememberedGainPrevention ||
                     (appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                      spec.damageAmount.mode != rules::ReplacementSpec::DamageAmount::ToCounters) ||
                     ((spec.prevention.redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
