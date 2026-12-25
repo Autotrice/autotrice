@@ -746,6 +746,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
+  t8_707_rem_producers_part_2_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test

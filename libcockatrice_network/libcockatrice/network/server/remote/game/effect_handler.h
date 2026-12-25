@@ -105,6 +105,10 @@ struct RememberedCards
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;
+    /// Cards an earlier link of this plan exiles face down, and cards in exile it then turns face up. The card itself
+    /// does not show either yet while the later links are planned. Planning-time only; after a pause the card does.
+    QSet<const Server_Card *> exiledFaceDown;
+    QSet<const Server_Card *> turnedFaceUp;
     /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
     /// later is announced by name.
     bool revealed = false;

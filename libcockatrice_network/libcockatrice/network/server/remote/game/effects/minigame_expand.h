@@ -35,6 +35,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -272,6 +273,21 @@ inline QString pileLabel(const QList<Server_Card *> &cards, bool hidden = false)
     return names.isEmpty() ? QStringLiteral("(no cards)") : names.join(QStringLiteral(", "));
 }
 
+/// Whether a card of a DefinedPiles$ pile will lie face down in exile when the piles are looked at.
+inline bool liesFaceDown(const Server_Card *c, const RememberedCards &remembered)
+{
+    return !remembered.turnedFaceUp.contains(c) &&
+           (remembered.exiledFaceDown.contains(c) ||
+            (c->getZone() && c->getZone()->getName() == ZoneNames::EXILE && c->getFaceDown()));
+}
+
+/// Whether it lies face up in exile: turned up by an earlier link of this plan, or already so.
+inline bool liesFaceUp(const Server_Card *c, const RememberedCards &remembered)
+{
+    return remembered.turnedFaceUp.contains(c) || (!remembered.exiledFaceDown.contains(c) && c->getZone() &&
+                                                   c->getZone()->getName() == ZoneNames::EXILE && !c->getFaceDown());
+}
+
 class TwoPilesHandler : public EffectHandler
 {
 public:
@@ -355,9 +371,12 @@ public:
         } else {
             const bool rememberChosen =
                 link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
-            if (it->gathered) {
-                // The ValidCards$ pool was only gathered for the split: what was remembered before stays, and
-                // RememberChosen$ True adds the chosen pile to it (each RepeatEach pass adds its own).
+            // KeepRemembered$ True: what was remembered before the piles stays (a second TwoPiles reads it again).
+            const bool keep = link.param(QStringLiteral("KeepRemembered")).trimmed() == QLatin1String("True");
+            if (it->gathered || keep) {
+                // The ValidCards$ pool was only gathered for the split (or KeepRemembered$ asks for it): what was
+                // remembered before stays, and RememberChosen$ True adds the chosen pile to it (each RepeatEach pass
+                // adds its own).
                 ctx.remembered->cards = it->before;
                 if (rememberChosen) {
                     for (Server_Card *card : it->chosen) {
@@ -509,11 +528,19 @@ private:
         // only, in the chooser's prompt and in the note everyone reads. The separator sees the cards in the split
         // prompt, so they are told which pile will be face down.
         const QString faceDown = link.param(QStringLiteral("FaceDown")).trimmed();
-        // DefinedPiles$: the first pile is the face-down one (Abstract Performance exiles it face down), so it is
-        // named by its size unless FaceDown$ says otherwise.
-        const bool hidePile1 =
-            faceDown == QLatin1String("One") || faceDown == QLatin1String("True") || (fromPiles && faceDown.isEmpty());
-        const bool hidePile2 = faceDown == QLatin1String("True");
+        // DefinedPiles$: the first pile is normally the face-down one (Abstract Performance exiles it face down), so it
+        // is named by its size unless FaceDown$ says otherwise or all of it is face up.
+        bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True");
+        bool hidePile2 = faceDown == QLatin1String("True");
+        if (fromPiles && faceDown.isEmpty()) {
+            // A pile an earlier link turned face up is named; a second pile that lies face down is not.
+            const auto all = [&](const QList<Server_Card *> &pile, auto &&test) {
+                return !pile.isEmpty() && std::all_of(pile.begin(), pile.end(),
+                                                      [&](const Server_Card *c) { return test(c, *ctx.remembered); });
+            };
+            hidePile1 = !all(state.chosen, liesFaceUp);
+            hidePile2 = all(state.unchosen, liesFaceDown);
+        }
         const int n = int(state.all.size());
         if (n > 0 && !fromPiles) {
             PromptSpec split;
@@ -559,8 +586,14 @@ private:
             pick.responderId = chooser->getPlayerId();
             pick.text = separator ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
                                   : QStringLiteral("Choose a pile");
-            pick.options = {{QStringLiteral("pile1"), QStringLiteral("Pile 1: %1").arg(pile1Label)},
-                            {QStringLiteral("pile2"), QStringLiteral("Pile 2: %1").arg(pile2Label)}};
+            // The caster choosing between two DefinedPiles$ with no FaceDown$ or Chooser$ exiled both piles and
+            // looks through them (Forge shows them the cards): the prompt, theirs alone, names every card. The
+            // public note keeps the labels above.
+            const bool looks = fromPiles && faceDown.isEmpty() && chooserWord.isEmpty() && chooser == ctx.caster;
+            pick.options = {{QStringLiteral("pile1"),
+                             QStringLiteral("Pile 1: %1").arg(looks ? pileLabel(state.chosen) : pile1Label)},
+                            {QStringLiteral("pile2"),
+                             QStringLiteral("Pile 2: %1").arg(looks ? pileLabel(state.unchosen) : pile2Label)}};
             pick.min = 1;
             pick.max = 1;
             QStringList answer;
