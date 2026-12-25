@@ -54,3 +54,30 @@ TEST(T8805GrantedTriggerMemory, ReadWithNothingRememberedEarlierStaysRefused)
                                 "AffectedZone$ Exile | Description$ Play.\n");
     EXPECT_TRUE(refusedAsRemembered(s));
 }
+
+TEST(T8805GrantedTriggerMemory, ExileFaceDownDigWithMayLookIsReadByTheEffectThatFollowsIt)
+{
+    // Predators' Hour: the server grants the play permission for a card exiled face down (grantsFor keeps a
+    // face-down card that is in exile), so the chain is read.
+    const FaceSupport s =
+        grant("SVar:TrigExile:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+              "ExileFaceDown$ True | WithMayLook$ True | RememberChanged$ True | SubAbility$ DBEffect\n"
+              "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | "
+              "ForgetOnMoved$ Exile | SubAbility$ DBCleanup\n"
+              "SVar:STPlay:Mode$ Continuous | MayPlay$ True | MayPlayIgnoreType$ True | Affected$ Card.IsRemembered | "
+              "AffectedZone$ Exile | Description$ Play.\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+    EXPECT_FALSE(refusedAsRemembered(s));
+}
+
+TEST(T8805GrantedTriggerMemory, ABlinkChainReadingItsOwnRememberedCardIsReadToo)
+{
+    // Lae'zel, Githyanki Warrior: the exile link remembers the card the return link then moves.
+    const FaceSupport s =
+        grant("SVar:TrigExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile | "
+              "RememberChanged$ True | SubAbility$ DBReturn\n"
+              "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+    EXPECT_FALSE(refusedAsRemembered(s));
+}
