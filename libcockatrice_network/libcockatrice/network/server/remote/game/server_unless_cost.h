@@ -129,6 +129,12 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // judge (it refuses with its own reason); the rules side only offers this for an event that leaves it there.
         return true;
     }
+    if (part.kind == QLatin1String("CollectEvidence")) {
+        // t8-712: any number of the payer's graveyard cards whose mana values total N; the pick link judges the exact
+        // total (and refuses with its own reason), so only an empty graveyard is certainly unpayable here.
+        const Server_CardZone *grave = payer->getZones().value(ZoneNames::GRAVE, nullptr);
+        return grave && !grave->getCards().isEmpty();
+    }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
         const Server_Game *game = payer->getGame();

@@ -4412,6 +4412,12 @@ private:
                 origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
                 return manual;
             }
+            // A card an earlier link of this cost already exiles can't be exiled again.
+            if (ctx.isLeaving) {
+                candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                                [&](const Server_Card *card) { return ctx.isLeaving(card); }),
+                                 candidates.end());
+            }
             int available = 0;
             for (const Server_Card *card : std::as_const(candidates)) {
                 const rules::CardFacts facts =
@@ -5361,6 +5367,12 @@ private:
             if (const QString reason = enterCountersRefusal(ctx, destination, rememberedCounterAmount);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again.
+            if (ctx.markLeaving && origin == QLatin1String(ZoneNames::GRAVE) &&
+                destination == QLatin1String(ZoneNames::EXILE)) {
+                ctx.markLeaving(card, destination);
             }
             auto leave = std::make_shared<LeaveRememberedEffect>(
                 ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,

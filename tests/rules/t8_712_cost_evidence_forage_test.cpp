@@ -70,3 +70,10 @@ TEST(T8CostEvidenceForage, XAmountAndForageStayManual)
     EXPECT_FALSE(specOf("Forage").isSupported());
     EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ Forage").isEmpty());
 }
+
+TEST(T8CostEvidenceForage, PromptTextNamesTheEvidenceCost)
+{
+    const UnlessSpec spec = specOf("CollectEvidence<4>");
+    ASSERT_TRUE(spec.hasPart);
+    EXPECT_EQ(spec.partText(), QStringLiteral("collect evidence 4"));
+}

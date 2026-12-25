@@ -1063,6 +1063,9 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("ExileAnyGrave")) {
         return QStringLiteral("exile it from the graveyard");
     }
+    if (part.kind == QLatin1String("CollectEvidence")) {
+        return QStringLiteral("collect evidence %1").arg(number);
+    }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         return QStringLiteral("put %1 card(s) an opponent owns from exile into their graveyard").arg(number);
     }
