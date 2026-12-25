@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (43).
+/// EffectStatic: every field (47).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -367,7 +367,9 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
            rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
-           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp);
+           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.lkiZoneChanges, b.lkiZoneChanges) &&
+           rsame(a.lkiPower, b.lkiPower) && rsame(a.lkiToughness, b.lkiToughness) &&
+           rsame(a.lkiCounters, b.lkiCounters) && rsame(a.timestamp, b.timestamp);
 }
 
 /// EndOfTurnBuff: every field (64).

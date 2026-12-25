@@ -1,7 +1,6 @@
-/** @file delayed_spell_cast_test.cpp
- *  @brief DELAYED-SPELL-CAST: a delayed `Mode$ SpellCast` trigger ("when you next cast an instant or sorcery
- *         spell this turn, copy it") registered by a resolving spell: one-shot, filters, lapse, undo, refusals.
- *         Made-up cards.
+/** @file t8_602_choices_player_counts_and_mana_value_selectors_test.cpp
+ *  @brief t8-602: choices, player counts and mana value selectors, including a delayed trigger whose spell
+ *         filter reads X from its source card.
  */
 
 #include "game/game_config.h"
