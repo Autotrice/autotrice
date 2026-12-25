@@ -4586,22 +4586,46 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             continue;
                         }
                         if (spec.numberChoice) {
-                            int value = spec.number.min;
-                            if (spec.number.unbounded || spec.number.min != spec.number.max) {
+                            rules::EtbChooseSpec asked = spec;
+                            if (spec.payLife) {
+                                const std::optional<int> ceiling =
+                                    asEntersLifeCeiling(game, library, controller, item.card, *face, spec);
+                                if (!ceiling) {
+                                    plan.usedLines.insert(chooseKey);
+                                    plan.manualFallback = true;
+                                    plan.deferredNotices.append(
+                                        {QStringLiteral("the life that may be paid can't be read"),
+                                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                    break;
+                                }
+                                // Life another entry of this batch already pays is gone.
+                                asked.number.max = qBound(
+                                    0,
+                                    serverrules::payableLife(controller, rules::LifePayment::NotACost) -
+                                        lifeSpentByPlayer.value(controller->getPlayerId()),
+                                    *ceiling);
+                                asked.number.unbounded = asked.number.max > 0;
+                            }
+                            int value = asked.number.min;
+                            if (asked.number.unbounded || asked.number.min != asked.number.max) {
                                 const PromptSpec pspec =
-                                    effecthandlers::enterNumberPrompt(spec, controller->getPlayerId(), cardLabel);
+                                    effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
                                 QStringList keys;
                                 if (!ask(pspec, keys)) {
                                     return false;
                                 }
                                 bool numeric = false;
                                 value = keys.value(0).toInt(&numeric);
-                                if (!numeric || value < spec.number.min || value > spec.number.max) {
+                                if (!numeric || value < asked.number.min || value > asked.number.max) {
                                     if (errorOut) {
                                         *errorOut = QStringLiteral("the choice is no longer on offer");
                                     }
                                     return false;
                                 }
+                            }
+                            if (spec.payLife) {
+                                plan.payLifeTotal += value;
+                                lifeSpentByPlayer[controller->getPlayerId()] += value;
                             }
                             plan.chosenNumber = value;
                             plan.chosenNumberSecret = spec.secretNumber;

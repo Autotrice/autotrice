@@ -322,6 +322,10 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
+    /// controller may pay and, when @ref payLifeMax names one, that amount.
+    bool payLife = false;
+    QString payLifeMax;
     /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
     /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
     /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.

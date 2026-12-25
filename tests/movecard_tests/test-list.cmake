@@ -994,6 +994,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_696_combat_relation_valid_filters_test
   t8_697_trigger_valid_filters_test
   t8_630_zone_move_selection_options_test
+  t8_638_zone_move_untap_and_phase_replacements_test
   train_t8_712_cost_evidence_forage_test
   t8_713_trig_modes_test
   t8_720_repl_damage_test
