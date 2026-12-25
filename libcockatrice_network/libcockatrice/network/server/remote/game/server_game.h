@@ -1053,6 +1053,9 @@ public:
     int addControlEffect(ControlEffect entry);
     /// Removes the ControlEffect with @p effectId (undo); returns true if found and removed.
     bool removeControlEffect(int effectId);
+    /// #3012: puts back @p effects, noted before their subject left the battlefield, on @p card, the same permanent
+    /// brought back by an undo. Ids, timestamps and durations stay as they were.
+    void restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects);
     /// Syncs StaticAura ControlEffects from current board statics, preserving timestamps and effectIds.
     void syncStaticControlEffects(const QList<ControlEffect> &activeAuras);
     /// Removes all ControlEffects whose duration expired at any moment in @p moments; returns true if any removed.

@@ -8386,6 +8386,16 @@ bool Server_Game::removeControlEffect(int effectId)
     return false;
 }
 
+void Server_Game::restoreControlEffects(Server_Card *card, const QList<ControlEffect> &effects)
+{
+    for (ControlEffect entry : effects) {
+        removeControlEffect(entry.effectId);
+        entry.subject = card;
+        entry.subjectZoneChanges = card->getZoneChanges();
+        rules->controlEffects.append(entry);
+    }
+}
+
 void Server_Game::syncStaticControlEffects(const QList<ControlEffect> &activeAuras)
 {
     QList<ControlEffect> next;
