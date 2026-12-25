@@ -40,15 +40,17 @@ TEST(PlayerKeywordGrants, KeywordsTheServerDoesNotEnforceStayManual)
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Shaman's Trance | Description$ x"));
 }
 
-// Mindlock Orb and Aven Mindcensor: the server applies both to a library search. Leonin Arbiter's payment to ignore the
-// effect is not offered, so that line stays refused.
-TEST(PlayerKeywordGrants, LibrarySearchLimitsAreSupportedWithoutAPaymentToIgnoreThem)
+// Mindlock Orb and Aven Mindcensor: the server applies both to a library search. Leonin Arbiter's mana payment to
+// ignore the effect is supported too; another kind of cost stays refused.
+TEST(PlayerKeywordGrants, LibrarySearchLimitsAreSupportedAlsoWithAManaPaymentToIgnoreThem)
 {
     EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x"));
     EXPECT_TRUE(
         supported("S:Mode$ Continuous | Affected$ Player.Opponent | AddKeyword$ LimitSearchLibrary | Description$ x"));
+    EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | "
+                          "IgnoreEffectCost$ 2 | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | "
-                           "IgnoreEffectCost$ 2 | Description$ x"));
+                           "IgnoreEffectCost$ Sac<1/Permanent> | Description$ x"));
 }
 
 TEST(PlayerKeywordGrants, EffectHostedProtectionFromEverythingIsSupported)

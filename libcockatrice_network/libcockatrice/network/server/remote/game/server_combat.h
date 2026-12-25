@@ -7,6 +7,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -279,6 +280,21 @@ public:
     void fillInfo(ServerInfo_Combat *info) const;
 };
 
+/// #3617: the combat as it was when a permanent that took part in it left the battlefield, so an undo can give that
+/// permanent its place back.
+struct CombatPlace
+{
+    /// Another creature of the combat: the card and its zone-change count, to find the same object again.
+    struct Member
+    {
+        QPointer<QObject> card;
+        int zoneChanges = 0;
+    };
+    CombatState combat;
+    QMap<QPair<int, int>, Member> members; ///< by (player id, card id) in @ref combat
+    int serial = 0;                        ///< which combat it was (Server_Game::getCombatSerial)
+};
+
 /// SKIP-PHASE: one pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept
 /// plain so a combat snapshot can hold it without the game's private rules state.
 struct PhaseSkipState
@@ -436,6 +452,17 @@ QString enterAttacking(Server_Game *game,
                        int defenderCardId);
 /// A card left the battlefield, or a hand edit took it out of combat as an attacker (@p asAttackerOnly).
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly = false);
+/// The combat @p card (on the battlefield of @p playerId) takes part in, as an attacker, a blocker or what is attacked;
+/// null when it doesn't.
+std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, const Server_Card *card);
+/// An undo put @p card back on the battlefield of @p playerId, where it had the id @p oldCardId: it attacks, blocks or
+/// is attacked again as in @p place. When that combat is over, it is no longer attacking.
+void putBack(Server_Game *game,
+             GameEventStorage &ges,
+             const CombatPlace &place,
+             int playerId,
+             int oldCardId,
+             const Server_Card *card);
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 /// An effect removes one creature from combat (rule 506.4): it stops attacking and stops blocking, and what it
 /// was blocking stays blocked unless @p unblockSoleBlocked and it was the only blocker. Unlike cardLeft(), attacks

@@ -407,6 +407,7 @@ public:
             if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
                 effect->tokenGroup = (*ctx.nextTokenGroup)++;
                 ctx.remembered->pendingTokenGroups.append(effect->tokenGroup);
+                ctx.remembered->certainTokenGroup = effect->tokenGroup;
             }
             out.effects.append(effect);
             return {};

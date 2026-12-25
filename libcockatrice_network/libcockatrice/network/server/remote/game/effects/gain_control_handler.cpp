@@ -496,6 +496,12 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QList<EffectTarget> subjects;
+        if (spec.defined == QLatin1String("Self") &&
+            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+             (ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)))) {
+            return {}; // the source has left the battlefield: nothing is exchanged (CR 701.12a)
+        }
         if (!spec.defined.isEmpty()) {
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);

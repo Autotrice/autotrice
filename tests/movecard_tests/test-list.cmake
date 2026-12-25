@@ -446,6 +446,7 @@ set(MOVECARD_STANDARD_TESTS
   loss_notices_test
   library_search_test
   life_end_test
+  link_expand_reentrant_test
   link_facts_resolve_test
   link_facts_types_test
   link_turn_mana_gate_test
@@ -717,6 +718,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
+  t8_688_continuous_effect_parameters_test
   t8_701_set_constraint_part_1_test
   t8_112_replacement_bodies_createtoken_test
   t8_125_extra_turn_with_a_delayed_trigger_at_test
@@ -728,6 +730,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_383_static_abilities_small_single_effect_pieces_3_p2_test
   t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_413_single_replacement_events_test
+  t8_427_granted_statics_and_odd_static_forms_test
   t8_436_host_tied_durations_test
   t8_451_random_picks_and_shuffles_on_zone_moves_test
   t8_461_remembered_cards_and_references_test
@@ -745,9 +748,11 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_668_value_comparisons_and_counts_test
   t8_782_addphase_forms_test
   t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
+  t8_707_rem_producers_part_2_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test
   t8_734_rem_no_producer_test
@@ -795,6 +800,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_358_continuous_static_keys_keys_part_3_of_p3_test
   train_t8_360_acting_player_reader_validtgts_p1_test
   train_t8_361_acting_player_reader_validtgts_p2_test
+  train_t8_363_acting_player_reader_repeatplayers_p1_test
   train_t8_370_acting_player_reader_smaller_keys_p1_test
   train_t8_371_acting_player_reader_smaller_keys_p2_test
   train_t8_372_acting_player_reader_smaller_keys_p3_rest_test
@@ -1028,6 +1034,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_776_changezone_foretold_test
   train_t8_781_alterattribute_commander_test
   train_t8_783_bid_life_test
+  train_t8_807_exchange_control_one_target_test
   train_t8_808_draw_ability_mana_restriction_test
   t8_806_single_card_and_player_reader_words_test
   t8_799_zone_origin_lists_and_command_test
@@ -1251,6 +1258,7 @@ set(MOVECARD_STANDARD_TESTS
   undauntedkw_test
   undo_dropped_remembered_test
   undo_fidelity_test
+  undo_removed_attacker_test
   undo_rewind_vote_test
   undo_rewind_resync_test
   undo_snapshot_entries_test

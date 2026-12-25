@@ -501,6 +501,9 @@ struct CardRulesState
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the creatures CostPayer tapped to convoke it, read by `Convoked$Amount` (-1: unknown, a manual cast
+    /// or no cast). Z, R, U as manaSpent.
+    int convoked = -1;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
     /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
     bool spendMatchesPrintedCost = false;
@@ -1421,6 +1424,14 @@ public:
     {
         rules.manaSpent = spent;
     }
+    int getConvoked() const
+    {
+        return rules.convoked;
+    }
+    void setConvoked(int value)
+    {
+        rules.convoked = value;
+    }
     bool getSpendMatchesPrintedCost() const
     {
         return rules.spendMatchesPrintedCost;
@@ -2077,6 +2088,11 @@ public:
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
+    /// How many objects were remembered, counting those that have since moved or been deleted.
+    int getRememberedRecordCount() const
+    {
+        return static_cast<int>(rules.rememberedCards.size());
+    }
     QList<int> getRememberedPlayers() const
     {
         return rules.rememberedPlayers;

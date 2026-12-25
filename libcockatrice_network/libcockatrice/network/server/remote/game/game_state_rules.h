@@ -549,8 +549,8 @@ struct RuleFields
     }
     static auto prompts(auto &r)
     {
-        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatAdvance,
-                        r.enterPrompts);
+        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatSerial,
+                        r.combatAdvance, r.enterPrompts);
     }
     static auto turn(auto &r)
     {

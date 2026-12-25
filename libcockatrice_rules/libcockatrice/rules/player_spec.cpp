@@ -309,6 +309,9 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.selector = ValidSelector::parse(type);
     } else if (prop == QLatin1String("withMostCardsInHand")) {
         spec.kind = K::MostCardsInHand;
+    } else if (prop == QLatin1String("withFewerCardsInHandThanMost")) {
+        spec.kind = K::MostCardsInHand;
+        spec.belowMost = true;
     } else if (prop == QLatin1String("controlsEnchantment")) {
         // `Player.controlsEnchantment`: the player controls an Enchantment permanent.
         spec.kind = K::ControlsPermanent;
@@ -410,6 +413,7 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.negated = parsed.negated;
         spec.uniqueOnly = parsed.uniqueOnly;
         spec.fewest = parsed.fewest;
+        spec.belowMost = parsed.belowMost;
         spec.lowestLife = parsed.lowestLife;
         spec.amount = parsed.amount;
         spec.countCompare = parsed.countCompare;

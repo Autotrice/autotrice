@@ -1940,7 +1940,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == extreme) {
+                if ((count == extreme) != spec.belowMost) {
                     named.append(p);
                 }
             }

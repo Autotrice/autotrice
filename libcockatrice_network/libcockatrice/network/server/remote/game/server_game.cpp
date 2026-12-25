@@ -5990,6 +5990,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
           (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
         auto &history = editTurnHistory();
         ++history.combatsBegun;
+        ++rules->combatSerial;
         QList<QPair<int, int>> &log = history.combatLog[activePlayer];
         log.append({rules->turnHistoryEpoch, history.combatsBegun});
         while (log.size() > 2) {
@@ -9094,6 +9095,11 @@ void Server_Game::noteBlocksLocked(bool locked)
     eachBlocked(
         [&history](int playerId, QPair<quintptr, int> key) { history.blockedSinceUpkeep[playerId].insert(key); });
     serverrules::invalidateActiveEvalCache(this);
+}
+
+int Server_Game::getCombatSerial() const
+{
+    return rules->combatSerial;
 }
 
 int Server_Game::getTurnHistoryEpoch() const

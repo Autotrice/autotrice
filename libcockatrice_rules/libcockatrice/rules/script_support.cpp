@@ -246,7 +246,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -2974,6 +2974,8 @@ void checkParams(const ScriptAbility &ability,
                 }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
+            } else if (key == QLatin1String("KeepRemembered") && v != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:TwoPiles.KeepRemembered"));
             } else if (key == QLatin1String("FaceDown")) {
                 // t8-476: One hides pile 1, True hides both; the handler shows a hidden pile by its size only.
                 // False (or an empty value) hides nothing. Any other word is not read, so keep the card manual.
@@ -4290,6 +4292,7 @@ struct ChainFlow
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
+    bool hasRememberedCards = false;   ///< an ImmediateTrigger carried the remembered cards into this chain
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
@@ -5635,7 +5638,9 @@ void checkChain(const CardFace &face,
         // mana value; the chain only fills it when the trigger event carries a card.
         const QString xVar = xSpec.cards.xVar;
         if (xSpec.cards.usesX() && !xVar.isEmpty() && face.svars.contains(xVar) &&
-            CountExpr::parseAmount(xVar, face.svars).usesTriggerRememberedCmc() && !flow.hasRememberedCmc) {
+            CountExpr::parseAmount(xVar, face.svars).usesTriggerRememberedCmc() && !flow.hasRememberedCmc &&
+            !(flow.hasRememberedCards &&
+              face.svars.value(xVar).trimmed() == QLatin1String("TriggerRemembered$CardPower"))) {
             reasons.append(QStringLiteral("valid:cmcLEX"));
         }
     }
@@ -5700,6 +5705,9 @@ void checkChain(const CardFace &face,
             if (anyRemembered) {
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
+            // The carried set is only known to hold cards when the chain (or the stored memory) really remembers
+            // them; nothing remembered, or players only, leaves it empty and TriggerRemembered$CardPower would read 0.
+            refFlow.hasRememberedCards = anyRemembered && refFlow.remembers && !flow.remembersPlayers;
             if (anyTargeted) {
                 refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
                                     // The reflex link's own target rides along too: RememberObjects$ Targeted

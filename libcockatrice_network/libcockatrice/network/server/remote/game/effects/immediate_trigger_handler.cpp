@@ -125,7 +125,7 @@ public:
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
         // `Remembered` after the setting-up chain has cleared its own memory.
         if (carriedKnown) {
-            QList<Server_Card *> cards;
+            QList<Server_Card *> cards = made;
             for (const QPointer<Server_ArrowTarget> &target : carried) {
                 if (auto *card = qobject_cast<Server_Card *>(target.data())) {
                     cards.append(card);
@@ -174,6 +174,17 @@ private:
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
 public:
     bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
+    QList<int> tokenGroups;    ///< remembered tokens an earlier link makes as the plan runs
+
+    void bindTokens(const QHash<int, QList<Server_Card *>> &groups) override
+    {
+        for (const int group : tokenGroups) {
+            made.append(groups.value(group));
+        }
+    }
+
+private:
+    QList<Server_Card *> made; ///< the tokens of @ref tokenGroups
 };
 
 /// Whether the chain starting at SVar @p execute reads `TriggerCount$Amount`, the number TriggerAmount$ carries.
@@ -276,6 +287,13 @@ public:
                 *reason = QStringLiteral("this reflexive trigger's condition (%1) isn't automated; resolve it by hand")
                               .arg(definedForm);
                 return -1;
+            }
+            // The tokens are certain to be made (an Army amass had to create), so "any card" is met; nothing else
+            // can be read off them yet.
+            if (overRemembered && ctx.remembered && ctx.remembered->hasCertainTokens() &&
+                definedForm == QLatin1String("Remembered") && present == QLatin1String("Card") && zoneList.isEmpty() &&
+                compareText.isEmpty()) {
+                return 1;
             }
             QList<Server_Card *> remembered;
             if (overRemembered) {
@@ -532,6 +550,7 @@ public:
         };
         // A form with nothing to carry: fine while the chain never reads it, refused when it does.
         bool missing = false;
+        QList<int> carriedGroups;
         QString missingWhy;
         for (const QString &raw : rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             // `Remembered.nonLand` and kin: the filter narrows the carried objects, the base form carries them.
@@ -544,7 +563,13 @@ public:
                 if (form == QLatin1String("Remembered")) {
                     carriesPlayers = true;
                 }
-                if (ctx.remembered && ctx.remembered->produced) {
+                if (ctx.remembered && ctx.remembered->hasCertainTokens()) {
+                    if (raw.trimmed() != QLatin1String("Remembered") || ctx.remembered->produced) {
+                        return refuse(QStringLiteral("this reflexive trigger carries tokens made earlier in this "
+                                                     "resolve; resolve it by hand"));
+                    }
+                    carriedGroups = ctx.remembered->pendingTokenGroups; // filled in when the plan runs
+                } else if (ctx.remembered && ctx.remembered->produced) {
                     // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
                     cards = ctx.remembered->cards;
                     if (ctx.remembered->playersProduced) {
@@ -775,6 +800,7 @@ public:
                 cards, playerIds, chosen,
                 ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
             effect->carriedKnown = known;
+            effect->tokenGroups = carriedGroups;
             out.effects.append(effect);
         };
 
