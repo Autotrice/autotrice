@@ -4310,13 +4310,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
     // Phase 1: check everything before changing anything.
-    for (const ResolveUndoStep &step : record.steps) {
+    for (int at = 0; at < int(record.steps.size()); ++at) {
+        const ResolveUndoStep &step = record.steps.at(at);
         if (step.kind == ResolveUndoStep::Counter) {
             if (const QString problem = CardEffectResolver::checkCounterStep(game, step); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::LeaveBattlefield) {
-            if (const QString problem = creaturedamage::checkLeaveStep(game, step); !problem.isEmpty()) {
+            const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(record.steps, at);
+            if (const QString problem = creaturedamage::checkLeaveStep(game, checked); !problem.isEmpty()) {
                 return problem;
             }
         } else if (step.kind == ResolveUndoStep::Life) {
@@ -4357,6 +4359,33 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             for (int cardId : step.drawnCardIds) {
                 if (!hand->getCard(cardId)) {
                     return QStringLiteral("a card drawn by the replaced damage is no longer in their hand");
+                }
+            }
+        }
+        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Shuffle")) {
+            // A body shuffled a card away: the old order only leads back to it while the library still holds every card
+            // of it, apart from those a later step here took (undone first).
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            const Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            QSet<int> held;
+            for (const Server_Card *card : deck->getCards()) {
+                held.insert(card->getId());
+            }
+            for (int later = at + 1; later < int(record.steps.size()); ++later) {
+                const ResolveUndoStep &laterStep = record.steps.at(later);
+                if (laterStep.playerId == step.playerId) {
+                    for (int cardId : laterStep.drawnCardIds + laterStep.milledCardIds) {
+                        held.insert(cardId);
+                    }
+                }
+            }
+            for (const QVariant &cardId : step.data.value(QStringLiteral("order")).toList()) {
+                if (!held.contains(cardId.toInt())) {
+                    return QStringLiteral("%1's library has changed since the damage was dealt")
+                        .arg(p->getPlayerName());
                 }
             }
         }

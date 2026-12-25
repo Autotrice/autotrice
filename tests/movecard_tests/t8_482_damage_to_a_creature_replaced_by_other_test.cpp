@@ -461,6 +461,12 @@ TEST_F(T8482DamageToACreatureReplacedByOtherTest, CombatDamageToACreatureIsShuff
     EXPECT_EQ(bear->getDamage(), 0);
     // CR 510.2: the shuffler's damage moved the bear away, but the bear's combat damage is dealt all the same.
     EXPECT_EQ(shuffler->getDamage(), 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << noticeText(undone).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deck0);
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(shuffler->getDamage(), 0);
 }
 
 // CR 615.12: combat damage that can't be prevented is dealt, so the creature's own "is dealt damage" trigger is offered
