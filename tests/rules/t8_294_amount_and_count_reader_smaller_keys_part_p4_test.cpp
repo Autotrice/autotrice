@@ -41,7 +41,7 @@ TEST(T8294AmountAndCountReaderSmallerKeysPartP4Test, ReturnAttackingGatedByOppon
                            "SVar:X:PlayerCountPropertyYou$OpponentsAttackedThisCombat\n"));
 }
 
-TEST(T8294AmountAndCountReaderSmallerKeysPartP4Test, OpponentsAttackedReadsTurnHistoryOutsideTriggers)
+TEST(T8294AmountAndCountReaderSmallerKeysPartP4Test, OpponentsAttackedReadsTheCountTheBoardCarries)
 {
     const QMap<QString, QString> svars{
         {QStringLiteral("X"), QStringLiteral("PlayerCountPropertyYou$OpponentsAttackedThisCombat")}};
@@ -49,14 +49,16 @@ TEST(T8294AmountAndCountReaderSmallerKeysPartP4Test, OpponentsAttackedReadsTurnH
     ASSERT_TRUE(expr.isSupported());
     BoardView board;
     board.viewerId = 1;
+    // The turn's history spans every combat, so it is never what "this combat" reads.
     auto history = std::make_shared<TurnHistory>();
-    board.turnHistory = history;
-    EXPECT_EQ(0, expr.evaluate(board).value_or(-1));
     history->attackedOpponentsByPlayer[1][2].insert({quintptr(7), 0});
     history->attackedOpponentsByPlayer[1][3].insert({quintptr(8), 0});
-    EXPECT_EQ(2, expr.evaluate(board).value_or(-1));
-    board.triggerOpponentsAttackedCount = 1; // an attack trigger's own declaration wins
+    board.turnHistory = history;
+    EXPECT_FALSE(expr.evaluate(board).has_value());
+    board.triggerOpponentsAttackedCount = 1;
     EXPECT_EQ(1, expr.evaluate(board).value_or(-1));
+    board.triggerOpponentsAttackedCount = 2;
+    EXPECT_EQ(2, expr.evaluate(board).value_or(-1));
 }
 
 TEST(T8294AmountAndCountReaderSmallerKeysPartP4Test, OpponentsAttackedStillTriggerOnlyOnLinks)
