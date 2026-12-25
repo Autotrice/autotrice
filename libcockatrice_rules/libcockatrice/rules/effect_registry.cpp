@@ -187,8 +187,9 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         QString text = expr;
         if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
             (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
-            text = (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
-                   text;
+            text =
+                (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
+                text;
         }
         ok = amountOk(text, type != QLatin1String("Count"));
     } else if (type == QLatin1String("Calculate")) {

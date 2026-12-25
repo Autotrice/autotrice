@@ -11,8 +11,8 @@ namespace
 {
 bool supported(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }
@@ -20,11 +20,12 @@ bool supported(const char *ability, const char *extra = "")
 
 TEST(T8299AmountAndCountReaderSmallerKeysPartP4V2Test, TargetedBarePropertyReads)
 {
-    EXPECT_TRUE(supported("StoreSVar | ValidTgts$ Creature | SVar$ Limit | Type$ Targeted | Expression$ CardToughness"));
+    EXPECT_TRUE(
+        supported("StoreSVar | ValidTgts$ Creature | SVar$ Limit | Type$ Targeted | Expression$ CardToughness"));
     EXPECT_TRUE(supported(
         "StoreSVar | ValidTgts$ Planeswalker | SVar$ Limit | Type$ Targeted | Expression$ CardCounters.LOYALTY"));
-    EXPECT_TRUE(supported(
-        "StoreSVar | ValidTgts$ Creature | SVar$ Limit | Type$ Targeted | Expression$ Targeted$CardPower"));
+    EXPECT_TRUE(
+        supported("StoreSVar | ValidTgts$ Creature | SVar$ Limit | Type$ Targeted | Expression$ Targeted$CardPower"));
 }
 
 TEST(T8299AmountAndCountReaderSmallerKeysPartP4V2Test, TargetedUnknownPropertyStillRefused)
