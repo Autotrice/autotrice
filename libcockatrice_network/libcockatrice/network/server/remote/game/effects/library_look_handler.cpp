@@ -698,9 +698,9 @@ public:
         // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
         // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
         // ChangeValid$ ...IsRemembered reads "the revealed card".
-        const bool revealOptional =
-            isDig && !revealAll && link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
-            link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
+        const bool revealOptional = isDig && !revealAll &&
+                                    link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
+                                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
@@ -919,9 +919,8 @@ public:
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = chooser->getPlayerId();
-                confirm.text = looked.size() == 1
-                                   ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
-                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
+                confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                                  : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
                 confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
                 confirm.options.append({QStringLiteral("no"), QStringLiteral("No")});
                 QStringList reply;
@@ -1066,6 +1065,24 @@ public:
                     // nothing to take
                 } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
+                } else if (!multiple && link.param(QStringLiteral("RandomChange")).trimmed() == QLatin1String("True")) {
+                    // RandomChange$: the cards taken are drawn at random from the matching ones, not picked.
+                    QList<Server_Card *> pool = eligible;
+                    // Each draw is kept on the spell, so a replan (after the OrderCards prompt) or an undo takes the
+                    // same cards again instead of rolling a different subset and failing the stored answers as stale.
+                    for (int i = 0; i < take; ++i) {
+                        const QString shape =
+                            QStringLiteral("digRandom|%1#%2#%3").arg(p->getPlayerId()).arg(ctx.plannedLinkIndex).arg(i);
+                        const int key = -(11000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+                        std::optional<int> rank = ctx.spell ? ctx.spell->getRolledResult(key) : std::nullopt;
+                        if (!rank) {
+                            rank = static_cast<int>(rng->rand(0, 1000000));
+                            if (ctx.spell) {
+                                ctx.spell->setRolledResult(key, *rank);
+                            }
+                        }
+                        chosen.append(pool.takeAt(*rank % int(pool.size())));
+                    }
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
@@ -1199,7 +1216,8 @@ public:
                 }
                 // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card). The
                 // optional reveal already remembered them when it was answered.
-                if (!revealAnswered && link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                if (!revealAnswered &&
+                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
                     for (Server_Card *c : looked) {
                         ctx.remembered->cards.append(c);
                     }
@@ -1257,14 +1275,41 @@ public:
                     result.hand.append(id);
                 }
             };
+            // ChosenZone$ (DigMultiple): of the chosen cards one goes there and the others to DestinationZone$.
+            const Server_Card *chosenZoneCard = nullptr;
+            const QString chosenZone = multiple && link.has(QStringLiteral("ChosenZone"))
+                                           ? zoneOfForge(link.param(QStringLiteral("ChosenZone")).trimmed())
+                                           : QString();
+            if (!chosenZone.isEmpty() && !chosen.isEmpty()) {
+                if (chosen.size() == 1) {
+                    chosenZoneCard = chosen.first();
+                } else {
+                    QList<Server_Card *> one;
+                    if (!pick(QStringLiteral("Choose one of the chosen cards to put onto the %1")
+                                  .arg(effectsupport::forgeZone(chosenZone).toLower()),
+                              1, 1, chosen, one)) {
+                        return {};
+                    }
+                    chosenZoneCard = one.value(0, nullptr);
+                }
+                if (chosenZoneCard && chosenZone != QLatin1String(ZoneNames::HAND) &&
+                    chosenZone != QLatin1String(ZoneNames::DECK)) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosenZoneCard,
+                            QStringLiteral("Library"), effectsupport::forgeZone(chosenZone))) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                }
+            }
             for (const Server_Card *c : chosen) {
                 if (api == QLatin1String("Scry")) {
                     result.bottom.append(c->getId());
                 } else if (api == QLatin1String("Surveil")) {
                     result.grave.append(c->getId());
                 } else {
-                    place(c->getId(), pickedZone, pickedPos);
-                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                    const QString zone = c == chosenZoneCard ? chosenZone : pickedZone;
+                    place(c->getId(), zone, pickedPos);
+                    if (zone == QLatin1String(ZoneNames::TABLE)) {
                         if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
                             result.manualTableReasons.insert(c->getId(), why);
                         }
