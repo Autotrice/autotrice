@@ -2626,6 +2626,19 @@ void Server_Game::noteDayTimeChanged(DayTime before, DayTime after, int controll
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteVoteFinished(const QList<int> &voters, const QStringList &choices)
+{
+    if (!automateCardEffects || voters.isEmpty() || voters.size() != choices.size()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Vote;
+    event.voteVoters = voters;
+    event.voteChoices = choices;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
 void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
 {
     if (!automateCardEffects || dayTime == DayTime::Neither) {

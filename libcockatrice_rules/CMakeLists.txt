@@ -33,7 +33,7 @@ add_library(
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/balance.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/effects/change_targets.cpp libcockatrice/rules/effects/change_text.cpp
                              libcockatrice/rules/effects/alter_attribute.cpp
-                             libcockatrice/rules/effects/day_time.cpp libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/soulbond.cpp libcockatrice/rules/effects/charm_memory.cpp
+                             libcockatrice/rules/effects/day_time.cpp libcockatrice/rules/effects/vote_done.cpp libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/soulbond.cpp libcockatrice/rules/effects/charm_memory.cpp
                              libcockatrice/rules/effects/must_block.cpp
                              libcockatrice/rules/effects/combat_block.cpp
                              libcockatrice/rules/effects/learn.cpp

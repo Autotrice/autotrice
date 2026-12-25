@@ -542,6 +542,8 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+/// The marker a vote plans after its branches (`VoteDone | VoteResults$ ...`): notes the finished vote for Mode$ Vote.
+std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
 /// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
 std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
 /// Notes @p playerIds under @p name when the plan runs, after dropping the name's old players when @p clear.

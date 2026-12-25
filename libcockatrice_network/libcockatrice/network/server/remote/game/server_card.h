@@ -166,6 +166,11 @@ struct TriggerEventRecord
     QList<int> eventTargetZoneChanges;
     /// ... and the players it damaged, in order (a player effect reads these).
     QList<int> eventTargetPlayers;
+    /// Vote trigger: the opponents of the watcher's controller who voted for a choice the controller voted for / for
+    /// none the controller voted for (Defined$ TriggeredOpponentVotedSame / Diff, TriggeredPlayersOpponentVotedDiff).
+    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QList<int> votedSame;
+    QList<int> votedDiff;
     /// TapsForMana events: the mana letters the tap added, for `SharesColorWith TriggeredProduced`. producedKnown is
     /// true only for such an event (an empty produced string is a tap that added no coloured mana). Z: n/a (on the
     /// offer token); R: no; U: yes (whole record).

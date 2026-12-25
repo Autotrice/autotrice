@@ -291,6 +291,7 @@ EffectRegistry::EffectRegistry()
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
     registerDayTimeChecks(*this);
+    registerVoteDoneChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 

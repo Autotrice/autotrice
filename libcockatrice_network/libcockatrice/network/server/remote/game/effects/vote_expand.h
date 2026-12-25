@@ -36,6 +36,7 @@
 #include <QString>
 #include <QStringList>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -137,6 +138,20 @@ inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
         }
     }
     return link;
+}
+
+/// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
+/// @p keys are parallel, in voting order) for Mode$ Vote triggers. A vote nobody cast a vote in plans none.
+inline void spliceVoteDone(const QList<int> &voters, const QStringList &keys, const std::function<void(const rules::ScriptAbility &)> &spliceLink)
+{
+    if (voters.isEmpty() || voters.size() != keys.size()) {
+        return;
+    }
+    QStringList parts;
+    for (int i = 0; i < voters.size(); ++i) {
+        parts.append(QStringLiteral("%1=%2").arg(voters.at(i)).arg(keys.at(i)));
+    }
+    spliceLink(rules::ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteResults$ %1").arg(parts.join(','))));
 }
 
 /// The RepeatEach a choice of an EachVote$ vote is planned as, once per vote: over the voter, who is the remembered
@@ -261,6 +276,8 @@ bool splice(const rules::ScriptAbility &link,
     QList<int> votes(options.size(), 0);
     QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which Choices$ key, in voting order (VOTE-DONE)
+    QStringList castKeys;
     for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
@@ -277,6 +294,8 @@ bool splice(const rules::ScriptAbility &link,
             if (options.at(i).key == keys.value(0)) {
                 ++votes[i];
                 votersOf[i].append(voter);
+                castVoters.append(voter->getPlayerId());
+                castKeys.append(options.at(i).key);
                 cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                          options.at(i).label));
             }
@@ -327,6 +346,9 @@ bool splice(const rules::ScriptAbility &link,
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
+    }
     return true;
 }
 
@@ -360,6 +382,8 @@ bool cardVote(const rules::ScriptAbility &link,
     QList<Server_Card *> voted; // the cards that got a vote, in the order they were first voted for
     QHash<Server_Card *, int> votes;
     QStringList cast; // "<player>: <card>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which card (zone owner and id), in voting order (VOTE-DONE)
+    QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
         QList<Server_Card *> pool;
         if (!poolOf(voter, link, pool, refusal)) {
@@ -407,6 +431,8 @@ bool cardVote(const rules::ScriptAbility &link,
             voted.append(picked);
         }
         ++votes[picked];
+        castVoters.append(voter->getPlayerId());
+        castKeys.append(keys.value(0));
         cast.append(
             QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()), picked->getName()));
     }
@@ -433,6 +459,9 @@ bool cardVote(const rules::ScriptAbility &link,
     const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
+    }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
     }
     return true;
 }
@@ -465,6 +494,8 @@ bool playerVote(const rules::ScriptAbility &link,
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QHash<int, int> votes;
     QStringList cast; // "<voter>: <player>", in voting order, shown to the later voters (open voting)
+    QList<int> castVoters; // who voted, and for which player id, in voting order (VOTE-DONE)
+    QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {
         QList<PromptOption> options;
         QHash<QString, Server_Player *> byKey;
@@ -501,6 +532,8 @@ bool playerVote(const rules::ScriptAbility &link,
             return true;
         }
         ++votes[picked->getPlayerId()];
+        castVoters.append(voter->getPlayerId());
+        castKeys.append(keys.value(0));
         cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                  QString::fromStdString(picked->getUserInfo()->name())));
     }
@@ -508,6 +541,9 @@ bool playerVote(const rules::ScriptAbility &link,
     const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
     if (!sub.isEmpty()) {
         spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
+    }
+    if (!halted) {
+        spliceVoteDone(castVoters, castKeys, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
     }
     return true;
 }

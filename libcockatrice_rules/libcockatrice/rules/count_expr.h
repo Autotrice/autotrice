@@ -202,6 +202,9 @@ struct BoardView
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The opponents who voted for no choice the trigger's controller voted for, in the vote a Vote trigger is about
+    /// (`TriggeredPlayersOpponentVotedDiff$Amount`); unset outside those triggers.
+    std::optional<int> triggerVotedDiffCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -515,6 +518,8 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads the opponents who voted differently from a Vote trigger's controller.
+    [[nodiscard]] bool usesTriggerVotedDiffCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     /// `Count$Devotion.Chosen`: the value depends on BoardView::chosenColor.
     [[nodiscard]] bool usesChosenColor() const;

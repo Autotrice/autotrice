@@ -1072,6 +1072,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.triggeredAttackers = ctx.spell->getOfferedEvent().attackers;
         board.triggeredMatchedAttackers = ctx.spell->getOfferedEvent().matchedAttackers;
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        // TriggeredPlayersOpponentVotedDiff$Amount: only a Vote trigger's chain may read it (the support check).
+        board.triggerVotedDiffCount = int(ctx.spell->getOfferedEvent().votedDiff.size());
+    }
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }

@@ -1345,6 +1345,18 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff: {
+            // A Vote trigger's lists, recorded when the offer was made for its controller; either may be empty.
+            if (!offer) {
+                break;
+            }
+            const TriggerEventRecord &event = offer->getOfferedEvent();
+            for (const int id : spec.kind == Kind::TriggeredOpponentVotedSame ? event.votedSame : event.votedDiff) {
+                byId(id);
+            }
+            return {};
+        }
         case Kind::TriggeredSourceController:
             // The controller recorded when the damage was dealt (or the targeting spell cast), never the source's
             // current one: it may have died or changed hands since.

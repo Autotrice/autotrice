@@ -66,6 +66,9 @@ struct TriggerEvent
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
     int rollSides = 0;      ///< RolledDie events: sides of the die
+    /// Vote events: who voted (player ids, in voting order) and what each voted for (a key, parallel to voteVoters).
+    QList<int> voteVoters;
+    QStringList voteChoices;
     int rollNumber = -1;    ///< RolledDie events: the Nth die this player rolled this turn (Number$); -1 unknown
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
