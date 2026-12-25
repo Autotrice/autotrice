@@ -1161,11 +1161,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
         (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
-         plan.over != Over::Players ||
+         plan.over != Over::Players || link.kind == QLatin1String("DB") ||
          (players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
           players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
         // A pass over players frames its own player as the remembered one, so clearing the set first changes
-        // nothing the body reads; over cards or a remembered group the set is the loop's input.
+        // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
+        // clear the set, so only the head of a chain (SP/AB: nothing remembered yet) may carry it.
         r << QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop");
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {

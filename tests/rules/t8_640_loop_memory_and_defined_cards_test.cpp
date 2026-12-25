@@ -54,3 +54,19 @@ TEST(T8_640LoopMemoryAndDefinedCards, ALoopOverCardsKeepsTheReason)
 {
     EXPECT_FALSE(supported(QStringLiteral("RepeatCards$ Creature | ClearRememberedBeforeLoop$ True")));
 }
+
+TEST(T8_640LoopMemoryAndDefinedCards, ASubAbilityLoopAfterEarlierLinksKeepsTheReason)
+{
+    // A DB$ RepeatEach follows links that may have remembered objects; the server does not clear them first.
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:2 U\nTypes:Sorcery\n"
+                       "A:SP$ Draw | NumCards$ 1 | RememberDrawn$ True | SubAbility$ Loop\n"
+                       "SVar:Loop:DB$ RepeatEach | RepeatPlayers$ Player | ClearRememberedBeforeLoop$ True"
+                       " | RepeatSubAbility$ Sub\n"
+                       "SVar:Sub:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0]
+                    .reasons.join(QLatin1Char(' '))
+                    .contains(QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop")));
+}
