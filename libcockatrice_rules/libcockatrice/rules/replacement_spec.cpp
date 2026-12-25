@@ -2185,6 +2185,21 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
     return out;
 }
 
+/// The N of an amount shield's body, `DB$ ReplaceDamage | Amount$ N` (or an SVar `Number$N`); 0 for any other body.
+static int shieldBodyAmount(const CardFace &face, const ScriptAbility &body)
+{
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceDamage") ||
+        !onlyKeys(body, {"Amount"})) {
+        return 0;
+    }
+    QString amount = body.param(QStringLiteral("Amount")).trimmed();
+    const QString viaSvar = face.svars.value(amount).trimmed();
+    if (viaSvar.startsWith(QLatin1String("Number$"))) {
+        amount = viaSvar.mid(7);
+    }
+    return qMax(amount.toInt(), 0);
+}
+
 /// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to ..., prevent that damage":
 /// `PreventionEffect$ True | ReplaceWith$ <DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile>` (the
 /// Effect retires itself after one use), or "prevent all damage the chosen source would deal this turn": `Prevent$
@@ -2198,17 +2213,20 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
 {
     const bool plain =
         r.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") && !r.has(QStringLiteral("ReplaceWith"));
+    int shieldAmount = 0;
     if (!plain) {
         if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
             return {};
         }
         const ScriptAbility body =
             ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+        shieldAmount = r.has(QStringLiteral("ShieldsRemembered")) ? shieldBodyAmount(face, body) : 0;
         static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
-        if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
-            !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
-            body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
-            body.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        if (shieldAmount == 0 &&
+            (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
+             !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+             body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+             body.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
             return {};
         }
     }
@@ -2245,14 +2263,16 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
         return {};
     }
     ScriptAbility filters = r;
-    filters.params.removeIf(
-        [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidSource"); });
+    filters.params.removeIf([](const QPair<QString, QString> &pair) {
+        return pair.first == QLatin1String("ValidSource") || pair.first == QLatin1String("ShieldsRemembered");
+    });
     ReplacementSpec::Prevention out = parsePrevention(filters, !plain);
     if (!out.present) {
         return {};
     }
     out.chosenSource = true;
-    out.nextOnly = !plain || out.retiresEffect;
+    out.shieldAmount = shieldAmount;
+    out.nextOnly = shieldAmount == 0 && (!plain || out.retiresEffect);
     out.anySource = false;
     if (!narrowing.isEmpty() && !plainAlternative) {
         out.narrowsSource = true;
@@ -2272,7 +2292,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // anything (a player or a card), so any victim is read. Only the turn-long form: a once-only shield is used up by
     // the first victim of an event that damages several at once, so it stays manual.
     const bool anyVictim = out.anyTarget && out.redirectTo.isEmpty();
-    const bool victimRead = (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
+    const bool victimRead =
+        shieldAmount > 0 || (out.targetYou && !out.hasTargetCard) || (out.nextOnly && onlyCard) || anyVictim;
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
@@ -4526,7 +4547,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseDamageAmount(face, line, spec.damageAmount)) {
+    // An amount shield from a chosen source ("prevent the next 3 damage") is used up as it prevents: the amount line
+    // below would take the same amount off every damage event.
+    if (const Prevention shield = parsePreventionNextFromChosen(face, line); shield.shieldAmount > 0) {
+        spec.prevention = shield;
+    } else if (parseDamageAmount(face, line, spec.damageAmount)) {
         spec.damageAmount.present = true;
         // The permanent's own line is applied only when its filters read against that permanent; an Effect's line may
         // still hold one the permanent path cannot read (effect_static reads `damageAmount`).

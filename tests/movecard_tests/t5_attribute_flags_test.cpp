@@ -1,7 +1,7 @@
 /** @file t5_attribute_flags_test.cpp
  *  @brief t5b-attribute-flags: `AlterAttribute` sets and clears the per-card attributes Solved, Plotted, Saddled and
- *         Harnessed. Commander designation stays manual (it needs the player's commander list and tax counters).
- *         The support check accepts exactly the forms the resolve side can do. Made-up cards.
+ *         Harnessed. Commander designation is run in a Commander game only; this game isn't one, so it is refused
+ *         here. The support check accepts exactly the forms the resolve side can do. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -319,7 +319,7 @@ TEST_F(AttributeFlagsTest, PlottedMarksACardInExileAndUndoClearsIt)
     EXPECT_FALSE(bear->isPlotted());
 }
 
-TEST_F(AttributeFlagsTest, CommanderStaysManual)
+TEST_F(AttributeFlagsTest, CommanderIsRefusedOutsideACommanderGame)
 {
     startGame();
     Server_Player *p = players[0];
@@ -337,17 +337,16 @@ TEST(AttributeFlagsSupport, AcceptsThePerCardAttributes)
                              "DB$ AlterAttribute | Defined$ Self | Attributes$ Harnessed",
                              "DB$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Saddled",
                              "DB$ AlterAttribute | Defined$ Remembered | Attributes$ Plotted",
+                             "DB$ AlterAttribute | Defined$ Self | Attributes$ Commander",
                              "DB$ AlterAttribute | ValidTgts$ Mount.YouCtrl | Attributes$ Saddled"}) {
         EXPECT_TRUE(reasonsOf(QString::fromLatin1(line)).isEmpty()) << line;
     }
 }
 
-TEST(AttributeFlagsSupport, RefusesCommanderUnknownAttributesAndTakingThemBack)
+TEST(AttributeFlagsSupport, RefusesUnknownAttributesAndTakingThemBack)
 {
-    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Defined$ Self | Attributes$ Commander"),
-              QStringList{"attribute:Commander"});
     EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Defined$ Self | Attributes$ Frogged"), QStringList{"attribute:Frogged"});
-    for (const char *attribute : {"Solved", "Harnessed", "Saddled", "Plotted"}) {
+    for (const char *attribute : {"Solved", "Harnessed", "Saddled", "Plotted", "Commander"}) {
         const QStringList reasons =
             reasonsOf(QStringLiteral("DB$ AlterAttribute | Defined$ Self | Attributes$ %1 | Activate$ False")
                           .arg(QLatin1String(attribute)));

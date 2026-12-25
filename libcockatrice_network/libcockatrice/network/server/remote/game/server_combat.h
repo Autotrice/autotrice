@@ -326,6 +326,8 @@ struct CombatAdvance
     QList<PhaseSkipState> phaseSkipsBefore; ///< and the pending phase skips
     CombatState combat;                     ///< the whole combat before the hops
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
+    CombatState combatWithDied; ///< `combat` with the creatures that died as the combat ended (set by noteDeaths)
+    QList<Flag> attackingDied;  ///< those of them that died as the combat ended: their flag comes back with the card
     QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
@@ -351,10 +353,21 @@ void noteExpired(Server_Game *game,
                  CombatAdvance &advance,
                  const QList<int> &staticIds,
                  const QList<EndOfTurnBuff> &buffs);
+/// #3229: true when @p deaths, the state-based actions right after the hops, can become part of @p record, the damage
+/// or the resolve the hops followed, so that one undo takes back both.
+bool canJoin(const ResolveRecord &record, const ResolveRecord &deaths);
+/// After @p deaths joined the record: the capture then describes the game after them.
+void noteDeaths(Server_Game *game, CombatAdvance &advance, const ResolveRecord &deaths);
 /// The reason the deal can't be undone after the hops (empty: it can). Changes nothing.
 QString check(Server_Game *game, const CombatAdvance &advance);
 /// Puts the game back as it was before the hops: phase, combat, attacking flags, expired effects.
 void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges);
+/// After apply, once the undo put the creatures of noteDeaths back on the battlefield: puts them back into the combat.
+/// @p restored maps (controller id, card id before) to the id a card has now.
+void putDiedBack(Server_Game *game,
+                 const CombatAdvance &advance,
+                 const QMap<QPair<int, int>, int> &restored,
+                 GameEventStorage &ges);
 } // namespace combatadvance
 
 /// Combat commands and the hooks that keep the combat state in step with the board. Every function

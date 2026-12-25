@@ -522,6 +522,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
+        /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
+        int shieldAmount = 0;
         /// With @ref chosenSource: @ref source holds colour / type words the chosen source must fit (judged by the
         /// server when the shield is made).
         bool narrowsSource = false;
