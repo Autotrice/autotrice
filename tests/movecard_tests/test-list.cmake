@@ -981,6 +981,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_759_phasing_forms_test
   train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
+  t8_779_changezone_allowlist_singletons_test
   train_t8_758_animate_keys_test
   t8_773_setstate_reveal_and_faces_test
   t8_776_changezone_foretold_test
