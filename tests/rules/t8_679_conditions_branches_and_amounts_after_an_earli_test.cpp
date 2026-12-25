@@ -47,3 +47,15 @@ TEST(T8679AmountsAfterAnEarlierEffect, AnotherCounterKindStaysManual)
     text.replace(QStringLiteral("CounterType$ P1P1"), QStringLiteral("CounterType$ Charge"));
     EXPECT_TRUE(reasonsOf(text).contains(QStringLiteral("condition:after-putcounter")));
 }
+
+// A PutCounter the counter-defined handler runs plans no named counter, so the power amount stays manual.
+TEST(T8679AmountsAfterAnEarlierEffect, AHandlerRoutedPutCounterStaysManual)
+{
+    for (const char *extra : {"RememberPut$ True", "RememberCards$ True", "Bolster$ 1", "Adapt$ 1", "Monstrosity$ 1",
+                              "CounterTypes$ P1P1,M1M1", "EachFromSource$ Self"}) {
+        QString text = QString::fromLatin1(kMaestro);
+        text.replace(QStringLiteral("CounterNum$ 1 |"),
+                     QStringLiteral("CounterNum$ 1 | ") + QString::fromLatin1(extra) + QStringLiteral(" |"));
+        EXPECT_TRUE(reasonsOf(text).contains(QStringLiteral("condition:after-putcounter"))) << extra;
+    }
+}

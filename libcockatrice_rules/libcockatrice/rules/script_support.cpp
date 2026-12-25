@@ -3209,7 +3209,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -4098,8 +4098,8 @@ struct ChainFlow
     /// an earlier ExchangeControl link swaps controllers; a later ChooseCard would be planned against the old ones
     /// (CR 608.2c) and the resolve does not pause for it, so it stays manual.
     QString exchanged;
-    bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
-    bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    bool paused = false; ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
+    bool plain = true;   ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
@@ -4836,11 +4836,18 @@ void checkChain(const CardFace &face,
         bool literal = false;
         ability.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&literal);
         const QString counter = ability.param(QStringLiteral("CounterType")).trimmed().toUpper();
-        flow.onlySelfPowerCounters = ability.api == QLatin1String("PutCounter") && literal &&
-                                     ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
-                                     (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
-                                     !ability.has(QStringLiteral("ValidTgts")) &&
-                                     !ability.has(QStringLiteral("Optional")) && conditionTextOf(ability).isEmpty();
+        flow.onlySelfPowerCounters =
+            ability.api == QLatin1String("PutCounter") && literal &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+            (counter == QLatin1String("P1P1") || counter == QLatin1String("M1M1")) &&
+            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Optional")) &&
+            conditionTextOf(ability).isEmpty() &&
+            // These route to CounterDefinedHandler (a Step::Handler, not a NamedCounter), so no
+            // planned power delta is reported for them.
+            !ability.has(QStringLiteral("RememberPut")) && !ability.has(QStringLiteral("RememberCards")) &&
+            !ability.has(QStringLiteral("Choices")) && !ability.has(QStringLiteral("Bolster")) &&
+            !ability.has(QStringLiteral("Adapt")) && !ability.has(QStringLiteral("Monstrosity")) &&
+            !ability.has(QStringLiteral("CounterTypes")) && !ability.has(QStringLiteral("EachFromSource"));
     }
     flow.writes.add(ability);
     if (ability.api == QLatin1String("Destroy") && ability.has(QStringLiteral("ValidTgts"))) {
