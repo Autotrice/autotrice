@@ -93,9 +93,10 @@ const char *kScripts[][2] = {
     {"twin", "Name:Test Twin\nManaCost:2\nTypes:Artifact Creature Insect\nPT:1/1\n"
              "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigCopy\n"
              "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | DoesntHaveThisAbility$ True\n"},
-    {"walker", "Name:Test Walker\nManaCost:1 U U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"
-               "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigCopy\n"
-               "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | NonLegendary$ True | SetLoyalty$ 1\n"},
+    {"walker",
+     "Name:Test Walker\nManaCost:1 U U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"
+     "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigCopy\n"
+     "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | NonLegendary$ True | SetLoyalty$ 1\n"},
 };
 
 std::string makeDeck()

@@ -456,8 +456,9 @@ public:
         countersAmount = _amount;
     }
 
-    /// `SetLoyalty$ N`: a token whose copied face is a planeswalker enters with N loyalty counters (its starting loyalty
-    /// is N, not the printed one). The counters go on through the board's counter lines like WithCountersType$ ones.
+    /// `SetLoyalty$ N`: a token whose copied face is a planeswalker enters with N loyalty counters (its starting
+    /// loyalty is N, not the printed one). The counters go on through the board's counter lines like WithCountersType$
+    /// ones.
     void armStartLoyalty(Server_Game *_game,
                          const rules::CardScriptLibrary *_library,
                          const QList<Server_Player *> &_players,
@@ -515,9 +516,8 @@ public:
                     face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
                 if (faceTypes.contains(QStringLiteral("Planeswalker"))) {
                     const QString loyalty = QStringLiteral("loyalty");
-                    const int counters = effectsupport::replacedCounterCount(*library, players, token, caster, loyalty,
-                                                                             startLoyalty, caster,
-                                                                             enteringWith(game, token));
+                    const int counters = effectsupport::replacedCounterCount(
+                        *library, players, token, caster, loyalty, startLoyalty, caster, enteringWith(game, token));
                     if (counters > 0) {
                         (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, loyalty,
                                                              counters);
