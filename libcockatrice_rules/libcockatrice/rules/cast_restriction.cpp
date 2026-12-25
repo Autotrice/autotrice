@@ -368,7 +368,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     }
     // Overwhelming Splendor: a CantBeActivated with Activator$ and no ValidCard$ (and no explicit AffectedZone$) applies in every zone.
     const bool allZones = out.kind == CantBeActivated && !ability.has(QStringLiteral("ValidCard")) &&
-        (ability.has(QStringLiteral("Activator")) || ability.param(QStringLiteral("ValidSA")).contains(QLatin1String("Cycling")));
+                          (ability.has(QStringLiteral("Activator")) ||
+                           ability.param(QStringLiteral("ValidSA")).contains(QLatin1String("Cycling")));
     if (!ability.has(QStringLiteral("AffectedZone"))) {
         out.affectedZones = allZones ? QStringList{"battlefield", "hand", "graveyard", "exile"} : QStringList{"battlefield"};
     } else {
