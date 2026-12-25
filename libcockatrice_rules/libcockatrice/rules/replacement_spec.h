@@ -204,6 +204,16 @@ struct ReplacementSpec
         /// Skip$ True` ("if a player would begin an extra turn, that player skips that turn instead"). The server
         /// drops that extra turn from the queue when it would begin (see @ref extraTurnSkip).
         ExtraTurnSkipLine,
+        /// `Event$ Connive | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Draw |
+        /// SubAbility$ <DB$ Connive | Defined$ ReplacedCard>>` (Leader, Super-Genius): the holder draws @ref
+        /// eventBonus extra cards before a creature they control connives. The server adds them in the Connive link.
+        ConniveDrawLine,
+        /// `Event$ CopySpell | ... | ValidPlayer$ You | ValidSpell$ Spell | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Amount | VarValue$ ReplaceCount$Amount/Plus.N>` (Twinning Staff): N more copies of a spell.
+        CopySpellAmountLine,
+        /// `Event$ Scry | ... | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Num | VarValue$
+        /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
+        ScryAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -225,6 +235,9 @@ struct ReplacementSpec
         /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
         /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
         RemoveCounterEvent = 8192,
+        ConniveEvent = 16384,   ///< Connive: a permanent conniving
+        CopySpellEvent = 32768, ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,      ///< Scry
     };
 
     Kind kind = Unsupported;
@@ -721,6 +734,10 @@ struct ReplacementSpec
         bool opponent = false; ///< `ValidPlayer$ Opponent` or `Player.Opponent`
     } millAmount;
 
+    /// How many more a `ConniveDrawLine` (cards drawn), `CopySpellAmountLine` (copies) or `ScryAmountLine` (cards
+    /// looked at) adds. The line covers only its controller's own event.
+    int eventBonus = 0;
+
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
     /// `hellbent` (Blood Scrivener, Phial of Galadriel).
@@ -1195,7 +1212,8 @@ struct ReplacementSpec
                kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
                kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
                kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == LifeReducedLine || kind == EnterPromptLine || kind == ConniveDrawLine ||
+               kind == CopySpellAmountLine || kind == ScryAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

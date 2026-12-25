@@ -966,11 +966,30 @@ public:
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
             const int chooserPlayerId = chooser ? chooser->getPlayerId() : -1;
             const int activatorId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            // "If you would scry a number of cards, scry that many plus N instead": the scrying player's own lines.
+            int lookCount = count;
+            if (api == QLatin1String("Scry")) {
+                const Server_Card *unknown = nullptr;
+                lookCount +=
+                    effectsupport::replacedEventBonus(*ctx.library, ctx.players, p, rules::ReplacementSpec::ScryEvent,
+                                                      rules::ReplacementSpec::ScryAmountLine, &unknown);
+                if (unknown || lookCount > kMaxLook) {
+                    const QString reason =
+                        unknown ? QStringLiteral("%1 changes how this scry is done; resolve it by hand")
+                                      .arg(nameOf(unknown))
+                                : QStringLiteral("Scry %1 is more than the server looks at; resolve it by hand")
+                                      .arg(lookCount);
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+            }
             // The top (or FromBottom$: bottom) cards as they will be once the earlier links have taken theirs out of
             // the library. Both keep library order, top first.
             QList<int> indexes;
             for (int i = fromBottom ? int(deck->getCards().size()) - 1 : 0;
-                 fromBottom ? i >= 0 && indexes.size() < count : i < deck->getCards().size() && indexes.size() < count;
+                 fromBottom ? i >= 0 && indexes.size() < lookCount
+                            : i < deck->getCards().size() && indexes.size() < lookCount;
                  i += fromBottom ? -1 : 1) {
                 Server_Card *card = deck->getCards().at(i);
                 if (!ctx.remembered || !ctx.remembered->movedFromLibrary.contains(card)) {
