@@ -278,12 +278,21 @@ public:
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
     QString planPlayerRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        if (!ctx.targeted) {
+        const bool named = !link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("Defined"));
+        if (!named && !ctx.targeted) {
             return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
         }
         const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         QList<Server_Player *> who;
-        for (const EffectTarget &target : ctx.targets) {
+        if (named) {
+            // `Defined$ Opponent`: every opponent of the caster, resolved when the step runs.
+            if (const QString why = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, who);
+                !why.isEmpty()) {
+                return why;
+            }
+        }
+        for (const EffectTarget &target : named ? QList<EffectTarget>() : ctx.targets) {
             if (!target.player || target.card) {
                 return QStringLiteral("this effect needs a targeted player; remove the counters by hand");
             }
