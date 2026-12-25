@@ -410,12 +410,15 @@ TEST(MovedCardsLastingChangeSupport, SupperAndArbiterFormsAreSupportedAndOtherDi
             }
         }
         const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
-        EXPECT_EQ(support.vetoReasons.join(",").toStdString(), "") << name;
+        ASSERT_FALSE(support.abilities.isEmpty()) << name;
+        EXPECT_EQ(support.abilities[0].reasons.join(",").toStdString(), "") << name;
+        EXPECT_TRUE(support.abilities[0].supported) << name;
     }
     const QString toHand =
         QStringLiteral("Name:T\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ 1 | DestinationZone$ "
                        "Hand | StaticEffect$ E\nSVar:E:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ "
                        "Enchantment\n");
     const rules::FaceSupport refused = rules::checkSupport(rules::CardScript::parse(toHand).faces[0]);
-    EXPECT_TRUE(refused.vetoReasons.join(",").contains("param:Dig.StaticEffect"));
+    ASSERT_FALSE(refused.abilities.isEmpty());
+    EXPECT_TRUE(refused.abilities[0].reasons.contains("param:Dig.StaticEffect"));
 }
