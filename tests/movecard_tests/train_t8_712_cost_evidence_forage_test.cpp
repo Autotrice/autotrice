@@ -270,4 +270,28 @@ TEST_F(EvidenceTest, ACardTheCostExilesFirstDoesNotCount)
     EXPECT_TRUE(payable("CollectEvidence<2>", dying));
 }
 
+// The whole-cost entry point: the event's new card (the dying card in the graveyard) is what ExileAnyGrave exiles
+// first, and cardPtr() is null for it once it has moved, so it must be newCardPtr() that is left out of the total.
+TEST_F(EvidenceTest, UnlessPartPayableLeavesOutTheTriggerEventsNewCard)
+{
+    startGame();
+    Server_Card *dying = toGrave("Test Bear");
+    TriggerEventRecord event;
+    event.newCard = dying;
+    event.newCardZoneChanges = dying->getZoneChanges();
+    ASSERT_EQ(event.newCardPtr(), dying);
+    EXPECT_EQ(event.cardPtr(), nullptr);
+
+    const QMap<QString, QString> svars;
+    const rules::UnlessSpec spec = rules::UnlessSpec::parse(
+        rules::UnlessSpec::fromTriggerCost(rules::ScriptAbility::parse(
+            QStringLiteral("AB$ Draw | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<2>"))),
+        &svars);
+    ASSERT_TRUE(spec.isSupported());
+    // The dying bear alone: exiling it leaves nothing to collect evidence with.
+    EXPECT_FALSE(unlessPartPayable(spec, server.library, players[0], players[0], nullptr, &event));
+    toGrave("Test Bear");
+    EXPECT_TRUE(unlessPartPayable(spec, server.library, players[0], players[0], nullptr, &event));
+}
+
 } // namespace

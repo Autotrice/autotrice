@@ -77,3 +77,24 @@ TEST(T8CostEvidenceForage, PromptTextNamesTheEvidenceCost)
     ASSERT_TRUE(spec.hasPart);
     EXPECT_EQ(spec.partText(), QStringLiteral("collect evidence 4"));
 }
+
+TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndTheCostMayBeXViaSVar)
+{
+    const auto joined = [](const QStringList &reasons) { return reasons.join(QLatin1Char(',')).toStdString(); };
+    // Evidence Examiner / Surveillance Monitor: `AB$ Nothing` with the cost, a CollectEvidence mode doing the work.
+    EXPECT_EQ(joined(reasonsOf(kEnters, "AB$ Nothing | Cost$ CollectEvidence<4>")), "");
+    // Sample Collector: a reflexive trigger gated by the cost.
+    EXPECT_EQ(joined(reasonsOf(kEnters, "AB$ ImmediateTrigger | Cost$ CollectEvidence<3> | Execute$ TrigGo",
+                               "SVar:TrigGo:DB$ Draw\n")),
+              "");
+    // An X amount still stays manual even when an SVar defines X.
+    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
+}
+
+TEST(T8CostEvidenceForage, MinTotalCmcWithChangeNumStaysManual)
+{
+    const ScriptAbility link = ScriptAbility::parse(QStringLiteral(
+        "DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | Mandatory$ True | AnyNumber$ True | "
+        "ChangeType$ Card | MinTotalCMC$ 4 | ChangeNum$ 2 | DefinedPlayer$ You"));
+    EXPECT_FALSE(checkAbilityLink(link, true, nullptr, TriggerScope()).isEmpty());
+}

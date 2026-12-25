@@ -431,12 +431,12 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Card *sourcePermanent,
                               const TriggerEventRecord *triggerEvent = nullptr)
 {
-    // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredCard>`) is gone before a CollectEvidence
-    // pick.
+    // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
+    // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
     const Server_Card *alsoExiled = nullptr;
     for (const rules::CostPart &each : unless.allParts()) {
         if (each.kind == QLatin1String("ExileAnyGrave") && triggerEvent) {
-            alsoExiled = triggerEvent->cardPtr();
+            alsoExiled = triggerEvent->newCardPtr();
         }
     }
     for (const rules::CostPart &each : unless.allParts()) {

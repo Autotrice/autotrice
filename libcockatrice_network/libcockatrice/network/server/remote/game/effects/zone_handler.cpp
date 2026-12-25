@@ -4419,15 +4419,24 @@ private:
                                                 [&](const Server_Card *card) { return ctx.isLeaving(card); }),
                                  candidates.end());
             }
+            // A card whose mana value can't be read is left out of the pick; known cards that already reach N still pay.
             int available = 0;
-            for (const Server_Card *card : std::as_const(candidates)) {
+            const Server_Card *unreadable = nullptr;
+            QList<Server_Card *> readable;
+            for (Server_Card *card : std::as_const(candidates)) {
                 const rules::CardFacts facts =
                     serverrules::factsOf(*ctx.library, card, holderOf(card) == caster, false);
                 if (!facts.cmcKnown) {
-                    return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(card));
+                    unreadable = unreadable ? unreadable : card;
+                    continue;
                 }
                 available += facts.cmc;
+                readable.append(card);
             }
+            if (available < minTotalCmc && unreadable) {
+                return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(unreadable));
+            }
+            candidates = readable;
             if (available < minTotalCmc) {
                 return QStringLiteral("the graveyard has mana value %1, not the %2 needed to collect evidence")
                     .arg(available)
