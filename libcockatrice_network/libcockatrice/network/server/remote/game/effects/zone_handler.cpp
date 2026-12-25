@@ -46,7 +46,6 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -62,6 +61,7 @@
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>

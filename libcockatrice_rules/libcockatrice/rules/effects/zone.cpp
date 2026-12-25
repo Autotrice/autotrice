@@ -1019,8 +1019,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
             bool literal = false;
             const int most = value.toInt(&literal);
             const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
-            readable =
-                literal ? most >= 0 : svars && expr.isSupported() && !expr.usesTargetBeyondController();
+            readable = literal ? most >= 0 : svars && expr.isSupported() && !expr.usesTargetBeyondController();
         }
         if (!wholePick || !readable) {
             reasons.append(QStringLiteral("param:ChangeZone.") + name);

@@ -14,11 +14,6 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <memory>
-#include <new>
-#include <QFile>
-#include <QProcessEnvironment>
-#include <QSet>
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
@@ -26,7 +21,6 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -45,6 +39,8 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
+#include <new>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -119,54 +115,74 @@ const char *kScripts[][2] = {
     PERMANENT("gruul", "Test Gruul", "R G", "Creature Beast", "PT:4/4\n"),
     PERMANENT("forest", "Forest", "no cost", "Basic Land Forest", ""),
     PERMANENT("island", "Island", "no cost", "Basic Land Island", ""),
-    SPELL("void", "Test Void",
+    SPELL("void",
+          "Test Void",
           "A:SP$ ChooseCard | Defined$ Player | Choices$ Creature | Secretly$ True | Amount$ 1 | ControlAndNot$ True | "
           "Reveal$ True | SubAbility$ DBDestroy | Mandatory$ True\n"
           "SVar:DBDestroy:DB$ DestroyAll | ValidCards$ Creature.ChosenCard\n"),
-    SPELL("judgment", "Test Judgment",
+    SPELL("judgment",
+          "Test Judgment",
           "A:SP$ ChooseCard | Choices$ Creature | EachDifferentPower$ True | SubAbility$ DBDestroy\n"
           "SVar:DBDestroy:DB$ DestroyAll | ValidCards$ Creature.nonChosenCard\n"),
-    SPELL("clarion", "Test Clarion",
+    SPELL("clarion",
+          "Test Clarion",
           "A:SP$ ChooseCard | Defined$ You | Amount$ 5 | Mandatory$ True | Choices$ Permanent.YouCtrl | "
           "ChoiceZone$ Battlefield | SubAbility$ DBChangeZone\n"
           "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
           "ChangeType$ Card | SameNameAsEach$ ChosenCard\n"),
-    SPELL("confront", "Test Confrontation",
+    SPELL("confront",
+          "Test Confrontation",
           "A:SP$ ChooseCard | Defined$ Player | WithTotalPower$ 4 | Reveal$ True | SubAbility$ SacAllOthers\n"
           "SVar:SacAllOthers:DB$ SacrificeAll | ValidCards$ Creature.!ChosenCard\n"),
-    SPELL("dicho", "Test Dichotomancy",
+    SPELL("dicho",
+          "Test Dichotomancy",
           "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | "
           "GainControl$ True | SameNameAsEach$ Valid Permanent.nonLand+TargetedPlayerCtrl+tapped\n"),
-    SPELL("chant", "Test Chant",
+    SPELL("chant",
+          "Test Chant",
           "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
           "SameNameAsEach$ Valid Creature.YouCtrl\n"),
-    SPELL("rescue", "Test Rescue",
+    SPELL("rescue",
+          "Test Rescue",
           "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn+Other | "
           "WithTotalPower$ Y | ChangeNum$ X | Hidden$ True | AnyNumber$ True\n"
           "SVar:X:Count$ValidGraveyard Creature.YouOwn+Other\nSVar:Y:Number$4\n"),
-    SPELL("landscape", "Test Landscape",
+    SPELL("landscape",
+          "Test Landscape",
           "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
           "ChangeNum$ 2 | ShareLandType$ True\n"),
-    SPELL("niv", "Test Niv",
-          "A:SP$ Dig | DigNum$ 4 | Reveal$ True | ForEachColorPair$ True | RestRandomOrder$ True\n"),
-    SPELL("rip", "Test Rip",
+    SPELL("niv", "Test Niv", "A:SP$ Dig | DigNum$ 4 | Reveal$ True | ForEachColorPair$ True | RestRandomOrder$ True\n"),
+    SPELL("rip",
+          "Test Rip",
           "A:SP$ Dig | DigNum$ 4 | ChangeNum$ Any | WithDifferentPowers$ True | ChangeValid$ Creature,Vehicle | "
           "RestRandomOrder$ True | ForceRevealToController$ True\n"),
-    SPELL("seasons", "Test Seasons",
+    SPELL("seasons",
+          "Test Seasons",
           "A:SP$ ChangeZone | ChangeType$ Card.YouOwn | Hidden$ True | Origin$ Graveyard | Destination$ Hand | "
           "DifferentCMC$ True | ChangeNum$ X\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"),
-    SPELL("vanguard", "Test Vanguard",
+    SPELL("winter",
+          "Test Delirium",
+          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card.YouOwn | ChangeNum$ X | "
+          "Hidden$ True | WithTotalCardTypes$ 2\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"),
+    SPELL("threats",
+          "Test Threats",
+          "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 4 | "
+          "DifferentPower$ True\n"),
+    SPELL("vanguard",
+          "Test Vanguard",
           "A:SP$ ChooseCard | MinAmount$ 0 | Amount$ Max | Choices$ Creature | WithDifferentPowers$ True | "
           "SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ ChosenCard | KW$ Double Strike\n"
           "SVar:Max:Count$Valid Creature$DifferentCardPower\n"),
 };
 
 const char *kForgeScripts[] = {
-    "c/call_to_the_void.txt",       "c/celestial_judgment.txt",       "c/clarion_ultimatum.txt",
-    "d/destined_confrontation.txt", "d/dichotomancy.txt",             "d/doubling_chant.txt",
-    "m/moorland_rescuer.txt",       "m/myriad_landscape.txt",         "n/niv_mizzet_reborn.txt",
-    "r/rip_spawn_hunter.txt",       "s/seasons_past.txt",             "s/sigardas_vanguard.txt",
-    "t/threats_undetected.txt",     "w/winter_cynical_opportunist.txt",
+    "c/call_to_the_void.txt",   "c/celestial_judgment.txt",
+    "c/clarion_ultimatum.txt",  "d/destined_confrontation.txt",
+    "d/dichotomancy.txt",       "d/doubling_chant.txt",
+    "m/moorland_rescuer.txt",   "m/myriad_landscape.txt",
+    "n/niv_mizzet_reborn.txt",  "r/rip_spawn_hunter.txt",
+    "s/seasons_past.txt",       "s/sigardas_vanguard.txt",
+    "t/threats_undetected.txt", "w/winter_cynical_opportunist.txt",
 };
 
 std::string makeDeck()
@@ -174,7 +190,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Void", "Test Judgment", "Test Clarion", "Test Confrontation", "Test Dichotomancy",
                              "Test Chant", "Test Rescue", "Test Landscape", "Test Niv", "Test Rip", "Test Seasons",
-                             "Test Vanguard"}) {
+                             "Test Vanguard", "Test Delirium", "Test Threats"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Imp", "Test Elf", "Test Bear", "Test Zombie", "Test Ogre", "Test Azorius",
@@ -719,6 +735,72 @@ TEST_F(SetConstraintTest, ChosenCreaturesHaveDifferentPowers)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
     undo();
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(SetConstraintTest, ExilesCardsOnlyWithEnoughCardTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    put(p, "Forest", ZoneNames::GRAVE);
+    GameEventStorage ges;
+    Server_Card *spell = cast("Test Delirium", ges);
+    pick(ges, {"Test Bear"});
+    EXPECT_NE(refusalOf(ges).indexOf("card types"), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zoneOf(bear), QString(ZoneNames::GRAVE));
+    std::destroy_at(&ges); // drop the answered question
+    new (&ges) GameEventStorage();
+    (void)resolve(p, spell, ges);
+    pick(ges, {"Test Bear", "Forest"});
+    EXPECT_EQ(countIn(p, ZoneNames::EXILE, "Test Bear"), 1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countIn(p, ZoneNames::EXILE, "Forest"), 1);
+    undo();
+    EXPECT_EQ(countIn(p, ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countIn(p, ZoneNames::GRAVE, "Forest"), 1);
+}
+
+TEST_F(SetConstraintTest, SearchedCreaturesHaveDifferentPowers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int bears = countIn(p, ZoneNames::HAND, "Test Bear");
+    GameEventStorage ges;
+    Server_Card *spell = cast("Test Threats", ges);
+    pick(ges, {"Test Bear", "Test Zombie"});
+    EXPECT_NE(refusalOf(ges).indexOf("different powers"), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countIn(p, ZoneNames::HAND, "Test Bear"), bears);
+    std::destroy_at(&ges); // drop the answered question
+    new (&ges) GameEventStorage();
+    (void)resolve(p, spell, ges);
+    pick(ges, {"Test Bear", "Test Ogre"});
+    EXPECT_EQ(countIn(p, ZoneNames::HAND, "Test Bear"), bears + 1) << refusalOf(ges).toStdString();
+    undo();
+    EXPECT_EQ(countIn(p, ZoneNames::HAND, "Test Bear"), bears);
+}
+
+// Forms the server would have to guess at stay refused at parse time.
+TEST(SetConstraintSupport, UnreadFormsStayRefused)
+{
+    const std::pair<const char *, const char *> forms[] = {
+        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.YouOwn | Hidden$ True | "
+         "Mandatory$ True | DifferentCMC$ True | ChangeNum$ 2\n",
+         "param:ChangeZone.DifferentCMC"},
+        {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | ChangeNum$ 2 | "
+         "SameNameAsEach$ Valid Creature.YouCtrl\n",
+         "param:ChangeZone.SameNameAsEach"},
+        {"A:SP$ Dig | DigNum$ 4 | ChangeNum$ 2 | WithDifferentPowers$ True\n", "param:Dig.WithDifferentPowers"},
+        {"A:SP$ Dig | DigNum$ 4 | ForEachColorPair$ True | ChangeValid$ Creature\n", "param:Dig.ForEachColorPair"},
+    };
+    for (const auto &[ability, reason] : forms) {
+        const rules::CardScript script = rules::CardScript::parse(
+            QStringLiteral("Name:Probe\nManaCost:1\nTypes:Sorcery\n") + QString::fromUtf8(ability));
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        QStringList reasons = support.vetoReasons;
+        for (const rules::AbilitySupport &one : support.abilities) {
+            reasons += one.reasons;
+        }
+        EXPECT_TRUE(reasons.contains(QLatin1String(reason))) << ability << reasons.join(", ").toStdString();
+    }
 }
 
 } // namespace

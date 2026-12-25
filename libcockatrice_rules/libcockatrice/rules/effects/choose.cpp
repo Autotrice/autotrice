@@ -22,9 +22,9 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
-#include <limits>
 #include <QRegularExpression>
 #include <QSet>
+#include <limits>
 
 namespace rules
 {
@@ -1182,9 +1182,9 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
                            spec.greatest.isEmpty() && !randomPick && !fromDefined && !targetOnly && of.isEmpty() &&
                            !link.has(QStringLiteral("ControlledByPlayer"));
     const bool anyCount = link.has(QStringLiteral("Amount")) || link.has(QStringLiteral("MinAmount"));
-    if (spec.controlAndNot && !(plainPool && !spec.choices.isEmpty() && spec.mandatory && spec.amount == 1 &&
-                                spec.amountExpr.isEmpty() && !link.has(QStringLiteral("MinAmount")) &&
-                                !spec.eachDifferentPower && !spec.differentPowers)) {
+    if (spec.controlAndNot &&
+        !(plainPool && !spec.choices.isEmpty() && spec.mandatory && spec.amount == 1 && spec.amountExpr.isEmpty() &&
+          !link.has(QStringLiteral("MinAmount")) && !spec.eachDifferentPower && !spec.differentPowers)) {
         spec.reasons.append(QStringLiteral("param:ChooseCard.ControlAndNot"));
     }
     if (spec.eachDifferentPower && !(plainPool && !spec.choices.isEmpty() && !anyCount && !spec.mandatory &&
@@ -1253,20 +1253,30 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> keys = {"Defined",          "ChoiceZone",
-                                       "Choices",          "Amount",
-                                       "MinAmount",        "Mandatory",
-                                       "ChoiceTitle",      "ValidTgts",
-                                       "ChooseEach",       "EachBasicType",
-                                       "RememberChosen",   "ImprintChosen",
+    static const QSet<QString> keys = {"Defined",
+                                       "ChoiceZone",
+                                       "Choices",
+                                       "Amount",
+                                       "MinAmount",
+                                       "Mandatory",
+                                       "ChoiceTitle",
+                                       "ValidTgts",
+                                       "ChooseEach",
+                                       "EachBasicType",
+                                       "RememberChosen",
+                                       "ImprintChosen",
                                        "Reveal",           // every zone read here is public
                                        "ChoiceController", // written by RepeatEachPlan
                                        "ChoiceOwner",      // written by RepeatEachPlan
                                        "ChoiceGreatest",   // written by RepeatEachPlan
-                                       "AILogic",          "ForgetOtherRemembered",
-                                       "ForgetChosen",     "ControlledByPlayer",
-                                       "AtRandom",         "Secretly",
-                                       "StartingWith",     "ControlAndNot",
+                                       "AILogic",
+                                       "ForgetOtherRemembered",
+                                       "ForgetChosen",
+                                       "ControlledByPlayer",
+                                       "AtRandom",
+                                       "Secretly",
+                                       "StartingWith",
+                                       "ControlAndNot",
                                        "EachDifferentPower",
                                        "WithDifferentPowers",
                                        "WithTotalPower"};

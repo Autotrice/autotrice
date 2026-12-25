@@ -31,9 +31,9 @@ QString differentValues(const QList<CardFacts> &chosen, bool power)
 
 QString sharedLandType(const QList<CardFacts> &chosen)
 {
-    static const QStringList landTypes = {"Cave",     "Desert", "Forest", "Gate",   "Island",      "Lair",
-                                          "Locus",    "Mine",   "Mountain", "Plains", "Power-Plant", "Sphere",
-                                          "Swamp",    "Tower",  "Town",   "Urza's"};
+    static const QStringList landTypes = {"Cave",  "Desert", "Forest",   "Gate",   "Island",      "Lair",
+                                          "Locus", "Mine",   "Mountain", "Plains", "Power-Plant", "Sphere",
+                                          "Swamp", "Tower",  "Town",     "Urza's"};
     if (chosen.size() < 2) {
         return {};
     }
@@ -94,8 +94,8 @@ QString SetConstraint::violation(const QList<CardFacts> &chosen) const
         }
     }
     if (minTotalCardTypes > 0 && !chosen.isEmpty()) {
-        static const QSet<QString> cardTypes = {"Artifact", "Battle",  "Creature",     "Enchantment", "Instant",
-                                                "Kindred",  "Land",    "Planeswalker", "Sorcery",     "Tribal"};
+        static const QSet<QString> cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
         QSet<QString> seen;
         for (const CardFacts &card : chosen) {
             if (!card.typesKnown) {

@@ -38,8 +38,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/set_constraint.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -868,8 +868,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // Not with DifferentNames (fewer names than wanted would leave no legal answer) or ChooseFromDefined (a
         // narrower pool this search doesn't read).
         const bool mustTake =
-            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames && !constrained &&
-                                             (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
+            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
+                                             !constrained && (spec.chooseFromDefined.isEmpty() || topDivisor > 0)));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go

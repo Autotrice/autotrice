@@ -93,7 +93,7 @@ struct ZoneMoveSpec
     /// `SameNameAsEach$ ChosenCard | Valid <selector>` (library search): one card per referenced permanent, each with
     /// that permanent's name. Holds the value as written.
     QString sameNameAsEach;
-    bool shareLandType = false;  ///< `ShareLandType$ True` (library search): the lands taken share a land type
+    bool shareLandType = false;   ///< `ShareLandType$ True` (library search): the lands taken share a land type
     bool differentPowers = false; ///< `DifferentPower$ True` (library search): the cards taken differ in power
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
