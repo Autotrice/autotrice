@@ -2859,8 +2859,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        undoStep.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        undoStep.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
+                                                             permanent->getId(), attached->isBestowed()});
                     }
                 }
             }
@@ -3137,6 +3137,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    // A spell that enters with a target it lost (bestow, mutate) gets it back on undo.
+    record.spellVanishedTargets = card->getVanishedTargets();
+    snapshotArrowsOf(game, card, record.spellArrows);
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (mutateHost) {
         QString mergeWhy;
@@ -3179,6 +3182,15 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
 {
     Q_UNUSED(warningOut);
     return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, nullptr);
+}
+
+void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell)
+{
+    for (Server_Arrow *arrow : caster->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            arrow->setDrawnLegality(arrowLegalityAtDraw(game, caster, spell, arrow->getTargetItem()));
+        }
+    }
 }
 
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
@@ -4385,6 +4397,39 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
             return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
+        }
+        // KW-BESTOW (CR 702.103e): a bestowed spell whose target is illegal on resolution isn't countered; it resolves
+        // as a creature spell instead.
+        if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
+            const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
+            bool lostTarget = arrows.isEmpty() && card->getVanishedTargets() > 0;
+            auto *host = arrows.size() == 1 ? dynamic_cast<Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
+            // Like any spell, one aimed at something that never was legal is refused, not resolved.
+            if (host && arrows.first()->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal) {
+                EffectPlanContext ctx;
+                ctx.game = game;
+                ctx.caster = caster;
+                ctx.library = &library;
+                ctx.spell = card;
+                bool unsure = false;
+                lostTarget =
+                    arrowLegalityAtDraw(game, caster, card, host) == Server_Arrow::DrawnLegality::Illegal ||
+                    (!effecthandlers::enteringCantAttachRefusal(ctx, card, &face, caster, host, &unsure).isEmpty() &&
+                     !unsure);
+            }
+            if (lostTarget) {
+                card->setBestowed(false);
+                serverrules::invalidateActiveEvalCache(game);
+                const QString refusal =
+                    resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
+                if (!refusal.isEmpty()) {
+                    card->setBestowed(true);
+                    serverrules::invalidateActiveEvalCache(game);
+                } else if (recordOut) {
+                    recordOut->spellBestowed = true;
+                }
+                return refusal;
+            }
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
@@ -13940,6 +13985,7 @@ QString runResolveSegment(SegmentContext &seg,
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
+        record.spellBestowed = card->isBestowed();
         snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
             record.spellZone = spellVerdict.zone;
@@ -17210,6 +17256,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         if (takenBack) {
             game->restampStackBuffs(takenBack);
         }
+        spellBack = takenBack; // its targets and arrows come back below, like any other spell's
+    }
+    if (record.spellBestowed) {
+        // The move back to the stack forgot the bestow cost.
+        if (Server_Card *back = spellBack ? spellBack : casterStack->getCard(record.spellCardId)) {
+            back->setBestowed(true);
+        }
     }
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
@@ -17336,8 +17389,9 @@ void moveDying(GameEventStorage &ges,
                     if (attached->getZone() && attached->getZone()->getPlayer()) {
                         const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                         if (!leavingSet.contains({attOwner, attached->getId()})) {
-                            undoStep.detachedAttachments.append(
-                                {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                            undoStep.detachedAttachments.append({attOwner, attached->getId(),
+                                                                 battlefield->getPlayerId(), permanent->getId(),
+                                                                 attached->isBestowed()});
                         }
                     }
                 }
@@ -17800,6 +17854,10 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             cmd.set_target_player_id(att.parentPlayerId);
             cmd.set_target_zone(ZoneNames::TABLE);
             cmd.set_target_card_id(newParentId);
+            if (att.bestowed) {
+                attCard->setBestowed(true);
+                serverrules::invalidateActiveEvalCache(game);
+            }
             attOwner->cmdAttachCard(cmd, rc, ges);
             attCard->setTimestamp(savedTimestamp);
         }

@@ -163,6 +163,7 @@ struct ManaRecord
     bool evokeRecorded = false;     ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
+    bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
     bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
     bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
@@ -513,6 +514,7 @@ struct CostPayResult
     bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
     bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
+    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
     bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
     bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost
