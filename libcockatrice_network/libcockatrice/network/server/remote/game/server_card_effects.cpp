@@ -4458,6 +4458,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.spell = card;
         playersContext.sourcePermanent = sourcePermanent; // EnchantedController and kin read the host
         playersContext.players = players;
+        playersContext.plannedAscend = spellAscends;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.remembered = &expansionRemembered;
         playersContext.targetedController = targetedController;
@@ -5205,6 +5206,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const qsizetype passStart = chain.size();
             bool lazy = false;
             EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
+            repeatContext.plannedAscend = spellAscends;
             effectsupport::repeatPasses(
                 link, repeatContext, players, &halted, &prompts.refusal,
                 [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); }, &lazy);
@@ -8410,6 +8412,7 @@ QString runResolveSegment(SegmentContext &seg,
         playersContext.spell = card;
         playersContext.sourcePermanent = sourcePermanent;
         playersContext.players = players;
+        playersContext.plannedAscend = spellAscends;
         playersContext.library = &library; // a leaves trigger reads its departed memory through the face
         playersContext.remembered = rememberedForPlayers;
         playersContext.chosenPlayer = chosenPlayer;
@@ -9056,6 +9059,7 @@ QString runResolveSegment(SegmentContext &seg,
             bodyContext.game = game;
             bodyContext.library = &library;
             bodyContext.players = players;
+            bodyContext.plannedAscend = spellAscends;
             bodyContext.caster = caster;
             bodyContext.spell = card;
             bodyContext.sourcePermanent = sourcePermanent;

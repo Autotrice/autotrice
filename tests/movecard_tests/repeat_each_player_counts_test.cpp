@@ -165,6 +165,24 @@ const char *kScripts[][2] = {
                "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
                "SVar:X:Count$Blessing.1.0\n"
                "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // Only the blessing runs the loop, so without it nothing at all is sacrificed.
+    {"famine", "Name:Test Famine\nManaCost:B\nTypes:Instant\nK:Ascend\n"
+               "A:SP$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 | "
+               "RepeatSubAbility$ DBSac\n"
+               "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
+               "SVar:X:Count$Blessing.1.0\n"
+               "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    {"plain famine", "Name:Test Plain Famine\nManaCost:B\nTypes:Instant\n"
+                     "A:SP$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ1 "
+                     "| RepeatSubAbility$ DBSac\n"
+                     "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
+                     "SVar:X:Count$Blessing.1.0\n"
+                     "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // A Repeat whose number of passes reads the blessing the spell itself gives.
+    {"refrain", "Name:Test Refrain\nManaCost:B\nTypes:Instant\nK:Ascend\n"
+                "A:SP$ Repeat | RepeatSubAbility$ DBGain | MaxRepeat$ X\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+                "SVar:X:Count$Blessing.3.1\n"},
 };
 
 /// Real scripts, loaded when FORGE_CARDSFOLDER is set; the tests that play them skip without it.
@@ -181,10 +199,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Creatures",  "Test Graves",    "Test Burn",    "Test Less",        "Test Cull",
-          "Test Turn",       "Test Wrath",     "Test Gain",    "Test Sac Grave",   "Test Owner Loop",
-          "Test Owner Card", "Test Blim",      "Test Ravager", "Test Excruciator", "Test Tithe",
-          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",  "Vona's Hunger",    "Zodiark, Umbral God"}) {
+         {"Test Creatures",  "Test Graves",    "Test Burn",          "Test Less",        "Test Cull",
+          "Test Turn",       "Test Wrath",     "Test Gain",          "Test Sac Grave",   "Test Owner Loop",
+          "Test Owner Card", "Test Blim",      "Test Ravager",       "Test Excruciator", "Test Tithe",
+          "Test Deep Pick",  "Test Deep Sift", "Test Hunger",        "Test Famine",      "Test Plain Famine",
+          "Test Refrain",    "Vona's Hunger",  "Zodiark, Umbral God"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -774,6 +793,51 @@ TEST_F(RepeatEachPlayerCountsTest, VonasHungerWithTenPermanentsAscendsAndTakesHa
     }
     startGame();
     ascendingHunger("Vona's Hunger");
+}
+
+// Nine permanents are one short: no blessing, so the loop it gates sacrifices nothing.
+TEST_F(RepeatEachPlayerCountsTest, AnAscendingSpellWithNinePermanentsSacrificesNothing)
+{
+    startGame();
+    putBears(1, 3, 1);
+    for (int i = 0; i < 8; ++i) {
+        put(players[0], "Forest");
+    }
+    ASSERT_EQ(cast("Test Famine"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 3, 1);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// The same loop on a spell without ascend: ten permanents alone give no blessing.
+TEST_F(RepeatEachPlayerCountsTest, ASpellWithoutAscendIsNotBlessedByTenPermanents)
+{
+    startGame();
+    putBears(1, 3, 1);
+    for (int i = 0; i < 9; ++i) {
+        put(players[0], "Forest");
+    }
+    ASSERT_EQ(cast("Test Plain Famine"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectBears(1, 3, 1);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+}
+
+// CR 702.131a: a Repeat's number of passes is read with the blessing the spell gives.
+TEST_F(RepeatEachPlayerCountsTest, AnAscendingSpellsRepeatReadsTheBlessingItGives)
+{
+    startGame();
+    for (int i = 0; i < 10; ++i) {
+        put(players[0], "Forest");
+    }
+    Server_Card *spell = put(players[0], "Test Refrain", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    expectLife(43, 40, 40);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    expectLife(40, 40, 40);
+    EXPECT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
 }
 
 // Zodiark: each player, the caster included, chooses half their non-God creatures rounded down (Zodiark is a God), in
