@@ -2,10 +2,10 @@
 // exile into their owners' graveyards. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/unless_spec.h>
 
 using namespace rules;
