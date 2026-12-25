@@ -78,6 +78,13 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    // Dream Halls' alternative cost is read now.
-    EXPECT_TRUE(supported("d/dream_halls.txt"));
+    // Dream Halls grants its cost to other spells: it is read and supported, but is no cost of casting Dream Halls.
+    QFile halls(folder + QStringLiteral("/d/dream_halls.txt"));
+    ASSERT_TRUE(halls.open(QIODevice::ReadOnly));
+    const CardFace face = CardScript::parse(QString::fromUtf8(halls.readAll())).faces.value(0);
+    EXPECT_TRUE(AlternativeCostStatic::forSpell(face).isEmpty());
+    ASSERT_EQ(face.statics.size(), 1);
+    const AlternativeCostStatic granted = AlternativeCostStatic::parse(face.statics.first(), face.svars);
+    EXPECT_TRUE(granted.forOtherSpells);
+    EXPECT_TRUE(granted.isSupported()) << granted.reasons.join(",").toStdString();
 }
