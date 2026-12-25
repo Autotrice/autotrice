@@ -1204,7 +1204,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 Server_Player *activator,
                                 const QString &own,
                                 const QString &bonus,
-                                std::optional<int> amount)
+                                std::optional<int> amount,
+                                int chosenColor)
 {
     ManaReplacement out;
     out.own = own;
@@ -1221,7 +1222,17 @@ ManaReplacement replaceProduced(Server_Game *game,
     int type = -1;
     int color = -1;
     int only = -1;
-    for (const rules::ReplacementSpec::ManaProduce &line : changes) {
+    bool single = false;
+    for (rules::ReplacementSpec::ManaProduce line : changes) {
+        if (line.chooseAny) {
+            // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
+            if (chosenColor < 0 || chosenColor > 4) {
+                out.needsColor = true;
+                return out;
+            }
+            line.type = chosenColor;
+            single = single || line.singleMana;
+        }
         multiply *= line.amountMultiplier;
         if (line.type < 0 && line.color < 0) {
             continue;
@@ -1252,6 +1263,11 @@ ManaReplacement replaceProduced(Server_Game *game,
     };
     out.own = mapAll(own);
     out.bonus = mapAll(bonus);
+    if (single && out.own.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
+        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
+        out.own = out.own.left(1);
+    }
     return out;
 }
 
@@ -1261,8 +1277,10 @@ bool canReplaceProduced(Server_Game *game,
                         Server_Player *activator,
                         std::optional<int> amount)
 {
-    // Only whether anything would be refused matters: the letters are not used.
-    return replaceProduced(game, library, source, activator, QString(), QString(), amount).refuse.isEmpty();
+    // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
+    // is left out too: the auto-payer sends no colour, so the tap would be refused.
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
 
@@ -2574,9 +2592,46 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced =
-            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
-                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+        const QString ownMana = produced.left(produced.size() - bonus.size());
+        manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount);
+        if (replaced.needsColor) {
+            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
+            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
+            const QString answer = bonusPicks.value(0);
+            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
+            if (colorIndex < 0 || colorIndex > 4) {
+                ManaTapResult r;
+                r.status = ManaTapResult::NeedsChoice;
+                for (const QChar c : QStringLiteral("WUBRG")) {
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
+                }
+                r.amount = 1; // one colour is asked, and it is the one consumed
+                r.abilityIndex = abilityIndex;
+                r.abilityKey = isGranted(ability) ? ability.source : QString();
+                r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
+                return r;
+            }
+            bonusPicks.removeFirst();
+            replaced =
+                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
+        }
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }
