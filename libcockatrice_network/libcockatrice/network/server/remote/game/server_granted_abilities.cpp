@@ -340,6 +340,51 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     }
+    // 687b: an Animate's `staticAbilities$` line that takes a keyword from the permanent its holder is attached to
+    // (Earthbind). The buff is the grant, so the line is the holder's own static: source = the holder. Read from the
+    // buff list each call (nothing stored, so nothing to undo).
+    if (game && card) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addStatics) {
+                const rules::ScriptAbility ability = rules::grantedAbilityLine(face, name);
+                if (!ability.has(QStringLiteral("RemoveKeyword")) || !ability.has(QStringLiteral("AffectedDefined"))) {
+                    continue;
+                }
+                for (const Server_Player *player : players) {
+                    if (player->getPlayerId() != buff.targetPlayerId) {
+                        continue;
+                    }
+                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                    const Server_Card *holder = nullptr;
+                    for (const Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (candidate->getId() == buff.targetCardId) {
+                            holder = candidate;
+                            break;
+                        }
+                    }
+                    if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
+                        continue;
+                    }
+                    const AbilityLoss loss = abilityLossOf(game, library, holder);
+                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                    if (survival == GrantedSurvival::Lost) {
+                        continue;
+                    }
+                    visit({player, holder, &face, &ability, nullptr, survival != GrantedSurvival::Survives,
+                           buff.timestamp});
+                }
+            }
+        }
+    }
     // GRANT-STATIC: the statics other permanents grant. A granted line is its receiver's own: its source is the
     // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
