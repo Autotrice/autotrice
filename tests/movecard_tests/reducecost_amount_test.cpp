@@ -426,7 +426,9 @@ TEST(ReduceCostAmountParse, TalliesAndTheFormsThatStayManual)
     EXPECT_EQ(parse("Count$TotalCommanderCastFromCommandZone").tally, rules::CostModifier::Tally::TotalCommanderCasts);
     EXPECT_EQ(parse("Count$ValidGraveyard,Exile Creature.YouOwn").tally, rules::CostModifier::Tally::Zones);
     EXPECT_TRUE(parse("PlayerCountOpponents$CardsDrawn").isSupported());
-    EXPECT_FALSE(parse("Count$ValidLibrary Dragon.YouOwn").isSupported());
+    // Your own library is counted (#3434), an opponent's is hidden.
+    EXPECT_EQ(parse("Count$ValidLibrary Dragon.YouOwn").tally, rules::CostModifier::Tally::Zones);
+    EXPECT_FALSE(parse("Count$ValidLibrary Dragon.OppOwn").isSupported());
     EXPECT_FALSE(parse("Count$ValidBattlefield,Hand Artifact").isSupported());
     // #2296: the cost board fills who started the game, so the reduction is applied (StartingPlayerIsReadAtPricing).
     EXPECT_TRUE(parse("Count$StartingPlayer.0.1").isSupported());
