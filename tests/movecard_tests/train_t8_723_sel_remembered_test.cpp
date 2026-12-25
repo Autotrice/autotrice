@@ -1,6 +1,7 @@
 /** @file train_t8_723_sel_remembered_test.cpp
- *  @brief t8-723: Unforge's `DB$ PumpAll | ValidCards$ Creature.EquippedByTargeted | RememberPumped$ True` chain: the
- *         targeted Equipment's host takes 2 damage, an unattached Equipment does not, and undo restores both.
+ *  @brief t8-723: the real Unforge (`Bookkeeping | RememberAll$ Creature.EquippedByTargeted`) damages the equipped
+ *         creature, destroys an unattached Equipment with no damage, and undo restores both; the real Phyrexian
+ *         Grimoire (`RememberAll$ Card.TopGraveyard2+YouCtrl`) offers the targeted opponent the top two cards only.
  *  @ingroup Tests
  */
 
@@ -24,10 +25,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -92,18 +95,32 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"unforge", "Name:Test Unforge\nManaCost:2 R\nTypes:Instant\n"
-                "A:SP$ Pump | ValidTgts$ Equipment | IsCurse$ True | SubAbility$ DBRem | SpellDescription$ x\n"
-                "SVar:DBRem:DB$ PumpAll | ValidCards$ Creature.EquippedByTargeted | RememberPumped$ True | "
+    {"unforge", "Name:Unforge\nManaCost:2 R\nTypes:Instant\n"
+                "A:SP$ TargetOnly | ValidTgts$ Equipment | IsCurse$ True | SubAbility$ DBRem | StackDescription$ "
+                "SpellDescription | SpellDescription$ Destroy target Equipment. If that Equipment was attached to a "
+                "creature, CARDNAME deals 2 damage to that creature.\n"
+                "SVar:DBRem:DB$ Bookkeeping | RememberAll$ Creature.EquippedByTargeted | StackDescription$ None | "
                 "SubAbility$ DBDestroy\n"
-                "SVar:DBDestroy:DB$ Destroy | Defined$ Targeted | SubAbility$ DBDmg\n"
+                "SVar:DBDestroy:DB$ Destroy | Defined$ Targeted | SubAbility$ DBDmg | StackDescription$ None\n"
                 "SVar:DBDmg:DB$ DealDamage | Defined$ Remembered | NumDmg$ 2 | ConditionDefined$ Remembered | "
-                "ConditionPresent$ Creature | ConditionCompare$ EQ1 | SubAbility$ DBCleanup\n"
-                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"grimoire", "Name:Test Grimoire\nManaCost:3\nTypes:Instant\n"
-                 "A:SP$ PumpAll | ValidCards$ Creature.TopGraveyard2+YouCtrl | PumpZone$ Graveyard | NumAtt$ +3 | "
-                 "Duration$ Perpetual | "
-                 "SpellDescription$ x\n"},
+                "ConditionPresent$ Creature | ConditionCompare$ EQ1 | StackDescription$ None | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                "Oracle:Destroy target Equipment. If that Equipment was attached to a creature, Unforge deals 2 "
+                "damage to that creature.\n"},
+    {"grimoire", "Name:Phyrexian Grimoire\nManaCost:3\nTypes:Artifact Book\n"
+                 "A:AB$ Bookkeeping | Cost$ 4 T | RememberAll$ Card.TopGraveyard2+YouCtrl | RememberZone$ Graveyard | "
+                 "SubAbility$ DBChoose | StackDescription$ None | SpellDescription$ Target opponent chooses one of the "
+                 "top two cards of your graveyard. Exile that card and put the other one into your hand.\n"
+                 "SVar:DBChoose:DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ "
+                 "Graveyard | Mandatory$ True | ForgetChosen$ True | SubAbility$ DBExile\n"
+                 "SVar:DBExile:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Exile | "
+                 "SubAbility$ DBReturn\n"
+                 "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand | "
+                 "SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                 "AI:RemoveDeck:All\nSVar:NeedsOrderedGraveyard:TRUE\n"
+                 "Oracle:{4}, {T}: Target opponent chooses one of the top two cards of your graveyard. Exile that card "
+                 "and put the other one into your hand.\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/4\n"},
 };
@@ -111,7 +128,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Unforge", "Test Sword", "Test Bear", "Test Grimoire"}) {
+    for (const char *name : {"Unforge", "Test Sword", "Test Bear", "Phyrexian Grimoire"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 2; ++i) {
@@ -251,7 +268,7 @@ protected:
 
 TEST_F(SelRememberedTest, UnforgeSupportsTheEquippedByTargetedChain)
 {
-    const auto lookup = server.library.find("Test Unforge");
+    const auto lookup = server.library.find("Unforge");
     ASSERT_TRUE(lookup);
     const rules::FaceSupport s = rules::checkSupport(lookup.script->faces[lookup.face]);
     EXPECT_TRUE(s.abilities.value(0).supported) << s.vetoReasons.join(",").toStdString();
@@ -264,7 +281,7 @@ TEST_F(SelRememberedTest, UnforgeDamagesTheEquippedCreatureAndUndoRestoresIt)
     bear->setPT("2/4");
     Server_Card *sword = put(players[0], "Test Sword", ZoneNames::TABLE);
     sword->setParentCard(bear);
-    Server_Card *spell = put(players[0], "Test Unforge", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Unforge", ZoneNames::STACK);
     ASSERT_EQ(resolveAimed(spell, sword), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 2);
     EXPECT_EQ(sword->getZone()->getName(), QString(ZoneNames::GRAVE));
@@ -273,40 +290,57 @@ TEST_F(SelRememberedTest, UnforgeDamagesTheEquippedCreatureAndUndoRestoresIt)
     EXPECT_EQ(sword->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-TEST_F(SelRememberedTest, UnforgeOnAnUnattachedEquipmentDamagesNothing)
+TEST_F(SelRememberedTest, UnforgeOnAnUnattachedEquipmentDestroysItAndDamagesNothing)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/4");
     Server_Card *sword = put(players[0], "Test Sword", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Test Unforge", ZoneNames::STACK);
-    // No creature is equipped, so nothing is remembered and the damage step's condition can't be checked: the
-    // resolve is refused for a manual resolution and nothing moves or takes damage.
-    EXPECT_EQ(resolveAimed(spell, sword), Response::RespContextError);
+    Server_Card *spell = put(players[0], "Unforge", ZoneNames::STACK);
+    // No creature is equipped, so nothing is remembered: the damage step is a no-op and the Equipment is destroyed.
+    ASSERT_EQ(resolveAimed(spell, sword), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(sword->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(sword->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
-TEST_F(SelRememberedTest, TopGraveyard2PumpAllReachesOnlyTheTopTwoGraveyardCards)
+TEST_F(SelRememberedTest, PhyrexianGrimoireOffersTheOpponentOnlyTheTopTwoGraveyardCards)
 {
+    // The real script: `RememberAll$ Card.TopGraveyard2+YouCtrl` remembers the top two cards of the caster's
+    // graveyard, and the targeted opponent chooses between them (the third card is not on offer).
     startGame();
-    Server_Card *deep = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *second = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *top = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    ASSERT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().first(), top);
-    Server_Card *spell = put(players[0], "Test Grimoire", ZoneNames::STACK);
-    Command_ResolveCard cmd;
-    cmd.set_card_id(spell->getId());
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *grimoire = put(players[0], "Phyrexian Grimoire", ZoneNames::TABLE);
+    Command_ActivateAbility activate;
+    activate.set_card_id(grimoire->getId());
+    activate.set_ability_index(0);
+    activate.set_pay_cost(false);
     ResponseContainer rc(0);
+    GameEventStorage activateGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activateGes), Response::RespOk);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    ASSERT_FALSE(stack->getCards().isEmpty());
+    Server_Card *token = stack->getCards().last();
+    Command_CreateArrow arrow; // the targeted opponent
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(token->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(token->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ges.sendToGame(game);
-    // The perpetual +3/+0 sits on the card object, so the buffs name which graveyard cards the pump reached.
-    QList<Server_Card *> buffed;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        buffed.append(const_cast<Server_Card *>(static_cast<const Server_Card *>(buff.duration.card.data())));
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    Event_PromptRequest ask;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            ask = item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+        }
     }
-    EXPECT_TRUE(buffed.contains(top));
-    EXPECT_TRUE(buffed.contains(second));
-    EXPECT_FALSE(buffed.contains(deep));
+    ASSERT_TRUE(ask.has_prompt()) << "the opponent's choice is asked, not refused";
+    EXPECT_EQ(ask.prompt().options_size(), 2);
+    EXPECT_EQ(ask.prompt().responder_player_id(), players[1]->getPlayerId());
 }
