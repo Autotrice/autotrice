@@ -6648,7 +6648,8 @@ bool branchArmAsks(const ScriptAbility &link, const QMap<QString, QString> *svar
     static const QSet<QString> quiet = {
         "DamageAll", "DealDamage",    "Destroy",    "DestroyAll",    "GainLife",
         "LoseLife",  "Tap",           "TapAll",     "UntapAll",      "Pump",
-        "PumpAll",   "PutCounterAll", "ChangeZone", "ChangeZoneAll", "RemoveCounterAll"};
+        "PumpAll",   "PutCounterAll", "ChangeZone", "ChangeZoneAll", "RemoveCounterAll",
+        "LosesGame"};
     return !quiet.contains(link.api) || pausedPick(link, svars);
 }
 
