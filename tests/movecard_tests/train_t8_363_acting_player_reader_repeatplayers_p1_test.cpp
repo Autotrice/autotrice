@@ -1,6 +1,6 @@
 /** @file train_t8_363_acting_player_reader_repeatplayers_p1_test.cpp
  *  @brief RepeatEach RepeatPlayers$ read through PlayerSpec: Player.Allies, OppNonTriggeredDefender,
- *         Opponent.LostLifeThisTurn, Player.HasCardsInHand_Card_LTX and Player.NotedFor<name>. Scripts are the Forge
+ *         Opponent.LostLifeThisTurn and Player.HasCardsInHand_Card_LTX. Scripts are the Forge
  *         lines of the cards named in each test.
  *  @ingroup Tests
  */
@@ -280,7 +280,7 @@ TEST_F(RepeatPlayersReaderTest, EveryPlayerBelowTheMostRunsAPass)
     EXPECT_EQ(lifeOrder("Test Tales"), ids({0, 1}));
 }
 
-TEST(RepeatPlayersReaderSupportTest, TheSixFormsLeaveTheCoverageDump)
+TEST(RepeatPlayersReaderSupportTest, TheFiveFormsLeaveTheCoverageDump)
 {
     // Imperial Mask
     EXPECT_TRUE(faceReasons("A:SP$ RepeatEach | RepeatPlayers$ Player.Allies | RepeatSubAbility$ DBClone\n"
@@ -303,13 +303,20 @@ TEST(RepeatPlayersReaderSupportTest, TheSixFormsLeaveTheCoverageDump)
                             "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"
                             "SVar:X:PlayerCountPlayers$HighestCardsInHand\n")
                     .isEmpty());
-    // Imposing Grandeur / Seize the Spotlight
+}
+
+TEST(RepeatPlayersReaderSupportTest, ANotedForFilterStaysManual)
+{
+    // Imposing Grandeur / Seize the Spotlight: the players are noted by earlier links of the same chain, which
+    // have not run when the loop is expanded, so the loop would silently run no pass.
     for (const char *name : {"Player.NotedForDiscard", "Player.NotedForFame"}) {
-        EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ %1 | RepeatSubAbility$ DBLose\n"
-                                               "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | "
-                                               "LifeAmount$ 1\n")
-                                    .arg(QLatin1String(name)))
-                        .isEmpty())
+        const QStringList reasons =
+            faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ %1 | "
+                                       "RepeatSubAbility$ DBLose\n"
+                                       "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | "
+                                       "LifeAmount$ 1\n")
+                            .arg(QLatin1String(name)));
+        EXPECT_TRUE(reasons.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:%1").arg(QLatin1String(name))))
             << name;
     }
 }

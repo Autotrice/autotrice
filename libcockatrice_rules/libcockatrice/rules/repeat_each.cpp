@@ -94,8 +94,9 @@ namespace
 {
 
 /// The PlayerSpec form a player-loop filter reads, or empty when it is not one the loop runs: players who lost life
-/// this turn, players noted under a name, players holding a counted hand, and `HasCardsInHand_Card_LTX` where
-/// the face's X is the highest hand size (the players holding fewer cards than the most).
+/// this turn, players holding a counted hand, and `HasCardsInHand_Card_LTX` where the face's X is the highest hand
+/// size (the players holding fewer cards than the most). `NotedFor<name>` is not one: the players are noted by
+/// Bookkeeping links earlier in the same chain, which have not run when the loop is expanded, so it stays manual.
 QString playersFilterForm(const QString &players, const QMap<QString, QString> &svars)
 {
     if (players == QLatin1String("Player.HasCardsInHand_Card_LTX")) {
@@ -106,7 +107,6 @@ QString playersFilterForm(const QString &players, const QMap<QString, QString> &
     const PlayerSpec spec = PlayerSpec::parse(players);
     switch (spec.kind) {
         case PlayerSpec::Kind::LostLifeThisTurn:
-        case PlayerSpec::Kind::NotedFor:
         case PlayerSpec::Kind::HandCount:
             return players;
         default:
