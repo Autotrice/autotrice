@@ -125,10 +125,9 @@ const char *kErestor =
     "SVar:DBScry:DB$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
     "SVar:DBDraw:DB$ Draw\n"
     "SVar:X:TriggeredPlayersOpponentVotedDiff$Amount\n";
-const char *kGrudgeKeeper =
-    "Name:Grudge Keeper\nManaCost:1 B\nTypes:Creature Zombie Wizard\nPT:2/1\n"
-    "T:Mode$ Vote | TriggerZones$ Battlefield | Execute$ TrigLoseLife | List$ OppVotedDiff\n"
-    "SVar:TrigLoseLife:DB$ LoseLife | Defined$ TriggeredOpponentVotedDiff | LifeAmount$ 2\n";
+const char *kGrudgeKeeper = "Name:Grudge Keeper\nManaCost:1 B\nTypes:Creature Zombie Wizard\nPT:2/1\n"
+                            "T:Mode$ Vote | TriggerZones$ Battlefield | Execute$ TrigLoseLife | List$ OppVotedDiff\n"
+                            "SVar:TrigLoseLife:DB$ LoseLife | Defined$ TriggeredOpponentVotedDiff | LifeAmount$ 2\n";
 const char *kModelOfUnity =
     "Name:Model of Unity\nManaCost:3\nTypes:Artifact\n"
     "T:Mode$ Vote | TriggerZones$ Battlefield | Execute$ TrigScry | List$ OppVotedSame\n"

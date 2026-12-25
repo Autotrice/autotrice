@@ -142,7 +142,9 @@ inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
 
 /// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
 /// @p keys are parallel, in voting order) for Mode$ Vote triggers. A vote nobody cast a vote in plans none.
-inline void spliceVoteDone(const QList<int> &voters, const QStringList &keys, const std::function<void(const rules::ScriptAbility &)> &spliceLink)
+inline void spliceVoteDone(const QList<int> &voters,
+                           const QStringList &keys,
+                           const std::function<void(const rules::ScriptAbility &)> &spliceLink)
 {
     if (voters.isEmpty() || voters.size() != keys.size()) {
         return;
@@ -493,7 +495,7 @@ bool playerVote(const rules::ScriptAbility &link,
     const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QHash<int, int> votes;
-    QStringList cast; // "<voter>: <player>", in voting order, shown to the later voters (open voting)
+    QStringList cast;      // "<voter>: <player>", in voting order, shown to the later voters (open voting)
     QList<int> castVoters; // who voted, and for which player id, in voting order (VOTE-DONE)
     QStringList castKeys;
     for (Server_Player *voter : std::as_const(voters)) {

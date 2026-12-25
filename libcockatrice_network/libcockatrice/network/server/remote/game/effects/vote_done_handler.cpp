@@ -72,7 +72,9 @@ public:
         return {};
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override {}
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
 };
 
 } // namespace
