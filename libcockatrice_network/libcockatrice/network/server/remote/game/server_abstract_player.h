@@ -304,7 +304,8 @@ public:
                                  bool &revealTopStart,
                                  bool &revealTopTarget,
                                  bool isReversed,
-                                 bool undoingDraw);
+                                 bool undoingDraw,
+                                 bool keepsCounters = false);
 
     virtual void onCardBeingMoved(GameEventStorage &ges,
                                   const MoveCardStruct &cardStruct,

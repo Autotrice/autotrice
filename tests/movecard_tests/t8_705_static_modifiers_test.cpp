@@ -20,6 +20,7 @@
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -119,13 +120,16 @@ const char *kScripts[][2] = {
                  "S:Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All | Description$ Counters remain.\n"},
     {"gated", "Name:Test Gated\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
               "S:Mode$ CountersRemain | ValidCard$ Creature.YouCtrl | EffectZone$ All\n"},
+    {"humility", "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | AddType$ Creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Remainer", "Test Remainer", "Test Gated", "Test Gated"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Remainer", "Test Remainer", "Test Gated", "Test Gated", "Test Humility"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -240,10 +244,14 @@ protected:
     }
 
     /// A card of the deck onto the battlefield with two +1/+1 counters, then moved to @p to.
-    Server_Card *movedWithCounters(const QString &name, const char *to)
+    Server_Card *
+    movedWithCounters(const QString &name, const char *to, const std::function<void(Server_Card *)> &prepare = {})
     {
         Server_Card *card = put(players[0], name);
         EXPECT_TRUE(card->setCounter(0, 2));
+        if (prepare) {
+            prepare(card);
+        }
         const int id = card->getId();
         CardToMove move;
         move.set_card_id(id);
@@ -302,6 +310,42 @@ TEST_F(CountersRemainTest, OrdinaryCardsLoseCountersAsTheyLeave)
 {
     startGame();
     Server_Card *grave = movedWithCounters("Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(grave, nullptr);
+    EXPECT_TRUE(grave->getCounters().isEmpty());
+}
+
+TEST_F(CountersRemainTest, ACopyOfTheCardKeepsItsCounters)
+{
+    startGame();
+    Server_Card *grave = movedWithCounters("Test Bear", ZoneNames::GRAVE,
+                                           [](Server_Card *c) { c->setCopyOf(QStringLiteral("Test Remainer")); });
+    ASSERT_NE(grave, nullptr);
+    EXPECT_EQ(grave->getCounters().value(0), 2);
+}
+
+TEST_F(CountersRemainTest, TheCardCopyingAnotherCardLosesItsCounters)
+{
+    startGame();
+    Server_Card *grave = movedWithCounters("Test Remainer", ZoneNames::GRAVE,
+                                           [](Server_Card *c) { c->setCopyOf(QStringLiteral("Test Bear")); });
+    ASSERT_NE(grave, nullptr);
+    EXPECT_TRUE(grave->getCounters().isEmpty());
+}
+
+TEST_F(CountersRemainTest, AFaceDownPermanentLosesItsCounters)
+{
+    startGame();
+    Server_Card *grave =
+        movedWithCounters("Test Remainer", ZoneNames::GRAVE, [](Server_Card *c) { c->setFaceDown(true); });
+    ASSERT_NE(grave, nullptr);
+    EXPECT_TRUE(grave->getCounters().isEmpty());
+}
+
+TEST_F(CountersRemainTest, APermanentThatLostItsAbilitiesLosesItsCounters)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Humility")), nullptr);
+    Server_Card *grave = movedWithCounters("Test Remainer", ZoneNames::GRAVE);
     ASSERT_NE(grave, nullptr);
     EXPECT_TRUE(grave->getCounters().isEmpty());
 }

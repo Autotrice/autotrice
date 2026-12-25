@@ -652,6 +652,28 @@ struct PreMoveLki
     bool abilitiesLossUnknown = false;
 };
 
+/// COUNTERS-REMAIN: the card's own line says its counters stay through a zone change. Read before the card leaves its
+/// zone and before its per-card state is reset: a copy has the copied face's line (CR 707.2), a face-down permanent has
+/// no abilities (CR 708.2a) and a permanent that lost its abilities has none either (CR 613.1f).
+static bool countersRemainOnLeaving(Server_Game *game, const Server_CardZone *startzone, const Server_Card *card)
+{
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !game->getAutomateCardEffects() || card->getCounters().isEmpty() || card->getFaceDown()) {
+        return false;
+    }
+    if (startzone->getName() == ZoneNames::TABLE && abilityLossOf(game, *library, card).kind != AbilityLossKind::None) {
+        return false;
+    }
+    const rules::CardFace *printed = serverrules::printedFaceOf(*library, card);
+    for (int i = 0; printed && i < printed->statics.size(); ++i) {
+        if (rules::countersRemainStatic(printed->statics.at(i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static TriggerEvent zoneBatchBefore(Server_Game *game,
                                     const Server_CardZone *startzone,
                                     const Server_CardZone *targetzone,
@@ -979,8 +1001,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 game->noteTriggerEvent(zcEv);
             }
         }
+        const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
-                               isReversed, undoingDraw);
+                               isReversed, undoingDraw, keepsCounters);
     };
 
     if (isFromBottom) {
@@ -1086,7 +1109,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                                     bool &revealTopStart,
                                                     bool &revealTopTarget,
                                                     bool isReversed,
-                                                    bool undoingDraw)
+                                                    bool undoingDraw,
+                                                    bool keepsCounters)
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
@@ -1260,22 +1284,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             const QMap<int, int> keptCounters = card->getCounters();
             const QMap<int, QString> keptTypes = card->getCounterTypes();
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
-            if (!keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
-                targetzone->getName() != QLatin1String(ZoneNames::DECK) && game->getAutomateCardEffects()) {
-                const rules::CardScriptLibrary *library =
-                    game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-                const rules::CardFace *printed = library ? serverrules::printedFaceOf(*library, card) : nullptr;
-                bool keeps = false;
-                for (int i = 0; printed && !keeps && i < printed->statics.size(); ++i) {
-                    keeps = rules::countersRemainStatic(printed->statics.at(i));
-                }
-                if (keeps) {
-                    for (auto it = keptCounters.constBegin(); it != keptCounters.constEnd(); ++it) {
-                        if (keptTypes.contains(it.key())) {
-                            (void)card->setCounterWithType(it.key(), keptTypes.value(it.key()), it.value());
-                        } else {
-                            (void)card->setCounter(it.key(), it.value());
-                        }
+            if (keepsCounters && !keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
+                targetzone->getName() != QLatin1String(ZoneNames::DECK)) {
+                for (auto it = keptCounters.constBegin(); it != keptCounters.constEnd(); ++it) {
+                    if (keptTypes.contains(it.key())) {
+                        (void)card->setCounterWithType(it.key(), keptTypes.value(it.key()), it.value());
+                    } else {
+                        (void)card->setCounter(it.key(), it.value());
                     }
                 }
             }
