@@ -16652,7 +16652,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::LeaveBattlefield: {
-                const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(record.steps, stepIndex);
+                QList<ResolveUndoStep> steps = record.steps;
+                steps[stepIndex] = step; // without the cards a later step puts back
+                const ResolveUndoStep checked = creaturedamage::withoutShuffledAway(steps, stepIndex);
                 const QString problem = creaturedamage::checkLeaveStep(game, checked);
                 if (!problem.isEmpty()) {
                     return problem;
