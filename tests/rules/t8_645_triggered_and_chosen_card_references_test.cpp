@@ -39,8 +39,9 @@ TEST(T8_645DamageSource, RememberedSourceOnDealDamageIsRead)
 
 TEST(T8_645DamageSource, AnUnreadSourceStaysRefused)
 {
-    EXPECT_FALSE(reasonsOf(QStringLiteral("DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Imprinted"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf(QStringLiteral("DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ ThisTargetedCard"))
+            .isEmpty());
 }
 
 TEST(T8_645DamageSource, RememberedSourceWithNothingRememberingStaysRefused)

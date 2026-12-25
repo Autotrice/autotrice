@@ -278,6 +278,32 @@ inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap
     return !executeReadsRemembered(link.param(QStringLiteral("Execute")).trimmed(), svars);
 }
 
+/// T8-667: true when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
+/// remembers cards too. The resolver runs such a tail under the guard's own verdict (server_card_effects.cpp).
+inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
+                             int guarded,
+                             int tail,
+                             const QMap<QString, QString> *svars = nullptr)
+{
+    // Damage dealt by this resolve is tallied only after its steps, so a guard would read a stale count.
+    const QString count =
+        svars ? svars->value(links.at(guarded).param(QStringLiteral("ConditionCheckSVar")).trimmed()) : QString();
+    if (count.contains(QLatin1String("DamageDone"))) {
+        for (int i = 0; i < guarded; ++i) {
+            const QString api = links.at(i).api;
+            if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                api == QLatin1String("EachDamage") || api == QLatin1String("Fight")) {
+                return false;
+            }
+        }
+    }
+    bool elsewhere = false;
+    for (int i = 0; i < tail; ++i) {
+        elsewhere = elsewhere || (i != guarded && rules::linkfacts::Writes::remembersCards(links.at(i)));
+    }
+    return rules::linkfacts::Writes::rememberedTail(links.at(guarded), links.at(tail), elsewhere);
+}
+
 /// REFLEX-BOUND: true when the remembering guarded step @p links[@p index] may be followed by what comes after it.
 /// Every later link is neutral, takes nothing from the chain (independentTail), or is a reflexive trigger bound to the
 /// step (reflexiveRememberedGate) before any Cleanup$ empties the memory. A bound trigger also needs the step to be the
@@ -296,6 +322,9 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
         }
         if (remembersCards(next)) {
             return false; // a second writer: a skipped step would not leave the memory empty
+        }
+        if (rememberedTailOf(links, index, later, svars)) {
+            continue; // T8-667: run under the step's own verdict
         }
         if (rules::linkfacts::Writes::tailNeutral(next) ||
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
@@ -384,7 +413,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (rules::linkfacts::Writes::tailNeutral(next) ||
-            rules::linkfacts::Writes::independentTail(links.at(index), next)) {
+            rules::linkfacts::Writes::independentTail(links.at(index), next) || rememberedTailOf(links, index, later, svars)) {
             continue;
         }
         if (condition.isEmpty() || !canGuard(next, svars, rememberedGate) ||
