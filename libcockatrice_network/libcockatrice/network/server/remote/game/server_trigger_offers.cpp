@@ -193,6 +193,10 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && event.combatDamage && event.turnPlayerId >= 0) {
+            // Combat damage: the attacking player is the turn player, even when a blocker was the damage source.
+            record.attackerController = event.turnPlayerId;
+        }
     }
     if (scope.hasTriggeredCardFacts || scope.hasTriggeredAbilityCard) {
         // EVENT-CARD-AMOUNTS: the card as it was when the event happened.

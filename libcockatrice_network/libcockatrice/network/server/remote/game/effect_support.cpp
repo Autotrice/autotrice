@@ -5066,6 +5066,9 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     // reads it from the offer's record (the attack events fill the same field).
     event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
+    if (combat && game) {
+        event.turnPlayerId = game->getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
+    }
     if (victimCard) {
         event.damagedCard = victimCard;
         event.damagedZoneChanges = victimCard->getZoneChanges();
