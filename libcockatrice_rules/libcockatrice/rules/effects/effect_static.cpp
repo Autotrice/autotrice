@@ -1566,7 +1566,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (link.has(QStringLiteral("ImprintCards"))) {
         static const QSet<QString> imprintForms = {"Targeted", "Self", "Imprinted"};
-        if (!imprintForms.contains(spec.imprintObjects)) {
+        // The card forms the shared Defined reader names from the effect's own context (the host the source is
+        // attached to, the card a granted ability was printed on, the host of a sacrificed Aura): the server gathers
+        // them with the same resolver `RememberObjects$` uses.
+        const DefinedSpec imprintDefined = DefinedSpec::parse(spec.imprintObjects);
+        const bool imprintContextForm =
+            imprintDefined.isSupported() && !spec.imprintObjects.contains(QLatin1Char('&')) &&
+            (imprintDefined.kind == DefinedSpec::Enchanted || imprintDefined.kind == DefinedSpec::OriginalHost ||
+             imprintDefined.kind == DefinedSpec::AttachedBy);
+        if (!imprintForms.contains(spec.imprintObjects) && !imprintContextForm) {
             spec.reasons.append(QStringLiteral("param:Effect.ImprintCards.") + spec.imprintObjects);
         } else if (link.has(QStringLiteral("RememberObjects")) && spec.imprintObjects == QLatin1String("Imprinted")) {
             // CE5: both links together keep two sets; an imprint read from an earlier link is only judged alone.
