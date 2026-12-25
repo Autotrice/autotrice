@@ -15,6 +15,7 @@
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
 #include "server_saga.h"
+#include "undo_entries.h"
 
 #include <QMap>
 #include <algorithm>
@@ -963,6 +964,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                 : lethalController >= 0   ? lethalController
                                 : unbestowController >= 0 ? unbestowController
                                                           : cancelController;
+        // #2863: a state-based action belongs to the player whose command is open, not to whoever lost the permanent.
+        const undoentries::State &undo = game->undoState();
+        if (undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0) {
+            record.casterPlayerId = undo.outerActor;
+        }
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;

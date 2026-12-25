@@ -52,8 +52,8 @@ TEST(T8StaticsLookAtHands, UnreadableHandFormsStayManual)
     EXPECT_TRUE(supportOf("Mode$ Continuous | AffectedZone$ Hand | MayLookAt$ Player | Bogus$ X").vetoedByStatic);
 }
 
-TEST(T8StaticsAsIfHaste, StaysManualForNow)
+TEST(T8StaticsAsIfHaste, CreaturesYouControlIsSupported)
 {
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         supportOf("Mode$ ActivateAbilityAsIfHaste | ValidCard$ Creature.YouCtrl+inZoneBattlefield").vetoedByStatic);
 }

@@ -84,8 +84,8 @@ TEST(T5EffectStaticContinuous, AProtectionThePlayerReaderCannotTakeStaysManual)
 
 TEST(T5EffectStaticContinuous, KeywordsWithNoEffectReaderStayManual)
 {
-    // UntapAdjust is read from a permanent's static, not from an Effect's; Piracy and CantSearchLibrary have no
-    // server reader at all.
+    // EffectStaticSpec refuses UntapAdjust and CantSearchLibrary on an Effect's line (the search restriction is read
+    // elsewhere); Piracy has no server reader at all.
     for (const char *keyword : {"UntapAdjust:Permanent:2", "Piracy", "CantSearchLibrary"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));

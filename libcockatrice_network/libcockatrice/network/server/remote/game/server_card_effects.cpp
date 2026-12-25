@@ -3755,7 +3755,8 @@ void moveSpellOffStack(Server_Game *game,
         }
     } else if (spellVerdict.redirector) {
         const QString name = nameOf(card);
-        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone), 0);
+        moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone),
+                  spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.libraryPosition : 0);
         record.spellMovedCardId = card->getId();
         record.spellZone = spellVerdict.zone;
         QList<ResolveSnapshotCard> named{record.spellSnapshot};
@@ -14548,9 +14549,9 @@ QString runResolveSegment(SegmentContext &seg,
         spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                                    effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
-        // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
+        // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
-                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
                                               ? spellVerdict.redirector
                                               : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
@@ -16134,7 +16135,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 exileCounters.withCountersAmount = 1;
             }
         }
-        if (spellVerdict.blocker || (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && !omenToLibrary)) {
+        if (spellVerdict.blocker ||
+            (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary)) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
             spellFollowUp.clear();

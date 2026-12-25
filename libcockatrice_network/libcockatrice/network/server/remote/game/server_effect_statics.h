@@ -379,6 +379,8 @@ struct EffectReplacementSource
     QList<bool> gainsLife;
     /// Parallel to @ref lines: a `GainLife` prevention that applies only to the players in @ref rememberedPlayers.
     QList<bool> needsRememberedPlayer;
+    /// How many cards the effect stored, present or not: a once-only `Moved` line is applied only when it is one.
+    int rememberedCount = 0;
 };
 
 /// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects
