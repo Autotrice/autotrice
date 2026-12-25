@@ -100,7 +100,6 @@ const char *kScripts[][2] = {
                        "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
-
 std::string makeDeck()
 {
     DeckList deck;
@@ -286,7 +285,6 @@ protected:
     }
 };
 
-
 // `DirectlyAbove`: the card is the one immediately above the source in its graveyard.
 TEST(ValidSelectorDirectlyAbove, MatchesOnlyTheCardRightAboveTheSource)
 {
@@ -311,8 +309,8 @@ TEST_F(T8727SelRelationWordsTest, CreatureDirectlyAboveOffersTheTrigger)
 {
     startGame();
     put(players[0], "Test Directly Above", ZoneNames::GRAVE);
-    put(players[0], "Test Bear", ZoneNames::GRAVE); // directly above the source
-    put(players[0], "Test Bolt", ZoneNames::GRAVE); // above the bear, not directly above the source
+    put(players[0], "Test Bear", ZoneNames::GRAVE);       // directly above the source
+    put(players[0], "Test Bolt", ZoneNames::GRAVE);       // above the bear, not directly above the source
     ASSERT_EQ(setPhase(players[0], 1), Response::RespOk); // Upkeep
     ASSERT_EQ(offers(players[0]).size(), 1);
     const int life = lifeOf(players[0]);
