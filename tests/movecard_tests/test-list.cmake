@@ -957,6 +957,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_669_combat_and_other_static_restrictions_test
   train_t8_664_phasing_and_play_filters_test
   t8_670_trigger_source_and_parameter_filters_test
+  t8_674_remembering_results_of_effects_test
   train_t8_671_new_mechanics_and_one_off_effects_test
   train_t8_680_repeat_amounts_and_bodies_reading_the_last_test
   train_t8_672_make_card_effects_test

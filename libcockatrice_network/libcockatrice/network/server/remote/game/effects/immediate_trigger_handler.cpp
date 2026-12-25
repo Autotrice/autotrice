@@ -176,6 +176,29 @@ public:
     bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
 };
 
+/// Whether the chain starting at SVar @p execute reads `TriggerCount$Amount`, the number TriggerAmount$ carries.
+bool readsEventAmount(const QString &execute, const QMap<QString, QString> &svars)
+{
+    QStringList open{execute};
+    QSet<QString> seen;
+    while (!open.isEmpty()) {
+        const QString name = open.takeLast();
+        const QString body = svars.value(name);
+        if (seen.contains(name) || body.isEmpty()) {
+            continue;
+        }
+        seen.insert(name);
+        if (body.contains(QLatin1String("TriggerCount$"))) {
+            return true;
+        }
+        static const QRegularExpression words(QStringLiteral("[A-Za-z0-9_]+"));
+        for (auto it = words.globalMatch(body); it.hasNext();) {
+            open.append(it.next().captured());
+        }
+    }
+    return false;
+}
+
 class ImmediateTriggerHandler : public EffectHandler
 {
 public:
@@ -775,7 +798,14 @@ public:
             return {};
         }
 
-        makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
+        // CR 603.12a: the reflexive trigger triggers once for each time its event happened, which TriggerAmount$
+        // counts. A chain that reads that number (`TriggerCount$Amount`) gets the one trigger carrying it.
+        const int offers = triggerAmount.isEmpty()                 ? 1
+                           : readsEventAmount(execute, *ctx.svars) ? qMin(1, eventAmount)
+                                                                   : eventAmount;
+        for (int i = 0; i < offers; ++i) {
+            makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
+        }
         return {};
     }
 
