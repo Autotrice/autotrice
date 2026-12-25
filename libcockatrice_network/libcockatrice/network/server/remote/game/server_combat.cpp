@@ -1474,18 +1474,24 @@ void putBack(Server_Game *game,
         dealt.insert(newKey);
         state.setDealtFirstStrike(dealt);
     }
-    QList<CombatIssue> issues = state.getIssues();
+    // In the order they had.
+    QList<CombatIssue> left = state.getIssues();
+    QList<CombatIssue> issues;
     for (CombatIssue issue : before.getIssues()) {
-        if (oldKey == qMakePair(issue.playerId, issue.cardId)) {
-            issue.cardId = newKey.second;
-            const bool known = std::any_of(issues.cbegin(), issues.cend(), [&](const CombatIssue &each) {
-                return each.playerId == issue.playerId && each.cardId == issue.cardId && each.reason == issue.reason;
-            });
-            if (!known) {
-                issues.append(issue);
-            }
+        const QPair<int, int> oldCard(issue.playerId, issue.cardId);
+        const int cardNow = now(oldCard).second;
+        issue.cardId = cardNow >= 0 ? cardNow : issue.cardId;
+        const auto same = std::find_if(left.begin(), left.end(), [&](const CombatIssue &each) {
+            return each.playerId == issue.playerId && each.cardId == issue.cardId && each.reason == issue.reason;
+        });
+        if (same != left.end()) {
+            left.erase(same);
+        } else if (oldCard != oldKey) {
+            continue; // no longer so
         }
+        issues.append(issue);
     }
+    issues.append(left);
     state.setIssues(issues);
     if (state.getBlockersConfirmed() && !before.getBlockersConfirmed() && state.getDamageStep() == 0 &&
         !state.getBlockConfirmedBy().contains(state.defendingPlayers())) {

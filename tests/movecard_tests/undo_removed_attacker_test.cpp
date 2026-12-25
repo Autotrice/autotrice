@@ -423,16 +423,12 @@ protected:
         return {player->getPlayerId(), card->getId()};
     }
 
-    /// Whether the turn's history has @p card, as the object it is now, among the creatures that attacked.
+    /// Whether the turn's history has @p card, as the object it is now, attacking player 1.
     bool attackedThisTurn(const Server_Card *card) const
     {
-        const auto history = game->getTurnHistory();
-        for (const rules::TurnAttacker &attacker : history->attackers) {
-            if (attacker.card == qMakePair(quintptr(card), card->getZoneChanges())) {
-                return true;
-            }
-        }
-        return false;
+        return game->getTurnHistory()
+            ->attackedPlayersBySource.value({quintptr(card), card->getZoneChanges()})
+            .contains(players[1]->getPlayerId());
     }
 
     static int life(Server_Player *player)
