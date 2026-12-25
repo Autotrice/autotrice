@@ -5,9 +5,10 @@
 // like Vote (vote_expand.h): every bid is a prompt answer, so planning again replays the same answers and nothing is
 // stored.
 //
-// The caster opens the bidding with `StartBidding$` (a number, or `Any`: the caster names it, up to their life total)
-// and is the high bidder. Going on in turn order, each other player either tops the high bid (any whole number above
-// it, up to their own life total, since life can't be bid that isn't there) or passes (answer 0). The bidding ends when
+// The caster opens the bidding with `StartBidding$` (a number, or `Any`: the caster names it) and is the high bidder.
+// Going on in turn order, each other player either tops the high bid (any whole number above it) or passes (answer 0).
+// A bid isn't limited by the bidder's life total: the life is lost when the effect resolves, not paid when bidding
+// (the rulings of Pain's Reward and Illicit Auction), so even a player at 0 life may bid. The bidding ends when
 // everyone but the high bidder has passed in a row. The high bidder is then the resolve's remembered player and the
 // high bid is `Count$ChosenNumber`, so `BidSubAbility$` (LoseLife Defined$ Remembered | LifeAmount$ X, ...) is spliced
 // in after the bid link. The link itself stays in the chain (a marker handled by BidLifeHandler, which changes
@@ -30,6 +31,9 @@
 
 namespace bidlifeexpand
 {
+
+/// The most a prompt takes as one bid (life isn't a cap, but the prompt needs a bound).
+constexpr int kMaxBid = 999999;
 
 class BidLifeHandler : public EffectHandler
 {
@@ -71,7 +75,8 @@ inline void ensureHandler()
 
 /// Expands @p link when it is a BidLife: asks the bids, appends the marker link to @p chain, hands the winner and the
 /// winning bid to @p remember and splices BidSubAbility$ through @p spliceLink. Returns false (doing nothing) for any
-/// other API.
+/// other API. With @p targetsGone (the link's target is already gone or has no arrow, so the effect will fizzle at
+/// resolve, CR 608.2b) nobody is asked: only the marker is appended and nothing is remembered or spliced.
 template <typename Ask, typename Splice, typename Remember>
 bool expand(const rules::ScriptAbility &link,
             const rules::CardFace &face,
@@ -81,6 +86,7 @@ bool expand(const rules::ScriptAbility &link,
             Ask &&ask,
             Splice &&spliceLink,
             Remember &&remember,
+            bool targetsGone,
             bool &halted,
             QString &refusal)
 {
@@ -88,6 +94,10 @@ bool expand(const rules::ScriptAbility &link,
         return false;
     }
     ensureHandler();
+    if (targetsGone) {
+        chain.append(link);
+        return true;
+    }
     const auto refuse = [&](const QString &why) {
         halted = true;
         refusal = why;
@@ -127,7 +137,7 @@ bool expand(const rules::ScriptAbility &link,
     const QString start = link.param(QStringLiteral("StartBidding")).trimmed();
     QStringList keys;
     if (start.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
-        const int max = qMax(0, caster->getLifeTotal());
+        const int max = kMaxBid;
         if (!ask(amountPrompt(caster, max, QStringLiteral("Start the bidding with a bid of how much life?")), keys)) {
             return true;
         }
@@ -146,26 +156,26 @@ bool expand(const rules::ScriptAbility &link,
     int high = 0; // index in bidders of the high bidder
     int passes = 0;
     int turn = 0;
-    // Each full pass without a new bid ends it; a new bid is strictly higher and bounded by a life total, so it ends.
+    // Each full pass without a new bid ends it; a new bid is strictly higher and bounded by kMaxBid, so it ends.
     while (passes < bidders.size() - 1) {
         turn = (turn + 1) % bidders.size();
         Server_Player *bidder = bidders.at(turn);
         if (turn == high) {
             break;
         }
-        if (bidder->getLifeTotal() <= highBid) {
-            ++passes; // can't top it
+        if (highBid >= kMaxBid) {
+            ++passes; // nothing higher can be named
             continue;
         }
         const QString text = QStringLiteral("%1 holds the high bid of %2 life. Bid more life to top it, or 0 to pass.")
                                  .arg(bidders.at(high)->getPlayerName())
                                  .arg(highBid);
-        if (!ask(amountPrompt(bidder, bidder->getLifeTotal(), text), keys)) {
+        if (!ask(amountPrompt(bidder, kMaxBid, text), keys)) {
             return true;
         }
         bool ok = false;
         const int bid = keys.value(0).toInt(&ok);
-        if (!ok || keys.size() != 1 || bid < 0 || bid > bidder->getLifeTotal() || (bid != 0 && bid <= highBid)) {
+        if (!ok || keys.size() != 1 || bid < 0 || bid > kMaxBid || (bid != 0 && bid <= highBid)) {
             return refuse(QStringLiteral("that bid doesn't top the high bid; resolve the bidding by hand"));
         }
         if (bid == 0) {

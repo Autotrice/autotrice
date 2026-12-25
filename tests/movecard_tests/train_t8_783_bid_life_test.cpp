@@ -410,16 +410,43 @@ TEST_F(BidLifeTest, ABidThatDoesNotTopTheHighBidStopsTheResolve)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(BidLifeTest, ABidderWhoCannotTopIsNotAsked)
+TEST_F(BidLifeTest, ABidderMayBidMoreLifeThanTheyHave)
 {
     startGame();
     CAST(spell, "Test Reward", players[0]);
     setPool(players[1], "life", 3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ANSWER(0, 3); // the opponent has only 3 life: the bid stands without a question
+    ANSWER(0, 3);
+    ANSWER(1, 7); // more than the 3 life they have: life is lost on resolution, not paid
+    ANSWER(0, 0);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(players[0]->getLifeTotal(), 37);
+    EXPECT_EQ(players[1]->getLifeTotal(), 3 - 7);
+}
+
+TEST_F(BidLifeTest, NobodyBidsWhenTheAuctionHasNoArrow)
+{
+    startGame();
+    CAST(spell, "Test Auction", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no bidding prompt for a spell with no target";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BidLifeTest, NobodyBidsWhenTheAuctionTargetHasLeft)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Auction", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    move(players[1], bear, ZoneNames::TABLE, ZoneNames::GRAVE);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the target is gone: the spell fizzles without bidding";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 TEST_F(BidLifeTest, TheWinningBidderGainsControlOfTheTargetCreature)

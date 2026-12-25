@@ -6224,6 +6224,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            expansionRemembered.playersProduced = true;
                            delayedChosenNumber = bid;
                        },
+                       [&] {
+                           // CR 608.2b: a bid's own target that is gone (or was never drawn) fizzles the effect at
+                           // resolve; nobody is made to bid on it.
+                           if (link.api != QLatin1String("BidLife") || !link.has(QStringLiteral("ValidTgts"))) {
+                               return false;
+                           }
+                           const QList<Server_Arrow *> bidArrows = arrowsFrom(caster, card);
+                           if (bidArrows.isEmpty()) {
+                               return true;
+                           }
+                           QList<Target> bidTargets;
+                           QStringList bidDropped;
+                           const QString bidWhy = readLinkTargets(library, caster, card, sourcePermanent, link,
+                                                                  bidArrows, bidTargets, bidDropped,
+                                                                  targetZonesOf(link), true);
+                           return bidWhy.isEmpty() && bidTargets.isEmpty();
+                       }(),
                        halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
