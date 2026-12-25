@@ -886,7 +886,8 @@ public:
         }
 
         for (Server_Player *p : lookers) {
-            // GainControl$: the picks enter under the caster's control, so their counters, tapping and attack are the caster's.
+            // GainControl$: the picks enter under the caster's control, so their counters, tapping and attack are the
+            // caster's.
             Server_Player *const enteringPlayer = gainControl && ctx.caster ? ctx.caster : p;
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
