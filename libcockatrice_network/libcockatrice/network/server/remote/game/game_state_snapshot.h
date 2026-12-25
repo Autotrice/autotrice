@@ -244,8 +244,7 @@ struct GameStateDelta
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
     QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
-    QHash<const Server_Card *, ZoneKey>
-        placesAfter;                           ///< where the changed cards were in the after state (none: no zone)
+    QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
     std::optional<GameScalars> game;           ///< the before-values when they changed
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
     int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
