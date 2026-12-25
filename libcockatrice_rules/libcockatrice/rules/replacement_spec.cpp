@@ -3574,6 +3574,80 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
     return parseUntapBlock(line, out, true);
 }
 
+/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | ReplaceWith$ <SVar>` where the SVar is
+/// `DB$ RemoveCounter | Defined$ ReplacedCard | CounterType$ T | CounterNum$ N|All`, optionally followed by Bewitching
+/// Leechcraft's tail (`RememberRemoved$ True | SubAbility$ <DB$ Untap | Defined$ Self | ConditionCheckSVar$ X>` then a
+/// cleanup, X being the remembered size).
+static bool
+parseUntapCounterRemoval(const CardFace &face, const ScriptAbility &r, ReplacementSpec::UntapCounterBlock &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "ReplaceWith", "ActiveZones",
+                                       "Secondary"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || !keysRead ||
+        r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "CounterType", "CounterNum", "RememberRemoved", "SubAbility"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("RemoveCounter") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
+        return false;
+    }
+    const QString type = body.param(QStringLiteral("CounterType")).trimmed();
+    const QString num = body.param(QStringLiteral("CounterNum")).trimmed();
+    bool numOk = false;
+    const int amount = num.toInt(&numOk);
+    if (type.isEmpty() || type.contains(QLatin1Char(',')) || type == QLatin1String("Any") ||
+        (num != QLatin1String("All") && (!numOk || amount < 1))) {
+        return false;
+    }
+    out.untapIfRemoved = false;
+    if (body.has(QStringLiteral("SubAbility")) || body.has(QStringLiteral("RememberRemoved"))) {
+        if (body.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        const ScriptAbility untap =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> untapKeys = {"Defined", "ConditionCheckSVar", "SubAbility"};
+        if (!untap.isValid() || untap.kind != QLatin1String("DB") || untap.api != QLatin1String("Untap") ||
+            !onlyKeys(untap, untapKeys) || untap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+            return false;
+        }
+        const QString check = untap.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+        if (check.isEmpty() || face.svars.value(check).trimmed() != QLatin1String("Count$RememberedSize")) {
+            return false;
+        }
+        // Only the default compare (GE1) is read, and only a cleanup may follow.
+        const ScriptAbility tail =
+            ScriptAbility::parse(face.svars.value(untap.param(QStringLiteral("SubAbility")).trimmed()));
+        if (untap.has(QStringLiteral("SubAbility")) &&
+            (!tail.isValid() || tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility")))) {
+            return false;
+        }
+        out.untapIfRemoved = true;
+    }
+    out.validCard = ValidSelector::parse(subject);
+    out.counterType = type;
+    out.amount = num == QLatin1String("All") ? 0 : amount;
+    out.condition = StaticCondition::parseParams(r);
+    if (out.condition.conditional && !out.condition.isSupported()) {
+        return false;
+    }
+    return out.validCard.isSupported();
+}
+
 /// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
 /// [| ActiveZones$ Battlefield]`: the matching permanents keep their stun counters. Only the stun counter is read: the
 /// untap step is the one removal the server runs itself.
@@ -4422,6 +4496,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseUntapBlock(line, spec.untapBlock)) {
         spec.kind = UntapPrevention;
+        return spec;
+    }
+
+    if (parseUntapCounterRemoval(face, line, spec.untapCounter)) {
+        spec.kind = UntapCounterRemoval;
         return spec;
     }
 
