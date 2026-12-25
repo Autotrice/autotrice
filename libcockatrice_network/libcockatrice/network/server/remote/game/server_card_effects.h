@@ -108,6 +108,7 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
     /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
     std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    int controlNextMoment = 0; ///< Server_Game::controlNextMoment then
     /// #3563: the temporary effects and duties that go with it (left_effects.h).
     std::shared_ptr<const LeftEffects> leftEffects;
 };
@@ -574,7 +575,12 @@ struct ResolveRecord
     QList<RegenFollowUp> regenFollowUps;
     /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
     /// the returned card.
-    std::vector<std::shared_ptr<const EffectStatic>> endedEffects;
+    struct EndedEffect
+    {
+        std::shared_ptr<const EffectStatic> effect;
+        int nextMoment = 0; ///< Server_Game::effectsNextMoment then
+    };
+    std::vector<EndedEffect> endedEffects;
     /// #3541: cards that effects dropped because of this resolve while they went on without them, in the order they
     /// were dropped; undo puts each back into its effect, if that still runs.
     QList<DroppedObject> droppedObjects;
@@ -765,6 +771,21 @@ enum class DutyMoment
     TurnEnded,   ///< the turn ended without its end step (it was skipped): what the end step would have done
     EndOfCombat, ///< the beginning of the end of combat step (or the combat phase left without reaching it)
     Upkeep,      ///< the beginning of an upkeep step
+};
+
+/// A moment the game has come to at which duties are done or durations end (RulesState::passedMoments). What is kept to
+/// be given back by an undo is checked against those that came since, by the rule for what stayed on the battlefield.
+struct PassedMoment
+{
+    int id = 0;          ///< goes up by one each time and never comes again, not even after a rewind
+    bool isDuty = false; ///< @ref kind is a DutyMoment, otherwise a serverrules::DurationMoment::Kind
+    int kind = 0;
+    int playerId = -1;      ///< whose turn or step it was
+    int turn = -1;          ///< for a duration
+    bool again = false;     ///< an end step right after another: what was made in that one is due now
+    bool takenBack = false; ///< an undo took the game back to before it
+
+    bool operator==(const PassedMoment &) const = default;
 };
 
 /// TOKEN-ATEOT: what is due at @p moment. Exiles, sacrifices or destroys the permanents the effects with `AtEOT$` made

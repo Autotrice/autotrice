@@ -6,6 +6,7 @@
 /// Internal to the snapshot code: include game_state_snapshot.h for the API. The fields of RulesState are listed in
 /// five groups below, so a delta keeps only the groups that changed. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
+///   nextMomentId (a kept mana record can outlive a rewind, so a number must not come twice),
 ///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
 ///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
 ///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
@@ -566,9 +567,10 @@ struct RuleFields
     {
         return std::tie(r.effectStatics, r.nextEffectId, r.nextTimestamp, r.eotBuffs, r.departedTriggerBuffs,
                         r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
-                        r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
-                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
-                        r.monarchId, r.initiativeId, r.pendingDesignations);
+                        r.passedMoments, r.effectsNextMoment, r.controlNextMoment, r.stateTriggerLatches,
+                        r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers, r.sagaReadAhead,
+                        r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers, r.monarchId,
+                        r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {

@@ -4174,6 +4174,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     }
     auto advance = std::make_shared<CombatAdvance>();
     advance->phaseBefore = phase;
+    advance->momentBefore = game->nextMomentId();
     advance->activePlayer = game->getActivePlayer();
     advance->turnEpoch = game->getTurnHistoryEpoch();
     advance->offeredPhases = game->getOfferedPhasesThisTurn();
@@ -4207,6 +4208,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 void finish(Server_Game *game, CombatAdvance &advance)
 {
     advance.phaseAfter = game->getActivePhase();
+    advance.momentAfter = game->nextMomentId();
     noteAfter(game, advance);
     advance.finished = true;
     if (!advance.blockedBy.isEmpty()) {
@@ -4353,6 +4355,7 @@ void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ge
 {
     const bool combatChanged = digestOf(game->getCombat()) != digestOf(advance.combat);
     game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, advance.phaseSkipsBefore, ges);
+    game->takeMomentsBack(advance.momentBefore, advance.momentAfter);
     game->getCombat() = advance.combat;
     if (combatChanged) {
         combat::sendChanged(game, ges);

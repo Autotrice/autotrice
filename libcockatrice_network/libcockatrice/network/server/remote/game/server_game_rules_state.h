@@ -147,6 +147,10 @@ struct Server_Game::RulesState
     int cleanupTriggerHold = -1; ///< the active player whose cleanup waits for an offered trigger to be dealt with
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
+    QList<PassedMoment> passedMoments; ///< of the whole game, oldest first (a few each turn)
+    int nextMomentId = 0;
+    int effectsNextMoment = 0; ///< the first moment whose sweep has not reached the lasting Effects yet
+    int controlNextMoment = 0; ///< the same for control changes, which end last in a change of turn
     int offeredPhasesThisTurn = 0;
     /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
     /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this

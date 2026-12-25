@@ -18516,7 +18516,8 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             // The control the card had before it left is not a battlefield state the snapshot keeps: a permanent
             // dragged under another player's control would fall back to its owner on the next Layer 2 pass. Record
             // the same manual override a drag between battlefields does, so an undo restores who controlled it.
-            game->restoreControlEffects(restored, snap.controlEffects ? *snap.controlEffects : QList<ControlEffect>());
+            game->restoreControlEffects(restored, snap.controlEffects ? *snap.controlEffects : QList<ControlEffect>(),
+                                        snap.controlNextMoment);
             const int restoreControl = step.data.value(QStringLiteral("restoreControl"), -1).toInt();
             if (restoreControl >= 0) {
                 game->noteManualControlOverride(restored, restoreControl);
@@ -18600,7 +18601,11 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
     }
     game->restoreLeftEffects(back);
-    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again.
+    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again. The same goes
+    // for a permanent that left before that moment and is put back later.
+    if (const int moment = step.data.value(QStringLiteral("moment"), -1).toInt(); moment >= 0) {
+        game->takeDutyMomentBack(moment);
+    }
     for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
         const QVariantMap data = entry.toMap();
         const int controllerId = data.value(QStringLiteral("player")).toInt();
@@ -18668,6 +18673,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         game->enqueueRefusal(notice, permanent->getZone() ? permanent->getZone()->getPlayer()->getPlayerId() : -1,
                              permanent, ges);
     };
+    const int dutyMoment = game->lastMomentId(); // Server_Game::runDuties noted it
     for (const EndStepDuty &duty : game->takeDueEndStepDuties(moment)) {
         Server_Player *controller = nullptr;
         Server_Card *token = game->endStepDutyCard(duty, &controller);
@@ -18778,6 +18784,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
     }
     if (!dutyData.isEmpty()) {
         undoStep.data.insert(QStringLiteral("duties"), dutyData);
+        undoStep.data.insert(QStringLiteral("moment"), dutyMoment);
         record.steps.append(undoStep);
         game->pushResolveRecord(record);
     }

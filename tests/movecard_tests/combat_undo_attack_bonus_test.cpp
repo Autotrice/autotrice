@@ -35,6 +35,8 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
@@ -138,6 +140,12 @@ const char *kScripts[][2] = {
     {"blast", "Name:Test Blast\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"rite", "Name:Test Rite\nManaCost:B\nTypes:Instant\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"dusk", "Name:Test Dusk\nManaCost:1 U\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ End of Turn | "
+             "AfterPhase$ End of Turn\n"},
+    {"borrow", "Name:Test Borrow\nManaCost:2 R\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT\n"},
     {"lord", "Name:Test Lord\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
              "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddToughness$ 1 | "
              "Description$ Other creatures you control get +0/+1.\n"},
@@ -265,6 +273,7 @@ protected:
         return nullptr;
     }
 
+    static constexpr int kMainOne = 3;
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kDeclareBlockers = 6;
     static constexpr int kCombatDamage = 7;
@@ -333,6 +342,28 @@ protected:
         return send(player, command);
     }
 
+    /// Player 0 sacrifices @p creature to @p altar for mana.
+    Response::ResponseCode sacrificeForMana(const Server_Card *altar, const Server_Card *creature)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(altar->getId());
+        cmd->set_ability_index(0);
+        cmd->set_sacrifice_card_id(creature->getId());
+        return send(players[0], command);
+    }
+
+    /// Player 0 undoes mana until Test Bear is back. When the mana went with a step, undoing that comes first.
+    void undoManaUntilTheBearIsBack()
+    {
+        for (int i = 0; i < 4 && !onTableCalled(players[0], "Test Bear"); ++i) {
+            GameCommand command;
+            command.MutableExtension(Command_UndoMana::ext);
+            ASSERT_EQ(send(players[0], command), Response::RespOk);
+        }
+        ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    }
+
     Response::ResponseCode undo(Server_Player *player)
     {
         GameCommand command;
@@ -373,8 +404,8 @@ protected:
         return send(player, command);
     }
 
-    /// Player 0 casts Test Charge on @p target (one of their creatures): the spell on the stack, aimed.
-    Server_Card *castOn(const Server_Card *target, const char *name = "Test Charge")
+    /// Player 0 casts Test Charge on @p target, a creature of player @p owner: the spell on the stack, aimed.
+    Server_Card *castOn(const Server_Card *target, const char *name = "Test Charge", int owner = 0)
     {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         GameCommand command;
@@ -382,17 +413,22 @@ protected:
         cmd->set_start_player_id(players[0]->getPlayerId());
         cmd->set_start_zone(ZoneNames::STACK);
         cmd->set_start_card_id(spell->getId());
-        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_player_id(players[owner]->getPlayerId());
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_target_card_id(target->getId());
         EXPECT_EQ(send(players[0], command), Response::RespOk);
         return spell;
     }
 
-    /// An effect of @p source that lasts until @p watched (and @p also) left the battlefield; its id.
-    int addWatchingEffect(Server_Card *source, Server_Card *watched, Server_Card *also = nullptr)
+    /// An effect of @p source that lasts until @p watched (and @p also) left the battlefield, at most for @p duration;
+    /// its id.
+    int addWatchingEffect(Server_Card *source,
+                          Server_Card *watched,
+                          Server_Card *also = nullptr,
+                          const serverrules::Duration &duration = {})
     {
         EffectStatic effect;
+        effect.duration = duration;
         effect.controllerId = players[0]->getPlayerId();
         effect.sourcePlayerId = players[0]->getPlayerId();
         effect.sourceCardId = source->getId();
@@ -467,6 +503,14 @@ protected:
         mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
         mustBlock.mustBlockAttackerCardId = attacker->getId();
         game->addEotBuffs({mustBlock});
+    }
+
+    /// Player 0 takes the bear of player 1 until end of turn; the bear.
+    Server_Card *borrowTheBear()
+    {
+        const Server_Card *bear = put(players[1], "Test Bear");
+        EXPECT_EQ(resolve(players[0], castOn(bear, "Test Borrow", 1)), Response::RespOk);
+        return onTableCalled(players[0], "Test Bear");
     }
 
     /// @p action is to be done to @p card of player 0; it belongs to @p creator.
@@ -1195,6 +1239,31 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
 }
 
+// The source is back itself, so the pump is tied to it, whatever else that came back meanwhile had its address before.
+TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHadItsAddress)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *decoy = put(players[0], "Test Ogre");
+    pumpWhile(source, put(players[0], "Test Squirrel"));
+    Server_Game::ReturnedAs other;
+    other.playerId = players[0]->getPlayerId();
+    other.cardId = decoy->getId();
+    other.key = reinterpret_cast<quintptr>(source);
+    other.zoneChanges = source->getZoneChanges() + 2; // what the source has once it left and is back
+    other.now = decoy;
+    other.nowKey = reinterpret_cast<quintptr>(decoy);
+    other.nowCardId = decoy->getId();
+    ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
+    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    game->returnedAs.append(other);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    const Server_Card *back = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(back, nullptr);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+}
+
 // The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
 // without the lord's toughness.
 TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsSourceDiesRightAfterTheCreature)
@@ -1358,6 +1427,391 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverOnceThatCombatEnded)
     game->setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// A combat begins with its beginning of combat step: a death there is a death in that combat.
+TEST_F(CombatUndoAttackBonusTest, DeathAtTheBeginningOfCombatIsPartOfThatCombat)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    const auto killAndUndoAt = [&](int phase) {
+        ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+        game->setActivePhase(phase);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        ASSERT_EQ(game->getActivePhase(), phase);
+        creature = onTableCalled(players[0], "Test Bear");
+        ASSERT_NE(creature, nullptr);
+    };
+    game->setActivePhase(kDeclareAttackers - 1);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk); // until end of combat
+    ASSERT_NO_FATAL_FAILURE(killAndUndoAt(kDeclareAttackers - 1));
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(creature->getPT(), "5/2");
+    ASSERT_NO_FATAL_FAILURE(killAndUndoAt(kMainTwo));
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "that combat is over";
+    EXPECT_EQ(creature->getPT(), "2/2");
+}
+
+// It died before the combat, and it is another combat's beginning now: the one it waited for is over.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverInTheNextCombat)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(kDeclareAttackers - 1);
+    game->setActivePhase(kDeclareAttackers);
+    game->setActivePhase(kMainTwo);
+    game->setActivePhase(kDeclareAttackers - 1);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// It died in the untap step. The upkeep of that turn is over once it is the next player's turn.
+TEST_F(CombatUndoAttackBonusTest, UpkeepDutyIsOverAfterTheUpkeepOfTheTurnItDiedIn)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    game->setActivePhase(0);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::YourExileUpkeep);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), 0);
+    game->setActivePhase(Server_Game::UPKEEP_PHASE);
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// It dies as the turn ends, with the turn already counted as the next one. What ends or is due after that is over too.
+TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
+    EndOfTurnBuff shrink;
+    shrink.targetPlayerId = players[0]->getPlayerId();
+    shrink.targetCardId = creature->getId();
+    shrink.addToughness = -3;
+    shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+    game->addEotBuffs({shrink});
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
+    Server_Card *source = put(players[0], "Test Banner");
+    const int thisTurn = addWatchingEffect(source, creature);
+    const int lasting =
+        addWatchingEffect(source, creature, nullptr, serverrules::Duration::untilTurnOf(players[0]->getPlayerId()));
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    game->setActivePhase(Server_Game::UPKEEP_PHASE);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(creature->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+    EXPECT_FALSE(effectRuns(thisTurn)) << "it ended after the creature died, in the same change of turn";
+    EXPECT_TRUE(effectRuns(lasting));
+}
+
+// An effect that ended with the creature it watched is over once its own time has come too.
+TEST_F(CombatUndoAttackBonusTest, EffectThatWouldHaveEndedSinceTheDeathStaysOver)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Banner");
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    const int thisCombat = addWatchingEffect(source, creature, nullptr, serverrules::Duration::endOfCombat());
+    const int thisTurn = addWatchingEffect(source, creature);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    ASSERT_FALSE(effectRuns(thisTurn));
+    game->setActivePhase(kMainTwo);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_FALSE(effectRuns(thisCombat));
+    EXPECT_TRUE(effectRuns(thisTurn));
+}
+
+// The same with the change of turn in between.
+TEST_F(CombatUndoAttackBonusTest, EffectUntilYourNextTurnComesBackInTheTurnOfAnother)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Banner");
+    Server_Card *creature = put(players[0], "Test Bear");
+    const int thisTurn = addWatchingEffect(source, creature);
+    const int lasting =
+        addWatchingEffect(source, creature, nullptr, serverrules::Duration::untilTurnOf(players[0]->getPlayerId()));
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->nextTurn();
+    ASSERT_FALSE(effectRuns(lasting));
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_FALSE(effectRuns(thisTurn));
+    EXPECT_TRUE(effectRuns(lasting));
+}
+
+// A creature taken until end of turn that died goes back to its owner when that turn is over.
+TEST_F(CombatUndoAttackBonusTest, ControlThatWouldHaveEndedSinceTheDeathStaysOver)
+{
+    startGame();
+    Server_Card *bear = borrowTheBear();
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(resolve(players[0], castOn(bear, "Test Doom")), Response::RespOk);
+    game->nextTurn();
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_NE(onTableCalled(players[1], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getControlEffects().isEmpty());
+}
+
+// The same when it dies while the turn changes: control goes back last of all.
+TEST_F(CombatUndoAttackBonusTest, ControlStaysOverWhenTheCreatureDiedAsTheTurnEnded)
+{
+    startGame();
+    Server_Card *bear = borrowTheBear();
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(resolve(players[0], castOn(bear, "Test Growth")), Response::RespOk);
+    EndOfTurnBuff shrink;
+    shrink.targetPlayerId = players[0]->getPlayerId();
+    shrink.targetCardId = bear->getId();
+    shrink.addToughness = -3;
+    shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
+    game->addEotBuffs({shrink});
+    game->nextTurn();
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_NE(onTableCalled(players[1], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getControlEffects().isEmpty());
+}
+
+// Undoing a later death puts the turn's own records back to before the combat, but the combat is still over.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyStaysOverWhenALaterDeathIsUndoneFirst)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Ogre");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(other, "Test Doom")), Response::RespOk);
+    for (const int phase : {kDeclareAttackers - 1, kDeclareAttackers, kMainTwo}) {
+        game->setActivePhase(phase);
+    }
+    // Two deaths, and the arrow of the second spell between them.
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// The same for two sacrifices for mana. The pumps and the duties of both are over.
+TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheCombatStaysOverWhenTwoSacrificesForManaAreUndone)
+{
+    startGame();
+    const Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Ogre");
+    goTo(kMainOne);
+    for (Server_Card *creature : {first, second}) {
+        ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk); // until end of combat
+        addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    }
+    ASSERT_EQ(first->getPT(), "5/2");
+    for (const Server_Card *creature : {first, second}) {
+        ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
+    }
+    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    for (const int phase : {kDeclareAttackers - 1, kDeclareAttackers, kMainTwo}) {
+        game->setActivePhase(phase);
+    }
+    ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
+    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// The sacrifice for mana is not part of what the undo of the phase takes back, so its record is still there when that
+// combat ends for the second time. This end came after the sacrifice, also when it takes the place of the earlier one.
+TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOlderSacrificeForMana)
+{
+    startGame();
+    const Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    goTo(kMainTwo);
+    EndOfTurnBuff pump;
+    pump.targetPlayerId = players[0]->getPlayerId();
+    pump.targetCardId = creature->getId();
+    pump.addPower = 3;
+    pump.duration = serverrules::Duration::endOfCombat();
+    game->addEotBuffs({pump});
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kDeclareAttackers);
+    ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    goTo(kMainTwo);
+    ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// #3644: a combat without attackers ends too, on the way to the second main phase or to the next turn.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsDoneWhenNobodyAttacked)
+{
+    startGame();
+    for (const bool turnEnds : {false, true}) {
+        game->setActivePhase(kMainOne);
+        const Server_Card *creature = put(players[0], "Test Bear");
+        addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+        game->setActivePhase(kDeclareAttackers - 1);
+        ASSERT_EQ(onTableCalled(players[0], "Test Bear"), creature);
+        if (turnEnds) {
+            game->nextTurn();
+        } else {
+            game->setActivePhase(kMainTwo);
+        }
+        EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << turnEnds;
+        EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << turnEnds;
+    }
+}
+
+// Back from the beginning of combat to the first main phase: the combat is still to come, and so is the duty.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyWaitsWhenTheTurnGoesBackBeforeTheCombat)
+{
+    startGame();
+    const Server_Card *creature = put(players[0], "Test Bear");
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    game->setActivePhase(kDeclareAttackers - 1);
+    game->setActivePhase(kMainOne);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), creature);
+    EXPECT_EQ(game->getEndStepDuties().size(), 1);
+}
+
+// An extra end step right after the first does what was made in the first one, so that is over as well.
+TEST_F(CombatUndoAttackBonusTest, DutyMadeInTheEndStepIsOverAfterAnExtraEndStep)
+{
+    startGame();
+    const Server_Card *altar = put(players[0], "Test Altar");
+    const Server_Card *creature = put(players[0], "Test Bear");
+    game->setActivePhase(Server_Game::END_PHASE);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Dusk", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
+    game->passTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->getActivePhase(), Server_Game::END_PHASE);
+    ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// A second upkeep in the same turn counts as well.
+TEST_F(CombatUndoAttackBonusTest, UpkeepDutyIsOverAfterAnExtraUpkeep)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kMainOne);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(Server_Game::UPKEEP_PHASE);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// No combat came to its end since: the duty waits for the next one, also in another turn, and is done then.
+TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyWaitsForTheCombatOfTheNextTurn)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    game->setActivePhase(kMainTwo);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->nextTurn();
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->setActivePhase(kDeclareAttackers);
+    game->setActivePhase(kMainTwo);
+    EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+// The phase set back within the combat doesn't end it.
+TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatIsStillOnWhenThePhaseIsSetBack)
+{
+    startGame();
+    Server_Card *creature = put(players[0], "Test Bear");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
+    game->setActivePhase(kDeclareAttackers - 1);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    creature = onTableCalled(players[0], "Test Bear");
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(creature->getPT(), "5/2");
+}
+
+// An undo that takes back what an end step did gives that creature its duty again, and also the one that died before.
+TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainOnceItsEndStepIsUndone)
+{
+    startGame();
+    Server_Card *died = put(players[0], "Test Bear");
+    addDuty(died, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    addDuty(put(players[0], "Test Ogre"), players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
+    game->setActivePhase(Server_Game::END_PHASE);
+    ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getEndStepDuties().size(), 2);
+}
+
+// Also in the next turn: both duties wait for the next end step then.
+TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainWhenItsEndStepIsUndoneInTheNextTurn)
+{
+    startGame();
+    Server_Card *died = put(players[0], "Test Bear");
+    addDuty(died, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    addDuty(put(players[0], "Test Ogre"), players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
+    game->setActivePhase(Server_Game::END_PHASE);
+    game->nextTurn();
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
+    EXPECT_EQ(game->getEndStepDuties().size(), 2);
+}
+
+// An end step the phase was set back from and to again is one more: a duty made in between is over after it.
+TEST_F(CombatUndoAttackBonusTest, DutyMadeBetweenTwoEndStepsIsOverAfterTheSecond)
+{
+    startGame();
+    const Server_Card *altar = put(players[0], "Test Altar");
+    const Server_Card *creature = put(players[0], "Test Bear");
+    game->setActivePhase(Server_Game::END_PHASE);
+    game->setActivePhase(kMainTwo);
+    addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
+    ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
+    game->setActivePhase(Server_Game::END_PHASE);
+    ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 

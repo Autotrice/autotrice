@@ -501,6 +501,7 @@ static void endEffectStatic(Server_Game *game, int effectId, const QString &sour
     step.cardId = entry.sourceCardId;
     step.data.insert(QStringLiteral("ended"), true);
     step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
     step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
     if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory() &&
         game->lastResolveRecord().kind == ResolveRecord::Spell) {
