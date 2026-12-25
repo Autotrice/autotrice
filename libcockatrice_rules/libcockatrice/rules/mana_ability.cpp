@@ -64,6 +64,7 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
                                 allSymbols(tokens.mid(1)) && !ability.has(QStringLiteral("Amount"));
         if (plainCombo) {
             amountText = ability.param(QStringLiteral("Each")).trimmed();
+            out.singleColor = true;
         } else {
             out.unsupported << QStringLiteral("param:Mana.Each");
         }

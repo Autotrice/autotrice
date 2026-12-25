@@ -86,6 +86,7 @@ void applyUpgrades(Server_Game *game,
             ability.commanderIdentity = half->commanderIdentity;
             ability.chosenColor = half->chosenColor;
             ability.anyDifferent = half->anyDifferent;
+            ability.singleColor = half->singleColor;
             ability.doublePool = half->doublePool;
             ability.counted = half->counted;
             ability.count = half->count;
@@ -2329,6 +2330,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return r;
         } else if (choice.size() == amount) {
             picks = choice;
+            if (ability.singleColor && picks.count(picks.first()) != picks.size()) {
+                return refused(QStringLiteral("choose one colour for all %1 mana").arg(amount));
+            }
         } else if (choice.size() == 1 && !ability.anyDifferent) {
             picks = QStringList(amount, choice.first());
         } else {

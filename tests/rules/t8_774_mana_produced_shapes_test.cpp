@@ -26,6 +26,7 @@ TEST(T8774ManaEach, ComboWithEachIsACountedColourChoice)
     EXPECT_TRUE(mana.unsupported.isEmpty()) << mana.unsupported.join(' ').toStdString();
     EXPECT_TRUE(mana.counted);
     EXPECT_TRUE(mana.choose);
+    EXPECT_TRUE(mana.singleColor);
     EXPECT_EQ(mana.options, QStringLiteral("GW"));
     EXPECT_TRUE(manaAbilityReasons(script.faces[0], 0).isEmpty());
 }
