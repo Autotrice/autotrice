@@ -16962,6 +16962,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 {
     const Server_Game::ResolveUndoScope undoing(game);
     // Phase 1: check every precondition before mutating anything.
+    if (!record.undoBlockedBy.isEmpty()) {
+        return record.undoBlockedBy;
+    }
     if (const CombatAdvance *advance = record.advance.get()) {
         // #2967: the server moved on by itself after this resolve; the snapshot says whether that can be taken back.
         if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
@@ -17301,34 +17304,6 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
                 for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
                     leftIds.insert(it.key(), it.value());
-                }
-                // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again.
-                for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
-                    const QVariantMap data = entry.toMap();
-                    const int controllerId = data.value(QStringLiteral("player")).toInt();
-                    const int oldId = data.value(QStringLiteral("card")).toInt();
-                    Server_Player *holder = findLivePlayer(game, controllerId);
-                    Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-                    Server_Card *back =
-                        holderTable ? holderTable->getCard(ids.value({controllerId, oldId}, oldId)) : nullptr;
-                    if (!back) {
-                        continue;
-                    }
-                    EndStepDuty duty;
-                    duty.playerId = controllerId;
-                    duty.cardId = back->getId();
-                    duty.card = back;
-                    duty.action = data.value(QStringLiteral("action")).toInt();
-                    duty.condition = data.value(QStringLiteral("condition")).toInt();
-                    duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
-                    duty.conditionSourceCardId = data.value(QStringLiteral("conditionCard"), -1).toInt();
-                    duty.conditionSourceZoneChanges = data.value(QStringLiteral("conditionZc")).toInt();
-                    duty.source = data.value(QStringLiteral("source")).toString();
-                    duty.creatorId = data.value(QStringLiteral("creator")).toInt();
-                    duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
-                    duty.zoneChanges = back->getZoneChanges();
-                    duty.object = back;
-                    game->reinstateEndStepDuty(duty);
                 }
                 break;
             }
@@ -17700,6 +17675,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         redrawArrow(each.spell, findLivePlayer(game, each.drawerId), each.snap);
     }
     game->restoreEndedEffects(record, spellBack);
+    if (record.advance) {
+        combatadvance::putDiedBack(game, *record.advance, leftIds, ges);
+    }
 
     return {};
 }
@@ -18280,6 +18258,50 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             attOwner->cmdAttachCard(cmd, rc, ges);
             attCard->setTimestamp(savedTimestamp);
         }
+    }
+
+    const auto restoredCard = [&](int controllerId, int oldId) -> Server_Card * {
+        Server_Player *holder = findLivePlayer(game, controllerId);
+        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(restoredIds.value({controllerId, oldId}, oldId)) : nullptr;
+    };
+    // The temporary effects that ended with these permanents.
+    for (int i = int(step.buffsEnded.size()) - 1; i >= 0; --i) {
+        EndOfTurnBuff buff = step.buffsEnded.at(i).second;
+        if (Server_Card *back = restoredCard(buff.targetPlayerId, buff.targetCardId)) {
+            buff.targetCardId = back->getId();
+            if (buff.duration.kind == serverrules::Duration::Kind::Perpetual) {
+                buff.duration.card = back; // a token is a new object
+            }
+            game->insertEotBuffAt(step.buffsEnded.at(i).first, buff);
+        }
+    }
+    if (!step.buffsEnded.isEmpty()) {
+        serverrules::invalidateActiveEvalCache(game);
+    }
+    // D4: a permanent an end-step duty moved, or that had one when it left, gets the duty back.
+    for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
+        const QVariantMap data = entry.toMap();
+        const int controllerId = data.value(QStringLiteral("player")).toInt();
+        Server_Card *back = restoredCard(controllerId, data.value(QStringLiteral("card")).toInt());
+        if (!back) {
+            continue;
+        }
+        EndStepDuty duty;
+        duty.playerId = controllerId;
+        duty.cardId = back->getId();
+        duty.card = back;
+        duty.action = data.value(QStringLiteral("action")).toInt();
+        duty.condition = data.value(QStringLiteral("condition")).toInt();
+        duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
+        duty.conditionSourceCardId = data.value(QStringLiteral("conditionCard"), -1).toInt();
+        duty.conditionSourceZoneChanges = data.value(QStringLiteral("conditionZc")).toInt();
+        duty.source = data.value(QStringLiteral("source")).toString();
+        duty.creatorId = data.value(QStringLiteral("creator")).toInt();
+        duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
+        duty.zoneChanges = back->getZoneChanges();
+        duty.object = back;
+        game->reinstateEndStepDuty(duty);
     }
     return restoredIds;
 }
