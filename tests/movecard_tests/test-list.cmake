@@ -718,6 +718,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_335_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_338_effect_memory_remembered_and_imprinted_produc_p4_test
   t8_379_trigger_parameters_game_long_counter_p1_test
+  t8_688_continuous_effect_parameters_test
   t8_701_set_constraint_part_1_test
   t8_112_replacement_bodies_createtoken_test
   t8_125_extra_turn_with_a_delayed_trigger_at_test

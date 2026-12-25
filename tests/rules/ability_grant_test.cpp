@@ -194,10 +194,12 @@ TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
     EXPECT_TRUE(grantOf(discard).activatedOnly);
     EXPECT_TRUE(grantedCostPayable("2 Sac<1/Creature>"));
     EXPECT_TRUE(grantedCostPayable("T"));
-    // R6a: the grantor as the sacrifice is read (OriginalHost); two picks, untap symbol and counters are not.
+    // R6a: the grantor as the sacrifice is read (OriginalHost); two picks and putting counters are not.
     EXPECT_TRUE(grantedCostPayable("T Sac<1/OriginalHost/Blazing Torch>"));
     EXPECT_FALSE(grantedCostPayable("Sac<1/CARDNAME> Discard<1/Card>"));
-    EXPECT_FALSE(grantedCostPayable("3 Q"));
+    EXPECT_TRUE(grantedCostPayable("3 Q"));
+    EXPECT_TRUE(grantedCostPayable("SubCounter<2/SPORE>"));
+    EXPECT_FALSE(grantedCostPayable("SubCounter<1/CHARGE> SubCounter<1/SPORE>"));
     EXPECT_FALSE(grantedCostPayable("1 AddCounter<1/M1M1>"));
     const CardFace torch = lord("S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddAbility$ D\n"
                                 "SVar:D:AB$ Draw | Cost$ T Sac<1/OriginalHost/Torch> | NumCards$ 1\n");
