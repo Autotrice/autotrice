@@ -8,6 +8,7 @@
 #include "branch_spec.h"
 #include "cant_action_static.h"
 #include "cant_regenerate.h"
+#include "cast_number.h"
 #include "choose_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
@@ -1638,6 +1639,15 @@ static bool guardedWhenReached(const CardFace &face,
     const QString condition = conditionTextOf(ability);
     ScriptAbility current = ability;
     bool rememberedElsewhere = rememberedBefore; // another link remembers cards too
+    const bool remembersStep = [&ability] {
+        for (const auto &pair : ability.params) {
+            if (pair.first.startsWith(QLatin1String("Remember")) && pair.first != QLatin1String("RememberObjects") &&
+                pair.second.trimmed() == QLatin1String("True")) {
+                return true;
+            }
+        }
+        return false;
+    }();
     // Damage dealt by this resolve is tallied only after its steps (mirrors guardedeffect::rememberedTailOf).
     const bool damageCount = face.svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed())
                                  .contains(QLatin1String("DamageDone"));
@@ -1657,6 +1667,20 @@ static bool guardedWhenReached(const CardFace &face,
             continue;
         }
         rememberedElsewhere = rememberedElsewhere || tailRemembers;
+        // REFLEX-BOUND (mirrors guardedeffect::rememberedReadersBound): a guarded step that remembers cards records
+        // them only if it runs, so a later link may follow it only as a step bound to it: a reflexive trigger, or a
+        // name or copy step that asks nobody (guardedeffect::boundRememberedStep).
+        const bool boundCopy = current.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True") &&
+                               current.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        const QString nameList = current.param(QStringLiteral("ChooseFromList")).trimmed();
+        const bool boundKind =
+            current.api == QLatin1String("ImmediateTrigger") || (current.api == QLatin1String("Play") && boundCopy) ||
+            (current.api == QLatin1String("NameCard") && !nameList.isEmpty() && !nameList.contains(QLatin1Char(',')));
+        if (remembersStep && !ability.has(QStringLiteral("ConditionCheckSVar")) &&
+            !(boundKind && current.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+              current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card"))) {
+            return false;
+        }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
         bool standsAlone = !conditionTextOf(current).isEmpty();
         for (const char *key : {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "ScryNum",
@@ -2451,7 +2475,9 @@ void checkParams(const ScriptAbility &ability,
             // to the chooser, so it changes nothing when the caster alone chooses; several players choosing
             // secretly do not reveal together (their Defined$ form is refused above or by its own spec).
             const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-            if (value.trimmed() != QLatin1String("True") || chooser != QLatin1String("You")) {
+            // SECRET-NUMBERS: a group ChooseNumber is asked one private prompt each and revealed together.
+            const bool group = ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group;
+            if (value.trimmed() != QLatin1String("True") || (chooser != QLatin1String("You") && !group)) {
                 reasons.append(QStringLiteral("param:%1.Secretly").arg(ability.api));
             }
             continue;
@@ -3893,6 +3919,12 @@ void dropCostAnnounceReasons(const ScriptAbility &ability,
     if (ability.has(QStringLiteral("AnnounceType")) && announceTypeIsReadable(ability)) {
         drop(QStringLiteral("AnnounceType"));
     }
+    if (castNumberRange(ability)) {
+        // ANNOUNCED-NUMBER: the server asks for the number as the spell is cast (server_player openCastChoice).
+        drop(QStringLiteral("AnnounceType"));
+        drop(QStringLiteral("Min"));
+        drop(QStringLiteral("Max"));
+    }
 }
 
 /// What a single-target effect can target and where it moves things. Targets come from arrows,
@@ -4227,6 +4259,8 @@ struct ChainFlow
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
+    /// as `!earlier.isEmpty()`, passing over `RememberDrawn$` draws (a remembered draw may follow those)
+    bool changedBesidesRememberedDraws = false;
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
     /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The
@@ -4475,8 +4509,11 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
             link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
             link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
+        // A later draw may remember too: the server takes its cards from under the ones already planned, and its own
+        // chain is checked by this function again. Which draws get replaced is board state: the server leaves a draw
+        // by hand only when a replacement body may have changed that player's library earlier.
         if (!link.isValid() || !(followers.contains(link.api) || ifNoneDrawn) ||
-            link.has(QStringLiteral("RememberDrawn"))) {
+            (link.has(QStringLiteral("RememberDrawn")) && link.api != QLatin1String("Draw"))) {
             return false;
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
@@ -4499,7 +4536,7 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         for (const auto &[key, value] : link.params) {
             const QString text = value.trimmed();
             if (key == QLatin1String("ClearRemembered") || key == QLatin1String("SubAbility") ||
-                key.endsWith(QLatin1String("Description"))) {
+                key == QLatin1String("RememberDrawn") || key.endsWith(QLatin1String("Description"))) {
                 continue;
             }
             if (link.api == QLatin1String("Discard") && key == QLatin1String("DiscardValid") &&
@@ -4566,6 +4603,11 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     }
     // BID-LIFE: the high bidder is the remembered player of the BidSubAbility$ chain (bid_life_expand.h).
     if (ability.api == QLatin1String("BidLife")) {
+        base.remembersPlayers = true;
+    }
+    // SECRET-NUMBERS: RememberHighest$ leaves the highest choosers remembered (secret_number_expand.h).
+    if (ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group &&
+        ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
         base.remembersPlayers = true;
     }
     return base;
@@ -4682,7 +4724,7 @@ void checkChain(const CardFace &face,
     }
     reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
-        ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
+        ((flow.changedBesidesRememberedDraws && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
     // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
@@ -4995,6 +5037,10 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
         flow.earlier = ability.api.toLower();
     }
+    if (ability.api != QLatin1String("TargetOnly") && ability.api != QLatin1String("Cleanup") &&
+        !(ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")))) {
+        flow.changedBesidesRememberedDraws = true;
+    }
     if (flow.onlySelfPowerCounters && !linkfacts::Writes::isNeutral(ability.api)) {
         bool literal = false;
         ability.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&literal);
@@ -5190,6 +5236,47 @@ void checkChain(const CardFace &face,
             ChainFlow subFlow = flowAfterLink(flow, ability);
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                        depth + 1, triggerScope);
+            flow.writes.merge(subFlow.writes);
+        }
+    }
+    if (ability.api == QLatin1String("ChooseNumber") && ChooseNumberSpec::parse(ability).group) {
+        // SECRET-NUMBERS: the results are spliced after the choice (secret_number_expand.h). A per-player result runs
+        // as a RepeatEach pass over its chooser, who is the remembered player and whose number is
+        // `Count$ChosenNumber`; Matched / Unmatched run once.
+        CardFace numberedFace = face;
+        numberedFace.svars = secretNumberSvars(face.svars);
+        const ChainFlow before = flow;
+        for (const QString &key : {QStringLiteral("MatchedAbility"), QStringLiteral("UnmatchedAbility"),
+                                   QStringLiteral("ChooseNumberSubAbility"), QStringLiteral("Highest"),
+                                   QStringLiteral("Lowest"), QStringLiteral("NotLowest")}) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            const bool once = key.endsWith(QLatin1String("MatchedAbility")) || key == QLatin1String("UnmatchedAbility");
+            const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(name));
+            if (subLink.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:ChooseNumber.targetedSub"));
+            }
+            const ScriptAbility checkedLink =
+                once ? subLink
+                     : ScriptAbility::parse(
+                           QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(name));
+            int subTargeted = targeted;
+            bool subChosen = playerChosen;
+            ChainFlow subFlow = flowAfterLink(before, ability);
+            checkChain(once ? face : numberedFace, checkedLink, reasons, subTargeted, subChosen, subFlow, depth + 1,
+                       triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = subFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = subFlow.board;
+            }
             flow.writes.merge(subFlow.writes);
         }
     }
@@ -8671,6 +8758,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:RepeatedCost.cost"));
+            }
+        } else if (entry.family == QLatin1String("AnnouncedCost")) {
+            // ANNOUNCED-COST: written by CardScript::parse; asked as the spell is cast and paid with it (CostPayer).
+            entry.recognised = true;
+            if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:AnnouncedCost.cost"));
             }
         } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
             // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;

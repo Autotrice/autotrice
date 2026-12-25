@@ -1777,9 +1777,13 @@ void fillCombatRelations(rules::CardFacts &facts,
             const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
             bool dealt = false;
             bool dealtOpp = false;
+            bool dealtCombatYou = false;
             for (const rules::TurnDamageEvent &event : history->damageEvents) {
                 if (event.amount <= 0 || event.source != cardKey || event.recipientPlayerId < 0) {
                     continue;
+                }
+                if (event.combat && event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealtCombatYou = true;
                 }
                 if (event.recipientPlayerId == youPlayer->getPlayerId()) {
                     dealt = true;
@@ -1794,6 +1798,10 @@ void fillCombatRelations(rules::CardFacts &facts,
             if (dealt || !history->damageTruncated) {
                 facts.dealtDamageToYouKnown = true;
                 facts.dealtDamageToYou = dealt;
+            }
+            if (dealtCombatYou || !history->damageTruncated) {
+                facts.dealtCombatDamageToYouKnown = true;
+                facts.dealtCombatDamageToYouThisTurn = dealtCombatYou;
             }
         }
     }
@@ -3230,6 +3238,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;
                 facts.dealtCombatDamageToCreatureKnown = !history->combatDamageRecipientUnknown;
                 facts.dealtCombatDamageToCreatureThisTurn = history->combatDamageToCreatureBy.contains(damageKey);
+                // The same record narrowed to a player recipient (`dealtCombatDamageThisTurn Player`).
+                facts.dealtCombatDamageToPlayerKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (event.combat && event.amount > 0 && event.recipientPlayerId >= 0 && event.source == damageKey) {
+                        facts.dealtCombatDamageToPlayerThisTurn = true;
+                        break;
+                    }
+                }
             }
         }
         bool attachmentsKnown = true;

@@ -589,9 +589,9 @@ inline bool selectorSurvivesMove(const QString &selector)
 /// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
-    static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|Foretold|"
-                       "wasCastFromExile|Adamant)(\\b|[.])"));
+    static const QRegularExpression castFixed(QStringLiteral(
+        "^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|TimesCostRepeated|AnnouncedNumber|Foretold|"
+        "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 

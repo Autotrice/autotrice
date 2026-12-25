@@ -53,14 +53,17 @@ struct AltCastSpec
         Multikicker,  ///< `Multikicker:<cost>`: optional additional cost, any number of times
         RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
                       ///< additional cost, any number of times, that is not kicker
-        Buyback,      ///< `Buyback:<cost>`: optional additional cost; returns to hand
-        Replicate,    ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
-        Madness,      ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,        ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
-                      ///< `Megamorph:<cost>` is this kind with `megamorph` set
-        Disguise,     ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
-        Foretell,     ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
-        Miracle,      ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
+        /// `AnnouncedCost:<cost>` (written by CardScript::parse, one line per announced count): paid as many times as
+        /// the caster announced for that line while casting (Server_Card announced counts).
+        AnnouncedCost,
+        Buyback,   ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate, ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
+        Madness,   ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
+        Morph,     ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+                   ///< `Megamorph:<cost>` is this kind with `megamorph` set
+        Disguise,  ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
+        Foretell,  ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
+        Miracle,   ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,     ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
                    ///< damage
         Surge,     ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
