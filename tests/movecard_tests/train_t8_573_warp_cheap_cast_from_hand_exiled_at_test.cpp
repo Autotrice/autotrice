@@ -438,6 +438,7 @@ TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
     ASSERT_TRUE(in(p, ZoneNames::EXILE, card));
     EXPECT_TRUE(mayCastFromExile(p, card)) << "a later turn";
 
+    game->setActivePhase(3);
     move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
     EXPECT_TRUE(pay(p, card, false, 4).paid());
     EXPECT_EQ(pool(p, "w"), 0) << "the normal {3}{W}";
