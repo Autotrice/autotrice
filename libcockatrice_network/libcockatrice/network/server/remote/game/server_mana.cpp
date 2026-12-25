@@ -98,10 +98,10 @@ void applyUpgrades(Server_Game *game,
     }
 }
 
-QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
-                                          const rules::CardScriptLibrary &library,
-                                          const Server_Card *card,
-                                          const rules::CardFace &face)
+QList<rules::ManaAbility> everyManaAbilityOf(Server_Game *game,
+                                             const rules::CardScriptLibrary &library,
+                                             const Server_Card *card,
+                                             const rules::CardFace &face)
 {
     const AbilityLoss loss =
         (game && game->getAutomateCardEffects()) ? abilityLossOf(game, library, card) : AbilityLoss{};
@@ -174,6 +174,24 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
         rebuilt.insert(insertAt + i, basics[i]);
     }
     return rebuilt;
+}
+
+/// The abilities usable from the zone @p card is in: an `ActivationZone$` ability only from that zone, every other
+/// one anywhere but the hand and graveyard.
+QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          const rules::CardFace &face)
+{
+    const Server_CardZone *zone = card->getZone();
+    const QString name = zone ? zone->getName() : QString();
+    const QString here = name == ZoneNames::HAND    ? QStringLiteral("Hand")
+                         : name == ZoneNames::GRAVE ? QStringLiteral("Graveyard")
+                                                    : QString();
+    QList<rules::ManaAbility> result = everyManaAbilityOf(game, library, card, face);
+    const auto elsewhere = [&here](const rules::ManaAbility &ability) { return ability.activationZone != here; };
+    result.erase(std::remove_if(result.begin(), result.end(), elsewhere), result.end());
+    return result;
 }
 
 bool isGranted(const rules::ManaAbility &ability)
@@ -1864,6 +1882,22 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                            true);
         }
     }
+    if (!ability.activationZone.isEmpty()) {
+        // The cost exiles the card from the hand or graveyard: refuse when a replacement is about.
+        Server_Player *owner = nullptr;
+        const QString ownerProblem = effectsupport::findOwner(game, card, player, owner);
+        if (!ownerProblem.isEmpty()) {
+            return refused(ownerProblem, true);
+        }
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
+                                       ability.activationZone, QStringLiteral("Exile"));
+        if (verdict.blocker || verdict.redirector) {
+            return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
+                               .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                           true);
+        }
+    }
     // MANA-SAC: a `Sac<1/Valid>` cost sacrifices a permanent the player picks. Checked before any colour is asked:
     // with nothing to sacrifice, or a pick that can't go, the tap is refused; without a pick, the candidates are
     // sent once everything else is settled (below).
@@ -2572,6 +2606,15 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.tappedIds.append(tapPick->getId());
         record.tappedNames.append(tapPick->getName());
     }
+    if (!ability.activationZone.isEmpty()) {
+        // The source itself is exiled: recorded like a picked card, so apply() moves it and undo puts it back.
+        ManaRecord::AltExiled self;
+        self.cardId = card->getId();
+        self.slot = int(card->getZone()->getCards().indexOf(card));
+        self.name = card->getName();
+        self.fromGrave = ability.activationZone == QLatin1String("Graveyard");
+        record.altExiled.append(self);
+    }
     for (Server_Card *picked : std::as_const(cardPickChosen)) {
         // MANA-COST-PICK: the cards move in apply(); the record says where each came from so undo puts it back.
         const bool discard = ability.cardPick.kind == QLatin1String("Discard");
@@ -3115,7 +3158,11 @@ QString ManaTapper::undo(
                 return problem;
             }
         }
-        if (!record.sacrificed || record.sacrificedCardId >= 0) {
+        // An `ActivationZone$` cost exiled the source itself: the exile check below covers it.
+        const bool selfExiled =
+            std::any_of(record.altExiled.cbegin(), record.altExiled.cend(),
+                        [&record](const ManaRecord::AltExiled &e) { return e.cardId == record.cardId; });
+        if (!selfExiled && (!record.sacrificed || record.sacrificedCardId >= 0)) {
             // MANA-SAC: another permanent was sacrificed; the source itself is still there (and untaps).
             Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
             if (!card || card->getName() != record.cardName) {

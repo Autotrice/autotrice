@@ -990,6 +990,45 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
     return true;
 }
 
+/// Stands for a comma that belongs to a name (`namedToothy\, Imaginary Friend`, a sentence keyword) while a
+/// selector is split into alternatives.
+constexpr QChar kEscapedComma = QChar(0x1F);
+
+/// SENTENCE-KW: a keyword that is a whole rules sentence starts like this (Musician's `Keywords$ At the beginning of
+/// your upkeep, ...`), and `with` / `without` it names it with its commas.
+constexpr QLatin1String kSentenceKeywordStart("At the beginning of ");
+
+/// Keeps a sentence keyword's commas out of the alternative split: from the sentence to the next `+`. A comma of the
+/// sentence is prose, followed by a space and a lower case word. Any other comma may start another alternative
+/// (`...,Creature`), so the form is refused (false) and that sentence is left as written.
+bool protectSentenceKeywords(QString &text)
+{
+    bool readable = true;
+    const QString marker = QLatin1String("with");
+    for (qsizetype at = text.indexOf(kSentenceKeywordStart); at >= 0;
+         at = text.indexOf(kSentenceKeywordStart, at + 1)) {
+        if (!text.left(at).endsWith(marker) && !text.left(at).endsWith(marker + QLatin1String("out"))) {
+            continue;
+        }
+        QList<qsizetype> commas;
+        bool prose = true;
+        for (qsizetype i = at; i < text.size() && text.at(i) != QLatin1Char('+'); ++i) {
+            if (text.at(i) == QLatin1Char(',')) {
+                commas.append(i);
+                prose = prose && i + 2 < text.size() && text.at(i + 1) == QLatin1Char(' ') && text.at(i + 2).isLower();
+            }
+        }
+        if (!prose) {
+            readable = false;
+            continue;
+        }
+        for (const qsizetype i : std::as_const(commas)) {
+            text[i] = kEscapedComma;
+        }
+    }
+    return readable;
+}
+
 /// `withFlying` / `withoutFlying`: the keyword and whether it is negated. Counter and other
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
@@ -999,6 +1038,14 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
     static const QString enchantPrefix = QStringLiteral("hasKeywordEnchant:");
     static const QString landwalkPrefix = QStringLiteral("hasKeywordLandwalk:");
     negated = false;
+    static const QRegularExpression sentence(QStringLiteral("^with(out)?(") + kSentenceKeywordStart +
+                                             QStringLiteral(".+)$"));
+    const QRegularExpressionMatch whole = sentence.match(prop);
+    if (whole.hasMatch()) {
+        negated = !whole.captured(1).isEmpty();
+        keyword = whole.captured(2).replace(kEscapedComma, QLatin1Char(','));
+        return true;
+    }
     if (prop.startsWith(enchantPrefix) && prop.size() > enchantPrefix.size()) {
         keyword = QStringLiteral("Enchant:") + prop.mid(enchantPrefix.size());
         return true;
@@ -1100,9 +1147,6 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
     }
     return card.keywordsIncomplete ? Match::Unknown : Match::No;
 }
-
-/// Stands for an escaped comma (`\,`) in a card name while a selector is split into alternatives.
-constexpr QChar kEscapedComma = QChar(0x1F);
 
 /// `namedFoo`: the card's name is "Foo". Returns false when @p prop is not that form.
 bool parseNamedProp(const QString &prop, QString &name)
@@ -2898,7 +2942,10 @@ ValidSelector ValidSelector::parse(const QString &text,
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
     // name is read, so it does not split the alternatives.
-    const QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    if (!protectSentenceKeywords(unsplit)) {
+        selector.unsupported.append(selector.source);
+    }
     for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
