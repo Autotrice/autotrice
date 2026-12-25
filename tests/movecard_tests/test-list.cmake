@@ -742,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_557_flash_for_a_price_mayflashcost_mayflashsac_test
   t8_561_required_extra_cost_reveal_and_behold_options_test
   t8_666_piles_over_valid_cards_test
+  t8_673_announced_choices_on_cast_test
   t8_682_choice_values_and_candidate_lists_test
   t8_705_static_modifiers_test
   t8_676_readers_of_remembered_and_sacrificed_objects_test

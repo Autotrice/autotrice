@@ -209,6 +209,8 @@ public:
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
             copy->setTimesCostRepeated(original->getTimesCostRepeated());
+            copy->setAnnouncedNumber(original->getAnnouncedNumber()); // CR 707.10: choices made on cast are copied
+            copy->setAnnouncedCounts(original->getAnnouncedCounts());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());

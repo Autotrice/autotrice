@@ -467,6 +467,10 @@ struct CardRulesState
     /// 17b: the `K:AlternateAdditionalCost` option the caster chose at cast (index into
     /// rules::ExtraCostChoice::options), asked with the modes; -1 when not chosen. Z, R, U as castModes.
     int extraCostChoice = -1;
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST (CR 601.2b): the number (-1: not asked) and the additional-cost counts the
+    /// caster announced while casting. Z, R, U as castModes.
+    int announcedNumber = -1;
+    QList<int> announcedCounts;
     /// SPLICE (CR 702.46), server-only: the ids of the cards spliced onto this spell at cast, and whether the offer
     /// was answered (an empty list is a real "no splice"). The cards stay in hand. Z: as castModes; R: no (the
     /// annotation names them); U: yes (whole-struct snapshot; the cards never move, so undoing the cast restores it).
@@ -1245,6 +1249,23 @@ public:
     void setExtraCostChoice(int index)
     {
         rules.extraCostChoice = index;
+    }
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: see CardRulesState::announcedNumber.
+    int getAnnouncedNumber() const
+    {
+        return rules.announcedNumber;
+    }
+    void setAnnouncedNumber(int value)
+    {
+        rules.announcedNumber = value;
+    }
+    const QList<int> &getAnnouncedCounts() const
+    {
+        return rules.announcedCounts;
+    }
+    void setAnnouncedCounts(const QList<int> &counts)
+    {
+        rules.announcedCounts = counts;
     }
     /// SPLICE: the cards spliced onto this spell at cast (empty: none), and whether the offer was answered.
     const QList<int> &getSplicedCardIds() const

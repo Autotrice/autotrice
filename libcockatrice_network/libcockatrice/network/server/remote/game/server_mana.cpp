@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -7065,6 +7066,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else {
                 costProblems << QStringLiteral("cost:kicker");
             }
+        }
+    }
+    if (spellFace && !spell->isOfferedAbility() && !spell->isOfferedTrigger() && costProblems.isEmpty() &&
+        !request.hasCost) {
+        // ANNOUNCED-COST: each additional cost as often as the caster announced while casting.
+        const QList<rules::AnnouncedCost> announced = rules::announcedCosts(*spellFace);
+        const QList<int> counts = spell->getAnnouncedCounts();
+        if (counts.size() == announced.size()) {
+            for (int i = 0; i < announced.size(); ++i) {
+                if (counts.at(i) > 0) {
+                    cost = cost.plus(announced.at(i).cost, counts.at(i));
+                }
+            }
+        } else if (!request.preview) {
+            result.issues << QStringLiteral("announce how often each additional cost is paid first");
+            costProblems << QStringLiteral("cost:announce");
         }
     }
     if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost && !result.kickCharged) {
