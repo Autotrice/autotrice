@@ -45,13 +45,13 @@ TEST(PlayerFiltersAndCounts, TriggeredEachExistingCounterOnAPermanentOrPlayerIsR
     EXPECT_FALSE(anyReason(s, QStringLiteral("valid:Player")));
 }
 
-TEST(PlayerFiltersAndCounts, PickedExistingCounterOnAPlayerStaysManual)
+TEST(PlayerFiltersAndCounts, PickedExistingCounterOnAPermanentOrPlayerIsRead)
 {
-    // Without EachExistingCounter$ the caster picks one kind; the player branch reads only the each-kind form.
+    // Without EachExistingCounter$ the caster picks one of the kinds already there (t8-621).
     const FaceSupport s = check("Name:T\nManaCost:3\nTypes:Artifact\n"
                                 "A:AB$ PutCounter | Cost$ 3 T | ValidTgts$ Permanent,Player | CounterType$ "
                                 "ExistingCounter | CounterNum$ 1\n");
-    EXPECT_TRUE(anyReason(s, QStringLiteral("valid:Player")));
+    EXPECT_FALSE(anyReason(s, QStringLiteral("valid:Player")));
 }
 
 TEST(PlayerFiltersAndCounts, FixedKindOnAPermanentOrPlayerStaysManual)

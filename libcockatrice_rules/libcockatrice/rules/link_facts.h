@@ -599,7 +599,8 @@ inline bool castFixedCount(const QString &text)
 /// cards looked at ...). It is part of the offer's record, not of the board, so no link of the resolve changes it.
 inline bool eventFixedCount(const QString &text)
 {
-    return text.trimmed().startsWith(QLatin1String("TriggerCount$"));
+    return text.trimmed().startsWith(QLatin1String("TriggerCount$")) ||
+           text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
