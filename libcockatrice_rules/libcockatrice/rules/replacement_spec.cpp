@@ -2454,6 +2454,71 @@ static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, Replac
     return ok && out.add <= 1000;
 }
 
+/// The `Plus.N` amount of a `DB$ ReplaceEffect | VarName$ <name> | VarValue$ ReplaceCount$<name>/Plus.N` body, or 0.
+static int parseReplaceCountPlus(const CardFace &face, const ScriptAbility &body, const QString &name)
+{
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != name) {
+        return 0;
+    }
+    QString value = body.param(QStringLiteral("VarValue")).trimmed();
+    if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+        value = face.svars.value(value).trimmed();
+    }
+    const QString prefix = QStringLiteral("ReplaceCount$%1/Plus.").arg(name);
+    if (!value.startsWith(prefix)) {
+        return 0;
+    }
+    bool ok = false;
+    const int add = value.mid(prefix.size()).toInt(&ok);
+    return ok && add >= 1 && add <= 1000 ? add : 0;
+}
+
+/// A permanent's line adding to its controller's connive, spell copy or scry (see @ref ReplacementSpec::eventBonus).
+/// Returns the kind it makes, or Unsupported for any other form.
+static ReplacementSpec::Kind parseEventBonus(const CardFace &face, const ScriptAbility &r, int &out)
+{
+    const bool connive = r.api == QLatin1String("Connive");
+    const bool copy = r.api == QLatin1String("CopySpell");
+    if (r.kind != QLatin1String("Event") || (!connive && !copy && r.api != QLatin1String("Scry"))) {
+        return ReplacementSpec::Unsupported;
+    }
+    QSet<QString> lineKeys = {"Event", "ActiveZones", "ReplaceWith", "Description"};
+    lineKeys.insert(connive ? QStringLiteral("ValidCard") : QStringLiteral("ValidPlayer"));
+    if (copy) {
+        lineKeys.insert(QStringLiteral("ValidSpell"));
+    }
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return ReplacementSpec::Unsupported;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    if (connive) {
+        static const QSet<QString> drawKeys = {"SubAbility"};
+        static const QSet<QString> tailKeys = {"Defined"};
+        const ScriptAbility tail =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Creature.YouCtrl") || !body.isValid() ||
+            body.kind != QLatin1String("DB") || body.api != QLatin1String("Draw") || !onlyKeys(body, drawKeys) ||
+            !tail.isValid() || tail.kind != QLatin1String("DB") || tail.api != QLatin1String("Connive") ||
+            !onlyKeys(tail, tailKeys) ||
+            tail.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
+            return ReplacementSpec::Unsupported;
+        }
+        out = 1;
+        return ReplacementSpec::ConniveDrawLine;
+    }
+    if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        (copy && r.param(QStringLiteral("ValidSpell")).trimmed() != QLatin1String("Spell"))) {
+        return ReplacementSpec::Unsupported;
+    }
+    out = parseReplaceCountPlus(face, body, copy ? QStringLiteral("Amount") : QStringLiteral("Num"));
+    if (out == 0) {
+        return ReplacementSpec::Unsupported;
+    }
+    return copy ? ReplacementSpec::CopySpellAmountLine : ReplacementSpec::ScryAmountLine;
+}
+
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
 /// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
 static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
@@ -4444,6 +4509,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Destroy", MoveEvent},
         {"Discard", MoveEvent},
         {"DamageDone", DamageEvent},
+        {"Connive", ConniveEvent},
+        {"CopySpell", CopySpellEvent},
+        {"Scry", ScryEvent},
         {"GainLife", LifeGainEvent},
         {"LifeReduced", LifeLossEvent},
         {"LoseLife", LifeLossEvent},
@@ -4652,6 +4720,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseMillAmount(face, line, spec.millAmount)) {
         spec.kind = MillAmountLine;
+        return spec;
+    }
+
+    if (const Kind kind = parseEventBonus(face, line, spec.eventBonus); kind != Unsupported) {
+        spec.kind = kind;
         return spec;
     }
 
