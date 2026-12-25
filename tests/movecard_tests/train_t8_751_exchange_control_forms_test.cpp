@@ -72,3 +72,22 @@ TEST(ExchangeControlForms, RememberedWithTargetCountStaysManual)
         "Name:Test Swap\nManaCost:1\nTypes:Sorcery\nA:SP$ ExchangeControl | Defined$ Remembered | TargetMin$ 2\n"));
     EXPECT_TRUE(anyContains(reasons, QStringLiteral("shape:noTarget"))) << reasons.join(", ").toStdString();
 }
+
+TEST(ExchangeControlForms, ChooseCardAfterExchangeControlStaysManual)
+{
+    // Juxtapose shape: the artifact picks follow the creature swap, so they would be planned against the old
+    // controllers (CR 608.2c); the resolve does not pause for them, so the chain stays manual.
+    const QStringList reasons = faceReasons(QStringLiteral(
+        "Name:Test Juxtapose\nManaCost:no cost\nTypes:Vanguard\n"
+        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ ChooseYou | "
+        "TriggerDescription$ x\n"
+        "SVar:ChooseYou:DB$ ChooseCard | Choices$ Creature.YouCtrl | Amount$ 1 | AtRandom$ True | "
+        "RememberChosen$ True | SubAbility$ ChooseOpp\n"
+        "SVar:ChooseOpp:DB$ ChooseCard | Choices$ Creature.OppCtrl | Amount$ 1 | AtRandom$ True | "
+        "RememberChosen$ True | SubAbility$ DBExchangeCreature\n"
+        "SVar:DBExchangeCreature:DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBClear\n"
+        "SVar:DBClear:DB$ Cleanup | ClearRemembered$ True | SubAbility$ ChooseArtifactYou\n"
+        "SVar:ChooseArtifactYou:DB$ ChooseCard | Choices$ Artifact.YouCtrl | Amount$ 1 | AtRandom$ True | "
+        "RememberChosen$ True\n"));
+    EXPECT_TRUE(anyContains(reasons, QStringLiteral("prompt:after-"))) << reasons.join(", ").toStdString();
+}
