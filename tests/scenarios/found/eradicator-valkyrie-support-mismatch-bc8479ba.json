@@ -1,0 +1,187 @@
+{
+    "cards": [
+        "Plains",
+        "Eradicator Valkyrie",
+        "Island",
+        "Mountain",
+        "Swamp",
+        "Forest"
+    ],
+    "name": "eradicator-valkyrie-support-mismatch-bc8479ba",
+    "origin": "found by sim_runner --probe-card \"Eradicator Valkyrie\" --policy first --seed 1: support_mismatch (ability 0 \"1 B Sac<1/Creature>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Eradicator Valkyrie"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 20
+    },
+    "steps": [
+        {
+            "card": "Eradicator Valkyrie",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Eradicator Valkyrie",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 2,
+                "w": 2
+            }
+        },
+        {
+            "card": "Eradicator Valkyrie",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Eradicator Valkyrie",
+            "do": "resolve"
+        },
+        {
+            "card": "Swamp#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Eradicator Valkyrie",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "bc8479ba support_mismatch (Eradicator Valkyrie): ability \" B Sac</Creature>\" refused, code"
+}

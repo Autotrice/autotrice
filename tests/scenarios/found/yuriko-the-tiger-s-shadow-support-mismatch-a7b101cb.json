@@ -1,0 +1,174 @@
+{
+    "cards": [
+        "Mountain",
+        "Yuriko, the Tiger's Shadow",
+        "Plains",
+        "Swamp",
+        "Forest",
+        "Island"
+    ],
+    "name": "yuriko-the-tiger-s-shadow-support-mismatch-a7b101cb",
+    "origin": "found by sim_runner --probe-card \"Yuriko, the Tiger's Shadow\" --policy first --seed 1: support_mismatch (ability 0 \"U B Return<1/Creature.attacking+unblocked/an unblocked attacker you control>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Yuriko, the Tiger's Shadow"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Yuriko, the Tiger's Shadow",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Yuriko, the Tiger's Shadow",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Yuriko, the Tiger's Shadow",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Yuriko, the Tiger's Shadow",
+            "do": "resolve"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Yuriko, the Tiger's Shadow",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "a7b101cb support_mismatch (Yuriko, the Tiger's Shadow): ability \"U B Return</Creature.attacking+unblocked/an unblocked attacker you control>\" refused, code"
+}

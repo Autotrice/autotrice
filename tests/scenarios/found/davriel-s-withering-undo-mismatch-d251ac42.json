@@ -1,0 +1,151 @@
+{
+    "cards": [
+        "Swamp",
+        "Grizzly Bears",
+        "Mountain",
+        "Davriel's Withering",
+        "Forest",
+        "Island",
+        "Plains"
+    ],
+    "name": "davriel-s-withering-undo-mismatch-d251ac42",
+    "origin": "found by sim_runner --probe-card \"Davriel's Withering\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Davriel's Withering did not restore the state:\n  + (extra) A.grave#0 goo.gle/debugonly    id: 0 name: \"Davriel\\'s Withering\" x: 0 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Davriel's Withering"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "hand": [],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Davriel's Withering",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Davriel's Withering",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Davriel's Withering",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Davriel's Withering",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve",
+            "expect": {
+                "matches_snapshot": "before-2"
+            }
+        }
+    ],
+    "xfail": "d251ac42 undo_mismatch (Davriel's Withering): undo probe: undo-resolve of Davriel's Withering did not restore the state: + (extra) A.grave id: name: \"Davriel\\'s Withering\" x: y: tapped: false ...",
+    "note": "#2863: the resolve and the state-based actions after it are two undo entries. The SBA entry is credited to B (whose creature died), so A's first undo only asks B to approve and the second is refused. Expected to pass once the SBA entry belongs to the player whose command caused it."
+}

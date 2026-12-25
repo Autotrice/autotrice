@@ -1,0 +1,120 @@
+{
+  "name": "issue-2917-vesuvan-undo-face-down",
+  "origin": "#2917: Vesuvan Shapeshifter copies a 3/3 as it is turned face up; its granted upkeep trigger turns it face down (ending the copy); undoing that must bring the 3/3 copy back, not a plain 0/0. Backslide cannot stand in: a copy of a 3/3 has no morph, so it is no legal target",
+  "cards": [
+    "Vesuvan Shapeshifter",
+    "Hill Giant",
+    "Island"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Vesuvan Shapeshifter"
+      ],
+      "battlefield": [
+        "Island",
+        "Island",
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Vesuvan Shapeshifter",
+      "from": "hand",
+      "to": "battlefield",
+      "face_down": true,
+      "ui": "play it face down (morph)"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Island",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "flip",
+      "card": "Vesuvan Shapeshifter",
+      "ui": "turn it face up (morph cost {1}{U} from the pool)"
+    },
+    {
+      "by": "A",
+      "do": "answer_prompt",
+      "pick": [
+        "Hill Giant"
+      ],
+      "expect": {
+        "cards": [
+          {
+            "name": "Vesuvan Shapeshifter",
+            "zone": "battlefield",
+            "pt": "3/3"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "next_turn"
+    },
+    {
+      "by": "B",
+      "do": "next_turn"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "untap"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "upkeep",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Vesuvan Shapeshifter"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Vesuvan Shapeshifter"
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "what": "resolve",
+      "expect": {
+        "cards": [
+          {
+            "name": "Vesuvan Shapeshifter",
+            "zone": "battlefield",
+            "pt": "3/3"
+          }
+        ]
+      }
+    }
+  ],
+  "xfail": "#2917: the upkeep trigger the copy grants is never offered (offers are empty at A's upkeep), so the face-down and its undo are unreachable here; the undo bug itself is untested"
+}

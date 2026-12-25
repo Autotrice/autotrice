@@ -1,0 +1,84 @@
+{
+  "name": "issue-2837-phytohydra-furnace",
+  "origin": "#2837: Phytohydra under Furnace of Rath, hit by a 3-power blocker/attacker. The damage becomes +1/+1 counters (doubled to 6, so a 7/7), it is not dealt as damage (fails on develop since #2823; guards the fix in PR #2899)",
+  "cards": [
+    "Phytohydra",
+    "Furnace of Rath",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Phytohydra",
+          "ready": true
+        },
+        "Furnace of Rath"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "declare_blocker",
+      "card": "Phytohydra",
+      "attacker": "Hill Giant",
+      "attacker_owner": "B"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "B",
+      "do": "deal_combat_damage",
+      "expect": {
+        "cards": [
+          {
+            "name": "Phytohydra",
+            "zone": "battlefield",
+            "damage": 0,
+            "pt": "7/7"
+          }
+        ]
+      }
+    }
+  ]
+}

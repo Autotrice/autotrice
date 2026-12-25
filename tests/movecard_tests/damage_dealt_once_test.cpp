@@ -400,8 +400,14 @@ TEST_F(DamageDealtOnceTest, OneOfferPerSourceForAWatcherOfAllYourCreatures)
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
-    ASSERT_EQ(mine.size(), 2);
-    EXPECT_EQ(mine[0]->getOfferedEventAmount() + mine[1]->getOfferedEventAmount(), 6);
+    // G1a: the two sources' triggers share one offer token, one member per source.
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(mine[0]->getOfferCount(), 2);
+    int total = mine[0]->getOfferedEventAmount();
+    for (const OfferedMember &member : mine[0]->getOfferedQueue()) {
+        total += member.event.amount;
+    }
+    EXPECT_EQ(total, 6);
 }
 
 TEST_F(DamageDealtOnceTest, UndoRemovesTheOffersAndRestoresLife)
