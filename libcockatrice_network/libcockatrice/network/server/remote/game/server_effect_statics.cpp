@@ -66,6 +66,43 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
     }
 }
 
+const Server_Card *liveDelayedSource(Server_Game *game, const EffectStatic &entry)
+{
+    if (!entry.sourceCard || (entry.sourceRecorded && entry.sourceObject.isNull())) {
+        return nullptr;
+    }
+    const Server_Card *card = findCardByObject(game, entry.sourceCard);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return nullptr;
+    }
+    return entry.lkiZoneChanges < 0 || card->getZoneChanges() == entry.lkiZoneChanges ? card : nullptr;
+}
+
+void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library, EffectStatic &entry)
+{
+    if (!entry.delayed) {
+        return;
+    }
+    if (entry.lkiZoneChanges >= 0) {
+        // Stamped already: only the same object still on the battlefield updates it.
+        const Server_Card *card = liveDelayedSource(game, entry);
+        if (!card) {
+            return;
+        }
+    }
+    const Server_Card *card = entry.sourceCard ? findCardByObject(game, entry.sourceCard) : nullptr;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return;
+    }
+    const rules::CardFacts facts = factsOf(library, card, true, true);
+    entry.lkiZoneChanges = card->getZoneChanges();
+    entry.lkiPower = facts.powerKnown ? std::optional<int>(facts.power) : std::nullopt;
+    entry.lkiToughness = facts.powerKnown ? std::optional<int>(facts.toughness) : std::nullopt;
+    entry.lkiCounters = facts.countersKnown ? std::optional<QMap<QString, int>>(facts.counters) : std::nullopt;
+}
+
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object)
 {
     return object.recorded && object.object.isNull() ? nullptr : findCardByObject(game, object.card);
