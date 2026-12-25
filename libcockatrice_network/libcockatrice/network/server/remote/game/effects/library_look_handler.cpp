@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -1047,6 +1048,38 @@ public:
                         }
                     }
                 }
+                // `ForEachColorPair$` / `WithDifferentPowers$`: what the cards taken must be like as a set.
+                rules::SetConstraint constraint;
+                constraint.onePerColorPair = link.has(QStringLiteral("ForEachColorPair"));
+                constraint.differentPowers = link.has(QStringLiteral("WithDifferentPowers"));
+                auto factsFor = [&](const Server_Card *c) {
+                    return serverrules::factsOf(*ctx.library, c, p == ctx.caster, false);
+                };
+                if (constraint.onePerColorPair) {
+                    // Only two-colour cards can be taken, and one of each pair among them must be.
+                    QList<Server_Card *> twoColored;
+                    QSet<QString> pairs;
+                    for (Server_Card *c : std::as_const(eligible)) {
+                        const rules::CardFacts facts = factsFor(c);
+                        if (!facts.colorsKnown) {
+                            const QString reason =
+                                QStringLiteral("Dig can't read the colors of %1; resolve it by hand").arg(c->getName());
+                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                              link.api, reason, QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        if (facts.colors.size() != 2) {
+                            continue;
+                        }
+                        QStringList colors = facts.colors;
+                        colors.sort();
+                        pairs.insert(colors.join(QLatin1Char('/')));
+                        twoColored.append(c);
+                    }
+                    eligible = twoColored;
+                    unchecked.clear();
+                    change = int(pairs.size());
+                }
                 int take = qMin(change, int(eligible.size()));
                 int sureCount = int(eligible.size() - unchecked.size());
                 if (multiple) {
@@ -1084,17 +1117,29 @@ public:
                         }
                         chosen.append(pool.takeAt(*rank % int(pool.size())));
                     }
-                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
+                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3%5")
                                          .arg(n)
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
                                               : take == 1 ? QStringLiteral("a card")
                                                           : QStringLiteral("up to %1 cards").arg(take),
-                                              pickedName, yours) +
+                                              pickedName, yours,
+                                              constraint.onePerColorPair   ? QStringLiteral(" (one of each color pair)")
+                                              : constraint.differentPowers ? QStringLiteral(" (different powers)")
+                                                                           : QString()) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
+                }
+                if (constraint.onePerColorPair || constraint.differentPowers) {
+                    QList<rules::CardFacts> facts;
+                    for (const Server_Card *c : std::as_const(chosen)) {
+                        facts.append(factsFor(c));
+                    }
+                    if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                        return bad;
+                    }
                 }
                 if (multiple && !chosen.isEmpty()) {
                     // One card for each kind at most: the chosen cards must fill different kinds.
