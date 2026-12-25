@@ -21,15 +21,16 @@ QStringList reasonsOfText(const QString &text)
     return out;
 }
 
-const char *kPox = "Name:Test\nManaCost:2 B B\nTypes:Sorcery\n"
-                   "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLoseLife\n"
-                   "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ Player.IsRemembered | SubAbility$ DBDiscard\n"
-                   "SVar:DBDiscard:DB$ Discard | NumCards$ Y | Defined$ Player.IsRemembered | Mode$ TgtChoose | "
-                   "SubAbility$ DBSac\n"
-                   "SVar:DBSac:DB$ Sacrifice | SacValid$ Permanent | Amount$ Z | Defined$ Player.IsRemembered\n"
-                   "SVar:X:PlayerCountRemembered$LifeTotal/HalfDown\n"
-                   "SVar:Y:PlayerCountRemembered$CardsInHand/HalfDown\n"
-                   "SVar:Z:PlayerCountRemembered$Valid Permanent.RememberedPlayerCtrl/HalfDown\n";
+const char *kPox =
+    "Name:Test\nManaCost:2 B B\nTypes:Sorcery\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLoseLife\n"
+    "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ Player.IsRemembered | SubAbility$ DBDiscard\n"
+    "SVar:DBDiscard:DB$ Discard | NumCards$ Y | Defined$ Player.IsRemembered | Mode$ TgtChoose | "
+    "SubAbility$ DBSac\n"
+    "SVar:DBSac:DB$ Sacrifice | SacValid$ Permanent | Amount$ Z | Defined$ Player.IsRemembered\n"
+    "SVar:X:PlayerCountRemembered$LifeTotal/HalfDown\n"
+    "SVar:Y:PlayerCountRemembered$CardsInHand/HalfDown\n"
+    "SVar:Z:PlayerCountRemembered$Valid Permanent.RememberedPlayerCtrl/HalfDown\n";
 
 const char *kOmen = "Name:Test\nManaCost:2 R\nTypes:Instant\n"
                     "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSacEach\n"
@@ -37,15 +38,16 @@ const char *kOmen = "Name:Test\nManaCost:2 R\nTypes:Instant\n"
                     "SacValid$ Plains,Permanent.White\n"
                     "SVar:OppX:Count$Valid Permanent.White+RememberedPlayerCtrl\n";
 
-const char *kFraying = "Name:Test\nManaCost:3 B B\nTypes:Sorcery\n"
-                       "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLoseLife\n"
-                       "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ A | Defined$ Player.IsRemembered | SubAbility$ DBDiscard\n"
-                       "SVar:DBDiscard:DB$ Discard | NumCards$ C | Defined$ Player.IsRemembered | Mode$ TgtChoose | "
-                       "SubAbility$ DBCreature\n"
-                       "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Amount$ E | Defined$ Player.IsRemembered\n"
-                       "SVar:A:PlayerCountRemembered$LifeTotal/HalfUp\n"
-                       "SVar:C:PlayerCountRemembered$CardsInHand/HalfUp\n"
-                       "SVar:E:PlayerCountRemembered$Valid Creature.RememberedPlayerCtrl/HalfUp\n";
+const char *kFraying =
+    "Name:Test\nManaCost:3 B B\nTypes:Sorcery\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLoseLife\n"
+    "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ A | Defined$ Player.IsRemembered | SubAbility$ DBDiscard\n"
+    "SVar:DBDiscard:DB$ Discard | NumCards$ C | Defined$ Player.IsRemembered | Mode$ TgtChoose | "
+    "SubAbility$ DBCreature\n"
+    "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Amount$ E | Defined$ Player.IsRemembered\n"
+    "SVar:A:PlayerCountRemembered$LifeTotal/HalfUp\n"
+    "SVar:C:PlayerCountRemembered$CardsInHand/HalfUp\n"
+    "SVar:E:PlayerCountRemembered$Valid Creature.RememberedPlayerCtrl/HalfUp\n";
 
 const char *kEzuri = "Name:Test\nManaCost:4 G G\nTypes:Sorcery\n"
                      "A:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "
@@ -55,15 +57,16 @@ const char *kEzuri = "Name:Test\nManaCost:4 G G\nTypes:Sorcery\n"
                      "SVar:DBFight:DB$ Fight | Defined$ Imprinted & Remembered | SubAbility$ DBCleanup\n"
                      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 
-const char *kKamahl = "Name:Test\nManaCost:3 G\nTypes:Sorcery\n"
-                      "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose | SubAbility$ DBRepeatToken\n"
-                      "SVar:DBChoose:DB$ Reveal | Defined$ Player.IsRemembered | AnyNumber$ True | "
-                      "RevealValid$ Creature | RememberRevealed$ True\n"
-                      "SVar:DBRepeatToken:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBToken | "
-                      "SubAbility$ DBCleanup | ChangeZoneTable$ True\n"
-                      "SVar:DBToken:DB$ Token | TokenAmount$ X | TokenScript$ g_2_2_bear | TokenOwner$ Player.IsRemembered\n"
-                      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                      "SVar:X:Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl\n";
+const char *kKamahl =
+    "Name:Test\nManaCost:3 G\nTypes:Sorcery\n"
+    "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose | SubAbility$ DBRepeatToken\n"
+    "SVar:DBChoose:DB$ Reveal | Defined$ Player.IsRemembered | AnyNumber$ True | "
+    "RevealValid$ Creature | RememberRevealed$ True\n"
+    "SVar:DBRepeatToken:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBToken | "
+    "SubAbility$ DBCleanup | ChangeZoneTable$ True\n"
+    "SVar:DBToken:DB$ Token | TokenAmount$ X | TokenScript$ g_2_2_bear | TokenOwner$ Player.IsRemembered\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+    "SVar:X:Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl\n";
 } // namespace
 
 // Pox Plague / Fraying Omnipotence / Omen of Fire's sacrifice loop: the Sacrifice amount counts the pass player's own
