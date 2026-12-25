@@ -945,11 +945,17 @@ set(MOVECARD_STANDARD_TESTS
   t8_729_static_cant_action_modes_test
   train_t8_734a_rem_memory_server_test
   t8_746_copyspell_retarget_choices_test
+  train_t8_736_must_target_test
+  train_t8_737_cumul_upkeep_test
   train_t8_751_exchange_control_forms_test
   train_t8_752_cost_amount_forms_test
   t8_753_game_end_test
   train_t8_711_counter_forms_part_2_test
   t8_775_drainmana_activateability_test
+  train_t8_760_putcounter_divide_and_random_test
+  train_t8_766_token_chosen_type_color_test
+  t8_762_twopiles_test
+  train_t8_759_phasing_forms_test
   train_t8_761_continuous_zone_words_test
   t8_757_changezoneall_abilitycount_test
   train_t8_758_animate_keys_test
@@ -1128,6 +1134,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_463_later_steps_that_check_a_remembered_card_test
   t8_472_one_of_each_sacrifice_and_choosing_a_test
   t8_502_cast_copies_remembered_foretell_granted_in_han_test
+  t8_794_effect_prevention_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

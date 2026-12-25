@@ -41,6 +41,24 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
             });
         }
     }
+    // A random recipient (`Random$ True | CardChoices$ <Valid> | PlayerChoices$ Player`): the server picks one
+    // battlefield permanent the selector names or any player. Only that exact trio is read; other mixes keep their own
+    // reasons.
+    const bool randomRecipient =
+        ability.param(QStringLiteral("Random")).trimmed() == QLatin1String("True") &&
+        ability.param(QStringLiteral("PlayerChoices")).trimmed() == QLatin1String("Player") &&
+        ability.has(QStringLiteral("CardChoices")) && !ability.has(QStringLiteral("ValidTgts")) &&
+        !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("DividedAsYouChoose")) &&
+        !ability.has(QStringLiteral("PreventionSubAbility")) && !ability.has(QStringLiteral("ShieldEffectTarget")) &&
+        DefinedSpec::parse(QStringLiteral("Valid ") + ability.param(QStringLiteral("CardChoices")).trimmed())
+            .reasons(QStringLiteral("PreventDamage"), true)
+            .isEmpty();
+    if (randomRecipient) {
+        rest.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("Random") || pair.first == QLatin1String("CardChoices") ||
+                   pair.first == QLatin1String("PlayerChoices");
+        });
+    }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
     const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     bool ok = false;

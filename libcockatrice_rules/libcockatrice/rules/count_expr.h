@@ -99,6 +99,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;

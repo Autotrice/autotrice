@@ -76,6 +76,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                                           "ChoiceAmount",
                                           "MinChoiceAmount",
                                           "DividedAsYouChoose",
+                                          "DividedUpTo",
                                           "UpTo",
                                           "MaxFromEffect",
                                           "ChoiceOptional",
@@ -268,6 +269,12 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
          ability.has(QStringLiteral("ChoiceOptional"))) &&
         !choices) {
         reasons.append(QStringLiteral("param:PutCounter.ChoiceAmount"));
+    }
+    if (ability.has(QStringLiteral("DividedUpTo")) &&
+        (ability.param(QStringLiteral("DividedUpTo")).trimmed() != QLatin1String("True") || !divided || choices ||
+         !targeted || ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(',')))) {
+        // The "up to" split is read on a targeted divided put of one kind (the caster picks each target's share).
+        reasons.append(QStringLiteral("param:PutCounter.DividedUpTo"));
     }
     if (divided && choices && ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','))) {
         // The split names one kind; a list would need a share for each kind.
