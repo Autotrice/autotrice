@@ -1100,12 +1100,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "UseImprinted", "ClearRemembered", "RepeatOptionalForEachPlayer", "AmountFromVotes",
         // `ClearRememberedBeforeLoop$ True`: read only over named players (checked below).
         "ClearRememberedBeforeLoop",
+        // `NextTurnForEachPlayer$ True`: each pass's Effect starts on that player's next turn (checked below).
+        "NextTurnForEachPlayer",
         // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc",
         // When the spell may be cast (Mirror Match), enforced where it is cast, not by the loop.
-        "ActivationPhases"};
+        "ActivationPhases",
+        // Encore: where and how fast the keyword's ability is activated, read by the activation command.
+        "ActivationZone", "SorcerySpeed"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -1588,7 +1592,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
             } else if ((sub.api == QLatin1String("Token") || sub.api == QLatin1String("CopyPermanent")) &&
-                       key == QLatin1String("TokenAttacking") &&
+                       (key == QLatin1String("TokenAttacking") || key == QLatin1String("MustAttackPlayer")) &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
                 // Tokens (or token copies, Myriad) that enter attacking the player this iteration is on (and, when
@@ -1843,6 +1847,22 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             r << where + QStringLiteral(".after-effect");
         }
     }
+    if (link.has(QStringLiteral("NextTurnForEachPlayer"))) {
+        // "During that player's next turn": each pass's Effect waits for its player's next turn and ends with it. Only
+        // a loop over players whose body is Effect links with no duration of their own can say that.
+        bool effectsOnly = !plan.chain.isEmpty();
+        for (const ScriptAbility &sub : std::as_const(plan.chain)) {
+            effectsOnly = effectsOnly && sub.api == QLatin1String("Effect") && !sub.has(QStringLiteral("Duration")) &&
+                          sub.has(QStringLiteral("EffectOwner")) &&
+                          sub.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String(kRememberedPlayer);
+        }
+        if (link.param(QStringLiteral("NextTurnForEachPlayer")).trimmed() != QLatin1String("True") ||
+            plan.over != Over::Players || !effectsOnly) {
+            r << QStringLiteral("param:RepeatEach.NextTurnForEachPlayer");
+        } else {
+            plan.nextTurnForEachPlayer = true;
+        }
+    }
     r.removeDuplicates();
     return plan;
 }
@@ -1902,6 +1922,11 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
 QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::function<int(const QString &)> &stat) const
 {
     QList<ScriptAbility> out = chain;
+    if (playerId >= 0 && nextTurnForEachPlayer) {
+        for (ScriptAbility &sub : out) {
+            sub.params.append({QString::fromLatin1(kStartsOnTurnOf), QString::number(playerId)});
+        }
+    }
     if (playerId >= 0) {
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
@@ -1912,7 +1937,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
                      namesIterationPlayer(pair.first)) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
-                } else if (pair.first == QLatin1String("TokenAttacking") &&
+                } else if ((pair.first == QLatin1String("TokenAttacking") ||
+                            pair.first == QLatin1String("MustAttackPlayer")) &&
                            pair.second.startsWith(QLatin1String(kRememberedPlayer)) &&
                            !pair.second.contains(QLatin1Char(':'))) {
                     // "RepeatEachPlayer" or "RepeatEachPlayer&PW" -> "RepeatEachPlayer:<id>[&PW]"

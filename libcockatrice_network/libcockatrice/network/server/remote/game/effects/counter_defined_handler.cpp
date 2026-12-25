@@ -398,6 +398,7 @@ public:
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
                link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
+               link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter") ||
                link.has(QStringLiteral("RandomType")) || link.has(QStringLiteral("CounterNumPerDefined")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
@@ -520,14 +521,43 @@ public:
         return {};
     }
 
+    /// The caster's pick of one kind among @p kinds (no question when there is only one). False while it is asked.
+    static bool pickExistingKind(const EffectPlanContext &ctx, const QStringList &kinds, QString &picked)
+    {
+        if (kinds.size() <= 1) {
+            picked = kinds.value(0);
+            return true;
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a kind of counter to put on");
+        for (const QString &kind : kinds) {
+            PromptOption o;
+            o.key = kind;
+            o.label = kind;
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            return false;
+        }
+        picked = keys.value(0);
+        return true;
+    }
+
     /// EACH-EXISTING-PLAYER: `EachExistingCounter$ True` aimed at a player: @p count more of every player counter kind
     /// (poison, energy, experience, ticket, radiation) the player already holds. Other named counters (life) are not
-    /// counters in the rules sense and stay untouched.
+    /// counters in the rules sense and stay untouched. With @p pickOne (`CounterType$ ExistingCounter` alone) only the
+    /// kind the caster picks gets them.
     QString planExistingOnPlayer(const rules::ScriptAbility &link,
                                  const EffectPlanContext &ctx,
                                  Server_Player *target,
                                  int count,
                                  bool rememberAmount,
+                                 bool pickOne,
                                  EffectPlan &out) const
     {
         QStringList kinds;
@@ -558,6 +588,13 @@ public:
         Server_Player *placer = nullptr;
         if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
             return why;
+        }
+        if (pickOne) {
+            QString picked;
+            if (!pickExistingKind(ctx, kinds, picked)) {
+                return {}; // asked: the resolver reports the question
+            }
+            kinds = QStringList{picked};
         }
         int total = 0;
         for (const QString &kind : kinds) {
@@ -874,8 +911,18 @@ public:
             // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
             Server_Player *pickChooser = nullptr;
             bool chooserPending = false;
-            if (const QString why = effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
-                !why.isEmpty()) {
+            // `Defined$ ChosenPlayer` (Gluntch) names the player an earlier link chose as the one who picks and places.
+            const bool chosenPlayerPicks =
+                !link.has(QStringLiteral("Chooser")) &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+            if (chosenPlayerPicks) {
+                if (!ctx.chosenPlayer || ctx.chosenPlayer->getConceded()) {
+                    return QStringLiteral("can't tell who chooses (ChosenPlayer); resolve it by hand");
+                }
+                pickChooser = ctx.chosenPlayer;
+            } else if (const QString why =
+                           effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
+                       !why.isEmpty()) {
                 return why;
             }
             if (chooserPending) {
@@ -891,10 +938,13 @@ public:
             for (Server_Player *p : ctx.players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::Match m = selector.matches(
+                    rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                    facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
+                    facts.controlledByChosenPlayer = ctx.chosenPlayer == p;
+                    const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
@@ -1004,8 +1054,10 @@ public:
             if (named.isEmpty() && ctx.targetCard) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
             }
-            if (eachExisting && named.size() == 1 && named.first().player && !named.first().card) {
-                return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, out);
+            const bool existing =
+                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter");
+            if (existing && named.size() == 1 && named.first().player && !named.first().card) {
+                return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, !eachExisting, out);
             }
             for (const EffectTarget &each : named) {
                 if (!each.card || !each.controller) {
@@ -1112,7 +1164,32 @@ public:
             }
         } else if (link.has(QStringLiteral("CounterTypes"))) {
             for (const QString &kind : link.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
-                placed[kind.trimmed()] += count;
+                if (kind.trimmed() != QLatin1String("ChosenFromList")) {
+                    placed[kind.trimmed()] += count;
+                    continue;
+                }
+                // The caster picks one kind from TypeList$ (once, whatever the number of permanents).
+                if (subjects.isEmpty()) {
+                    markProduced();
+                    return {}; // nothing to put them on, so nothing to ask
+                }
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose a kind of counter to put on");
+                for (const QString &listed : link.param(QStringLiteral("TypeList")).split(QLatin1Char(','))) {
+                    PromptOption o;
+                    o.key = listed.trimmed();
+                    o.label = listed.trimmed();
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                placed[keys.value(0)] += count;
             }
         } else if (eachExisting) {
             // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a
@@ -1126,6 +1203,28 @@ public:
                 if (it.value() > 0) {
                     placed[subject->getCounterType(it.key())] += count;
                 }
+            }
+        } else if (link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter")) {
+            // One kind the permanent already has, picked by the caster; a permanent with none gets nothing.
+            QStringList kinds;
+            for (const Subject &subject : subjects) {
+                for (auto it = subject.card->getCounters().cbegin(); it != subject.card->getCounters().cend(); ++it) {
+                    const QString kind = subject.card->getCounterType(it.key());
+                    if (it.value() > 0 && kind.isEmpty()) {
+                        return QStringLiteral("%1 has a counter of an unnamed kind; put the counter on by hand")
+                            .arg(nameOf(subject.card));
+                    }
+                    if (it.value() > 0 && !kinds.contains(kind)) {
+                        kinds.append(kind);
+                    }
+                }
+            }
+            if (!kinds.isEmpty()) {
+                QString picked;
+                if (!pickExistingKind(ctx, kinds, picked)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                placed.insert(picked, count);
             }
         } else {
             QString type = kPlusCounter;

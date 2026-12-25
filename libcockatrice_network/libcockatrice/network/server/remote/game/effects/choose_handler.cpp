@@ -16,6 +16,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "exiled_with.h"
 #include "vote_expand.h"
 
@@ -291,6 +292,14 @@ public:
                 }
                 return {};
             }
+        }
+        // ACTING-PLAYER: `ValidTgts$ Player`: the player the link targets answers the prompt.
+        if (spec.targetedChooser && isName) {
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                return QStringLiteral("the player who names the card is not a single chosen target; choose by hand");
+            }
+            spec.chooserId = targeted.first()->getPlayerId();
         }
         QString value;
         const bool randomName = isName && spec.random;
@@ -1822,7 +1831,53 @@ void applyValue(Server_Card *card,
     undoSteps.append(step);
 }
 
+/// `Cleanup | ClearNamedCard$ True`: forgets the name this permanent chose (the "Chosen:" line goes with it) and keeps
+/// the names it has already chosen for EXCLUDE-CHOSEN. One undo step restores the name and the annotation.
+class ClearNameEffect : public PlannedEffect
+{
+public:
+    explicit ClearNameEffect(Server_Card *_card) : card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card->getZone();
+        Server_Player *controller = zone ? dynamic_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->getChosenName().isEmpty()) {
+            return;
+        }
+        const QString oldName = card->getChosenName();
+        const QString oldAnnotation = card->getAnnotation();
+        card->setChosenName(QString());
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWith(oldAnnotation, card->chosenSummary()));
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kType, card->getChosenType());
+        step.data.insert(kColor, card->getChosenColor());
+        step.data.insert(kName, oldName);
+        step.data.insert(kNames, card->getChosenNames());
+        step.data.insert(kBeforeNote, oldAnnotation);
+        step.data.insert(kAfter, card->chosenSummary());
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *card;
+};
+
 } // namespace
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeClearNameEffect(Server_Card *source)
+{
+    return std::make_shared<ClearNameEffect>(source);
+}
 
 void effecthandlers::applyChoice(Server_Card *card,
                                  Server_Player *controller,

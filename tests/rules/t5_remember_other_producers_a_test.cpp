@@ -118,10 +118,7 @@ TEST(T5RememberOtherProducersA, ControlChangesRememberTheirSubjects)
 
 TEST(T5RememberOtherProducersA, RememberAmountOutsideTheCounterAndPumpFamiliesStaysManual)
 {
-    // Damage totals are not remembered by the server.
-    EXPECT_FALSE(supported("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True"));
-    EXPECT_TRUE(reasons("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True")
-                    .contains(QStringLiteral("param:DealDamage.RememberAmount")));
+    EXPECT_TRUE(supported("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True"));
     // The mana spent to pay a cost is not kept.
     EXPECT_FALSE(
         supported("PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True"));

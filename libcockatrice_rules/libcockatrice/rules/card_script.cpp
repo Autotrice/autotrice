@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
+#include "cost.h"
 #include "count_expr.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
@@ -227,6 +228,12 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("Pump") &&
+               (ability.has(QStringLiteral("NoteCards")) || ability.has(QStringLiteral("NoteCardsFor")) ||
+                ability.has(QStringLiteral("ClearNotedCardsFor")))) {
+        // A Pump that only notes or clears the Defined$ players (`NoteCards$ Self | NoteCardsFor$ Discard`,
+        // `ClearNotedCardsFor$ Discard`) pumps nothing: it is the Bookkeeping note link, read by that one family.
+        ability.api = QStringLiteral("Bookkeeping");
     } else if (ability.api == QLatin1String("VillainousChoice")) {
         ability.api = QStringLiteral("GenericChoice");
         if (!ability.has(QStringLiteral("TempRemember"))) {
@@ -463,6 +470,30 @@ void declareAnnouncedCounts(CardFace &face)
     }
 }
 
+/// T8-297: `Cost$ SubCounter<X/LOYALTY>` makes the payer announce X, and the script may read it as a bare `X` without
+/// defining the SVar (Dyfed, the Guiding Hand: `TargetMin$ X | TargetMax$ X`). The announced X is what the server
+/// records as the paid X, so the face reads it as `Count$xPaid`, as `SVar:X:Count$xPaid` does. A face that defines X
+/// itself keeps its own definition.
+static void declareLoyaltyX(CardFace &face)
+{
+    if (face.svars.contains(QStringLiteral("X"))) {
+        return;
+    }
+    for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+        const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+        if (!cost.hasLoyaltyX() || cost.mana.xCount() != 0) {
+            continue;
+        }
+        for (const auto &pair : ability.params) {
+            if (pair.second.trimmed() == QLatin1String("X") &&
+                (pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax"))) {
+                face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$xPaid"));
+                return;
+            }
+        }
+    }
+}
+
 ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QString> &svars, QString &reason)
 {
     // API -> its "each" form and the key that names the cards it acts on.
@@ -688,6 +719,7 @@ CardScript CardScript::parse(const QString &text)
     for (CardFace &face : script.faces) {
         declareRollResults(face);
         declareAnnouncedCounts(face);
+        declareLoyaltyX(face);
         const QStringList names = face.svars.keys();
         for (const QString &name : names) {
             const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
@@ -1467,6 +1499,36 @@ CardScript CardScript::parse(const QString &text)
                                "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
                                "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
                     .arg(cost)));
+        }
+    }
+    // KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
+    // create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the next
+    // end step. Activate only as a sorcery." Written as the RepeatEach over opponents it stands for: each pass copies
+    // the exiled card (the cost-paid record) with Haste and an end-step sacrifice, and `MustAttackPlayer$` binds
+    // each token to the pass's player (it attacks that player this turn if able).
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Encore")) {
+                continue;
+            }
+            const QString cost = keyword.mid(colon + 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
+                continue; // a second line would share the first one's SVars; leave it for checkKeywords
+            }
+            face.svars.insert(QStringLiteral("DBEncoreCopy"),
+                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                               "PrecostDesc$ Encore")
+                    .arg(cost)));
+            break;
         }
     }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put

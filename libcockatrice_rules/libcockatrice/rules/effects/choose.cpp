@@ -187,6 +187,18 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         if (spec.excludeChosen && (spec.open || spec.random || link.kind != QLatin1String("AB"))) {
             spec.reasons.append(QStringLiteral("choose:name-excludechosen"));
         }
+        // ACTING-PLAYER: `ValidTgts$ Player` ("target player chooses a card name"): the targeted player answers the
+        // prompt, like `Defined$ Targeted`. A card target, a target count or a second chooser stays manual.
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
+                !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("TargetMin")) &&
+                !link.has(QStringLiteral("TargetMax"))) {
+                spec.targetedChooser = true;
+            } else {
+                spec.reasons.append(QStringLiteral("choose:name-validtgts"));
+            }
+        }
         if (spec.open) {
             spec.validCards = link.has(QStringLiteral("ValidCards"))
                                   ? link.param(QStringLiteral("ValidCards")).trimmed()
@@ -488,8 +500,8 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
-        "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
-        "ExcludeChosen", "ValidDescription", "SelectPrompt"};
+        "Defined",       "ChooseFromList",   "AtRandom",     "ValidCards", "ChooseFromDefinedCards",
+        "ExcludeChosen", "ValidDescription", "SelectPrompt", "ValidTgts",  "TgtPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);

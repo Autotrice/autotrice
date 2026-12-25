@@ -100,6 +100,8 @@ struct Step
     /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
     /// rules::TokenEffect::EndStep value, 0 for nothing).
     int endStepAction = 0;
+    /// CreateTokens: AtEOTCondition$ (a rules::TokenEffect::EndStepCondition value, 0 for none) of that duty.
+    int endStepCondition = 0;
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
     /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
@@ -142,6 +144,9 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// Life: a loss a replacement effect makes (a draw replacement that costs life), not the resolving spell or
+    /// ability, so it has no ValidCause$ controller.
+    bool noLossCause = false;
     /// NamedCounter / PlayerCounter: the damage the counter change stands for, for DamageDone triggers (the
     /// counter count can differ from it through the counter replacement lines).
     int damageAmount = 0;

@@ -49,6 +49,8 @@ struct ChooseSpec
     /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
     /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
     int chooserId = -1;
+    /// `ValidTgts$ Player` on a NameCard: the player the link targets names the card (no `Defined$`).
+    bool targetedChooser = false;
     bool chooserRemembered = false; ///< the script named the chooser as a remembered player
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a

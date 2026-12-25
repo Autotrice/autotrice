@@ -130,6 +130,7 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
     return same(a.player, b.player) && same(a.cmc, b.cmc) && same(a.owner, b.owner) && same(a.amount, b.amount) &&
+           same(a.rollHighest, b.rollHighest) && same(a.scryBottom, b.scryBottom) &&
            same(a.rememberedAmount, b.rememberedAmount) && same(a.opponentsAttacked, b.opponentsAttacked) &&
            same(a.attackers, b.attackers) && same(a.matchedAttackers, b.matchedAttackers) && same(a.card, b.card) &&
            same(a.spell, b.spell) && same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) &&
@@ -208,6 +209,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
            same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&
            same(a.enterHaste, b.enterHaste) && same(a.saddledEpoch, b.saddledEpoch) &&
+           same(a.saddlerEpoch, b.saddlerEpoch) && same(a.saddledMountIds, b.saddledMountIds) &&
            same(a.crewedEpoch, b.crewedEpoch) && same(a.pendingCrewCount, b.pendingCrewCount) &&
            same(a.suspected, b.suspected) && same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
            same(a.zoneChanges, b.zoneChanges) && same(a.timestamp, b.timestamp) &&

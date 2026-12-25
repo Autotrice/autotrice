@@ -895,6 +895,96 @@ bool PlayPermissionBook::castPermittedOf(int playerId, const Server_Card *spell)
     return false;
 }
 
+bool castFlashThroughPriceOnlyStatic(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     int casterId,
+                                     const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || !spell || !spell->getZone()) {
+        return false;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    const QString spellZone = spell->getZone()->getName();
+    // On the stack the zone's player is the caster, not necessarily the owner: read the owner from the card.
+    const Server_Player *owner = qobject_cast<const Server_Player *>(spell->getZone()->getPlayer());
+    if (spellZone == ZoneNames::STACK && spell->getOwnerPlayerId() >= 0) {
+        owner = qobject_cast<const Server_Player *>(game->getPlayer(spell->getOwnerPlayerId()));
+    }
+    if (!owner) {
+        return false;
+    }
+    // Where the spell is cast from: its own zone, or the zone it was put on the stack from.
+    const QString originZone = spellZone == ZoneNames::STACK ? spell->getCastFromZone() : spellZone;
+    // A price-only line (`MayPlayDontGrantZonePermissions$`) lists no permission, so the flash it names is read here,
+    // from the lines of the battlefield and of the spell itself. Nothing is stored: it ends with the host.
+    auto grants = [&](Server_Player *host, const Server_Card *source, const QString &hostZoneName) {
+        if (source->getFaceDown()) {
+            return false;
+        }
+        const rules::CardFace *face = faceOf(library, source);
+        if (!face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay")) ||
+                !ability.has(QStringLiteral("MayPlayWithFlash"))) {
+                continue;
+            }
+            rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+            if (!spec.present || !spec.reasons.isEmpty() || !spec.costOnly || !spec.withFlash ||
+                // A line on the spell itself with no EffectZone$ is read from wherever the card is cast from.
+                (!(source == spell && !ability.has(QStringLiteral("EffectZone"))) &&
+                 !hostZoneMatches(spec.effectZone, hostZoneName)) ||
+                permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
+                continue;
+            }
+            // The zone the spell is cast from (on the stack: the zone it was cast from; unrecorded means no check).
+            if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
+                bool covered = false;
+                for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    const QString trimmed = word.trimmed();
+                    const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
+                                         : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                               : zoneNameFor(trimmed);
+                    covered = covered || name == originZone;
+                }
+                if (!covered) {
+                    continue;
+                }
+            }
+            if (spec.affected.usesX()) {
+                continue; // not worked out here: no flash is granted on a number this reader does not have
+            }
+            const std::shared_ptr<const rules::BoardView> board =
+                buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
+            if (spec.condition.conditional &&
+                spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                continue;
+            }
+            rules::CardFacts facts =
+                factsOf(library, spell, casterId == host->getPlayerId(), spell == source, false, source);
+            facts.ownerKnown = true;
+            facts.youOwn = owner == host;
+            facts.offBattlefield = spellZone != ZoneNames::TABLE;
+            if (spec.affected.matches(facts) == rules::Match::Yes) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (Server_Player *host : players) {
+        for (const Server_Card *source : permanentsOf(host)) {
+            if (grants(host, source, ZoneNames::TABLE)) {
+                return true;
+            }
+        }
+    }
+    if (spellZone != ZoneNames::TABLE) {
+        return grants(const_cast<Server_Player *>(owner), spell, originZone);
+    }
+    return false;
+}
+
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
 {
     if (!game->getAutomateCardEffects() || !spell) {
@@ -1033,6 +1123,24 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked,
                               mostPermanentsFor(spec))) {
                 continue;
+            }
+            if (spec.filtered) {
+                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // or an answer that isn't a plain yes, it forbids nothing.
+                if (!played) {
+                    continue;
+                }
+                rules::CardFacts facts = factsOf(*library, played, isController);
+                // finishManualPlay judges the land after the move, so it is already on the battlefield and in the
+                // NonToken name set: the land must not share a name with itself, only with the other permanents.
+                if (played->getZone() && played->getZone()->getName() == ZoneNames::TABLE) {
+                    rules::CardFacts::NameRef others = nonTokenNamesExcluding(game, *library, played);
+                    others.manaValues = facts.nonTokenNames.manaValues;
+                    facts.nonTokenNames = others;
+                }
+                if (spec.playedFilter.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
