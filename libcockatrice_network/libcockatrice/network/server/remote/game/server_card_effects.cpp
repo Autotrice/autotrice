@@ -6392,7 +6392,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // is known to hold (the suspend cast is offered only when the last time counter was removed).
             // FORGET-PLAYED: a ForgetPlayed$ Play, and a conditional move of the remembered library card behind it,
             // also ask in their handlers: after the card was revealed, and only if it can be cast or moved.
+            // SETSTATE-REVEAL: an Optional$ turn-up that reveals first or judges the new face asks in
+            // SetStateHandler::plan, after the reveal and the face check (a declined "may" still reveals).
             const bool askedByHandler =
+                (link.api == QLatin1String("SetState") &&
+                 (link.has(QStringLiteral("RevealFirst")) || link.has(QStringLiteral("ValidNewFace")))) ||
                 (link.api == QLatin1String("Play") &&
                  (link.has(QStringLiteral("ConditionCheckSVar")) ||
                   link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||

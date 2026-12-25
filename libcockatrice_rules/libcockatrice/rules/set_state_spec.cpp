@@ -171,7 +171,9 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                                           "Tapped",
                                           "Attacking",
                                           "NewState",
-                                          "Mandatory"};
+                                          "Mandatory",
+                                          "RevealFirst",
+                                          "ValidNewFace"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
@@ -186,6 +188,22 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
             // `Mandatory$ True` says what the server does. False would make the pick optional: stays manual.
             if (value != QLatin1String("True")) {
                 out.reasons.append(QStringLiteral("param:SetState.Mandatory"));
+            }
+        } else if (key == QLatin1String("RevealFirst")) {
+            // Only turning a permanent face up reads it; `False` is the absent default but stays manual (unread).
+            out.revealFirst = value == QLatin1String("True");
+            if (!out.revealFirst || out.mode != TurnFaceUp) {
+                out.reasons.append(QStringLiteral("param:SetState.RevealFirst"));
+            }
+        } else if (key == QLatin1String("ValidNewFace")) {
+            // The face-down card's printed face is judged against the selector when the turn-up is planned.
+            out.validNewFace = value;
+            out.newFaceSelector = ValidSelector::parse(value);
+            for (const QString &part : out.newFaceSelector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+            if (out.mode != TurnFaceUp || value.isEmpty()) {
+                out.reasons.append(QStringLiteral("param:SetState.ValidNewFace"));
             }
         } else if (key == QLatin1String("SorcerySpeed")) {
             out.sorcerySpeed = isTrue(value);

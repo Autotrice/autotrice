@@ -950,6 +950,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_775_drainmana_activateability_test
   t8_757_changezoneall_abilitycount_test
   train_t8_758_animate_keys_test
+  t8_773_setstate_reveal_and_faces_test
   train_t8_783_bid_life_test
   twisted_fates_test
   tap_untap_defined_test
