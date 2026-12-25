@@ -128,6 +128,15 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
            other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
 }
 
+/// Whether another card, named by this resolve's memory, deals @p link's damage.
+bool readsCardDamageSource(const rules::ScriptAbility &link)
+{
+    const QString source = link.param(QStringLiteral("DamageSource")).trimmed();
+    return (link.api == QLatin1String("DealDamage") || link.api == QLatin1String("DamageAll")) &&
+           (source == QLatin1String("Remembered") || source == QLatin1String("ChosenCard") ||
+            source == QLatin1String("Imprinted"));
+}
+
 /// #2790: whether @p link only moves the resolving spell off the stack (`Origin$ Stack | Defined$ Parent`). Such a link
 /// may put the spell into a library, but it reads no card there.
 bool linkMovesOwnSpell(const rules::ScriptAbility &link)
@@ -6385,13 +6394,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (desc.isEmpty() && link.api == QLatin1String("AddOrRemoveCounter")) {
                         // Name the counter (and the card, for Defined$ Self) instead of the bare API word.
                         const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
-                        const QString counter = kind.isEmpty() || kind == QLatin1String("Any")
-                                                    ? QStringLiteral("a counter")
-                                                    : QStringLiteral("%1 %2 counter")
-                                                          .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower())
-                                                                   ? QStringLiteral("an")
-                                                                   : QStringLiteral("a"),
-                                                               kind.toLower());
+                        const QString counter =
+                            kind.isEmpty() || kind == QLatin1String("Any")
+                                ? QStringLiteral("a counter")
+                                : QStringLiteral("%1 %2 counter")
+                                      .arg(QStringLiteral("aeiou").contains(kind.at(0).toLower()) ? QStringLiteral("an")
+                                                                                                  : QStringLiteral("a"),
+                                           kind.toLower());
                         desc = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self")
                                    ? QStringLiteral("put %1 on %2 or remove one from it").arg(counter, card->getName())
                                    : QStringLiteral("put or remove %1").arg(counter);
@@ -9752,7 +9761,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards                             ? QString()
+                    : votedCards ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
@@ -10091,6 +10100,15 @@ QString runResolveSegment(SegmentContext &seg,
                 // #2790: the cards an earlier link mills are in the graveyard only once it has run.
                 for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                     shouldPause = shouldPause || supportedLinks.at(earlier).api == QLatin1String("Mill");
+                }
+            }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && readsCardDamageSource(link)) {
+                // CARD-REF-DAMAGE-SOURCE: the card dealing the damage, and its power, are read once the earlier links
+                // have run (a dig puts it onto the battlefield). Choosing a card moves and changes nothing.
+                for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                    const QString &before = supportedLinks.at(earlier).api;
+                    shouldPause =
+                        shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
             }
             if (shouldPause && !seg.isResume && !targetedLink) {
@@ -11463,9 +11481,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             int amount = 0;
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsOwnDamage &&
-                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                         QStringLiteral("1"))) {
+            if (!readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+                                                            QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
             amount = qMax(0, amount);
@@ -12177,7 +12194,9 @@ QString runResolveSegment(SegmentContext &seg,
             } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
                        spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
                        spec.kind == rules::DefinedSpec::TriggeredTarget ||
-                       spec.kind == rules::DefinedSpec::TriggeredAttacker) {
+                       spec.kind == rules::DefinedSpec::TriggeredAttacker ||
+                       spec.kind == rules::DefinedSpec::TriggeredSource ||
+                       spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
                 // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
                 // identified now (unattached, moved, phased out) leaves the damage to the players.
                 QList<EffectTarget> named;
@@ -12188,6 +12207,19 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (named.size() != 1 || !serverrules::exists(named.first().card)) {
                     return QStringLiteral("the damage source can't be identified; deal the damage by hand");
+                }
+                // An earlier handler step (Amass onto an Army already on the board) changes the source after this
+                // plan reads its power, so a computed amount would come out short. A plain number is unaffected.
+                if (spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
+                    bool literal = false;
+                    link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
+                    const bool laterChange = std::any_of(steps.cbegin(), steps.cend(), [](const Step &earlier) {
+                        return earlier.kind == Step::Handler;
+                    });
+                    if (!literal && laterChange) {
+                        return QStringLiteral("an earlier step changes the damage source before this damage is "
+                                              "counted; deal the damage by hand");
+                    }
                 }
                 effectDamageSource = named.first().card;
                 effectDamageSourceController = named.first().controller->getPlayerId();
@@ -12339,8 +12371,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.isRemembered = remembered.cards.contains(permanent);
                             } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
                                 permanentFacts.rememberedKnown = true;
-                                permanentFacts.isRemembered =
-                                    sourcePermanent->getRememberedCards().contains(permanent);
+                                permanentFacts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
                             }
                             effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
                             effectsupport::applySpellChosenType(permanentFacts,
@@ -13577,8 +13608,8 @@ QString runResolveSegment(SegmentContext &seg,
         Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;
         const int byController = step.dealtBy ? step.dealtByController : damageSourceController;
         if (by && byController != -1 && victim) {
-            damageEvents.append(effectsupport::damageEvent(library, by, byController, victim,
-                                                           victimCard, false, false, amount));
+            damageEvents.append(
+                effectsupport::damageEvent(library, by, byController, victim, victimCard, false, false, amount));
         } else if (victim && !victimCard && game->getAutomateCardEffects()) {
             game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
         }
