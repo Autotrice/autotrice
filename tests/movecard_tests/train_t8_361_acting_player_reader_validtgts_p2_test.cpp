@@ -428,4 +428,55 @@ TEST_F(T8361ServerTest, ArcanixDamagesOnlyWhenTheNameMissed)
     }
 }
 
+// The Choose step records the name, ClearNamedCard$ clears it again: undoing the resolve must still go through.
+TEST_F(T8361ServerTest, PetraSphinxResolveCanBeUndone)
+{
+    startGame();
+    Server_Card *sphinx = put(players[0], "Test Sphinx");
+    ASSERT_NE(sphinx, nullptr);
+    const QString noteBefore = sphinx->getAnnotation();
+    Server_Card *token = activate(sphinx);
+    ASSERT_NE(token, nullptr);
+    aim(token, nullptr, players[1]);
+    ASSERT_EQ(resolve(token), Response::RespOk);
+    ASSERT_EQ(answerText("Test Bear", 1), Response::RespOk);
+    EXPECT_TRUE(sphinx->getChosenName().isEmpty());
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_TRUE(sphinx->getChosenName().isEmpty());
+    EXPECT_EQ(sphinx->getAnnotation(), noteBefore);
+}
+
+TEST_F(T8361ServerTest, VexingArcanixResolveCanBeUndone)
+{
+    startGame();
+    Server_Card *arcanix = put(players[0], "Test Arcanix");
+    ASSERT_NE(arcanix, nullptr);
+    const QList<Server_Card *> library = zone(players[1], ZoneNames::DECK)->getCards();
+    ASSERT_FALSE(library.isEmpty());
+    const QString top = library.first()->getName();
+    const QString named = top == QStringLiteral("Test Bear") ? QStringLiteral("Test Namer") : QStringLiteral("Test Bear");
+    const int life = players[1]->getLifeTotal();
+    const int libraryBefore = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+    const QString noteBefore = arcanix->getAnnotation();
+    Server_Card *token = activate(arcanix);
+    ASSERT_NE(token, nullptr);
+    aim(token, nullptr, players[1]);
+    ASSERT_EQ(resolve(token), Response::RespOk);
+    ASSERT_EQ(answerText(named.toStdString(), 1), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage undone;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
+    EXPECT_TRUE(arcanix->getChosenName().isEmpty());
+    EXPECT_EQ(arcanix->getAnnotation(), noteBefore);
+    EXPECT_EQ(players[1]->getLifeTotal(), life);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), libraryBefore);
+}
+
 } // namespace
