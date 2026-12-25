@@ -69,9 +69,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
     }
+    QList<int> notices;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -219,6 +225,31 @@ protected:
         return nullptr;
     }
 
+    /// A manual Command_MoveCard hand -> battlefield through the command path, as a client sends it: the land is judged
+    /// by finishManualPlay after it has moved.
+    Response::ResponseCode playLand(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::TABLE);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    int limitNotices(int playerIndex) const
+    {
+        return int(uis[playerIndex]->notices.count(Event_GameLogNotice::LAND_PLAY_LIMIT));
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -314,6 +345,9 @@ TEST_F(CantplaylandTest, PlayedLandSharingANameWithAPermanentIsForbidden)
     EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), sameName), 0);
     EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), forest), 1);
     EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // no land to judge: nothing is forbidden
+    // A real play: the land is judged after it moved, and is flagged only because another permanent has its name.
+    ASSERT_EQ(playLand(players[0], sameName), Response::RespOk);
+    EXPECT_EQ(limitNotices(0), 1);
 }
 
 TEST_F(CantplaylandTest, SharedNameLandIsAllowedWhenNoPermanentHasItsName)
@@ -324,6 +358,11 @@ TEST_F(CantplaylandTest, SharedNameLandIsAllowedWhenNoPermanentHasItsName)
     Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::HAND);
     ASSERT_NE(wonder, nullptr);
     EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), wonder), 1);
+    // A real play: once on the battlefield the land must not count as a permanent sharing its own name.
+    ASSERT_EQ(playLand(players[0], wonder), Response::RespOk);
+    ASSERT_EQ(wonder->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), wonder), 1);
+    EXPECT_EQ(limitNotices(0), 0);
 }
 
 TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)
