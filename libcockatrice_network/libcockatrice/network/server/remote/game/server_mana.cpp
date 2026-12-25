@@ -4413,7 +4413,13 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     if (forAbility && !mod.validSpell.isEmpty()) {
-        veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
+        // `ValidSpell$ Activated.Equip`: which ability it names is not read here. A static whose `ValidCard$` rules
+        // this ability's card out (`Card.Self` on another permanent) prices nothing, so only the rest veto.
+        const rules::CardFacts abilityCard =
+            serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+        if (!mod.validCard.isSupported() || mod.validCard.matches(abilityCard) != rules::Match::No) {
+            veto();
+        }
         return;
     }
     if (!mod.affectedZone.isEmpty()) {
