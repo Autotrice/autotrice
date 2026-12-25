@@ -1683,6 +1683,11 @@ void offerTriggers(Server_Game *game,
                 context.rollNumber = event.kind == rules::TriggerSpec::Event::RolledDie ? event.rollNumber : -1;
                 // LifeAmount$: how much life the LifeLost event took.
                 context.lifeLostAmount = event.kind == rules::TriggerSpec::Event::LifeLost ? event.eventAmount : 0;
+                if (event.kind == rules::TriggerSpec::Event::LifeLost) {
+                    // ValidCause$: the spell or ability that made them lose life, and whose controller that was.
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                }
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
                 context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
@@ -3054,7 +3059,10 @@ void offerTriggers(Server_Game *game,
         // the resolver counts, and checks again for offers made together).
         const bool resolvedFull =
             resolvedLimit > 0 && watcher.card &&
-            watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit;
+            watcher.card->getActivationCount(
+                rules::TriggerSpec::resolvedKey(face ? rules::TriggerSpec::resolvedCountIndex(face->triggers, c.trigger)
+                                                     : c.trigger),
+                turnEpoch) >= resolvedLimit;
         bool ownToken = false;
         if (c.ward < 0 && !fromEffect && !granted && face && c.trigger < face->triggers.size() &&
             perWatcherTrigger.value({c.watcher, c.trigger}) <= kMostNamedOffers &&
