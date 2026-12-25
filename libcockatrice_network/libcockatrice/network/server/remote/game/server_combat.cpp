@@ -1368,14 +1368,6 @@ void putBack(Server_Game *game,
         }
         return;
     }
-    if (state.getBlockersConfirmed() && !before.getBlockersConfirmed() &&
-        state.getBlockConfirmedBy() == before.getBlockConfirmedBy()) {
-        // Nobody confirmed since: the blocks were locked because this creature left (lockBlocksIfAllConfirmed).
-        withdrawBlockOffers(game, ges);
-        game->noteBlocksLocked(false);
-        state.setBlockersConfirmed(false);
-    }
-
     // Where a creature of that combat is now; a card id of -1 when it is not on that battlefield as the same object.
     const auto now = [&](const QPair<int, int> &old) -> QPair<int, int> {
         if (old == oldKey) {
@@ -1388,14 +1380,28 @@ void putBack(Server_Game *game,
             return {old.first, -1};
         }
         const auto *same = qobject_cast<const Server_Card *>(member->card.data());
-        if (!same) {
-            same = table->getCard(old.second); // a token an undo made again keeps its id
+        if (!same || !same->getZone()) {
+            same = table->getCard(old.second); // a token an undo made again keeps its id; the old one may still exist
         }
         return {old.first,
                 same && same->getZone() == table && same->getZoneChanges() == member->zoneChanges ? same->getId() : -1};
     };
 
     QList<CombatAttack> attacks = state.getAttacks();
+    // The undo of mana does not take back what was declared since: the creature blocks another attacker by now.
+    const auto blocksAnother = [&, current = attacks](const QPair<int, int> &oldBlocker,
+                                                      const QPair<int, int> &blocker) {
+        return std::any_of(current.cbegin(), current.cend(), [&](const CombatAttack &attack) {
+            if (!attack.blockers.contains(blocker)) {
+                return false;
+            }
+            return std::none_of(before.getAttacks().cbegin(), before.getAttacks().cend(), [&](const CombatAttack &old) {
+                return old.blockers.contains(oldBlocker) &&
+                       now({old.attackerPlayerId, old.attackerCardId}) ==
+                           qMakePair(attack.attackerPlayerId, attack.attackerCardId);
+            });
+        });
+    };
     QList<CombatAttack> merged;
     for (const CombatAttack &old : before.getAttacks()) {
         const QPair<int, int> oldAttacker(old.attackerPlayerId, old.attackerCardId);
@@ -1409,6 +1415,8 @@ void putBack(Server_Game *game,
         }
         CombatAttack attack = old;
         attack.attackerCardId = attacker.second;
+        const bool inCombat = current != attacks.end();
+        bool blockerMoved = false;
         QList<QPair<int, int>> others; // blockers it has now that it did not have then
         if (current != attacks.end()) {
             attack = *current;
@@ -1431,6 +1439,10 @@ void putBack(Server_Game *game,
             if (blocker.second < 0 || !(blocks || attackerIsBack || oldBlocker == oldKey)) {
                 continue;
             }
+            if (!blocks && blocksAnother(oldBlocker, blocker)) {
+                blockerMoved = true;
+                continue;
+            }
             attack.blockers.append(blocker);
             if (before.effectOfferedBlockPair(oldAttacker, oldBlocker)) {
                 state.noteEffectOfferedBlockPair(attacker, blocker);
@@ -1440,6 +1452,9 @@ void putBack(Server_Game *game,
             }
         }
         attack.blockers.append(others);
+        if (!inCombat && blockerMoved && attack.blockers.isEmpty()) {
+            attack.blocked = false; // its block was changed, not lost
+        }
         if (before.effectOfferedBlocked(oldAttacker)) {
             state.noteEffectOfferedBlocked(attacker);
         }
@@ -1472,6 +1487,13 @@ void putBack(Server_Game *game,
         }
     }
     state.setIssues(issues);
+    if (state.getBlockersConfirmed() && !before.getBlockersConfirmed() && state.getDamageStep() == 0 &&
+        !state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
+        // The blocks were locked without this attack (lockBlocksIfAllConfirmed); its defender has not confirmed.
+        withdrawBlockOffers(game, ges);
+        game->noteBlocksLocked(false);
+        state.setBlockersConfirmed(false);
+    }
     sendChanged(game, ges);
 }
 

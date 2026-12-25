@@ -32,6 +32,8 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -107,6 +109,8 @@ const char *kScripts[][2] = {
                 "A:SP$ ChangeZone | ValidTgts$ Creature.attacking | Origin$ Battlefield | Destination$ Library | "
                 "LibraryPosition$ -1\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
 };
 
@@ -297,10 +301,10 @@ protected:
         return send(player, command);
     }
 
-    /// Player 0 makes a 2/2 Test Bear token.
-    Server_Card *bearToken()
+    /// @p seat makes a 2/2 Test Bear token.
+    Server_Card *bearToken(int seat = 0)
     {
-        const QList<Server_Card *> before = zone(players[0], ZoneNames::TABLE)->getCards();
+        const QList<Server_Card *> before = zone(players[seat], ZoneNames::TABLE)->getCards();
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateToken::ext);
         cmd->set_zone(ZoneNames::TABLE);
@@ -309,8 +313,8 @@ protected:
         cmd->set_destroy_on_zone_change(true);
         cmd->set_x(0);
         cmd->set_y(0);
-        EXPECT_EQ(send(players[0], command), Response::RespOk);
-        for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_EQ(send(players[seat], command), Response::RespOk);
+        for (Server_Card *card : zone(players[seat], ZoneNames::TABLE)->getCards()) {
             if (!before.contains(card)) {
                 return card;
             }
@@ -355,6 +359,49 @@ protected:
         ASSERT_EQ(block(first, attacker), Response::RespOk);
         ASSERT_EQ(block(second, attacker), Response::RespOk);
         ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    }
+
+    /// Player 0 sacrifices @p card to @p altar for mana.
+    Response::ResponseCode sacrificeForMana(const Server_Card *altar, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(altar->getId());
+        cmd->set_ability_index(0);
+        cmd->set_sacrifice_card_id(card->getId());
+        return send(players[0], command);
+    }
+
+    Response::ResponseCode undoMana()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return send(players[0], command);
+    }
+
+    /// An attacker and its blocker, one of them a token, die to one Wrath. The undo makes the token again as a new
+    /// object.
+    void wrathWithTokens(bool tokenAttacks)
+    {
+        const Server_Card *attacker = tokenAttacks ? bearToken() : put(players[0], "Test Bear");
+        const Server_Card *blocker = tokenAttacks ? put(players[1], "Test Ogre") : bearToken(1);
+        ASSERT_NE(attacker, nullptr);
+        ASSERT_NE(blocker, nullptr);
+        goTo(kDeclareAttackers);
+        ASSERT_EQ(attack(attacker), Response::RespOk);
+        ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+        goTo(kDeclareBlockers);
+        ASSERT_EQ(block(blocker, attacker), Response::RespOk);
+        const Server_Card *wrath = put(players[0], "Test Wrath", ZoneNames::STACK);
+        const std::string before = combatNow();
+        for (int round = 0; round < 2; ++round) {
+            ASSERT_EQ(resolve(players[0], wrath), Response::RespOk);
+            ASSERT_TRUE(game->getCombat().getAttacks().isEmpty());
+            ASSERT_EQ(undo(players[0]), Response::RespOk);
+            EXPECT_EQ(combatNow(), before);
+            ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+            EXPECT_EQ(game->getCombat().getAttacks().first().blockers.size(), 1);
+        }
     }
 
     /// The combat as the clients are told it.
@@ -534,6 +581,67 @@ TEST_F(UndoRemovedAttackerTest, DestroyedAttackingTokenAttacksAgain)
         ASSERT_EQ(undo(players[1]), Response::RespOk);
         EXPECT_EQ(combatNow(), before);
     }
+}
+
+TEST_F(UndoRemovedAttackerTest, TokenBlockerThatDiedWithItsAttackerBlocksAgain)
+{
+    startGame();
+    wrathWithTokens(false);
+}
+
+TEST_F(UndoRemovedAttackerTest, TokenAttackerThatDiedWithItsBlockerIsBlockedAgain)
+{
+    startGame();
+    wrathWithTokens(true);
+}
+
+// The undo of mana leaves the later block alone, so the ogre must not end up blocking both.
+TEST_F(UndoRemovedAttackerTest, BlockDeclaredSinceTheSacrificeForManaStays)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *giant = put(players[0], "Test Giant");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(giant), Response::RespOk);
+    ASSERT_EQ(attack(bear), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(ogre, giant), Response::RespOk);
+    ASSERT_EQ(sacrificeForMana(altar, giant), Response::RespOk);
+    ASSERT_EQ(attackOf(giant), nullptr);
+    ASSERT_EQ(block(ogre, bear), Response::RespOk);
+    ASSERT_EQ(undoMana(), Response::RespOk);
+    ASSERT_NE(attackOf(giant), nullptr);
+    EXPECT_TRUE(attackOf(giant)->blockers.isEmpty());
+    EXPECT_FALSE(attackOf(giant)->blocked);
+    ASSERT_NE(attackOf(bear), nullptr);
+    EXPECT_TRUE(attackOf(bear)->blockers == (QList<QPair<int, int>>{key(players[1], ogre)}));
+}
+
+// Player 1 confirms after the attacker of player 2 was sacrificed for mana, which locks the blocks.
+TEST_F(UndoRemovedAttackerTest, BlocksLockedSinceTheSacrificeForManaAreOpenAgain)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(bear, 1), Response::RespOk);
+    ASSERT_EQ(attack(squirrel, 2), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(sacrificeForMana(altar, squirrel), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_TRUE(game->getCombat().getBlockersConfirmed());
+    // The mana is gone when the step ended; its undo is then the first one.
+    for (int i = 0; i < 2 && !attackOf(squirrel); ++i) {
+        ASSERT_EQ(undoMana(), Response::RespOk);
+    }
+    ASSERT_NE(attackOf(squirrel), nullptr);
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed()) << "player 2 has not confirmed";
+    EXPECT_TRUE(game->getCombat().getBlockConfirmedBy().contains(players[1]->getPlayerId()));
 }
 
 // Player 1 has confirmed their blocks, player 2 has not. Without the attack on player 2 the blocks are locked.
