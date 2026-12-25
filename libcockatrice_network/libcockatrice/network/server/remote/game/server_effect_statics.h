@@ -120,6 +120,10 @@ struct EffectStatic
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
+    /// #3083: the last known information of a copy of a spell that made this effect (CR 707.10a: the copy stops
+    /// existing once it has resolved). In no zone's card list; effectSourceCard returns it once the copy is gone.
+    /// Null for every other source. Not part of an entry's identity.
+    std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false; ///< its offer was made; it offers nothing more
@@ -178,8 +182,13 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 
 /// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
 /// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
-/// and any other effect follows the card too, or looks it up by id when the object isn't there.
+/// and any other effect follows the card too, or looks it up by id when the object isn't there. A retired spell
+/// copy's effect reads its @ref EffectStatic::spellCopy snapshot.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
+
+/// #3083: a snapshot of the spell copy @p copy for @ref EffectStatic::spellCopy. It names its owner's graveyard as its
+/// zone, where the card of any other resolved spell is, without being listed there.
+std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy);
 
 /// The card's printed face from @p entry's captured metadata when @ref EffectStatic::detachedSource is set and the
 /// source card itself has been retired (CR 707.10 / 603.7).
