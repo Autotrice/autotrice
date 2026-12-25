@@ -397,11 +397,13 @@ TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
                      .isEmpty());
     // A protection the keyword walk carries is taken off like the printed one (automated by #2097).
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
-    // One it cannot read stays manual.
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection:Player.Opponent:Protection from "
                 "opponents")
             .isEmpty());
+    // One it cannot read stays manual.
+    EXPECT_FALSE(
+        reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection:Creature.NotedType").isEmpty());
 }
 
 TEST_F(ContGrants3Test, TheAuraTakesTheEnchantedCreatureAndStaysAttached)

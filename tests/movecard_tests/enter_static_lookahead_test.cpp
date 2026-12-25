@@ -112,6 +112,13 @@ const char *kScripts[][2] = {
                    "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
     {"urborg", "Name:Test Urborg\nManaCost:no cost\nTypes:Legendary Land\n"
                "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
+    {"all_zone_swamp", "Name:Test All Zone Swamp\nManaCost:2 B\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | AffectedZone$ All\n"},
+    {"all_types_nexus", "Name:Test All Types Nexus\nManaCost:2\nTypes:Artifact\n"
+                        "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Creature | AddAllCreatureTypes$ True | "
+                        "AffectedZone$ All\n"},
+    {"goblin_remover", "Name:Test Goblin Remover\nManaCost:2 W\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Creature.Goblin | RemoveAllAbilities$ True\n"},
     {"lattice", "Name:Test Lattice\nManaCost:6\nTypes:Artifact\n"
                 "S:Mode$ Continuous | Affected$ Card | AddType$ Artifact\n"},
     {"dress_down", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
@@ -235,6 +242,18 @@ const char *kScripts[][2] = {
      "R:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | ReplaceWith$ ETBUntapped | "
      "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
      "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"all_zone_maskwood", "Name:Test All Zone Maskwood\nManaCost:4\nTypes:Artifact\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | "
+                          "AddAllCreatureTypes$ True\n"},
+    {"all_zone_conspiracy", "Name:Test All Zone Conspiracy\nManaCost:3 B B\nTypes:Enchantment\n"
+                            "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | "
+                            "AddType$ ChosenType | RemoveCreatureTypes$ True\n"},
+    {"all_zone_paint", "Name:Test All Zone Paint\nManaCost:2\nTypes:Artifact\n"
+                       "S:Mode$ Continuous | Affected$ Card | AddColor$ Red | AffectedZone$ All\n"},
+    {"two_zone_swamp", "Name:Test Two Zone Swamp\nManaCost:2 B\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | AffectedZone$ Battlefield,Graveyard\n"},
+    {"own_creature_artifact", "Name:Test Own Creature Artifact\nManaCost:2 U\nTypes:Enchantment\n"
+                              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ Artifact\n"},
 };
 
 std::string makeDeck()
@@ -538,6 +557,38 @@ TEST_F(EnterStaticLookaheadTest, UrborgAppliesSwampToEnteringLandsAndItself)
     resolve(putUrborg);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(urborg0));
     EXPECT_TRUE(urborg0->getTapped());
+}
+
+// An AffectedZone$ All grant goes through the one timestamp-ordered Layer 4 pass and honours Affected$: it makes an
+// entering Forest a Swamp but leaves an entering creature alone, and applying it is not an uncertainty.
+TEST_F(EnterStaticLookaheadTest, AllZoneTypeGrantRespectsAffectedSelector)
+{
+    startGame();
+    put(players[1], "Test All Zone Swamp");
+    put(players[1], "Test Swamp Tapper");
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {forest}));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(forest));
+    EXPECT_TRUE(forest->getTapped());
+
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {bear}));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// An existing permanent made a changeling by an AffectedZone$ All grant (AddAllCreatureTypes$) is a Goblin, so a
+// Goblin-only ability remover strips its ETB tapper.
+TEST_F(EnterStaticLookaheadTest, AllZoneAllCreatureTypesMakesExistingHolderAChangeling)
+{
+    startGame();
+    put(players[1], "Test All Types Nexus");
+    put(players[1], "Test Goblin Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_FALSE(bear->getTapped());
 }
 
 // 3. Mycosynth Lattice projects Artifact onto entering permanents for external tappers and Artifact RemoveAllAbilities.
@@ -904,6 +955,78 @@ TEST_F(EnterStaticLookaheadTest, ExistingTypesOfPreservesFirstSkipAndTracksRemov
     EXPECT_FALSE(bear2->getTapped());
     EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     EXPECT_GE(gapCountFor(QStringLiteral("Test Bear")), 1);
+}
+
+// A type line that was skipped and still doesn't match the final types leaves nothing uncertain, whether it was asked
+// about the entering creature or about a permanent already in play.
+TEST_F(EnterStaticLookaheadTest, ASkippedTypeLineThatStillDoesNotMatchStaysAutomatic)
+{
+    startGame();
+    put(players[1], "Test Blood Moon");
+    put(players[1], "Test Goblin Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    // Urborg's line is skipped and a later line then applies to the entering creature.
+    put(players[1], "Test Urborg");
+    put(players[0], "Test Creature To Artifact");
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(second);
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+// A skipped line is matched again from its own source: a YouCtrl line that a later one lets apply to its controller's
+// permanent already in play leaves that permanent's types uncertain.
+TEST_F(EnterStaticLookaheadTest, ASkippedOwnControlLineIsMatchedFromItsSource)
+{
+    startGame();
+    put(players[1], "Test Own Creature Artifact");
+    put(players[1], "Test Ench To Creature");
+    put(players[1], "Test Artifact Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+// An entering creature takes its types from an AffectedZone$ All line: a Goblin, so a Goblin-only remover strips its
+// enters-with counters.
+TEST_F(EnterStaticLookaheadTest, AllZoneLinesGiveAnEnteringCreatureItsTypes)
+{
+    for (const char *changer : {"Test All Zone Maskwood", "Test All Zone Conspiracy"}) {
+        SCOPED_TRACE(changer);
+        delete game;
+        game = nullptr;
+        startGame();
+        put(players[0], changer)->setChosenType(QStringLiteral("Goblin"));
+        put(players[1], "Test Goblin Remover");
+        Server_Card *hydra = put(players[0], "Test Hydra", ZoneNames::STACK);
+        resolve(hydra);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(hydra));
+        EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
+    }
+}
+
+// Colour lines for every zone, and type lines for a list of zones, are read too.
+TEST_F(EnterStaticLookaheadTest, ColourAndZoneListLinesAreRead)
+{
+    startGame();
+    put(players[1], "Test All Zone Paint");
+    put(players[1], "Test Red Tapper");
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear);
+    EXPECT_TRUE(bear->getTapped());
+
+    put(players[1], "Test Two Zone Swamp");
+    put(players[1], "Test Swamp Tapper");
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {forest}));
+    EXPECT_TRUE(forest->getTapped());
 }
 
 } // namespace

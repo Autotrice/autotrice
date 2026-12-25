@@ -95,6 +95,8 @@ const char *kScripts[][2] = {
     {"booster", "Name:Test Booster\nManaCost:G\nTypes:Sorcery\n"
                 "A:SP$ PutCounter | ValidTgts$ Permanent,Player | CounterType$ ExistingCounter | "
                 "EachExistingCounter$ True | CounterNum$ 1\n"},
+    {"remover", "Name:Test Remover\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ RemoveCounter | ValidTgts$ Creature,Opponent | CounterType$ Any | CounterNum$ 2\n"},
 };
 
 std::string makeDeck()
@@ -105,6 +107,8 @@ std::string makeDeck()
     }
     deck.addCard("Test Booster", "main");
     deck.addCard("Test Booster", "main");
+    deck.addCard("Test Remover", "main");
+    deck.addCard("Test Remover", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -317,6 +321,25 @@ TEST(T8657PlayerFiltersAndPlayerCountsSupport, PermanentOrPlayerEachExistingCoun
               QStringList{});
 }
 
+TEST(T8657PlayerFiltersAndPlayerCountsSupport, RemoveAnyKindFromPermanentOrOpponentIsSupported)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(QStringLiteral(
+                  "SP$ RemoveCounter | ValidTgts$ Artifact,Creature,Planeswalker,Opponent | CounterType$ Any | "
+                  "CounterNum$ 5 | UpTo$ True"))),
+              QStringList{});
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(QStringLiteral(
+                  "DB$ RemoveCounter | ValidTgts$ Permanent.Other,Opponent | CounterType$ Any | CounterNum$ 1"))),
+              QStringList{});
+}
+
+TEST(T8657PlayerFiltersAndPlayerCountsSupport, RemoveFromPlayerStillRefusesMultipleTargets)
+{
+    EXPECT_NE(rules::checkAbilityLink(rules::ScriptAbility::parse(QStringLiteral(
+                  "SP$ RemoveCounter | ValidTgts$ Creature,Opponent | CounterType$ Any | CounterNum$ 2 | "
+                  "TargetMax$ 2"))),
+              QStringList{});
+}
+
 TEST_F(T8657PlayerFiltersAndPlayerCountsTest, TargetedPlayerGetsOneMoreOfEachCounterKindAndUndoes)
 {
     startGame();
@@ -366,6 +389,54 @@ TEST_F(T8657PlayerFiltersAndPlayerCountsTest, TargetedPlayerGetsOneMorePoisonCou
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(playerCounterValue(players[1], QStringLiteral("poison")), 3);
+}
+
+TEST_F(T8657PlayerFiltersAndPlayerCountsTest, AnyKindRemovalTakesFromTargetedOpponentAndUndoes)
+{
+    startGame();
+    setPlayerCounter(players[1], QStringLiteral("energy"), 5);
+    Server_Card *spell = put(players[0], "Test Remover", ZoneNames::STACK);
+    ASSERT_EQ(arrowToPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(playerCounterValue(players[1], QStringLiteral("energy")), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(playerCounterValue(players[1], QStringLiteral("energy")), 5);
+}
+
+TEST_F(T8657PlayerFiltersAndPlayerCountsTest, AnyKindRemovalTakesOnlyWhatThePlayerHolds)
+{
+    startGame();
+    setPlayerCounter(players[1], QStringLiteral("energy"), 1);
+    Server_Card *spell = put(players[0], "Test Remover", ZoneNames::STACK);
+    ASSERT_EQ(arrowToPlayer(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(playerCounterValue(players[1], QStringLiteral("energy")), 0);
+}
+
+TEST_F(T8657PlayerFiltersAndPlayerCountsTest, AnyKindRemovalRefusesTargetingYourself)
+{
+    startGame();
+    setPlayerCounter(players[0], QStringLiteral("energy"), 5);
+    Server_Card *spell = put(players[0], "Test Remover", ZoneNames::STACK);
+    ASSERT_EQ(arrowToPlayer(players[0], spell, players[0]), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(playerCounterValue(players[0], QStringLiteral("energy")), 5);
+}
+
+TEST_F(T8657PlayerFiltersAndPlayerCountsTest, AnyKindRemovalStillTakesFromATargetedPermanent)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "+1/+1", 3);
+    Server_Card *spell = put(players[0], "Test Remover", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 1);
 }
 
 } // namespace

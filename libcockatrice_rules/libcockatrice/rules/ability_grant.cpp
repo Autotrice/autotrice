@@ -165,11 +165,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         if (!bad) {
             // T5b-CONT-ADDABILITY: a granted mana ability is run by the mana path, so that reader judges it: the
             // generic chain check refuses forms only the mana path reads (and misses the ones it refuses).
-            if (line.kind == QLatin1String("AB") &&
-                (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected"))) {
+            if (line.kind == QLatin1String("AB") && isManaAbility(grantorFace, line)) {
                 inner = parseGrantedMana(grantorFace, line, name).unsupported;
             } else {
-                inner = checkAbilityChain(grantorFace, line);
+                inner = checkGrantedChain(grantorFace, line);
             }
             bad = !inner.isEmpty();
         }
@@ -328,9 +327,8 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar)
 
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty)
 {
-    if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
-        line.api == QLatin1String("ManaReflected") || line.has(QStringLiteral("ActivationZone")) ||
-        line.has(QStringLiteral("Activator"))) {
+    if (!line.isValid() || line.kind != QLatin1String("AB") || isManaAbility(grantor, line) ||
+        line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Activator"))) {
         return false;
     }
     if (line.has(QStringLiteral("Planeswalker")) &&

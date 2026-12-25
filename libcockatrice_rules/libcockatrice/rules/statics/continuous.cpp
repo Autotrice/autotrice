@@ -50,7 +50,8 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
         "Banding", "Phasing"};
     if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
-        isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars)) {
+        isChosenPlayerProtection(keyword) || isVariableWard(keyword, svars) ||
+        grantedCostKeywordReadable(keyword, svars)) {
         return true;
     }
     return false;
@@ -149,7 +150,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword, face.svars)) {
+        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword)) {
             grantOk = false;
             if (grant.supported()) {
                 reasons.append(QStringLiteral("keyword:") + keyword);

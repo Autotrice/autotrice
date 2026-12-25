@@ -379,9 +379,12 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
     // automated by #1364 (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
-            .isEmpty());
+    // automated by #3398: an opponent of the controller gains control.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ NonsenseController"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),

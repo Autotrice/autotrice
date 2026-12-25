@@ -44,6 +44,7 @@ struct AbilityFacts
     int askingLines = 0; ///< lines with such a gate: to each of two, the other one counts
     bool hasTap = false;
     bool hasNonTap = false;
+    bool hasExhaust = false; ///< an `Exhaust$ True` activated ability
     bool activatedKnown = false;
 
     static AbilityFacts none();

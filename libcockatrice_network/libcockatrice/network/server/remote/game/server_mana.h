@@ -493,6 +493,12 @@ struct CostPayResult
     int giftValue = -1;
     bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
+    bool replicateCharged =
+        false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
+    int replicatesValue = 0;
+    bool repeatedCostCharged =
+        false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
+    int repeatedCostValue = 0;
     bool buybackCharged = false;
     bool mutateCharged = false;   ///< altCharged, and the alternative cost is a Mutate cost
     bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost

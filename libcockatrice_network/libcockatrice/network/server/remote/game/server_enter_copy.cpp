@@ -64,7 +64,7 @@ void refuse(Server_Game *game,
     notice.set_card_name(card->getName().toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
-    ges.enqueueGameEvent(notice, controller->getPlayerId());
+    game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
 }
 
 /// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
@@ -597,6 +597,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     bool recorded = false;
+    if (!devour.reveal && chosen.isEmpty()) {
+        card->setDevoured(QList<rules::CardFacts>{}); // answered: it devoured nothing (not the same as unrecorded)
+    }
     if (devour.reveal && !chosen.isEmpty()) {
         // Amplify: the reveal changes no zone; everyone sees what was shown, then the counters go on as one record.
         // A public reveal (no zone change): every player sees the cards, the way an explore shows its card.
@@ -647,10 +650,12 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
+        QList<rules::CardFacts> devouredFacts; // Count$Devoured: what this permanent really devoured
         for (int i = 0; i < moves.size(); ++i) {
             const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                devouredFacts.append(devouredCards[i].second);
                 // T5b keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
@@ -669,6 +674,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                        QStringLiteral("sacrificing"));
             }
         }
+        card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
         const int amount =
@@ -1229,6 +1235,9 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                 ? revealCandidates(library, devour.selector, controller, card)
                                                 : sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
+        if (!devour.reveal) {
+            card->setDevoured(QList<rules::CardFacts>{}); // nothing to sacrifice: it devoured nothing
+        }
         settled = true;
         return std::nullopt;
     }
@@ -1701,6 +1710,9 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         entry.plan.finalTapped = true;
     } else if (pending.spec.min == 0) {
         // Optional copy or devour declined/timed out: fall through to remaining 616.1e checks.
+        if (pending.enterDevour && !pending.spec.hidesAmounts) {
+            card->setDevoured(QList<rules::CardFacts>{}); // declined: it devoured nothing (not unrecorded)
+        }
     } else {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,

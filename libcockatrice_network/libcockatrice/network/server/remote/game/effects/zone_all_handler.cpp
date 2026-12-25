@@ -970,6 +970,12 @@ public:
                 facts.ownedBy.triggered = event.player;
                 facts.ownedBy.triggeredTarget = event.damagedPlayer;
                 facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                // `DefenderCtrl` (Bone Dancer): controlled by the player the triggering attack is aimed at. A card
+                // off the battlefield is controlled by its owner.
+                if (event.defendingPlayer >= 0 && cardOwner) {
+                    facts.defenderKnown = true;
+                    facts.defenderCtrl = cardOwner->getPlayerId() == event.defendingPlayer;
+                }
             }
             facts.xValue = selectorX;
             facts.exiledWithSourceKnown = readsExiledWithSource;
