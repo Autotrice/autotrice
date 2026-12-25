@@ -9580,6 +9580,8 @@ QString runResolveSegment(SegmentContext &seg,
     QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
     effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
     handlerContext.plannedDrawn = &plannedDrawn;
+    handlerContext.libraryTaken = &milledSoFar;
+    handlerContext.libraryBodyRan = &libraryBodyRan;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.

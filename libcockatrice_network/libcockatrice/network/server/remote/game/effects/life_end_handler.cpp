@@ -936,7 +936,8 @@ private:
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QHash<const Server_Player *, int> taken;                // cards each library has given up, as planned
         QSet<const Server_Player *> touched;                    // libraries a planned body may have changed
-        bool touchedAll = false;
+        // A body an earlier link ran may have changed any library (it can name other players).
+        bool touchedAll = ctx.libraryBodyRan && !ctx.libraryBodyRan->isEmpty();
         const auto cantFollow = [&]() {
             const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
                                                   "can't follow here; draw by hand");
@@ -947,12 +948,13 @@ private:
         };
         const auto rememberDrawn = [&](const Server_Player *who, int count) {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
-            const int start = taken.value(who);
+            const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0;
+            const int start = earlier + taken.value(who);
             const int size = deck ? int(deck->getCards().size()) : 0;
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
             }
-            taken[who] = start + qMax(0, qMin(count, size - start));
+            taken[who] += qMax(0, qMin(count, size - start));
         };
         for (int idx = 0; idx < drawers.size(); ++idx) {
             Server_Player *p = drawers.at(idx);
@@ -986,6 +988,9 @@ private:
                 if (outcome.body) {
                     touched.insert(p);
                     touched.insert(outcome.bodyController);
+                    if (ctx.libraryBodyRan) {
+                        ctx.libraryBodyRan->insert(p);
+                    }
                     const rules::CardFace *bodyFace =
                         ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
                     static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
@@ -1093,12 +1098,21 @@ private:
             return planReplacedDraws(link, ctx, out, drawersNow, drawPlans);
         }
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
+            if (ctx.libraryBodyRan && !ctx.libraryBodyRan->isEmpty()) {
+                const QString why = QStringLiteral("a draw replacement changed a library earlier in this effect; "
+                                                   "draw by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
             ctx.remembered->produced = true;
             for (int idx = 0; idx < drawersNow.size(); ++idx) {
                 const Server_Player *p = drawersNow.at(idx);
                 const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int taken = deck ? qBound(0, drawCounts.at(idx), int(deck->getCards().size())) : 0;
-                for (int i = 0; i < taken; ++i) {
+                // Earlier links of this plan take their cards off the top first.
+                const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(p) : 0;
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                for (int i = earlier; i < qMin(size, earlier + drawCounts.at(idx)); ++i) {
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
             }

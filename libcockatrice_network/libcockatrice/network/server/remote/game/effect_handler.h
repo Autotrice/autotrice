@@ -265,6 +265,10 @@ struct EffectPlanContext
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
+    const QHash<const Server_Player *, int> *libraryTaken = nullptr;
+    /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
+    QSet<const Server_Player *> *libraryBodyRan = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.

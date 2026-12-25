@@ -333,8 +333,8 @@ TEST_F(DrawParamsTest, SupportCoversCountReadersOnly)
     // #2232 reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
     // again when its step runs, so a zone-filtered count of the drawn cards is supported too.
     EXPECT_FALSE(reasonsFor(server.library, "Test Remember Zone").contains("param:Draw.RememberDrawn"));
-    // Two remembered draws in a row are still planned as one: the second stays manual.
-    EXPECT_TRUE(reasonsFor(server.library, "Test Remember Twice").contains("param:Draw.RememberDrawn"));
+    // Two remembered draws in a row are each read past the cards the plan has already taken.
+    EXPECT_EQ(reasonsFor(server.library, "Test Remember Twice"), QStringList());
 }
 
 TEST_F(DrawParamsTest, RememberedDrawIsCountedAndUndone)
