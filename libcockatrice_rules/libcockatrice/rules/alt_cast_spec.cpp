@@ -623,7 +623,11 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     }
     // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
     // channel cards, Gideon's Memorial): the source pays for itself.
-    if (allowSelf && (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard) &&
+    // `ExileFromGrave<1/CARDNAME>` (Scavenge, Embalm, Eternalize): the card exiles itself from the graveyard it is
+    // activated from.
+    if (allowSelf &&
+        (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
+         pick.kind == AltCostPick::ExileFromGrave) &&
         selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
@@ -767,6 +771,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.blitz = line.param(QStringLiteral("Blitz")).trimmed() == QLatin1String("True");
     out.dash = line.param(QStringLiteral("Dash")).trimmed() == QLatin1String("True");
     out.impending = line.param(QStringLiteral("Impending")).trimmed() == QLatin1String("True");
+    out.prototype = line.param(QStringLiteral("Prototype")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     out.mutate = line.param(QStringLiteral("Mutate")).trimmed() == QLatin1String("True");
     out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
@@ -784,7 +789,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
         "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Emerge",    "Blitz",
         "Overload",    "Awaken",          "StackDescription",  "Dash",        "Impending", "Mutate",
-        "CastMode",    "CastFace",        "ManaRestriction"};
+        "Prototype",   "CastMode",    "CastFace",        "ManaRestriction"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -874,6 +879,9 @@ bool AlternativeCostStatic::isCastMode(const QString &mode) const
     }
     if (mode == QLatin1String("Dash")) {
         return dash;
+    }
+    if (mode == QLatin1String("Prototype")) {
+        return prototype;
     }
     if (mode == QLatin1String("Surge")) {
         return surge;

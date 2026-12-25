@@ -908,6 +908,26 @@ CardScript CardScript::parse(const QString &text)
         }
         face.keywords.append(added);
     }
+    // KW-PROTOTYPE (CR 702.160): `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
+    // of its mana cost; the permanent then has that mana cost (so its colour and mana value) and that power and
+    // toughness (CR 718.3b). The cost is the generic AlternativeCost static (marked Prototype$, hand only) and the
+    // payment records it on the card; the server reads the prototype values from the keyword while it is recorded.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Prototype:"))) {
+                continue;
+            }
+            const QStringList fields = keyword.split(QLatin1Char(':'));
+            if (fields.size() != 4) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ Hand | Prototype$ True | Description$ Prototype %1")
+                    .arg(fields.at(1).trimmed())));
+            break;
+        }
+    }
     // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
     // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
     // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in
@@ -1342,6 +1362,35 @@ CardScript CardScript::parse(const QString &text)
                                    "CounterNum$ %2 | PrecostDesc$ Reinforce")
                         .arg(cost, xAmount ? QStringLiteral("ReinforceX") : amount)));
             }
+        }
+    }
+    // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
+    // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
+    // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
+    // CopySpec has no `SetManaCost$ None` yet.
+    for (CardFace &face : script.faces) {
+        if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
+            continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
+        }
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || keyword.left(colon) != QLatin1String("Scavenge")) {
+                continue;
+            }
+            const QString cost = keyword.mid(colon + 1).trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            if (face.svars.contains(QStringLiteral("ScavengeX"))) {
+                continue; // a second line would read the first one's SVar; leave it for checkKeywords
+            }
+            face.svars.insert(QStringLiteral("ScavengeX"), QStringLiteral("Exiled$CardPower"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ PutCounter | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                               "SorcerySpeed$ True | ValidTgts$ Creature | TgtPrompt$ Select target creature | "
+                               "CounterType$ P1P1 | CounterNum$ ScavengeX | PrecostDesc$ Scavenge")
+                    .arg(cost)));
         }
     }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
