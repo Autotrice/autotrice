@@ -229,7 +229,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // Several colours stored (or a pick nobody sees) are fine only for an Animate to read; both together are not
         // a form the server knows.
         const bool unread = !svars || !readOnlyByAnimate(link, *svars);
-        if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
+        // A colour the game rolls alone (`Random$ True`, Gem Bazaar) is one stored colour like any other: the server
+        // draws it with its own RNG (ChooseEffect) and every reader sees the same single colour.
+        if ((spec.anyNumber && spec.random) || (spec.anyNumber && unread)) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
         // Only the source's own colours are read (Opulent Clomper); every other colour source stays manual. The
