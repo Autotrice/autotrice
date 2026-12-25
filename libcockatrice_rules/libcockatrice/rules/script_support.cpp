@@ -1358,10 +1358,9 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
         if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTargetCard = false;
         }
-        // Combat damage to a player comes from an attacking creature, so the source's controller is the attacking
-        // player. A card target could be hit by a blocker instead, so it keeps the form manual.
-        if (spec.damageDone.combat == DamageDoneSpec::Combat::Only && !target.cards &&
-            (target.anyPlayer || target.you || target.opponent)) {
+        // Combat damage is dealt in the attacking player's combat: the server records the turn player as the
+        // attacker's controller for combat damage events, whichever side (attacker or blocker) was the source.
+        if (spec.damageDone.combat == DamageDoneSpec::Combat::Only) {
             scope.hasTriggeredAttackerController = true;
         }
     }
@@ -6428,9 +6427,13 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // A printed SpellCast trigger fills them from the board when the cast is judged (bindSpellX).
+    const bool spellCastFillsRefs =
+        !effectHosted && !delayed && spec.event == TriggerSpec::Event::SpellCast && spec.spellFilter.isSupported();
     if (const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-        valid.contains(QLatin1String("With Valid"))) {
-        // No trigger filter gets the cards of a `With Valid <selector>` reference.
+        (valid.contains(QLatin1String("With ValidExile")) ||
+         (valid.contains(QLatin1String("With Valid")) && !spellCastFillsRefs))) {
+        // No other trigger filter gets the cards of a `With Valid <selector>` reference.
         const QString reason = QStringLiteral("trigger-valid:") + valid;
         if (!reasons.contains(reason)) {
             reasons.append(reason);
@@ -7127,6 +7130,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     // Likewise the distinct-opponents-attacked count.
     if (svars && !triggerScope.hasOpponentsAttackedCount) {
         for (const auto &[key, value] : ability.params) {
+            // An activated ability's own `CheckSVar$` gate reads the opponents attacked so far this turn from the turn
+            // history when the server judges the activation (Nemesis Phoenix, during the declare attackers step).
+            if (ability.kind == QLatin1String("AB") && key == QLatin1String("CheckSVar")) {
+                continue;
+            }
             if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerOpponentsAttackedCount()) {
                 triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             }

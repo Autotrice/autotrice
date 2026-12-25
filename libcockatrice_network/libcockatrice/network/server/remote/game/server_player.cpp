@@ -4945,6 +4945,16 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
+        if (saddling) {
+            // "A creature that saddled it this turn": remembered on the creature for the turn, put back on undo.
+            const int epoch = game->getTurnEpoch();
+            record.saddlersBefore.append({member->getId(), member->getSaddlerEpoch(), member->getSaddledMountIds()});
+            QList<int> mounts = member->getSaddlerEpoch() == epoch ? member->getSaddledMountIds() : QList<int>();
+            if (!mounts.contains(vehicle->getId())) {
+                mounts.append(vehicle->getId());
+            }
+            member->setSaddlerRecord(epoch, mounts);
+        }
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
