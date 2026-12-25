@@ -3288,6 +3288,9 @@ public:
                 }
             } else if (origin == QLatin1String(ZoneNames::TABLE) ||
                        (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) {
+                if (const QString reason = mergedReturnReason(spec, each.card); !reason.isEmpty()) {
+                    return reason;
+                }
                 if (const QString reason = planFromBattlefield(ctx, each.card, each.controller, destination, x, out,
                                                                spec.withCountersType, counterAmount);
                     !reason.isEmpty()) {
@@ -3876,6 +3879,9 @@ private:
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
         }
+        if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
+            return reason;
+        }
         return planFromBattlefield(ctx, card, controller, QString(ZoneNames::EXILE), 0, out, spec.withCountersType,
                                    counterAmount);
     }
@@ -3973,6 +3979,17 @@ private:
         }
         out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x,
                                                                     counterType, counterAmount));
+        return {};
+    }
+
+    /// KW-MUTATE (CR 730.3): an effect that brings a moved permanent back finds every component of a merged one. The
+    /// remembered and linked lists hold only the card on the battlefield, so such a move is left to the player.
+    static QString mergedReturnReason(const rules::ZoneMoveSpec &spec, const Server_Card *card)
+    {
+        if (card->isMerged() && (spec.rememberChanged || spec.untilHostLeaves)) {
+            return QStringLiteral("%1 is a merged permanent this effect may bring back; resolve it by hand")
+                .arg(nameOf(card));
+        }
         return {};
     }
 
@@ -4928,6 +4945,9 @@ private:
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
+            }
+            if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
+                return reason;
             }
             if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out,
                                                            spec.withCountersType, counterAmount);

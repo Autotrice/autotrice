@@ -1103,7 +1103,22 @@ void Server_Player::onCardsMoved(GameEventStorage &ges,
     if (!targetOwner) {
         return;
     }
+    QList<const Server_Card *> arrived;
     for (const Server_Card *card : movedCards) {
+        arrived.append(card);
+        // KW-MUTATE (CR 903.9a applies to each card): a merged permanent that just left the battlefield also put its
+        // components here; only the card that was on the battlefield is in movedCards.
+        const Server_Card::DepartedMerge &split = card->departedMerge;
+        if (startzone->getName() == ZoneNames::TABLE && split.zone == targetzone->getName() &&
+            split.hostChanges == card->getZoneChanges()) {
+            for (const Server_Card *component : targetzone->getCards()) {
+                if (split.newIds.contains(component->getId())) {
+                    arrived.append(component);
+                }
+            }
+        }
+    }
+    for (const Server_Card *card : std::as_const(arrived)) {
         if (card->isCommander() && targetOwner->ownsCommander(card)) {
             targetOwner->notifyCommanderZoneChange(card, targetzone, ges);
         }

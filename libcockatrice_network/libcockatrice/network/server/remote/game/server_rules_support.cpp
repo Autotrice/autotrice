@@ -357,7 +357,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
 }
 
-static bool mutateLeavingFlag = false;
+static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
 
 bool mutateLeavingSupported()
 {
