@@ -10,6 +10,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 /**
  * Restricted mana (`RestrictValid$` on a Mana effect): the parsed restriction, and a pure ledger of floating lots.
@@ -189,11 +190,13 @@ public:
     void removeProvenance(const QList<ProvenanceLot> &lots);
     /// Spends @p spend: first the mana tapped for this payment (@p tapped, counted exactly), then unknown-origin mana,
     /// then the oldest lots. Fills @p out and returns the lots taken (to put back on undo). @p counters is the pool
-    /// before the spend, with the tapped mana in it.
+    /// before the spend, with the tapped mana in it. With @p allowed set (a spell's ManaRestriction), only lots it
+    /// accepts are spent, and no unknown-origin mana.
     QList<ProvenanceLot> takeProvenance(const ManaPool &spend,
                                         const ManaPool &counters,
                                         const QList<ProvenanceLot> &tapped,
-                                        SpentProvenance &out);
+                                        SpentProvenance &out,
+                                        const std::function<bool(const ProvenanceLot &)> &allowed = {});
     [[nodiscard]] const QList<ProvenanceLot> &provenance() const
     {
         return origins;
