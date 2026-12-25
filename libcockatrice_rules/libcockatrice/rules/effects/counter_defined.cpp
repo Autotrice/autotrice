@@ -34,6 +34,8 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -246,7 +248,21 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
-    if (targeted) {
+    // `ValidTgts$ <player> | Choices$ <...ControlledBy TargetedPlayer>` (Hunted Nightmare): the target is no subject,
+    // it only says whose permanents the pick is made from. One player, and the pick must read them.
+    bool picksForTarget = false;
+    // The whole Choices$ must be that one restriction: an extra term or property would be dropped, and a Defined$
+    // beside Choices$ is never read.
+    if (targeted && ability.has(QStringLiteral("Choices")) && !ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const QString pick = ability.param(QStringLiteral("Choices"));
+        static const QRegularExpression theirs(
+            QStringLiteral("^\\s*[A-Za-z]+\\.ControlledBy (This)?TargetedPlayer\\s*$"));
+        picksForTarget =
+            spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported() && theirs.match(pick).hasMatch();
+    }
+    if (targeted && !picksForTarget) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
         // EACH-EXISTING-PLAYER: `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
@@ -267,7 +283,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         // chose the player), so it is not a second subject either.
         const bool namesChosenPlayer =
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
-        if (targeted ||
+        if ((targeted && !picksForTarget) ||
             (ability.has(QStringLiteral("Defined")) &&
              ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ChosenCard") && !namesChosenPlayer)) {
             reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));

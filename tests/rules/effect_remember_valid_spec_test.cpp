@@ -51,3 +51,22 @@ TEST(EffectRememberValidSpecTest, OtherRememberFormsStillRefused)
 {
     EXPECT_FALSE(supported("Effect | RememberObjects$ TargetedSource | StaticAbilities$ Cant"));
 }
+
+TEST(EffectRememberValidSpecTest, TargetedSourceNeedsACardTargetOnTheLink)
+{
+    const QMap<QString, QString> svars{
+        {"Cant", "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't block."}};
+    const QString refusal = QStringLiteral("param:Effect.RememberObjects.TargetedSource");
+
+    const EffectStaticSpec untargeted = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | RememberObjects$ TargetedSource | StaticAbilities$ Cant"), svars);
+    EXPECT_TRUE(untargeted.reasons.contains(refusal)) << untargeted.reasons.join(",").toStdString();
+    EXPECT_FALSE(untargeted.remembersCards);
+
+    const EffectStaticSpec targeted = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ TargetedSource | "
+                             "StaticAbilities$ Cant"),
+        svars);
+    EXPECT_EQ(targeted.reasons, QStringList{});
+    EXPECT_EQ(targeted.rememberObjects, QStringLiteral("Targeted"));
+}
