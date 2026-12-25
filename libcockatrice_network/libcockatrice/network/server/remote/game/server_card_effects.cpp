@@ -2723,8 +2723,8 @@ bool pausableChain(const rules::CardFace &face,
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
-                    // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran, and
-                    // that reveal is the pause point's lead-in.
+                    // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
+                    // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
@@ -11073,8 +11073,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const rules::ScriptAbility choice = link;
             const QString whoChooses = choice.param(QStringLiteral("Defined")).trimmed();
-            const QList<Server_Player *> choosers = whoChooses.isEmpty() ? QList<Server_Player *>{caster}
-                                                                          : definedPlayers(whoChooses);
+            const QList<Server_Player *> choosers =
+                whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
             if (!definedRefusal.isEmpty()) {
                 return definedRefusal;
             }
@@ -11082,8 +11082,8 @@ QString runResolveSegment(SegmentContext &seg,
             const QStringList choiceNames = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
             // it; the choosers after that one have nothing left to decide.
-            const bool gatedOnImprinted =
-                linkGates.at(linkIndex).param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Imprinted");
+            const bool gatedOnImprinted = linkGates.at(linkIndex).param(QStringLiteral("ConditionDefined")).trimmed() ==
+                                          QLatin1String("Imprinted");
             QList<rules::ScriptAbility> spliced;
             for (Server_Player *chooser : choosers) {
                 PromptSpec spec;
@@ -11112,7 +11112,8 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!parsed.isValid() || links >= 8) {
                         return QStringLiteral("this effect's choices can't be read; resolve it by hand");
                     }
-                    spent = spent || parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
+                    spent = spent ||
+                            parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
                              parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
                     spliced.append(rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember));

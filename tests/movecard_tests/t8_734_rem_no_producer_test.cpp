@@ -120,7 +120,8 @@ const char *kScripts[][2] = {
      "card's mana value. Otherwise, put that card into your hand.\n"
      "SVar:TrigPeek:DB$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | ImprintRevealed$ True | "
      "SubAbility$ DBProd\n"
-     "SVar:DBProd:DB$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBGraveAndDamage,DoNothing | "
+     "SVar:DBProd:DB$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBGraveAndDamage,DoNothing "
+     "| "
      "ChoicePrompt$ Have them put the card into their graveyard? | ConditionDefined$ Imprinted | "
      "ConditionPresent$ Card | ConditionCompare$ EQ1 | AILogic$ SinProdder | SubAbility$ DBPutIntoHand\n"
      "SVar:DoNothing:DB$ Cleanup | SpellDescription$ No\n"
@@ -475,8 +476,14 @@ TEST_F(RemNoProducerTest, SinProdderDamagesTheOpponentWhoPutsTheCardInTheGraveya
     const int handBefore = handSize(players[0]);
     GameEventStorage resolved;
     ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
-    { GameEventStorage g; acknowledgeLook(g); }
-    { GameEventStorage g; answerOpen(players[1], 0, g); } // "yes": put it into the graveyard
+    {
+        GameEventStorage g;
+        acknowledgeLook(g);
+    }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 0, g);
+    } // "yes": put it into the graveyard
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - manaValueOf("Test Bear")) << "damage equals the card's mana value";
@@ -492,8 +499,14 @@ TEST_F(RemNoProducerTest, SinProdderPutsTheCardIntoTheHandWhenTheOpponentDecline
     const int handBefore = handSize(players[0]);
     GameEventStorage resolved;
     ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
-    { GameEventStorage g; acknowledgeLook(g); }
-    { GameEventStorage g; answerOpen(players[1], 1, g); } // "no"
+    {
+        GameEventStorage g;
+        acknowledgeLook(g);
+    }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 1, g);
+    } // "no"
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), handBefore + 1);
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
@@ -509,8 +522,7 @@ TEST_F(RemNoProducerTest, SinProdderAsksNobodyWhenThereIsNoCardToReveal)
         CardToMove move;
         move.set_card_id(0);
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
+        ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0), Response::RespOk);
     }
     const int handBefore = handSize(players[0]);
     GameEventStorage resolved;
@@ -532,8 +544,14 @@ TEST_F(RemNoProducerTest, SinProdderStopsAskingOpponentsOnceOneHasTakenTheCard)
     ASSERT_NE(top, nullptr);
     GameEventStorage resolved;
     ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
-    { GameEventStorage g; acknowledgeLook(g); }
-    { GameEventStorage g; answerOpen(players[1], 0, g); } // the first opponent puts it into the graveyard
+    {
+        GameEventStorage g;
+        acknowledgeLook(g);
+    }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 0, g);
+    } // the first opponent puts it into the graveyard
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "the other opponent is not asked about a card that is gone";
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - manaValueOf("Test Bear"));
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
@@ -548,10 +566,19 @@ TEST_F(RemNoProducerTest, SinProdderAsksTheNextOpponentWhenTheFirstDeclines)
     ASSERT_NE(top, nullptr);
     GameEventStorage resolved;
     ASSERT_EQ(startProdderUpkeep(resolved), Response::RespOk);
-    { GameEventStorage g; acknowledgeLook(g); }
-    { GameEventStorage g; answerOpen(players[1], 1, g); } // the first opponent declines
+    {
+        GameEventStorage g;
+        acknowledgeLook(g);
+    }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 1, g);
+    } // the first opponent declines
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    { GameEventStorage g; answerOpen(players[2], 0, g); } // the second takes it
+    {
+        GameEventStorage g;
+        answerOpen(players[2], 0, g);
+    } // the second takes it
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40 - manaValueOf("Test Bear"));
@@ -568,7 +595,10 @@ TEST_F(RemNoProducerTest, SycoraxCommanderOpponentDiscardsTheirHandAndDrawsOneFe
     ASSERT_EQ(stack->getCards().size(), 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
-    { GameEventStorage g; answerOpen(players[1], 0, g); }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 0, g);
+    }
     EXPECT_EQ(handSize(players[1]), hand - 1) << "discarded the hand, drew that many minus one";
 }
 
@@ -601,14 +631,16 @@ TEST_F(RemNoProducerTest, SycoraxCommanderDrawsNothingWhenTheOpponentHadNoCards)
         CardToMove move;
         move.set_card_id(hand->getCards().first()->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[1]->moveCard(ges, hand, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
+        ASSERT_EQ(players[1]->moveCard(ges, hand, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0), Response::RespOk);
     }
     ASSERT_TRUE(enterCommander());
     Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
     ASSERT_EQ(stack->getCards().size(), 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], stack->getCards().last(), ges), Response::RespOk);
-    { GameEventStorage g; answerOpen(players[1], 0, g); }
+    {
+        GameEventStorage g;
+        answerOpen(players[1], 0, g);
+    }
     EXPECT_EQ(handSize(players[1]), 0) << "no cards discarded: minus one is no draw at all";
 }

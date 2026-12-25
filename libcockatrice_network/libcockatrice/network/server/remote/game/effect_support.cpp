@@ -1464,7 +1464,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
         for (const Server_Card *card : ctx.remembered->imprinted) {
             // The source permanent already keeps a card an earlier link imprinted: it is read once, not twice.
-            if (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(const_cast<Server_Card *>(card))) {
+            if (ctx.sourcePermanent &&
+                ctx.sourcePermanent->getImprintedCards().contains(const_cast<Server_Card *>(card))) {
                 continue;
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
