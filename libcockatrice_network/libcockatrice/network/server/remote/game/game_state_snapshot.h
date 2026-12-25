@@ -66,6 +66,7 @@ struct Access
 bool sameCard(const Server_CardState &a, const Server_CardState &b);
 
 using ZoneKey = QPair<int, QString>; ///< owner player id, zone name
+inline const ZoneKey NO_PLACE{-1, QString()};
 
 /// One zone: the order of its cards and the grid bookkeeping, as value.
 struct CardZoneState
@@ -243,15 +244,19 @@ struct GameStateDelta
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
     QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
+    QHash<const Server_Card *, ZoneKey>
+        placesAfter;                           ///< where the changed cards were in the after state (none: no zone)
     std::optional<GameScalars> game;           ///< the before-values when they changed
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
+    int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
+    int payerSerial = -1;                      ///< and the number of that mana action (ManaRecord::serial)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
     [[nodiscard]] bool isEmpty() const;
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
-    /// state this delta was diffed against. False, changing nothing, when a card it needs is gone.
+    /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
 };
 

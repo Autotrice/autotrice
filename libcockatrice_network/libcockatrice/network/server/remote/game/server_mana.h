@@ -286,6 +286,7 @@ struct ManaRecord
     int unearthTurnEpoch = -1;
     int unearthZoneChanges = -1;
     EndOfTurnBuff unearthHaste;
+    int serial = 0; ///< set by recordManaAction: a later action of this player has a higher one
 };
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.

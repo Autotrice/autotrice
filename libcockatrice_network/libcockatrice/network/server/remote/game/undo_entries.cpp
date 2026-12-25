@@ -190,6 +190,18 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
+/// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
+std::shared_ptr<const gamestate::GameStateDelta>
+commandDelta(const State &state, const gamestate::GameStateSnapshot &before, const gamestate::GameStateSnapshot &after)
+{
+    auto delta = std::make_shared<gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(before, after));
+    if (state.keepsEntry) {
+        delta->payerId = state.payerId;
+        delta->payerSerial = state.payerSerial;
+    }
+    return delta;
+}
+
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
 /// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
 void closeChainSegment(Server_Game *game,
@@ -204,8 +216,7 @@ void closeChainSegment(Server_Game *game,
         return;
     }
     auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
-    auto delta =
-        std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*state.cursor, *now));
+    std::shared_ptr<const gamestate::GameStateDelta> delta = commandDelta(state, *state.cursor, *now);
     if (delta->isEmpty() || !(force || material(*delta))) {
         return;
     }
@@ -268,6 +279,7 @@ Scope::Scope(Server_Game *_game,
     state.commandFlushed = false;
     state.stepEntry = false;
     state.joinedRecord = false;
+    state.keepsEntry = false;
     state.outerActor = actorId;
     state.outerLabel = label;
     state.outerHidden = labelHidden;
@@ -332,8 +344,7 @@ void closeStep(Server_Game *game, const QString &label)
     const bool joins = state.stepEntry && state.lastBefore && state.lastId >= 0 && game->hasUndoEntries() &&
                        game->lastUndoEntry().id == state.lastId;
     if (joins) {
-        game->replaceLastSnapshotDelta(std::make_shared<const gamestate::GameStateDelta>(
-            gamestate::GameStateDelta::diff(*state.lastBefore, *now)));
+        game->replaceLastSnapshotDelta(commandDelta(state, *state.lastBefore, *now));
         if (old != state.lastBefore) {
             game->snapshotRegistry().release(old.get());
         }
@@ -366,6 +377,19 @@ void noteJoinedRecord(Server_Game *game)
     if (state.scopeDepth > 0) {
         state.joinedRecord = true;
     }
+}
+
+void keepEntry(Server_Game *game, int payerId, int serial)
+{
+    State &state = game->undoState();
+    state.keepsEntry = state.scopeDepth > 0;
+    state.payerId = payerId;
+    state.payerSerial = serial;
+}
+
+bool keepsEntry(Server_Game *game)
+{
+    return game->undoState().keepsEntry;
 }
 
 bool commandMadeResolve(Server_Game *game)
@@ -461,8 +485,16 @@ void releaseAutoAdvanceHold(Server_Game *game)
 
 QString undoEntry(Server_Game *game, const ResolveRecord &entry)
 {
+    if (entry.delta && entry.delta->payerId >= 0) {
+        // Only while Undo mana works, so that there is always something left to undo.
+        auto *payer = qobject_cast<Server_Player *>(game->getPlayers().value(entry.delta->payerId, nullptr));
+        if (payer && payer->canUndoManaSince(entry.delta->payerSerial)) {
+            return QStringLiteral("mana was made or spent since; undo the mana first");
+        }
+    }
     if (!entry.delta || !entry.delta->apply(game)) {
-        return QStringLiteral("a card it changed is gone");
+        return QStringLiteral(
+            "a card has moved since without an entry of its own; if it was used for mana, undo the mana first");
     }
     return {};
 }

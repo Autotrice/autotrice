@@ -3770,6 +3770,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
+        undoentries::keepEntry(game, playerId,
+                               manaActionsRecorded); // Undo mana refuses it: the card is not on the stack
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -5158,10 +5160,19 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
 void Server_Player::recordManaAction(const ManaRecord &record)
 {
     manaHistory.append(record);
-    ++manaActionsRecorded;
+    manaHistory.last().serial = ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
+}
+
+bool Server_Player::canUndoManaSince(int serial)
+{
+    if (manaHistory.isEmpty() || manaHistory.last().serial <= serial) {
+        return false;
+    }
+    GameEventStorage unused;
+    return ManaTapper::undo(game, this, manaHistory.last(), unused, true).isEmpty();
 }
 
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)

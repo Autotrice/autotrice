@@ -341,6 +341,8 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// Whether the newest mana action came after number @p serial and Undo mana would take it back now.
+    [[nodiscard]] bool canUndoManaSince(int serial);
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;

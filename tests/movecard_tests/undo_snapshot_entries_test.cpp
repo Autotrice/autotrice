@@ -32,6 +32,8 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
@@ -110,6 +112,8 @@ const char *kScripts[][2] = {
             "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, gain 1 life.\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"slay", "Name:Test Slay\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"altar", "Name:Test Altar\nManaCost:3\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
 };
 
 std::string makeDeck()
@@ -122,6 +126,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Slay", "main");
     deck.addCard("Test Slay", "main");
+    deck.addCard("Test Altar", "main");
     for (int i = 0; i < 60; ++i) {
         deck.addCard("Test Meadow", "main");
     }
@@ -275,6 +280,51 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         return command;
+    }
+
+    static GameCommand sacrificeForManaCommand(const Server_Card *altar, const Server_Card *creature)
+    {
+        GameCommand command;
+        auto *tap = command.MutableExtension(Command_TapForMana::ext);
+        tap->set_card_id(altar->getId());
+        tap->set_ability_index(0);
+        tap->set_sacrifice_card_id(creature->getId());
+        return command;
+    }
+
+    static GameCommand undoManaCommand()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return command;
+    }
+
+    /// How many entries the zones of all players have for @p card.
+    int placesOf(const Server_Card *card) const
+    {
+        int places = 0;
+        for (const Server_Player *player : players) {
+            for (const Server_CardZone *zone : player->getZones()) {
+                places += int(zone->getCards().count(const_cast<Server_Card *>(card)));
+            }
+        }
+        return places;
+    }
+
+    /// @p creature was sacrificed for mana after the newest entry: that is undone only after the mana.
+    void
+    expectUndoOnlyAfterTheMana(Server_Player *p, Server_Card *altar, Server_Card *creature, const QStringList &want)
+    {
+        ASSERT_EQ(run(p, sacrificeForManaCommand(altar, creature)), Response::RespOk);
+        ASSERT_TRUE(p->getZones().value(ZoneNames::GRAVE)->getCards().contains(creature));
+        const QStringList sacrificed = dump();
+        EXPECT_NE(undo(p), Response::RespOk);
+        expectSame(sacrificed);
+        EXPECT_EQ(placesOf(creature), 1);
+        ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+        ASSERT_EQ(undo(p), Response::RespOk);
+        EXPECT_EQ(placesOf(creature), 1);
+        expectSame(want);
     }
 
     Response::ResponseCode undo(Server_Player *player, std::optional<int> toId = std::nullopt)
@@ -741,6 +791,51 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATapUntapsTheTokenAnEarlierUndoMadeAgain)
     ASSERT_EQ(undo(p), Response::RespOk) << "the tap";
     ASSERT_EQ(table->getCards(), QList<Server_Card *>{token});
     EXPECT_FALSE(token->getTapped());
+}
+
+/// #3683: the sacrifice for mana makes no entry, so the land's entry is still the newest one.
+TEST_F(UndoSnapshotEntriesTest, UndoOfALandIsRefusedWhileACreatureIsSacrificedForMana)
+{
+    Server_Player *p = active();
+    Server_Card *altar = put(p, "Test Altar", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(run(p, sacrificeForManaCommand(altar, bear)), Response::RespOk); // Undo mana writes its P/T out
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    expectUndoOnlyAfterTheMana(p, altar, bear, before);
+}
+
+/// The entry does move this card, but not out of the graveyard.
+TEST_F(UndoSnapshotEntriesTest, UndoOfAMoveIsRefusedWhileTheMovedCreatureIsSacrificedForMana)
+{
+    Server_Player *p = active();
+    Server_Card *altar = put(p, "Test Altar", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::EXILE);
+    const QStringList before = dump();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::EXILE, ZoneNames::TABLE, bear)), Response::RespOk);
+    expectUndoOnlyAfterTheMana(p, altar, bear, before);
+}
+
+/// The entry changed the card and restores no zone.
+TEST_F(UndoSnapshotEntriesTest, UndoOfATapIsRefusedWhileTheCreatureIsSacrificedForMana)
+{
+    Server_Player *p = active();
+    Server_Card *altar = put(p, "Test Altar", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(run(p, sacrificeForManaCommand(altar, bear)), Response::RespOk); // Undo mana writes its P/T out
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    const QStringList before = dump();
+    GameCommand tap;
+    auto *attr = tap.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(bear->getId());
+    attr->set_attribute(AttrTapped);
+    attr->set_attr_value("1");
+    ASSERT_EQ(run(p, tap), Response::RespOk);
+    ASSERT_TRUE(bear->getTapped());
+    expectUndoOnlyAfterTheMana(p, altar, bear, before);
 }
 
 } // namespace
