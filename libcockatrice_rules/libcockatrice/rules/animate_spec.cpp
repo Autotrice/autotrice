@@ -398,6 +398,36 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
+        // 687b: `Mode$ Continuous | AffectedDefined$ Enchanted | RemoveKeyword$ K` (Earthbind) is the holder's own
+        // static aimed at the permanent it is attached to. The server reads it from the buff like any granted line
+        // (ContinuousWalk::forEach), with the holder as the line's source, so it ends with the buff. Only the plain
+        // removal of the attached permanent is read: another selector, a gate or any other key stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("RemoveKeyword"))) {
+            const QString defined = line.param(QStringLiteral("AffectedDefined")).trimmed();
+            bool plain = defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped");
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined") &&
+                    key != QLatin1String("RemoveKeyword")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
+                const KeywordRemoval removal = KeywordRemoval::parse(line);
+                if (!removal.supported()) {
+                    refuse(spec, QStringLiteral("grants:staticAbilities"));
+                    for (const QString &reason : removal.unsupported) {
+                        refuse(spec, QStringLiteral("granted:") + reason);
+                    }
+                    continue;
+                }
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
+        }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
