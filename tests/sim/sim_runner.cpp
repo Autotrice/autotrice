@@ -17,6 +17,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -90,6 +91,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <set>
 #include <vector>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -875,6 +877,8 @@ private:
                 d.lines << QString("%1: conceded").arg(seatName(p));
                 continue;
             }
+            // Reads only, so a player's cards share one evaluation. It ends before the snapshot below, which has its own.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (auto it = players[p]->getZones().constBegin(); it != players[p]->getZones().constEnd(); ++it) {
                 for (const Server_Card *card : it.value()->getCards()) {
                     ServerInfo_Card info;
@@ -3654,7 +3658,7 @@ private:
         }
         newPhase(DECLARE_ATTACKERS);
         int next = 0;
-        QSet<int> attacked;
+        std::set<int> attacked; // in seat order: a seed replays the same game
         QList<QPair<int, int>> attackers; // (defender seat, attacker card id)
         // A copy: getCards() is the zone's live list, which every command below may change or reallocate.
         const QList<Server_Card *> myPermanents = zone(me, ZoneNames::TABLE)->getCards();
@@ -3681,7 +3685,7 @@ private:
                 ++result.attacks;
             }
         }
-        if (attacked.isEmpty()) {
+        if (attacked.empty()) {
             return;
         }
         GameCommand confirm;
@@ -3883,6 +3887,8 @@ private:
                 continue;
             }
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewer], false);
+            // Opened after the snapshot, which had its own: the live cards are worked out again, once per viewer.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (const ServerInfo_Player &sp : snap.player_list()) {
                 const int seat = seatByPlayerId(sp.properties().player_id());
                 if (seat < 0) {
