@@ -104,6 +104,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/rules/cost.h>
@@ -2504,6 +2505,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             event.set_reason(pending->castChoice == PendingResolve::CastExtraCost ? "choose the additional cost first"
+                             : pending->castChoice == PendingResolve::CastNumber  ? "announce the number first"
                                                                                   : "choose the spell's modes first");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -2694,6 +2696,64 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     return Response::RespOk;
 }
 
+bool Server_Player::castNumberUnanswered(const Server_Card *spell) const
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library || spell->getFaceDown() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        return false;
+    }
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(*library, spell);
+    if (!chosen) {
+        return false;
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    return (rules::castNumberRange(face) && spell->getAnnouncedNumber() < 0) ||
+           spell->getAnnouncedCounts().size() < rules::announcedCosts(face).size();
+}
+
+bool Server_Player::openCastNumber(Server_Card *spell, GameEventStorage &ges)
+{
+    if (!castNumberUnanswered(spell)) {
+        return false;
+    }
+    const serverrules::FaceChoice chosen =
+        serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell);
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = spell->getId();
+    pending.cardName = spell->getName();
+    pending.spec.valid = true;
+    const auto range = rules::castNumberRange(face);
+    if (range && spell->getAnnouncedNumber() < 0) {
+        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.min = 1; // one of the listed numbers
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Choose a number for %1").arg(spell->getName());
+        for (int n = range->first; n <= range->second; ++n) {
+            pending.spec.options.append({QString::number(n), QString::number(n)});
+        }
+    } else {
+        // How often the next additional cost is paid: any number from 0.
+        const QString cost = rules::announcedCosts(face).at(spell->getAnnouncedCounts().size()).text;
+        pending.spec.kind = PromptSpec::PickAmounts;
+        pending.spec.min = 0;
+        pending.spec.max = rules::kMaxAnnouncedPayments;
+        pending.spec.text = QStringLiteral("How many times do you pay %1 for %2?").arg(cost, spell->getName());
+        PromptOption option;
+        option.key = QStringLiteral("number");
+        option.label = QStringLiteral("Number");
+        option.max = rules::kMaxAnnouncedPayments;
+        pending.spec.options.append(option);
+    }
+    pending.deadline = game->promptDeadline();
+    pending.castChoice = PendingResolve::CastNumber;
+    game->openPrompt(pending, ges);
+    return true;
+}
+
 void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -2728,6 +2788,9 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
             game->openPrompt(pending, ges);
             return;
         }
+    }
+    if (openCastNumber(spell, ges)) {
+        return;
     }
     if (!spell->getCastModesChosen()) {
         ResolveRecord record;
@@ -2943,6 +3006,37 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
                 texts.append(option.label);
             }
         }
+    }
+    if (pending.castChoice == PendingResolve::CastNumber) {
+        // The answer was checked against the question's options and limits, which are all numbers.
+        bool ok = false;
+        const int value = keys.size() == 1 ? keys.first().toInt(&ok) : -1;
+        if (!ok || value < 0) {
+            return Response::RespContextError; // keep the question open
+        }
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        const serverrules::FaceChoice chosenFace =
+            serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell);
+        const rules::CardFace *face = chosenFace ? &chosenFace.script->faces[chosenFace.face] : nullptr;
+        QString announced = QStringLiteral("Announced: %1").arg(value);
+        if (face && rules::castNumberRange(*face) && spell->getAnnouncedNumber() < 0) {
+            spell->setAnnouncedNumber(value);
+        } else {
+            QList<int> counts = spell->getAnnouncedCounts();
+            const QList<rules::AnnouncedCost> costs =
+                face ? rules::announcedCosts(*face) : QList<rules::AnnouncedCost>();
+            if (counts.size() < costs.size()) { // name the cost, so several counts can be told apart
+                announced = QStringLiteral("Announced (%1): %2").arg(costs.at(counts.size()).text).arg(value);
+            }
+            counts.append(value);
+            spell->setAnnouncedCounts(counts);
+        }
+        QStringList lines = spell->getAnnotation().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        lines.append(announced);
+        setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation,
+                          lines.join(QLatin1Char('\n')));
+        openCastChoice(spell, ges);
+        return Response::RespOk;
     }
     if (pending.castChoice == PendingResolve::CastExtraCost) {
         // 17b: the additional cost is recorded on the spell; the payment reads it. Then the modes are asked, if any.
@@ -3162,6 +3256,15 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         ges);
 }
 
+void Server_Player::markRiderAsked(int tokenId, bool asked)
+{
+    for (ManaRecord &record : manaHistory) {
+        if (record.riderTokenId == tokenId) {
+            record.riderAsked = asked;
+        }
+    }
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
@@ -3212,6 +3315,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             askNextMadness(ges);
         }
     }
+    // Read before the branches below: a finished resolve has taken the token off the stack.
+    markRiderAsked(card->getId(), cursor.paused != nullptr || cursor.needed.valid);
     if (cursor.paused) {
         cursor.paused->record = record;
         cursor.paused->record.turnHistoryBefore = historyBefore;
@@ -4523,6 +4628,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 }
             }
         }
+        if (!game->getPendingResolve() && previewZone.isEmpty() && castNumberUnanswered(spell)) {
+            openCastChoice(spell, ges); // a lost number question is asked again
+        }
         if (const PendingResolve *pending = game->getPendingResolve()) {
             if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == spell->getId()) {
                 auto *re = new Response_PayCost;
@@ -4533,6 +4641,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 } else if (pending->castChoice == PendingResolve::CastExtraCost) {
                     re->add_reasons("cost:extra-choice");
                     re->add_issues("choose the additional cost first");
+                } else if (pending->castChoice == PendingResolve::CastNumber) {
+                    re->add_reasons("cost:announce");
+                    re->add_issues("announce the number first");
                 }
                 rc.setResponseExtension(re);
                 return Response::RespContextError;

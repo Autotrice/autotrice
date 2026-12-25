@@ -372,6 +372,9 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
                                   const Server_Card *source,
                                   bool playersOwn)
 {
+    if (spec.everything) {
+        return rules::Match::Yes;
+    }
     if (spec.protections.isEmpty()) {
         return rules::Match::No;
     }
