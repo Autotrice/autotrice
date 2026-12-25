@@ -8838,10 +8838,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Echo")) {
             // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
-            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand (Echo:X) has no
-            // such trigger and stays manual.
+            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand has no such
+            // trigger, and a cost UnlessSpec can't read (Echo:X without a readable X) is not charged: both stay manual.
             entry.recognised = true;
-            if (!face.svars.contains(QStringLiteral("EchoPay"))) {
+            const ScriptAbility pay = ScriptAbility::parse(face.svars.value(QStringLiteral("EchoPay")));
+            if (!pay.isValid() || !UnlessSpec::parse(pay, &face.svars).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
             }
         } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {

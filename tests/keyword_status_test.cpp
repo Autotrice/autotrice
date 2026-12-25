@@ -174,6 +174,9 @@ TEST(KeywordTable, NoByHandRowNamesAKeywordTheServerReads)
             continue;
         }
         EXPECT_FALSE(row.hint.isEmpty()) << row.family.toStdString();
+        if (row.family == QLatin1String("Tribute")) {
+            continue; // the line is read, but with several opponents the server does not ask which one decides
+        }
         for (const char *form : forms) {
             const QString line = row.family + QString::fromLatin1(form);
             const rules::CardFace face = keywordFace(line.toUtf8().constData());
@@ -249,7 +252,6 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Teamwork:2",
         "Transfigure:1 B",
         "Transmute:1 U",
-        "Tribute:2",
         "Unleash",
         "Warp:1 R",
         "Web-slinging:1 W",
@@ -265,12 +267,22 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
     }
 }
 
+/// With several opponents Tribute is still done by hand, so its card may not show as automated.
+TEST(KeywordTable, TributeIsPartlyAutomated)
+{
+    const rules::CardFace face = keywordFace("Tribute:2");
+    const auto gaps = rules::keywordGaps(face, rules::checkSupport(face));
+    ASSERT_EQ(gaps.size(), 1);
+    EXPECT_EQ(gaps[0].code, QStringLiteral("manual:partly"));
+}
+
 /// The forms of those keywords that the server can't read are still reported.
 TEST(KeywordTable, UnreadFormsAreStillReported)
 {
     const char *const lines[] = {
         "AlternateAdditionalCost:1 R",
         "Blitz",
+        "Echo:Z",
         "Encore:Discard<1/Card>",
         "Firebending:Y",
         "Freerunning:X U",
