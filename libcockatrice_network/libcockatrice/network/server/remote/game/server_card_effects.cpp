@@ -5258,8 +5258,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
                     const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
                     if (!modeCost.isEmpty()) {
-                        label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
-                                                  : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
+                        label = precost.isEmpty() ? QStringLiteral("+%1 â€” %2").arg(modeCost, label)
+                                                  : QStringLiteral("%1 (+%2) â€” %3").arg(precost, modeCost, label);
                     }
                     PromptOption option;
                     option.key = key;
@@ -11562,6 +11562,13 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (api == QLatin1String("Counter") && (targeted || link.has(QStringLiteral("Defined")))) {
             // S1b: every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
             // targets were read (CR 608.2b).
+            // RememberSplicedOntoCounteredSpell$ True: the cards spliced onto the countered spell. The server has no
+            // splice onto Arcane, so none is ever spliced: remember the empty set (a later `sharesNameWith
+            // Remembered` then matches nothing, not "unknown"). Set before any target is judged, so a spell that
+            // can't be countered (or is already gone) still spliced nothing (CR 101.2).
+            if (link.param(QStringLiteral("RememberSplicedOntoCounteredSpell")).trimmed() == QLatin1String("True")) {
+                remembered.produced = true;
+            }
             QList<Target> counterSet = allTargets;
             if (!targeted) {
                 // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
@@ -11844,13 +11851,6 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 if (remembersThis && !remembered.cards.contains(ctr.card)) {
                     remembered.cards.append(ctr.card);
-                    remembered.produced = true;
-                }
-                // RememberSplicedOntoCounteredSpell$ True: the cards spliced onto the countered spell. The server has
-                // no splice onto Arcane, so none is ever spliced: remember the empty set (a later `sharesNameWith
-                // Remembered` is then known to match nothing, not "unknown").
-                if (link.param(QStringLiteral("RememberSplicedOntoCounteredSpell")).trimmed() ==
-                    QLatin1String("True")) {
                     remembered.produced = true;
                 }
             }
